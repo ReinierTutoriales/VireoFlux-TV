@@ -6,7 +6,10 @@ import type { DisposeFn } from '../events/typed-event-bus.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine } from '../lifecycle/playback-state-machine.js';
 import { BridgeGuard, redactSensitiveText } from '../security/bridge-guard.js';
-import { ContentFilterCoordinator } from '../../modules/content/filter-coordinator.js';
+import {
+  ContentFilterCoordinator,
+  type FilterCompilerFactory,
+} from '../../modules/content/filter-coordinator.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
 import {
   SmartSkipModule,
@@ -21,6 +24,7 @@ export interface VireoFluxRuntimeOptions {
   readonly allowedOrigins?: readonly string[];
   readonly fetchFn?: FetchLike;
   readonly scheduler?: Scheduler;
+  readonly contentFilterCompiler?: FilterCompilerFactory;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
   readonly onDiagnosticError?: (message: string) => void;
@@ -41,7 +45,9 @@ export class VireoFluxRuntime {
   public readonly contentFilter: ContentFilterCoordinator;
 
   private configSub: DisposeFn | null = null;
-  private disposed = false;
+  private startup: Promise<void> | undefined;
+  private shutdown: Promise<void> | undefined;
+  private settingsQueue = Promise.resolve();
 
   public constructor(options?: VireoFluxRuntimeOptions) {
     this.config = new ConfigurationStore(options?.storage);
@@ -80,6 +86,9 @@ export class VireoFluxRuntime {
     });
     this.contentFilter = new ContentFilterCoordinator({
       config: this.config,
+      ...(options?.contentFilterCompiler !== undefined
+        ? { compileBackend: options.contentFilterCompiler }
+        : {}),
     });
 
     this.registry.register(this.smartSpeed);
@@ -89,28 +98,70 @@ export class VireoFluxRuntime {
   }
 
   public async start(): Promise<void> {
-    if (this.disposed) {
+    if (this.shutdown) {
       throw new Error('VireoFluxRuntime is disposed');
     }
-    const settings = await this.config.load();
-    await this.registry.initializeAll();
-    await this.syncModuleEnablement(settings);
-
-    this.configSub = this.config.onChange(({ current }) => {
-      void this.syncModuleEnablement(current);
+    this.startup ??= this.initialize().catch((error: unknown) => {
+      this.configSub?.();
+      this.configSub = null;
+      this.startup = undefined;
+      throw error;
     });
+    return this.startup;
   }
 
-  public async dispose(): Promise<void> {
-    if (this.disposed) {
+  public dispose(): Promise<void> {
+    this.shutdown ??= this.releaseResources();
+    return this.shutdown;
+  }
+
+  private async initialize(): Promise<void> {
+    await this.config.load();
+    if (this.shutdown) {
       return;
     }
-    this.disposed = true;
+    await this.registry.initializeAll();
+    if (this.shutdown) {
+      return;
+    }
+
+    this.configSub = this.config.onChange(({ previous, current }) => {
+      if (
+        previous.smartSpeed.enabled !== current.smartSpeed.enabled ||
+        previous.smartSkip.enabled !== current.smartSkip.enabled ||
+        previous.clearView.enabled !== current.clearView.enabled ||
+        previous.contentFilter.enabled !== current.contentFilter.enabled
+      ) {
+        this.queueModuleEnablement(current);
+      }
+    });
+    await this.queueModuleEnablement(this.config.get());
+  }
+
+  private async releaseResources(): Promise<void> {
     this.configSub?.();
     this.configSub = null;
-    await this.registry.disposeAll();
-    this.playback.dispose();
-    this.config.dispose();
+    await this.startup?.catch(() => undefined);
+    await this.settingsQueue;
+    try {
+      await this.registry.disposeAll();
+    } finally {
+      this.playback.dispose();
+      this.config.dispose();
+    }
+  }
+
+  private queueModuleEnablement(
+    settings: ReturnType<ConfigurationStore['get']>,
+  ): Promise<void> {
+    const transition = this.settingsQueue.then(async () => {
+      if (!this.shutdown) {
+        await this.syncModuleEnablement(settings);
+      }
+    });
+    // Keep the queue usable after a failed transition.
+    this.settingsQueue = transition.catch(() => undefined);
+    return transition;
   }
 
   private async syncModuleEnablement(
