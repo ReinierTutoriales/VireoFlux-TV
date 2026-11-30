@@ -3,9 +3,10 @@
 All implementation items are pending. Documentation is not implementation.
 
 ## P0 — foundation
-- [ ] Identify latest supported stable official Cobalt revision and security policy; record exact SHA and toolchain.
+- [x] Identify latest published stable official Cobalt release and pin exact SHA and upstream toolchain references (security policy review pending).
 - [ ] Compare reference fork against matching upstream; classify every product patch, identify alternatives.
-- [ ] Test Evergreen feasibility, source-build fallback and WebView comparator; record ADR with build cost, playback, service authorization, security, maintenance and performance.
+- [x] Select official Android TV source-build path from upstream build-flavours documentation; Evergreen is not enabled for that configuration.
+- [ ] Execute official dependency sync and clean build; validate playback, service authorization, security, maintenance cost and performance.
 - [ ] Build minimal Android TV runtime with independent identity, D-pad, intents, permissions, audio/video and lifecycle; establish baseline metrics.
 - [ ] Establish CI, licensing inventory, signing and regression infrastructure.
 
