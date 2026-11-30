@@ -9,6 +9,7 @@ Independent project by ReinierTutoriales.
 **Status:** official Cobalt 27.lts.20 revision pinned; source build and hardware validation pending; no working APK or performance claims yet.
 
 ## Engineering
+- [Functional architecture](docs/FEATURES.md)
 - [Engineering guide](docs/ENGINEERING-GUIDE.md)
 - [Architecture and technology decisions](docs/ARCHITECTURE.md)
 - [Roadmap and requirements](docs/ROADMAP.md)
