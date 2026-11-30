@@ -3,16 +3,16 @@
 Status: proposed, 2026-11-29. Product: VireoFlux TV; repository ReinierTutoriales/VireoFlux-TV; proposed Android application ID com.reiniertutoriales.vireofluxtv.
 
 ## Decision
-Official Cobalt selected by owner. Pin 27.lts.20 in engine/cobalt/upstream.lock. Official Android TV build configuration uses Starboard media but not Evergreen; source build is the initial integration path. No separate engine or custom loader unless a demonstrated blocker warrants a new ADR. Build/playback validation remains pending. See ADR 0001.
+Official Cobalt selected by owner. Pin `27.lts.20` in [upstream.lock](../engine/cobalt/upstream.lock). Official Android TV build configuration uses Starboard media (`use_starboard_media=true`) without Evergreen (`use_evergreen=false`). Source fetch, pinned `depot_tools` bootstrap, container definition, and GN/Ninja build tooling (`--no-rbe`) are implemented; full `cobalt_apk` C++ compilation and hardware playback validation remain pending. See [ADR 0001](adr/0001-runtime-selection.md) and [ADR 0002](adr/0002-cobalt-androidtv-integration-and-security.md).
 
 Implementation boundaries and acceptance order: [Engineering guide](ENGINEERING-GUIDE.md).
 
 ## Layers
-Android shell (retain upstream Java integration; Kotlin and Compose for TV only for necessary owned native components) -> application core (typed state, lifecycle, configuration, security) -> feature modules (TypeScript compiled to local JS) -> versioned runtime adapter -> official Cobalt/Starboard -> Android MediaCodec, GPU, audio, display.
-C++ only for indispensable upstream integration; GN/Ninja for engine, Gradle Kotlin DSL for Android where applicable, Python for tooling. Rust/FFmpeg only with measured justification.
+Android shell (retain upstream Java integration; Kotlin and Compose for TV only for necessary owned native components) -> application core (typed state, lifecycle, configuration, security) -> feature modules (TypeScript compiled to deterministic local JS bundle targeting Chromium 138) -> versioned runtime adapter -> official Cobalt/Starboard -> Android MediaCodec, GPU, audio, display.
+C++ only for indispensable upstream integration; GN/Ninja for engine, Gradle Kotlin DSL for Android where applicable, Python/Bash/Node for tooling. Rust/FFmpeg only with measured justification.
 
-## Repository layout (planned, not implemented)
-app/android; core/{runtime,lifecycle,events,security,configuration}; modules/{playback,display,captions,interface,settings,queue,content,privacy,storage,updates,diagnostics}; platform/android; engine/cobalt/{upstream.lock,build-config,patches}; tests/{unit,integration,regression,benchmark}; tooling; docs/adr.
+## Repository layout
+Implemented: `core/{configuration,events,lifecycle,runtime,security}`, `modules/{content,interface,playback}`, `engine/cobalt/{upstream.lock,Dockerfile,build-config,patches}`, `tests/{unit,regression}`, `tooling`, `.github/workflows`, `docs/adr`. Planned as native Android integration lands: `app/android`, `platform/android`, `tests/{integration,benchmark}`.
 
 ## Contracts
 One playback state machine: idle/loading/playing/paused/buffering/seeking/ended/error; serialize transitions, distinguish session identity, cancel stale work, detach observers. Prefer engine events, bounded polling only if necessary. Modules have initialize/enable/disable/dispose and failure isolation. Runtime adapter exposes capabilities and typed commands, not arbitrary native execution. One source of truth for settings, schema migration and atomic writes. Bundle own modules locally; allowlist origin and main frame, validate message schema, deny by default. No package install bridge. Cache budgets and cancellation; no own telemetry by default. Logs redact tokens/account data.

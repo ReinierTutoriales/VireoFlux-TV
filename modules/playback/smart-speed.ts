@@ -1,0 +1,227 @@
+import type { ConfigurationStore } from '../../core/configuration/configuration-store.js';
+import type { DisposeFn } from '../../core/events/typed-event-bus.js';
+import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
+import type { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
+
+/**
+ * Minimal typed surface over standard HTMLMediaElement speed and pitch properties.
+ * Uses native DOM events (`ratechange`) with zero permanent polling.
+ */
+export interface MediaSpeedTarget {
+  playbackRate: number;
+  defaultPlaybackRate: number;
+  preservesPitch?: boolean;
+  addEventListener(type: 'ratechange', listener: () => void): void;
+  removeEventListener(type: 'ratechange', listener: () => void): void;
+}
+
+const MIN_PLAYBACK_RATE = 0.25;
+const MAX_PLAYBACK_RATE = 4.0;
+
+/**
+ * SmartSpeed module implementing configurable presets, per-channel speed overrides,
+ * pitch preservation, and automatic reapplication across session replacements.
+ */
+export class SmartSpeedModule implements FeatureModule {
+  public readonly id = 'smart-speed';
+
+  private readonly config: ConfigurationStore;
+  private readonly playback: PlaybackStateMachine;
+  private mediaTarget: MediaSpeedTarget | null = null;
+  private enabled = false;
+  private applyingInternalChange = false;
+  private readonly cleanups: DisposeFn[] = [];
+
+  private readonly handleExternalRateChange = (): void => {
+    if (!this.enabled || !this.mediaTarget || this.applyingInternalChange) {
+      return;
+    }
+    const actual = this.mediaTarget.playbackRate;
+    if (!isValidRate(actual)) {
+      this.applyEffectiveRate();
+      return;
+    }
+    const snapshot = this.playback.getSnapshot();
+    if (snapshot.sessionId > 0) {
+      this.playback.updateSession({
+        sessionId: snapshot.sessionId,
+        playbackRate: actual,
+      });
+    }
+  };
+
+  public constructor(deps: {
+    readonly config: ConfigurationStore;
+    readonly playback: PlaybackStateMachine;
+  }) {
+    this.config = deps.config;
+    this.playback = deps.playback;
+  }
+
+  public initialize(): void {
+    // Subscriptions are attached only while enabled so disabled modules hold zero active observers.
+  }
+
+  public enable(): void {
+    if (this.enabled) {
+      return;
+    }
+    this.enabled = true;
+
+    this.cleanups.push(
+      this.playback.on('sessionStarted', () => {
+        this.applyEffectiveRate();
+      }),
+    );
+    this.cleanups.push(
+      this.config.onChange(({ previous, current }) => {
+        if (JSON.stringify(previous.smartSpeed) !== JSON.stringify(current.smartSpeed)) {
+          this.applyEffectiveRate();
+        }
+      }),
+    );
+
+    if (this.mediaTarget) {
+      this.mediaTarget.addEventListener('ratechange', this.handleExternalRateChange);
+      this.applyEffectiveRate();
+    }
+  }
+
+  public disable(): void {
+    if (!this.enabled) {
+      return;
+    }
+    this.enabled = false;
+    this.flushSubscriptions();
+    if (this.mediaTarget) {
+      this.mediaTarget.removeEventListener('ratechange', this.handleExternalRateChange);
+      this.writeMediaRate(1, true);
+    }
+  }
+
+  public dispose(): void {
+    this.disable();
+    this.mediaTarget = null;
+  }
+
+  public attachMediaElement(target: MediaSpeedTarget | null): void {
+    if (this.mediaTarget === target) {
+      return;
+    }
+    if (this.mediaTarget && this.enabled) {
+      this.mediaTarget.removeEventListener('ratechange', this.handleExternalRateChange);
+    }
+    this.mediaTarget = target;
+    if (this.mediaTarget && this.enabled) {
+      this.mediaTarget.addEventListener('ratechange', this.handleExternalRateChange);
+      this.applyEffectiveRate();
+    }
+  }
+
+  public resolveTargetRate(channelId?: string | null): number {
+    const settings = this.config.get().smartSpeed;
+    if (!settings.enabled) {
+      return 1;
+    }
+    const activeChannel = channelId ?? this.playback.getSnapshot().channelId;
+    if (activeChannel) {
+      const channelOverride = settings.channelRates[activeChannel];
+      if (channelOverride !== undefined && isValidRate(channelOverride)) {
+        return normalizeRate(channelOverride);
+      }
+    }
+    return isValidRate(settings.defaultRate) ? normalizeRate(settings.defaultRate) : 1;
+  }
+
+  public async setPlaybackRate(rate: number, forChannelId?: string): Promise<number> {
+    if (!isValidRate(rate)) {
+      throw new RangeError(
+        `Playback rate must be finite within [${MIN_PLAYBACK_RATE}, ${MAX_PLAYBACK_RATE}]`,
+      );
+    }
+    const normalized = normalizeRate(rate);
+    await this.config.update((current) => {
+      if (forChannelId && forChannelId.trim().length > 0) {
+        return {
+          ...current,
+          smartSpeed: {
+            ...current.smartSpeed,
+            channelRates: {
+              ...current.smartSpeed.channelRates,
+              [forChannelId.trim()]: normalized,
+            },
+          },
+        };
+      }
+      return {
+        ...current,
+        smartSpeed: {
+          ...current.smartSpeed,
+          defaultRate: normalized,
+        },
+      };
+    });
+    return this.mediaTarget ? this.mediaTarget.playbackRate : normalized;
+  }
+
+  public async stepPreset(direction: 1 | -1): Promise<number> {
+    const presets = this.config.get().smartSpeed.presets;
+    const current = this.resolveTargetRate();
+    let index = presets.findIndex((preset) => preset >= current - 0.001);
+    if (index === -1) {
+      index = presets.length - 1;
+    }
+    const nextIndex = Math.min(presets.length - 1, Math.max(0, index + direction));
+    const chosen = presets[nextIndex] ?? 1;
+    return this.setPlaybackRate(chosen);
+  }
+
+  private applyEffectiveRate(): void {
+    if (!this.enabled || !this.mediaTarget) {
+      return;
+    }
+    const settings = this.config.get().smartSpeed;
+    const desired = this.resolveTargetRate();
+    const accepted = this.writeMediaRate(desired, settings.preservesPitch);
+    const snapshot = this.playback.getSnapshot();
+    if (snapshot.sessionId > 0) {
+      this.playback.updateSession({
+        sessionId: snapshot.sessionId,
+        playbackRate: accepted,
+      });
+    }
+  }
+
+  private writeMediaRate(rate: number, preservesPitch: boolean): number {
+    if (!this.mediaTarget) {
+      return rate;
+    }
+    this.applyingInternalChange = true;
+    try {
+      this.mediaTarget.defaultPlaybackRate = rate;
+      this.mediaTarget.playbackRate = rate;
+      if ('preservesPitch' in this.mediaTarget) {
+        this.mediaTarget.preservesPitch = preservesPitch;
+      }
+      const accepted = this.mediaTarget.playbackRate;
+      return isValidRate(accepted) ? accepted : 1;
+    } finally {
+      this.applyingInternalChange = false;
+    }
+  }
+
+  private flushSubscriptions(): void {
+    while (this.cleanups.length > 0) {
+      const cleanup = this.cleanups.pop();
+      cleanup?.();
+    }
+  }
+}
+
+function isValidRate(value: number): boolean {
+  return Number.isFinite(value) && value >= MIN_PLAYBACK_RATE && value <= MAX_PLAYBACK_RATE;
+}
+
+function normalizeRate(value: number): number {
+  return Math.round(value * 100) / 100;
+}

@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+lock="$root/engine/cobalt/upstream.lock"
+work_root="${COBALT_WORK_ROOT:-$root/.work/cobalt}"
+min_free_gb="${COBALT_MIN_FREE_GB:-55}"
+bootstrap_only=false
+
+usage() {
+  cat <<'EOF'
+Usage: bash tooling/sync-cobalt.sh [--bootstrap-only] [--work-root DIR] [--min-free-gb GiB]
+
+Synchronizes official Cobalt 27.LTS.20 coupled dependencies (sub-repositories,
+CIPD toolchains/Android SDK/NDK, and gclient hooks) using the exact depot_tools
+commit pinned in engine/cobalt/upstream.lock.
+
+Options:
+  --bootstrap-only   Fetch/verify pinned depot_tools, write .gclient, and run
+                     `gclient validate` without executing full `gclient sync`.
+  --work-root DIR    Workspace root containing src/ and depot_tools/
+                     (default: .work/cobalt).
+  --min-free-gb GiB  Minimum free disk threshold for full sync (default: 55).
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --bootstrap-only)
+      bootstrap_only=true
+      shift
+      ;;
+    --work-root)
+      work_root="$2"
+      shift 2
+      ;;
+    --min-free-gb)
+      min_free_gb="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+readarray -t pins < <(
+  python3 - "$lock" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    data = json.load(fh)
+
+env = data["upstream_build_env"]
+print(data["repository"])
+print(data["commit"])
+print(env["depot_tools_repository"])
+print(env["depot_tools_commit"])
+PY
+)
+[[ "${#pins[@]}" == 4 ]] || { echo "Invalid upstream.lock" >&2; exit 1; }
+cobalt_repo="${pins[0]}"
+cobalt_commit="${pins[1]}"
+depot_repo="${pins[2]}"
+depot_commit="${pins[3]}"
+
+[[ "$cobalt_repo" == "https://github.com/youtube/cobalt.git" ]] || exit 1
+[[ "$depot_repo" == "https://chromium.googlesource.com/chromium/tools/depot_tools.git" ]] || exit 1
+[[ "$cobalt_commit" =~ ^[0-9a-f]{40}$ && "$depot_commit" =~ ^[0-9a-f]{40}$ ]] || exit 1
+
+mkdir -p "$work_root"
+src_dir="$work_root/src"
+depot_dir="$work_root/depot_tools"
+cache_dir="$work_root/cache"
+mkdir -p "$cache_dir/cipd" "$cache_dir/vpython"
+
+bash "$root/tooling/fetch-cobalt.sh" "$src_dir"
+
+if [[ -d "$depot_dir/.git" ]]; then
+  current_depot="$(git -C "$depot_dir" rev-parse HEAD)"
+  if [[ "$current_depot" != "$depot_commit" ]]; then
+    git -C "$depot_dir" fetch --depth=1 origin "$depot_commit"
+    git -C "$depot_dir" checkout --detach "$depot_commit"
+  fi
+else
+  rm -rf "$depot_dir"
+  mkdir -p "$depot_dir"
+  git -c init.defaultBranch=main -C "$depot_dir" init
+  git -C "$depot_dir" remote add origin "$depot_repo"
+  git -C "$depot_dir" fetch --depth=1 origin "$depot_commit"
+  git -C "$depot_dir" checkout --detach "$depot_commit"
+fi
+
+[[ "$(git -C "$depot_dir" rev-parse HEAD)" == "$depot_commit" ]] || {
+  echo "depot_tools commit verification failed" >&2
+  exit 1
+}
+
+export DEPOT_TOOLS_UPDATE=0
+export DEPOT_TOOLS_REPORT_BUILD=0
+export DEPOT_TOOLS_COLLECT_METRICS=0
+export DEPOT_TOOLS_METRICS=0
+export CIPD_CACHE_DIR="$cache_dir/cipd"
+export VPYTHON_VIRTUALENV_ROOT="$cache_dir/vpython"
+export PATH="$depot_dir:$PATH"
+
+# Bootstrap depot_tools Python 3 environment explicitly because DEPOT_TOOLS_UPDATE=0 skips auto-bootstrap.
+# shellcheck source=/dev/null
+source "$depot_dir/bootstrap_python3"
+bootstrap_python3
+"$depot_dir/build_telemetry" opt-out || true
+
+cat > "$work_root/.gclient" <<EOF
+solutions = [
+  {
+    "name": "src",
+    "url": "${cobalt_repo}@${cobalt_commit}",
+    "managed": False,
+    "custom_deps": {},
+    "custom_vars": {},
+  },
+]
+target_os = ["android"]
+EOF
+
+(
+  cd "$work_root"
+  gclient validate
+)
+
+if [[ "$bootstrap_only" == true ]]; then
+  echo "Bootstrap verified: Cobalt $cobalt_commit, depot_tools $depot_commit, and .gclient validated."
+  exit 0
+fi
+
+avail_kb="$(df -Pk "$work_root" | awk 'NR==2 {print $4}')"
+required_kb=$((min_free_gb * 1024 * 1024))
+if (( avail_kb < required_kb )); then
+  avail_gb=$((avail_kb / 1024 / 1024))
+  echo "Insufficient free disk in $work_root: ${avail_gb} GiB available, ${min_free_gb} GiB required for full Chromium/Cobalt Android TV gclient sync." >&2
+  exit 2
+fi
+
+(
+  cd "$src_dir"
+  git -c core.quotepath=false status --porcelain -unormal | while IFS= read -r line; do
+    rel_path="${line:3}"
+    clean_path="${rel_path%/}"
+    if [[ -d "$clean_path" && -d "$clean_path/.git" ]]; then
+      echo "Removing stale sub-repository: $clean_path"
+      rm -rf "$clean_path"
+    fi
+  done
+)
+
+(
+  cd "$work_root"
+  gclient sync \
+    --verbose \
+    --shallow \
+    --no-history \
+    --nohooks \
+    --force \
+    --delete_unversioned_trees \
+    --revision "$cobalt_commit"
+  gclient runhooks --verbose
+)
+
+echo "Official Cobalt Android TV dependencies synchronized at $cobalt_commit."
