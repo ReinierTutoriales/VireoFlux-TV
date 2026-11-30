@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const errors = [];
+
+function assert(condition, message) {
+  if (!condition) {
+    errors.push(message);
+  }
+}
+
+// 1. Validate engine/cobalt/upstream.lock
+const lockPath = path.join(root, 'engine/cobalt/upstream.lock');
+assert(fs.existsSync(lockPath), 'Missing engine/cobalt/upstream.lock');
+if (fs.existsSync(lockPath)) {
+  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+  assert(lock.schema === 1, 'upstream.lock schema must equal 1');
+  assert(
+    lock.repository === 'https://github.com/youtube/cobalt.git',
+    'upstream.lock repository must match official youtube/cobalt.git',
+  );
+  assert(/^[0-9]+\.lts\.[0-9]+$/.test(lock.release), 'upstream.lock release must be <major>.lts.<patch>');
+  assert(/^[0-9a-f]{40}$/.test(lock.commit), 'upstream.lock commit must be a 40-hex SHA');
+  assert(lock.android_tv?.is_androidtv === true, 'android_tv.is_androidtv must be true');
+  assert(lock.android_tv?.use_evergreen === false, 'android_tv.use_evergreen must be false');
+  assert(lock.android_tv?.use_starboard_media === true, 'android_tv.use_starboard_media must be true');
+  assert(lock.android_tv?.is_starboard === false, 'android_tv.is_starboard must be false');
+
+  for (const [blobFile, sha] of Object.entries(lock.upstream_blobs ?? {})) {
+    assert(/^[0-9a-f]{40}$/.test(sha), `Invalid blob SHA for ${blobFile}`);
+  }
+
+  const buildEnv = lock.upstream_build_env;
+  assert(Boolean(buildEnv), 'upstream.lock must define upstream_build_env');
+  if (buildEnv) {
+    assert(
+      buildEnv.depot_tools_repository ===
+        'https://chromium.googlesource.com/chromium/tools/depot_tools.git',
+      'depot_tools_repository must point to official Chromium depot_tools',
+    );
+    assert(
+      /^[0-9a-f]{40}$/.test(buildEnv.depot_tools_commit),
+      'depot_tools_commit must be a 40-hex SHA',
+    );
+    assert(
+      /^marketplace\.gcr\.io\/google\/debian12@sha256:[0-9a-f]{64}$/.test(
+        buildEnv.debian12_base_image,
+      ),
+      'debian12_base_image must be pinned by sha256 digest',
+    );
+    assert(
+      Array.isArray(buildEnv.supported_build_types) &&
+        !buildEnv.supported_build_types.includes('debug'),
+      'supported_build_types must exclude broken Android debug config',
+    );
+    assert(
+      buildEnv.requires_no_rbe_outside_google === true,
+      'requires_no_rbe_outside_google must be true',
+    );
+  }
+}
+
+// 2. Validate engine/cobalt/patches/SERIES references
+const seriesPath = path.join(root, 'engine/cobalt/patches/SERIES');
+assert(fs.existsSync(seriesPath), 'Missing engine/cobalt/patches/SERIES');
+if (fs.existsSync(seriesPath)) {
+  const lines = fs.readFileSync(seriesPath, 'utf8').split(/\r?\n/);
+  for (const raw of lines) {
+    const trimmed = raw.replace(/#.*$/, '').trim();
+    if (!trimmed) continue;
+    const patchFile = path.join(root, 'engine/cobalt/patches', trimmed);
+    assert(fs.existsSync(patchFile), `Patch listed in SERIES does not exist: ${trimmed}`);
+  }
+}
+
+// 3. Validate Markdown internal links in README.md, AGENTS.md, THIRD_PARTY_NOTICES.md, and docs/
+function collectMarkdownFiles(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...collectMarkdownFiles(full));
+    } else if (entry.isFile() && entry.name.endsWith('.md')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const mdFiles = [
+  path.join(root, 'README.md'),
+  path.join(root, 'AGENTS.md'),
+  path.join(root, 'THIRD_PARTY_NOTICES.md'),
+  ...collectMarkdownFiles(path.join(root, 'docs')),
+  ...collectMarkdownFiles(path.join(root, 'engine')),
+];
+
+const mdLinkRegex = /\[[^\]]+\]\(([^)]+)\)/g;
+for (const mdFile of mdFiles) {
+  assert(fs.existsSync(mdFile), `Expected Markdown file missing: ${path.relative(root, mdFile)}`);
+  if (!fs.existsSync(mdFile)) continue;
+  const content = fs.readFileSync(mdFile, 'utf8');
+  for (const match of content.matchAll(mdLinkRegex)) {
+    const rawTarget = match[1].trim();
+    if (
+      rawTarget.startsWith('http://') ||
+      rawTarget.startsWith('https://') ||
+      rawTarget.startsWith('mailto:') ||
+      rawTarget.startsWith('#')
+    ) {
+      continue;
+    }
+    const cleanTarget = rawTarget.split('#')[0];
+    if (!cleanTarget) continue;
+    const resolved = path.resolve(path.dirname(mdFile), cleanTarget);
+    assert(
+      fs.existsSync(resolved),
+      `Broken relative link in ${path.relative(root, mdFile)}: ${rawTarget}`,
+    );
+  }
+}
+
+// 4. Validate GitHub Actions workflows pin external actions by 40-hex commit SHA
+const workflowsDir = path.join(root, '.github/workflows');
+if (fs.existsSync(workflowsDir)) {
+  for (const entry of fs.readdirSync(workflowsDir)) {
+    if (!entry.endsWith('.yml') && !entry.endsWith('.yaml')) continue;
+    const wfPath = path.join(workflowsDir, entry);
+    const wfText = fs.readFileSync(wfPath, 'utf8');
+    for (const line of wfText.split(/\r?\n/)) {
+      const usesMatch = line.match(/^\s*-?\s*uses:\s*([^\s#]+)/);
+      if (!usesMatch) continue;
+      const ref = usesMatch[1];
+      if (ref.startsWith('./')) continue;
+      assert(
+        /^[^@]+@[0-9a-f]{40}$/.test(ref),
+        `Unpinned GitHub Action in .github/workflows/${entry}: ${ref} (must pin 40-hex SHA)`,
+      );
+    }
+  }
+}
+
+if (errors.length > 0) {
+  for (const err of errors) {
+    console.error(`ERROR: ${err}`);
+  }
+  process.exit(1);
+}
+
+console.log(
+  `Verified upstream.lock, patch series, ${mdFiles.length} Markdown files, and workflow SHA pins.`,
+);
