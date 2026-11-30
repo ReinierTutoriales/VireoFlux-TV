@@ -196,11 +196,16 @@ jobs:
         run: |
           set -euo pipefail
           rustup target add aarch64-linux-android
-          ndk="$ANDROID_HOME/ndk/28.0.13004108"
-          if [[ ! -f "$ndk/source.properties" ]]; then
-            sdkmanager --install "ndk;28.0.13004108"
-          fi
-          bash ../../tooling/check-content-filter-android.sh "$ndk"
+          ndk_workspace="$(mktemp -d "$RUNNER_TEMP/vireoflux-ndk.XXXXXXXX")"
+          trap 'rm -rf -- "$ndk_workspace"' EXIT
+          archive="$ndk_workspace/android-ndk-r28-linux.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/android-ndk-r28-linux.zip \
+            --output "$archive"
+          # Google publishes this archive checksum in Android SDK repository metadata.
+          printf '%s  %s\n' 894f469c5192a116d21f412de27966140a530ebc "$archive" | sha1sum --check
+          unzip -q "$archive" -d "$ndk_workspace"
+          bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28"
 
   ci-gate:
     name: ci-gate
