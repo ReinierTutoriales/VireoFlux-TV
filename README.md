@@ -6,7 +6,7 @@ Next-generation video streaming client for Android TV and Google TV. Engineered 
 
 Independent project by ReinierTutoriales.
 
-**Status:** official Cobalt 27.lts.20 revision pinned; source build and hardware validation pending; no working APK or performance claims yet.
+**Status:** official Cobalt `27.lts.20` source sync/build tooling, reproducible container, path-aware CI, and local TypeScript core/functional modules (`SmartSpeed`, `SmartSkip`, `ClearView`, `ContentFilterCoordinator`) implemented and tested; full Chromium/Cobalt `cobalt_apk` C++ compilation and physical Android TV validation pending.
 
 ## Engineering
 - [Functional architecture](docs/FEATURES.md)
