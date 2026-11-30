@@ -1,6 +1,6 @@
 # Validation and release gates
 
-No tests or benchmarks have been executed yet. Proposed relative targets vs reference 2.0.3: cold startup -20%, PSS RAM -15%, idle CPU -30%; first frame no slower; smaller APK if compatible. Zero required TizenTube dependencies, zero own unverified remote executable modules, zero redundant permanent polling. Targets require baseline and may be revised with documented rationale.
+No tests or benchmarks have been executed yet. Proposed relative targets vs the privately recorded reference build: cold startup -20%, PSS RAM -15%, idle CPU -30%; first frame no slower; smaller APK if compatible. Zero required competitor dependencies, zero own unverified remote executable modules, zero redundant permanent polling. Targets require baseline and may be revised with documented rationale.
 
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
