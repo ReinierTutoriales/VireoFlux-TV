@@ -6,11 +6,20 @@ use std::ffi::{CStr, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::slice;
+use std::sync::{Mutex, RwLock};
 
 const MAX_RULES_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RULE_LINES: usize = 50_000;
 
-pub struct VireofluxContentFilter(Engine);
+struct Snapshot {
+    generation: u64,
+    engine: Engine,
+}
+
+pub struct VireofluxContentFilter {
+    update: Mutex<()>,
+    active: RwLock<Snapshot>,
+}
 
 /// Verifies a UTF-8 rule snapshot and builds its network matcher.
 ///
@@ -23,8 +32,68 @@ pub unsafe extern "C" fn vireoflux_content_filter_create(
     length: usize,
     expected_sha256: *const u8,
 ) -> *mut VireofluxContentFilter {
-    if rules.is_null() || expected_sha256.is_null() || length > MAX_RULES_BYTES {
+    // SAFETY: Both buffers are provided by the caller for this call.
+    let Some(engine) = (unsafe { compile_snapshot(rules, length, expected_sha256) }) else {
         return ptr::null_mut();
+    };
+    Box::into_raw(Box::new(VireofluxContentFilter {
+        update: Mutex::new(()),
+        active: RwLock::new(Snapshot {
+            generation: 1,
+            engine,
+        }),
+    }))
+}
+
+/// Publishes a verified snapshot if its generation is newer than the active one.
+///
+/// # Safety
+/// A non-null `filter` must be a live handle from the matching constructor.
+/// The buffers have the same requirements as in the constructor.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_content_filter_replace(
+    filter: *const VireofluxContentFilter,
+    generation: u64,
+    rules: *const u8,
+    length: usize,
+    expected_sha256: *const u8,
+) -> bool {
+    // SAFETY: The caller keeps the handle live for this call.
+    let Some(filter) = (unsafe { filter.as_ref() }) else {
+        return false;
+    };
+    // Serialize compilers without blocking readers on verification or compilation.
+    let Ok(_update) = filter.update.lock() else {
+        return false;
+    };
+    let Ok(active) = filter.active.read() else {
+        return false;
+    };
+    if generation <= active.generation {
+        return false;
+    }
+    drop(active);
+
+    // SAFETY: Both buffers are provided by the caller for this call.
+    let Some(engine) = (unsafe { compile_snapshot(rules, length, expected_sha256) }) else {
+        return false;
+    };
+    let Ok(mut active) = filter.active.write() else {
+        return false;
+    };
+    let previous = std::mem::replace(&mut *active, Snapshot { generation, engine });
+    drop(active);
+    drop(previous);
+    true
+}
+
+unsafe fn compile_snapshot(
+    rules: *const u8,
+    length: usize,
+    expected_sha256: *const u8,
+) -> Option<Engine> {
+    if rules.is_null() || expected_sha256.is_null() || length > MAX_RULES_BYTES {
+        return None;
     }
     // SAFETY: The caller provides readable storage for the specified length.
     let (bytes, expected) = unsafe {
@@ -34,13 +103,13 @@ pub unsafe extern "C" fn vireoflux_content_filter_create(
         )
     };
     if Sha256::digest(bytes)[..] != *expected {
-        return ptr::null_mut();
+        return None;
     }
     let Ok(text) = std::str::from_utf8(bytes) else {
-        return ptr::null_mut();
+        return None;
     };
     if text.lines().take(MAX_RULE_LINES + 1).count() > MAX_RULE_LINES {
-        return ptr::null_mut();
+        return None;
     }
 
     catch_unwind(|| {
@@ -52,11 +121,9 @@ pub unsafe extern "C" fn vireoflux_content_filter_create(
                 ..ParseOptions::default()
             },
         );
-        Box::into_raw(Box::new(VireofluxContentFilter(
-            Engine::new_with_filter_set(filters),
-        )))
+        Engine::new_with_filter_set(filters)
     })
-    .unwrap_or(ptr::null_mut())
+    .ok()
 }
 
 /// Returns whether the rule snapshot blocks the specified network request.
@@ -98,8 +165,13 @@ pub unsafe extern "C" fn vireoflux_content_filter_blocks(
     };
 
     catch_unwind(AssertUnwindSafe(|| {
-        Request::new(url, source_url, resource_type, method)
-            .is_ok_and(|request| filter.0.check_network_request(&request).should_block())
+        let Ok(request) = Request::new(url, source_url, resource_type, method) else {
+            return false;
+        };
+        filter
+            .active
+            .read()
+            .is_ok_and(|active| active.engine.check_network_request(&request).should_block())
     }))
     .unwrap_or(false)
 }
