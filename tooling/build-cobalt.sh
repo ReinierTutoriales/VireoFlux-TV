@@ -130,6 +130,26 @@ depot_dir="$work_root/depot_tools"
   exit 1
 }
 
+# Keep upstream CommonJS generators outside the enclosing VireoFlux ESM scope.
+# Place the boundary beside src so the pinned upstream checkout stays untouched.
+python3 - "$work_root/package.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+manifest = Path(sys.argv[1])
+try:
+    with manifest.open("x", encoding="utf-8") as fh:
+        fh.write('{"type":"commonjs"}\n')
+except FileExistsError:
+    try:
+        package = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"Cannot read Node package scope {manifest}: {error}")
+    if not isinstance(package, dict) or package.get("type") != "commonjs":
+        raise SystemExit(f"{manifest} must explicitly set type to commonjs")
+PY
+
 export DEPOT_TOOLS_UPDATE=0
 export DEPOT_TOOLS_REPORT_BUILD=0
 export DEPOT_TOOLS_COLLECT_METRICS=0
