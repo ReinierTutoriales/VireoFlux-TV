@@ -64,7 +64,7 @@ jobs:
                 ;;
             esac
             case "$file" in
-              engine/cobalt/*|tooling/*.sh|.github/workflows/cobalt-engine.yml|.github/workflows/ci.yml)
+              engine/cobalt/*|engine/content-filter/*|tooling/*.sh|.github/workflows/cobalt-engine.yml|.github/workflows/ci.yml)
                 cobalt_tooling=true
                 docs_or_locks=true
                 ;;
@@ -171,6 +171,33 @@ jobs:
           fi
           bash tooling/test-cobalt-node-scope.sh
 
+  content-filter-native:
+    name: content-filter-native
+    needs: [changes]
+    if: needs.changes.outputs.cobalt_tooling == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine/content-filter
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test Brave matcher through its C ABI
+        run: |
+          set -euo pipefail
+          cargo test --locked --release
+          cargo build --locked --release
+          c++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/network_smoke.cc \
+            target/release/libvireoflux_content_filter.a -ldl -pthread -lm -o target/network_smoke
+          target/network_smoke
+
+      - name: Compile the Android ARM64 static library
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          cargo build --locked --release --target aarch64-linux-android
+
   ci-gate:
     name: ci-gate
     if: always()
@@ -179,6 +206,7 @@ jobs:
       - validate-foundation
       - typescript-and-modules
       - cobalt-tooling-smoke
+      - content-filter-native
     runs-on: ubuntu-latest
     steps:
       - name: Evaluate aggregate CI status
