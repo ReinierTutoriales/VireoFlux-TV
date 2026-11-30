@@ -192,11 +192,15 @@ jobs:
             target/release/libvireoflux_content_filter.a -ldl -pthread -lm -o target/network_smoke
           target/network_smoke
 
-      - name: Compile the Android ARM64 static library
+      - name: Link the Content Engine smoke test for Android ARM64
         run: |
           set -euo pipefail
           rustup target add aarch64-linux-android
-          cargo build --locked --release --target aarch64-linux-android
+          ndk="$ANDROID_HOME/ndk/28.0.13004108"
+          if [[ ! -f "$ndk/source.properties" ]]; then
+            sdkmanager --install "ndk;28.0.13004108"
+          fi
+          bash ../../tooling/check-content-filter-android.sh "$ndk"
 
   ci-gate:
     name: ci-gate
