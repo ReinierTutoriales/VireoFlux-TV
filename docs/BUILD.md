@@ -23,3 +23,9 @@ Official Android TV source build, Cobalt `27.lts.20` (`2696eee848323a48fb4812923
 - Run `npm run check` to execute `verify-docs-and-locks.mjs`, `tsc --noEmit`, `eslint`, `vitest run`, and deterministic local module bundling (`dist/modules/vireoflux-modules.js` + `manifest.json`).
 - `.github/workflows/ci.yml` routes documentation/lock checks, shell checks, Cobalt CLI guardrails, and TypeScript lint/test/bundle checks with SHA-pinned Actions and a required `ci-gate` aggregate status check.
 - `.github/workflows/cobalt-engine.yml` provides manual (`workflow_dispatch`) Cobalt Android TV bootstrap, GN configuration, and `sccache`-backed `cobalt_apk` builds for high-disk runners.
+
+## Native Content Engine library
+
+`engine/content-filter` builds a static C ABI around Brave `adblock-rust` 0.13.6 with Rust 1.100.1 and a locked dependency graph. The matcher takes verified UTF-8 rule text and evaluates network requests with the initiator URL, resource type and HTTP method. A C++ smoke test covers blocking, exceptions and resource types. The CI job also cross-compiles the library for Android ARM64.
+
+The library is ready to link only after the Cobalt APK baseline and browser-process hook are validated. Cobalt must verify each snapshot before constructing its matcher, keep the old matcher alive until its readers finish and supply request context on initial loads and redirects. The C ABI returns an allow/block decision. Cosmetic filtering, request rewriting and bundled list distribution remain separate integration work.
