@@ -1,24 +1,24 @@
 # Roadmap and requirements
 
-All implementation items are pending. Documentation is not implementation. Follow [Engineering guide](ENGINEERING-GUIDE.md) for sequencing and boundaries.
+Follow [Engineering guide](ENGINEERING-GUIDE.md) for sequencing and boundaries. Only items backed by committed code and executed checks are marked complete; full Chromium/Cobalt C++ APK compilation and physical Android TV hardware validation remain pending.
 
 ## P0 — foundation
-- [x] Identify latest published stable official Cobalt release and pin exact SHA and upstream toolchain references (security policy review pending).
-- [ ] Review official upstream integration points and justify each owned engine patch in an ADR.
+- [x] Identify latest published stable official Cobalt release and pin exact SHA and upstream toolchain references (`engine/cobalt/upstream.lock`, Cobalt `27.lts.20` at `2696eee848323a48fb4812923b61f63e7ed94409`).
+- [x] Review official upstream integration points and justify future owned engine patches in [ADR 0002](adr/0002-cobalt-androidtv-integration-and-security.md) (`--no-rbe`, release `debuggable=false`, strict `JavascriptInjector` origin allowlist, `com.reiniertutoriales.vireofluxtv` manifest identity, `CobaltContentBrowserClient` filtering boundary).
 - [x] Select official Android TV source-build path from upstream build-flavours documentation; Evergreen is not enabled for that configuration.
-- [ ] Execute official dependency sync and clean build; validate playback, service authorization, security, maintenance cost and performance.
+- [ ] Execute full official dependency sync (`gclient sync` >= 55 GiB workspace) and clean `cobalt_apk` build; validate playback, service authorization, security, maintenance cost and performance on hardware. (`tooling/fetch-cobalt.sh`, `tooling/sync-cobalt.sh --bootstrap-only` with pinned `depot_tools`, `tooling/build-cobalt.sh`, and `engine/cobalt/Dockerfile` are implemented and verified.)
 - [ ] Build minimal Android TV runtime with independent identity, D-pad, intents, permissions, audio/video and lifecycle; establish baseline metrics.
-- [ ] Establish CI, licensing inventory, signing and regression infrastructure.
+- [x] Establish path-aware CI (`.github/workflows/ci.yml` with SHA-pinned Actions and aggregate `ci-gate`), manual Cobalt engine workflow (`.github/workflows/cobalt-engine.yml`), and automated regression test runner; APK signing and full Chromium SBOM remain pending clean APK build.
 
 ## P1 — reliable product
-- [ ] Implement functional contracts from [FEATURES.md](FEATURES.md): SmartSpeed, general Content Engine feasibility, SmartSkip and ClearView, with provider authorization and licensing gates. Evaluate portable owned filtering components before selecting native integration.
-- [ ] Original local modules; typed events, restricted bridge, settings migration, module disposal.
-- [ ] Adaptive quality and codec selection; playback speed, resume, queue, chapters, seek, buffering and recovery.
+- [x] Implement portable owned TypeScript core and functional module contracts from [FEATURES.md](FEATURES.md): `PlaybackStateMachine`, `BridgeGuard`, `ConfigurationStore`, `ModuleRegistry`, `SmartSpeedModule`, `SmartSkipModule`, `ClearViewModule`, and `ContentFilterCoordinator`, compiled into deterministic `dist/modules/vireoflux-modules.js` (`chrome138` target) with unit and regression coverage. Native `adblock-rust` browser-process FFI and provider policy sign-off remain pending clean `cobalt_apk` integration.
+- [x] Original local modules; typed events, restricted bridge validation, settings schema v2 migration, deterministic module disposal.
+- [ ] Adaptive quality and codec selection; playback speed, resume, queue, chapters, seek, buffering and recovery validated on Android TV hardware.
 - [ ] Automatic display frequency, HDR/colorimetry, audio focus, media session, PiP only for supported and authorized use cases.
 - [ ] Subtitles, styles, persistence, accessibility, multilingual text.
 - [ ] TV navigation, AMOLED theme, native settings, customization, content preferences including Shorts visibility where authorized.
 - [ ] Local diagnostics, adaptive memory/cache, resource release, network recovery.
-- [ ] Optional SponsorBlock/DeArrow integrations only after policy, licensing and privacy review; no required external service.
+- [ ] Optional SponsorBlock/DeArrow live enablement only after policy, licensing and privacy review (both modules default to `enabled: false` with zero provider traffic).
 - [ ] Export/import settings, signed updates with downgrade protection, independent release distribution.
 
 ## P2 — optimization and release
