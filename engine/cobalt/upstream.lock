@@ -36,5 +36,23 @@
     "sdk_platforms_cipd": "_YHemUrK49JrE7Mctdf5DDNOHu1VKBx_PTcWnZ-cbOAC",
     "clang_linux_archive": "clang-llvmorg-21-init-11777-gfd3fecfc-1.tar.xz"
   },
-  "status": "source_revision_pinned_not_built"
+  "upstream_build_env": {
+    "depot_tools_repository": "https://chromium.googlesource.com/chromium/tools/depot_tools.git",
+    "depot_tools_commit": "4a978d8f1f3567d5bd729aec018bfc345a14e1cd",
+    "debian12_base_image": "marketplace.gcr.io/google/debian12@sha256:be15f84c44c4ee68b4f187128f0278df1b0f424c04fb5f08b098967d5b896388",
+    "supported_platforms": [
+      "android-arm64",
+      "android-arm",
+      "android-x86"
+    ],
+    "supported_build_types": [
+      "devel",
+      "qa",
+      "gold"
+    ],
+    "apk_target": "cobalt_apk",
+    "junit_target": "cobalt_coat_junit_tests",
+    "requires_no_rbe_outside_google": true
+  },
+  "status": "source_verified_sync_and_build_tooling_ready"
 }
