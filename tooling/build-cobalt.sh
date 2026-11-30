@@ -5,8 +5,11 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lock="$root/engine/cobalt/upstream.lock"
 work_root="${COBALT_WORK_ROOT:-$root/.work/cobalt}"
 platform="android-arm64"
-build_type="qa"
+build_type="devel"
+symbol_level=""
+max_build_minutes=""
 configure_only=false
+smoke_targets=false
 use_sccache=false
 run_junit=false
 
@@ -18,13 +21,18 @@ Configures and builds the official Cobalt 27.LTS.20 Android TV target (`cobalt_a
 without Google internal RBE (`--no-rbe`).
 
 Options:
-  -p, --platform PLATFORM     Target platform: android-arm64 | android-arm | android-x86
-                              (default: android-arm64)
-  -C, --build-type TYPE       Build type: devel | qa | gold (default: qa; debug is broken upstream)
-  --configure-only            Run GN generation and list effective GN overrides without Ninja compile
-  --use-sccache               Enable sccache compiler wrapper in GN configuration
-  --with-junit                Also build cobalt_coat_junit_tests
-  --work-root DIR             Workspace root containing src/ and depot_tools/ (default: .work/cobalt)
+  -p, --platform PLATFORM        Target platform: android-arm64 | android-arm | android-x86
+                                 (default: android-arm64)
+  -C, --build-type TYPE          Build type: devel | qa | gold
+                                 (default: devel; debug is broken upstream)
+  --symbol-level 0|1|2           Optional GN symbol_level override (0 reduces disk/RAM on CI)
+  --max-build-minutes MINUTES    Optional graceful timeout budget for autoninja
+  --configure-only               Run GN generation and print Ninja build plan without compiling
+  --smoke-targets                Build Android TV manifest, build_info, and JNI headers to verify
+                                 toolchain execution without compiling all ~40k Chromium objects
+  --use-sccache                  Enable sccache compiler wrapper in GN configuration
+  --with-junit                   Also build cobalt_coat_junit_tests
+  --work-root DIR                Workspace root containing src/ and depot_tools/ (default: .work/cobalt)
 EOF
 }
 
@@ -38,8 +46,20 @@ while [[ $# -gt 0 ]]; do
       build_type="$2"
       shift 2
       ;;
+    --symbol-level)
+      symbol_level="$2"
+      shift 2
+      ;;
+    --max-build-minutes)
+      max_build_minutes="$2"
+      shift 2
+      ;;
     --configure-only)
       configure_only=true
+      shift
+      ;;
+    --smoke-targets)
+      smoke_targets=true
       shift
       ;;
     --use-sccache)
@@ -65,6 +85,16 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ -n "$symbol_level" ]] && [[ ! "$symbol_level" =~ ^[012]$ ]]; then
+  echo "Invalid --symbol-level '$symbol_level' (expected 0, 1, or 2)" >&2
+  exit 1
+fi
+
+if [[ -n "$max_build_minutes" ]] && [[ ! "$max_build_minutes" =~ ^[1-9][0-9]*$ ]]; then
+  echo "Invalid --max-build-minutes '$max_build_minutes'" >&2
+  exit 1
+fi
 
 python3 - "$lock" "$platform" "$build_type" <<'PY'
 import json
@@ -138,11 +168,30 @@ fi
 (
   cd "$src_dir"
   python3 cobalt/build/gn.py "${gn_flags[@]}"
+  if [[ -n "$symbol_level" ]]; then
+    sed -i -E "s/^symbol_level = [0-9]+/symbol_level = ${symbol_level}/" "$out_rel/args.gn"
+    gn gen "$out_rel" --check
+  fi
+  echo "=== Effective GN args ($out_rel) ==="
   gn args --list --short --overrides-only "$out_rel"
+  step_count="$(ninja -C "$out_rel" -n cobalt_apk | wc -l)"
+  echo "Planned Ninja build steps for cobalt_apk: $step_count"
 )
 
 if [[ "$configure_only" == true ]]; then
   echo "GN configuration verified at $src_dir/$out_rel"
+  exit 0
+fi
+
+if [[ "$smoke_targets" == true ]]; then
+  (
+    cd "$src_dir"
+    autoninja -C "$out_rel" \
+      cobalt/android:cobalt_manifest \
+      cobalt/android:cobalt_build_info_srcjar \
+      cobalt/android:jni_headers
+  )
+  echo "Smoke targets (AndroidManifest, CobaltBuildInfo, JNI headers) compiled at $src_dir/$out_rel"
   exit 0
 fi
 
@@ -153,7 +202,11 @@ fi
 
 (
   cd "$src_dir"
-  autoninja -C "$out_rel" "${targets[@]}"
+  if [[ -n "$max_build_minutes" ]]; then
+    timeout --signal=INT "${max_build_minutes}m" autoninja -C "$out_rel" "${targets[@]}"
+  else
+    autoninja -C "$out_rel" "${targets[@]}"
+  fi
 )
 
 apk_path="$src_dir/$out_rel/apks/Cobalt.apk"

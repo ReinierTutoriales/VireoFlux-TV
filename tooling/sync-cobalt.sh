@@ -4,23 +4,26 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lock="$root/engine/cobalt/upstream.lock"
 work_root="${COBALT_WORK_ROOT:-$root/.work/cobalt}"
-min_free_gb="${COBALT_MIN_FREE_GB:-55}"
+min_free_gb="${COBALT_MIN_FREE_GB:-45}"
 bootstrap_only=false
+purge_cipd_cache=false
 
 usage() {
   cat <<'EOF'
-Usage: bash tooling/sync-cobalt.sh [--bootstrap-only] [--work-root DIR] [--min-free-gb GiB]
+Usage: bash tooling/sync-cobalt.sh [--bootstrap-only] [--purge-cipd-cache] [--work-root DIR] [--min-free-gb GiB]
 
 Synchronizes official Cobalt 27.LTS.20 coupled dependencies (sub-repositories,
 CIPD toolchains/Android SDK/NDK, and gclient hooks) using the exact depot_tools
 commit pinned in engine/cobalt/upstream.lock.
 
 Options:
-  --bootstrap-only   Fetch/verify pinned depot_tools, write .gclient, and run
-                     `gclient validate` without executing full `gclient sync`.
-  --work-root DIR    Workspace root containing src/ and depot_tools/
-                     (default: .work/cobalt).
-  --min-free-gb GiB  Minimum free disk threshold for full sync (default: 55).
+  --bootstrap-only     Fetch/verify pinned depot_tools, write .gclient, and run
+                       `gclient validate` without executing full `gclient sync`.
+  --purge-cipd-cache   Remove compressed CIPD archive cache after sync/hooks
+                       complete to reclaim ~12-15 GiB before compilation.
+  --work-root DIR      Workspace root containing src/ and depot_tools/
+                       (default: .work/cobalt).
+  --min-free-gb GiB    Minimum free disk threshold for full sync (default: 45).
 EOF
 }
 
@@ -28,6 +31,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --bootstrap-only)
       bootstrap_only=true
+      shift
+      ;;
+    --purge-cipd-cache)
+      purge_cipd_cache=true
       shift
       ;;
     --work-root)
@@ -124,7 +131,9 @@ solutions = [
     "url": "${cobalt_repo}@${cobalt_commit}",
     "managed": False,
     "custom_deps": {},
-    "custom_vars": {},
+    "custom_vars": {
+      "checkout_configuration": "small",
+    },
   },
 ]
 target_os = ["android"]
@@ -144,21 +153,9 @@ avail_kb="$(df -Pk "$work_root" | awk 'NR==2 {print $4}')"
 required_kb=$((min_free_gb * 1024 * 1024))
 if (( avail_kb < required_kb )); then
   avail_gb=$((avail_kb / 1024 / 1024))
-  echo "Insufficient free disk in $work_root: ${avail_gb} GiB available, ${min_free_gb} GiB required for full Chromium/Cobalt Android TV gclient sync." >&2
+  echo "Insufficient free disk in $work_root: ${avail_gb} GiB available, ${min_free_gb} GiB required for Cobalt Android TV gclient sync." >&2
   exit 2
 fi
-
-(
-  cd "$src_dir"
-  git -c core.quotepath=false status --porcelain -unormal | while IFS= read -r line; do
-    rel_path="${line:3}"
-    clean_path="${rel_path%/}"
-    if [[ -d "$clean_path" && -d "$clean_path/.git" ]]; then
-      echo "Removing stale sub-repository: $clean_path"
-      rm -rf "$clean_path"
-    fi
-  done
-)
 
 (
   cd "$work_root"
@@ -169,8 +166,14 @@ fi
     --nohooks \
     --force \
     --delete_unversioned_trees \
-    --revision "$cobalt_commit"
+    --revision "src@${cobalt_commit}"
   gclient runhooks --verbose
 )
+
+if [[ "$purge_cipd_cache" == true ]]; then
+  rm -rf "$cache_dir/cipd"
+  mkdir -p "$cache_dir/cipd"
+  echo "Purged compressed CIPD archive cache after extraction."
+fi
 
 echo "Official Cobalt Android TV dependencies synchronized at $cobalt_commit."
