@@ -1,0 +1,380 @@
+import type { ConfigurationStore } from '../../core/configuration/configuration-store.js';
+import type { DisposeFn } from '../../core/events/typed-event-bus.js';
+import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
+import type { FetchLike } from '../playback/smart-skip.js';
+
+export interface OriginalCardMetadata {
+  readonly videoId: string;
+  readonly originalTitle: string;
+  readonly originalThumbnailUrl: string;
+  readonly priority?: 'focused' | 'visible';
+}
+
+export interface ResolvedCardPresentation {
+  readonly videoId: string;
+  readonly title: string;
+  readonly thumbnailUrl: string;
+  readonly isTitleReplaced: boolean;
+  readonly isThumbnailReplaced: boolean;
+  readonly originalTitle: string;
+  readonly originalThumbnailUrl: string;
+}
+
+interface ValidatedBrandingEntry {
+  readonly replacementTitle: string | null;
+  readonly thumbnailTimestampSec: number | null;
+  readonly expiresAtMs: number;
+}
+
+const BRANDING_TTL_MS = 15 * 60 * 1000;
+const NEGATIVE_BRANDING_TTL_MS = 3 * 60 * 1000;
+const MAX_BRANDING_CACHE_ENTRIES = 256;
+
+/**
+ * ClearView (DeArrow) metadata presentation module.
+ * - Never monkey-patches `JSON.parse` or `JSON.stringify`.
+ * - Makes zero provider requests when disabled.
+ * - Deduplicates in-flight requests per `videoId`, bounds LRU+TTL cache size,
+ *   cancels pending fetches on teardown, and falls back to original title/artwork on failure.
+ */
+export class ClearViewModule implements FeatureModule {
+  public readonly id = 'clear-view';
+
+  private readonly config: ConfigurationStore;
+  private readonly fetchFn: FetchLike;
+  private readonly nowMs: () => number;
+
+  private readonly cache = new Map<string, ValidatedBrandingEntry>();
+  private readonly inFlight = new Map<string, Promise<ValidatedBrandingEntry | null>>();
+  private readonly activeControllers = new Set<AbortController>();
+  private readonly cleanups: DisposeFn[] = [];
+  private enabled = false;
+
+  public constructor(deps: {
+    readonly config: ConfigurationStore;
+    readonly fetchFn?: FetchLike;
+    readonly nowMs?: () => number;
+  }) {
+    this.config = deps.config;
+    this.fetchFn = deps.fetchFn ?? globalThis.fetch.bind(globalThis);
+    this.nowMs = deps.nowMs ?? (() => Date.now());
+  }
+
+  public initialize(): void {
+    // No global hooks or background timers on initialization.
+  }
+
+  public enable(): void {
+    if (this.enabled) {
+      return;
+    }
+    this.enabled = true;
+    this.cleanups.push(
+      this.config.onChange(({ current }) => {
+        if (!current.clearView.enabled) {
+          this.cancelActiveRequests();
+        }
+      }),
+    );
+  }
+
+  public disable(): void {
+    if (!this.enabled) {
+      return;
+    }
+    this.enabled = false;
+    while (this.cleanups.length > 0) {
+      this.cleanups.pop()?.();
+    }
+    this.cancelActiveRequests();
+  }
+
+  public dispose(): void {
+    this.disable();
+    this.cache.clear();
+  }
+
+  public async resolveBatch(
+    items: readonly OriginalCardMetadata[],
+    callerSignal?: AbortSignal,
+  ): Promise<readonly ResolvedCardPresentation[]> {
+    // Prioritize focused TV cards ahead of background visible cards.
+    const ordered = [...items].sort((a, b) => {
+      const aRank = a.priority === 'focused' ? 0 : 1;
+      const bRank = b.priority === 'focused' ? 0 : 1;
+      return aRank - bRank;
+    });
+
+    const resolvedById = new Map<string, ResolvedCardPresentation>();
+    for (const item of ordered) {
+      if (callerSignal?.aborted) {
+        resolvedById.set(item.videoId, passthroughPresentation(item));
+        continue;
+      }
+      const result = await this.resolveCard(item, callerSignal);
+      resolvedById.set(item.videoId, result);
+    }
+
+    return items.map((item) => resolvedById.get(item.videoId) ?? passthroughPresentation(item));
+  }
+
+  public async resolveCard(
+    item: OriginalCardMetadata,
+    callerSignal?: AbortSignal,
+  ): Promise<ResolvedCardPresentation> {
+    const settings = this.config.get().clearView;
+    if (
+      !this.enabled ||
+      !settings.enabled ||
+      (!settings.replaceTitles && !settings.replaceThumbnails) ||
+      !isValidVideoId(item.videoId)
+    ) {
+      return passthroughPresentation(item);
+    }
+
+    const branding = await this.getBranding(item.videoId, callerSignal);
+    if (!branding) {
+      return passthroughPresentation(item);
+    }
+
+    const nextTitle =
+      settings.replaceTitles && branding.replacementTitle
+        ? branding.replacementTitle
+        : item.originalTitle;
+
+    const nextThumb =
+      settings.replaceThumbnails && branding.thumbnailTimestampSec !== null
+        ? buildBrandingThumbnailUrl(
+            settings.apiBaseUrl,
+            item.videoId,
+            branding.thumbnailTimestampSec,
+          )
+        : item.originalThumbnailUrl;
+
+    return {
+      videoId: item.videoId,
+      title: nextTitle,
+      thumbnailUrl: nextThumb,
+      isTitleReplaced: nextTitle !== item.originalTitle,
+      isThumbnailReplaced: nextThumb !== item.originalThumbnailUrl,
+      originalTitle: item.originalTitle,
+      originalThumbnailUrl: item.originalThumbnailUrl,
+    };
+  }
+
+  private async getBranding(
+    videoId: string,
+    callerSignal?: AbortSignal,
+  ): Promise<ValidatedBrandingEntry | null> {
+    const now = this.nowMs();
+    const cached = this.cache.get(videoId);
+    if (cached && cached.expiresAtMs > now) {
+      this.cache.delete(videoId);
+      this.cache.set(videoId, cached);
+      return cached;
+    }
+    if (cached) {
+      this.cache.delete(videoId);
+    }
+
+    if (callerSignal?.aborted) {
+      return null;
+    }
+
+    const existingFlight = this.inFlight.get(videoId);
+    if (existingFlight) {
+      return existingFlight;
+    }
+
+    const flight = this.fetchBranding(videoId, callerSignal);
+    this.inFlight.set(videoId, flight);
+    try {
+      return await flight;
+    } finally {
+      this.inFlight.delete(videoId);
+    }
+  }
+
+  private async fetchBranding(
+    videoId: string,
+    callerSignal?: AbortSignal,
+  ): Promise<ValidatedBrandingEntry | null> {
+    const settings = this.config.get().clearView;
+    const prefix = (await sha256Hex(videoId)).slice(0, 4);
+    const url = new URL(`/api/branding/${encodeURIComponent(prefix)}`, settings.apiBaseUrl);
+
+    const controller = new AbortController();
+    this.activeControllers.add(controller);
+    const abortForwarder = (): void => controller.abort();
+    callerSignal?.addEventListener('abort', abortForwarder, { once: true });
+
+    try {
+      const response = await this.fetchFn(url.toString(), {
+        method: 'GET',
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+
+      const now = this.nowMs();
+      if (response.status === 404) {
+        const negative: ValidatedBrandingEntry = {
+          replacementTitle: null,
+          thumbnailTimestampSec: null,
+          expiresAtMs: now + NEGATIVE_BRANDING_TTL_MS,
+        };
+        this.putCache(videoId, negative);
+        return negative;
+      }
+
+      if (!response.ok) {
+        return null;
+      }
+
+      const payload: unknown = await response.json();
+      const parsed = parseBrandingResponse(payload, videoId, settings.minVotesThreshold, now);
+      this.putCache(videoId, parsed);
+      return parsed;
+    } catch {
+      return null;
+    } finally {
+      callerSignal?.removeEventListener('abort', abortForwarder);
+      this.activeControllers.delete(controller);
+    }
+  }
+
+  private putCache(videoId: string, entry: ValidatedBrandingEntry): void {
+    if (this.cache.has(videoId)) {
+      this.cache.delete(videoId);
+    } else if (this.cache.size >= MAX_BRANDING_CACHE_ENTRIES) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest !== undefined) {
+        this.cache.delete(oldest);
+      }
+    }
+    this.cache.set(videoId, entry);
+  }
+
+  private cancelActiveRequests(): void {
+    for (const controller of this.activeControllers) {
+      controller.abort();
+    }
+    this.activeControllers.clear();
+    this.inFlight.clear();
+  }
+}
+
+function passthroughPresentation(item: OriginalCardMetadata): ResolvedCardPresentation {
+  return {
+    videoId: item.videoId,
+    title: item.originalTitle,
+    thumbnailUrl: item.originalThumbnailUrl,
+    isTitleReplaced: false,
+    isThumbnailReplaced: false,
+    originalTitle: item.originalTitle,
+    originalThumbnailUrl: item.originalThumbnailUrl,
+  };
+}
+
+function parseBrandingResponse(
+  payload: unknown,
+  videoId: string,
+  minVotesThreshold: number,
+  nowMs: number,
+): ValidatedBrandingEntry {
+  const empty: ValidatedBrandingEntry = {
+    replacementTitle: null,
+    thumbnailTimestampSec: null,
+    expiresAtMs: nowMs + NEGATIVE_BRANDING_TTL_MS,
+  };
+  if (!isRecord(payload)) {
+    return empty;
+  }
+
+  // Hash-prefix endpoint maps `{ [videoId]: { titles: [...], thumbnails: [...] } }`;
+  // direct endpoint returns `{ titles: [...], thumbnails: [...] }`.
+  const targetRecord = isRecord(payload[videoId]) ? payload[videoId] : payload;
+  if (!isRecord(targetRecord)) {
+    return empty;
+  }
+  // If hash-prefix map had other video IDs but not ours, treat as negative miss.
+  if (!('titles' in targetRecord) && !('thumbnails' in targetRecord)) {
+    return empty;
+  }
+
+  let replacementTitle: string | null = null;
+  const titles = targetRecord['titles'];
+  if (Array.isArray(titles)) {
+    for (const candidate of titles) {
+      if (!isRecord(candidate)) continue;
+      const text = typeof candidate['title'] === 'string' ? candidate['title'].trim() : '';
+      const votes = typeof candidate['votes'] === 'number' ? candidate['votes'] : 0;
+      const locked = candidate['locked'] === true;
+      const original = candidate['original'] === true;
+      if (
+        !original &&
+        text.length > 0 &&
+        text.length <= 200 &&
+        (locked || votes >= minVotesThreshold)
+      ) {
+        replacementTitle = text;
+        break;
+      }
+    }
+  }
+
+  let thumbnailTimestampSec: number | null = null;
+  const thumbnails = targetRecord['thumbnails'];
+  if (Array.isArray(thumbnails)) {
+    for (const candidate of thumbnails) {
+      if (!isRecord(candidate)) continue;
+      const original = candidate['original'] === true;
+      const votes = typeof candidate['votes'] === 'number' ? candidate['votes'] : 0;
+      const locked = candidate['locked'] === true;
+      const ts = candidate['timestamp'];
+      if (
+        !original &&
+        typeof ts === 'number' &&
+        Number.isFinite(ts) &&
+        ts >= 0 &&
+        (locked || votes >= minVotesThreshold)
+      ) {
+        thumbnailTimestampSec = Math.round(ts * 100) / 100;
+        break;
+      }
+    }
+  }
+
+  return {
+    replacementTitle,
+    thumbnailTimestampSec,
+    expiresAtMs:
+      replacementTitle !== null || thumbnailTimestampSec !== null
+        ? nowMs + BRANDING_TTL_MS
+        : nowMs + NEGATIVE_BRANDING_TTL_MS,
+  };
+}
+
+function buildBrandingThumbnailUrl(
+  apiBaseUrl: string,
+  videoId: string,
+  timestampSec: number,
+): string {
+  const url = new URL('/api/branding/v1/thumbnail', apiBaseUrl);
+  url.searchParams.set('videoID', videoId);
+  url.searchParams.set('time', String(timestampSec));
+  return url.toString();
+}
+
+function isValidVideoId(videoId: string): boolean {
+  return /^[A-Za-z0-9_-]{6,32}$/.test(videoId);
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
