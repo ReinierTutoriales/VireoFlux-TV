@@ -3,7 +3,7 @@
 Status: proposed, 2026-11-29. Product: VireoFlux TV; repository ReinierTutoriales/VireoFlux-TV; proposed Android application ID com.reiniertutoriales.vireofluxtv.
 
 ## Decision
-Prefer official Google Cobalt as the candidate runtime for a TV-first web experience. Test Evergreen loader/precompiled runtime feasibility on standalone Android TV first; if unsuitable, evaluate official source builds with minimal patches. Compare System WebView under identical conditions. No commitment to a particular release until support, security, licensing, reproducible build and playback are verified. Cobalt 27 LTS is the reference generation, not a pinned dependency. Native Kotlin/Media3 is an alternative only with authorized service integration; GeckoView is not a priority. Do not ship multiple engines.
+Official Cobalt selected by owner. Pin 27.lts.20 in engine/cobalt/upstream.lock. Official Android TV build configuration uses Starboard media but not Evergreen; source build is the initial integration path. No separate engine or custom loader unless a demonstrated blocker warrants a new ADR. Build/playback validation remains pending. See ADR 0001.
 
 ## Layers
 Android shell (Kotlin; Compose for TV only for necessary native settings) -> application core (typed state, lifecycle, configuration, security) -> feature modules (TypeScript compiled to local JS) -> versioned runtime adapter -> official Cobalt/Starboard -> Android MediaCodec, GPU, audio, display.
