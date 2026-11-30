@@ -13,19 +13,19 @@ on:
           - android-arm
           - android-x86
       build_type:
-        description: 'Cobalt build configuration (debug is disabled upstream on Android)'
+        description: 'Cobalt build configuration (devel avoids ThinLTO OOM on 16 GB runners; debug is disabled upstream)'
         required: true
         type: choice
-        default: 'qa'
+        default: 'devel'
         options:
           - devel
           - qa
           - gold
       stage:
-        description: 'Execution depth (use configure-only on standard GitHub-hosted runners; full-apk on high-disk runners)'
+        description: 'Execution depth (bootstrap-only, configure-only, or full-apk)'
         required: true
         type: choice
-        default: 'configure-only'
+        default: 'full-apk'
         options:
           - bootstrap-only
           - configure-only
@@ -54,7 +54,18 @@ jobs:
         run: |
           set -euo pipefail
           df -h
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache \
+            /usr/local/share/powershell \
+            /usr/share/swift \
+            /usr/local/share/boost \
+            /opt/az \
+            /usr/lib/jvm \
+            /usr/local/graalvm \
+            /usr/share/sbt || true
           sudo docker image prune --all --force || true
           df -h
 
@@ -75,38 +86,47 @@ jobs:
         if: inputs.stage == 'full-apk'
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
-      - name: Restore CIPD toolchain cache
-        if: inputs.stage != 'bootstrap-only'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .work/cobalt/cache/cipd
-          key: cobalt-cipd-${{ hashFiles('engine/cobalt/upstream.lock') }}-${{ inputs.platform }}
-
       - name: Bootstrap Cobalt 27.LTS.20 and depot_tools
         if: inputs.stage == 'bootstrap-only'
         run: bash tooling/sync-cobalt.sh --bootstrap-only
 
       - name: Synchronize full Cobalt 27.LTS.20 Android TV dependencies
         if: inputs.stage != 'bootstrap-only'
-        run: bash tooling/sync-cobalt.sh --min-free-gb 50
+        run: |
+          set -euo pipefail
+          bash tooling/sync-cobalt.sh --min-free-gb 50 --purge-cipd-cache
+          df -h
 
-      - name: Configure GN build graph (--no-rbe)
+      - name: Configure GN build graph and smoke-build Android TV codegen targets
         if: inputs.stage == 'configure-only'
         env:
           PLATFORM: ${{ inputs.platform }}
           BUILD_TYPE: ${{ inputs.build_type }}
-        run: bash tooling/build-cobalt.sh --platform "$PLATFORM" --build-type "$BUILD_TYPE" --configure-only
+        run: |
+          set -euo pipefail
+          bash tooling/build-cobalt.sh --platform "$PLATFORM" --build-type "$BUILD_TYPE" --symbol-level 0 --smoke-targets
 
       - name: Build Cobalt Android TV APK (cobalt_apk)
         if: inputs.stage == 'full-apk'
         env:
           SCCACHE_GHA_ENABLED: 'true'
+          SCCACHE_IDLE_TIMEOUT: '0'
           PLATFORM: ${{ inputs.platform }}
           BUILD_TYPE: ${{ inputs.build_type }}
         run: |
           set -euo pipefail
-          bash tooling/build-cobalt.sh --platform "$PLATFORM" --build-type "$BUILD_TYPE" --use-sccache
-          sccache --show-stats
+          bash tooling/build-cobalt.sh \
+            --platform "$PLATFORM" \
+            --build-type "$BUILD_TYPE" \
+            --symbol-level 0 \
+            --use-sccache \
+            --max-build-minutes 310
+
+      - name: Report sccache compiler statistics and disk state
+        if: always() && inputs.stage == 'full-apk'
+        run: |
+          sccache --show-stats || true
+          df -h || true
 
       - name: Upload Cobalt Android TV APK and manifest
         if: inputs.stage == 'full-apk'
