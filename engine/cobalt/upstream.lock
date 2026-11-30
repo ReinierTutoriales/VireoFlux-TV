@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "repository": "https://github.com/youtube/cobalt.git",
+  "release": "27.lts.20",
+  "commit": "2696eee848323a48fb4812923b61f63e7ed94409",
+  "release_date": "2026-11-18",
+  "build_id": 1041436,
+  "chromium": "138.0.7204.311",
+  "v8": "13.8.258.54",
+  "starboard_api": 18,
+  "evergreen": "7.20.2",
+  "android_tv": {
+    "is_androidtv": true,
+    "use_evergreen": false,
+    "use_starboard_media": true,
+    "is_starboard": false,
+    "target_sdk_default": 36,
+    "public_sdk_platform": 36,
+    "public_build_tools": "36.0.0",
+    "ndk_default": "r28"
+  },
+  "upstream_blobs": {
+    "DEPS": "34298847777838d8016f2e2470ff374ca558e331",
+    "chrome/VERSION": "698c2f73a83da08c06d6ea5d8a2a78ec3937caf6",
+    "v8/include/v8-version.h": "b897858dd861805cebc6f38dd56acf4509965c26",
+    "build/config/android/config.gni": "08db14c5faebc6b5722a4a551d4cf49b2378b2f3",
+    "cobalt/doc/build_flavours.md": "be520f448b3374b876fc79b76f3f1bb1fd567525"
+  },
+  "upstream_pins": {
+    "gn": "git_revision:ebc8f16ca7b0d36a3e532ee90896f9eb48e5423b",
+    "ninja": "version:3@1.12.1.chromium.4",
+    "ndk_cipd": "KXOia11cm9lVdUdPlbGLu8sCz6Y4ey_HV2s8_8qeqhgC",
+    "androidx_cipd": "9M_oLgBtkrh0KgREsjJ3gxoZQMhwRaZ2PUSGverQ0foC",
+    "jdk_linux_cipd": "2iiuF-nKDH3moTImx2op4WTRetbfhzKoZhH7Xo44zGsC",
+    "sdk_build_tools_cipd": "y3EsZLg4bxPmpW0oYsAHylywNyMnIwPS3kh1VbQLAFAC",
+    "sdk_platforms_cipd": "_YHemUrK49JrE7Mctdf5DDNOHu1VKBx_PTcWnZ-cbOAC",
+    "clang_linux_archive": "clang-llvmorg-21-init-11777-gfd3fecfc-1.tar.xz"
+  },
+  "status": "source_revision_pinned_not_built"
+}
