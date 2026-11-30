@@ -11,6 +11,7 @@ All implementation items are pending. Documentation is not implementation. Follo
 - [ ] Establish CI, licensing inventory, signing and regression infrastructure.
 
 ## P1 — reliable product
+- [ ] Implement functional contracts from [FEATURES.md](FEATURES.md): SmartSpeed, general Content Engine feasibility, SmartSkip and ClearView, with provider authorization and licensing gates. Evaluate portable owned filtering components before selecting native integration.
 - [ ] Original local modules; typed events, restricted bridge, settings migration, module disposal.
 - [ ] Adaptive quality and codec selection; playback speed, resume, queue, chapters, seek, buffering and recovery.
 - [ ] Automatic display frequency, HDR/colorimetry, audio focus, media session, PiP only for supported and authorized use cases.
