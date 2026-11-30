@@ -1,0 +1,25 @@
+# Roadmap and requirements
+
+All implementation items are pending. Documentation is not implementation.
+
+## P0 — foundation
+- [ ] Identify latest supported stable official Cobalt revision and security policy; record exact SHA and toolchain.
+- [ ] Compare reference fork against matching upstream; classify every product patch, identify alternatives.
+- [ ] Test Evergreen feasibility, source-build fallback and WebView comparator; record ADR with build cost, playback, service authorization, security, maintenance and performance.
+- [ ] Build minimal Android TV runtime with independent identity, D-pad, intents, permissions, audio/video and lifecycle; establish baseline metrics.
+- [ ] Establish CI, licensing inventory, signing and regression infrastructure.
+
+## P1 — reliable product
+- [ ] Original local modules; typed events, restricted bridge, settings migration, module disposal.
+- [ ] Adaptive quality and codec selection; playback speed, resume, queue, chapters, seek, buffering and recovery.
+- [ ] Automatic display frequency, HDR/colorimetry, audio focus, media session, PiP where supported.
+- [ ] Subtitles, styles, persistence, accessibility, multilingual text.
+- [ ] TV navigation, AMOLED theme, native settings, customization, content preferences including Shorts visibility where authorized.
+- [ ] Local diagnostics, adaptive memory/cache, resource release, network recovery.
+- [ ] Optional SponsorBlock/DeArrow integrations only after policy, licensing and privacy review; no required external service.
+- [ ] Export/import settings, signed updates with downgrade protection, independent release distribution.
+
+## P2 — optimization and release
+- [ ] Compare cold/warm launch, first frame, RAM/PSS, CPU, frame drops, network requests and APK size.
+- [ ] Cover ARM64 and ARM32 if supported, Android TV/Google TV across supported APIs, 1–2 GB RAM and diverse NVIDIA/Realtek/Amlogic/MediaTek hardware.
+- [ ] Close P0/P1 regressions with evidence; publish only after release gates.
