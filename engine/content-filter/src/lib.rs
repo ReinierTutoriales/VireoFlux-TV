@@ -1,6 +1,7 @@
 use adblock::Engine;
 use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
 use adblock::request::Request;
+use sha2::{Digest, Sha256};
 use std::ffi::{CStr, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
@@ -11,20 +12,30 @@ const MAX_RULE_LINES: usize = 50_000;
 
 pub struct VireofluxContentFilter(Engine);
 
-/// Builds a network matcher from a UTF-8 rule snapshot.
+/// Verifies a UTF-8 rule snapshot and builds its network matcher.
 ///
 /// # Safety
-/// A non-null `rules` must reference `length` readable bytes for the call.
+/// Non-null `rules` and `expected_sha256` must reference `length` and 32 bytes
+/// respectively. Both buffers must remain readable and unchanged for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vireoflux_content_filter_create(
     rules: *const u8,
     length: usize,
+    expected_sha256: *const u8,
 ) -> *mut VireofluxContentFilter {
-    if rules.is_null() || length > MAX_RULES_BYTES {
+    if rules.is_null() || expected_sha256.is_null() || length > MAX_RULES_BYTES {
         return ptr::null_mut();
     }
     // SAFETY: The caller provides readable storage for the specified length.
-    let bytes = unsafe { slice::from_raw_parts(rules, length) };
+    let (bytes, expected) = unsafe {
+        (
+            slice::from_raw_parts(rules, length),
+            slice::from_raw_parts(expected_sha256, 32),
+        )
+    };
+    if Sha256::digest(bytes)[..] != *expected {
+        return ptr::null_mut();
+    }
     let Ok(text) = std::str::from_utf8(bytes) else {
         return ptr::null_mut();
     };
