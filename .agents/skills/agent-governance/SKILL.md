@@ -9,5 +9,5 @@ Latest official stable versions of existing components must be adopted without r
 Resume from actual remote SHA, PR, CI and release state, not conversation history. Check tool capabilities. After push/PR/merge/dispatch do not sleep or poll remote jobs; report SHA, PR and available run link. Read status once when a subsequent decision needs it; inspect failed-job logs only when needed.
 Read relevant source, tests and contracts before edits. Docs must distinguish planned and verified. Keep public README focused on product. After verified regression or owner correction, fix cause and add coverage; retain one reusable lesson in existing relevant skill, remove superseded advice. If earlier audit missed a defect, identify the missed coverage step. Keep evidence in existing audit/PR and contracts in docs/VALIDATION.md.
 
-## Public product identity
-Use neutral competitive terminology; keep named research references in an owner-controlled private record. Preserve required attribution and truthful provenance. Do not rewrite history or imply historical public references are inaccessible. Follow AGENTS.md.
+
+Public documentation covers product requirements and verified behavior; retain required attribution and accurate provenance.
