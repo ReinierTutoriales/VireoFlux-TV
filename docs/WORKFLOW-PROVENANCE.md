@@ -1,0 +1,4 @@
+# Workflow provenance
+Imported and adapted from [VireoLumaTV-browser at 6e139e5df1831190d05f381a62d3130e5805d50c](https://github.com/ReinierTutoriales/VireoLumaTV-browser/tree/6e139e5df1831190d05f381a62d3130e5805d50c) on 2026-11-29. Source repository unchanged.
+
+Eight skills: agent-governance, precise-coding, code-quality, source-migration, testing-discipline, tv-ui, runtime-evidence-optimization (replaces WebView-specific skill), no-ai-slop (original third-party MIT files retained). The latter license applies only to its own files. Browser-specific commands, source inventory, migration closure, WebView/adblock architecture, UI contracts, API floor and release variants are not transferred. Existing VireoFlux architecture and validation documents remain authoritative. Git identity/signature capability must be verified rather than impersonated; no automatic merge or release. No functional tests or CI were run for this documentation-only import.
