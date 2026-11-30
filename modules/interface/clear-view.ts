@@ -133,7 +133,7 @@ export class ClearViewModule implements FeatureModule {
     }
 
     const branding = await this.getBranding(item.videoId, callerSignal);
-    if (!branding) {
+    if (!branding || callerSignal?.aborted || !this.enabled || !this.config.get().clearView.enabled) {
       return passthroughPresentation(item);
     }
 
@@ -191,7 +191,9 @@ export class ClearViewModule implements FeatureModule {
     try {
       return await flight;
     } finally {
-      this.inFlight.delete(videoId);
+      if (this.inFlight.get(videoId) === flight) {
+        this.inFlight.delete(videoId);
+      }
     }
   }
 
@@ -200,20 +202,25 @@ export class ClearViewModule implements FeatureModule {
     callerSignal?: AbortSignal,
   ): Promise<ValidatedBrandingEntry | null> {
     const settings = this.config.get().clearView;
-    const prefix = (await sha256Hex(videoId)).slice(0, 4);
-    const url = new URL(`/api/branding/${encodeURIComponent(prefix)}`, settings.apiBaseUrl);
-
     const controller = new AbortController();
     this.activeControllers.add(controller);
     const abortForwarder = (): void => controller.abort();
     callerSignal?.addEventListener('abort', abortForwarder, { once: true });
 
     try {
+      const prefix = (await sha256Hex(videoId)).slice(0, 4);
+      if (controller.signal.aborted || !this.config.get().clearView.enabled) {
+        return null;
+      }
+      const url = new URL(`/api/branding/${encodeURIComponent(prefix)}`, settings.apiBaseUrl);
       const response = await this.fetchFn(url.toString(), {
         method: 'GET',
         signal: controller.signal,
         headers: { Accept: 'application/json' },
       });
+      if (controller.signal.aborted) {
+        return null;
+      }
 
       const now = this.nowMs();
       if (response.status === 404) {
@@ -231,6 +238,9 @@ export class ClearViewModule implements FeatureModule {
       }
 
       const payload: unknown = await response.json();
+      if (controller.signal.aborted) {
+        return null;
+      }
       const parsed = parseBrandingResponse(payload, videoId, settings.minVotesThreshold, now);
       this.putCache(videoId, parsed);
       return parsed;

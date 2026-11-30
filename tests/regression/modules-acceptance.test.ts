@@ -278,6 +278,28 @@ describe('SmartSkipModule acceptance', () => {
 });
 
 describe('ClearViewModule acceptance', () => {
+  it('skips provider work when disabled while hashing a card ID', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((settings) => ({
+      ...settings,
+      clearView: { ...settings.clearView, enabled: true, replaceTitles: true },
+    }));
+    const fetchFn = vi.fn(async () => new Response(null, { status: 404 }));
+    const clearView = new ClearViewModule({ config, fetchFn });
+    clearView.enable();
+
+    const presentation = clearView.resolveCard({
+      videoId: 'clearViewVid1',
+      originalTitle: 'Original title',
+      originalThumbnailUrl: 'https://example.org/original.jpg',
+    });
+    clearView.disable();
+
+    expect((await presentation).title).toBe('Original title');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   it('makes zero requests when disabled, never mutates JSON.parse, deduplicates in-flight requests, and falls back on failure', async () => {
     const originalJsonParse = JSON.parse;
     const config = new ConfigurationStore();
