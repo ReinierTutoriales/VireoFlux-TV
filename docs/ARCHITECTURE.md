@@ -5,8 +5,10 @@ Status: proposed, 2026-11-29. Product: VireoFlux TV; repository ReinierTutoriale
 ## Decision
 Official Cobalt selected by owner. Pin 27.lts.20 in engine/cobalt/upstream.lock. Official Android TV build configuration uses Starboard media but not Evergreen; source build is the initial integration path. No separate engine or custom loader unless a demonstrated blocker warrants a new ADR. Build/playback validation remains pending. See ADR 0001.
 
+Implementation boundaries and acceptance order: [Engineering guide](ENGINEERING-GUIDE.md).
+
 ## Layers
-Android shell (Kotlin; Compose for TV only for necessary native settings) -> application core (typed state, lifecycle, configuration, security) -> feature modules (TypeScript compiled to local JS) -> versioned runtime adapter -> official Cobalt/Starboard -> Android MediaCodec, GPU, audio, display.
+Android shell (retain upstream Java integration; Kotlin and Compose for TV only for necessary owned native components) -> application core (typed state, lifecycle, configuration, security) -> feature modules (TypeScript compiled to local JS) -> versioned runtime adapter -> official Cobalt/Starboard -> Android MediaCodec, GPU, audio, display.
 C++ only for indispensable upstream integration; GN/Ninja for engine, Gradle Kotlin DSL for Android where applicable, Python for tooling. Rust/FFmpeg only with measured justification.
 
 ## Repository layout (planned, not implemented)
