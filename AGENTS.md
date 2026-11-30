@@ -1,6 +1,7 @@
 # Mandatory engineering rules
 
 ## Workflow
+Read docs/FEATURES.md before functional module, content filtering or provider integration changes. Keep owned shared logic portable and platform adapters isolated.
 Read docs/ENGINEERING-GUIDE.md for implementation boundaries and staged acceptance before engine, playback, security or platform changes.
 1. Inspect current code, relevant history, and official upstream documentation before editing. Reproduce defects or identify a precise static invariant violation; label hypotheses separately.
 2. Design the smallest coherent change; prefer existing platform APIs, latest compatible stable dependencies, and upstream fixes. Pin exact verified revisions; never upgrade blindly.
