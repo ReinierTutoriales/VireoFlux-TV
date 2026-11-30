@@ -1,0 +1,190 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    name: route-changes
+    runs-on: ubuntu-latest
+    outputs:
+      docs_or_locks: ${{ steps.detect.outputs.docs_or_locks }}
+      ts_or_modules: ${{ steps.detect.outputs.ts_or_modules }}
+      cobalt_tooling: ${{ steps.detect.outputs.cobalt_tooling }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Compute transitive change flags
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]] || [[ -z "$BASE_SHA" ]] || [[ "$BASE_SHA" =~ ^0+$ ]]; then
+            echo "docs_or_locks=true" >> "$GITHUB_OUTPUT"
+            echo "ts_or_modules=true" >> "$GITHUB_OUTPUT"
+            echo "cobalt_tooling=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed="$(git diff --name-only "$BASE_SHA"...HEAD)"
+          echo "Changed files:"
+          echo "$changed"
+
+          docs_or_locks=false
+          ts_or_modules=false
+          cobalt_tooling=false
+
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            case "$file" in
+              *.md|docs/*|.github/workflows/*|engine/cobalt/upstream.lock|engine/cobalt/patches/*|tooling/verify-docs-and-locks.mjs)
+                docs_or_locks=true
+                ;;
+            esac
+            case "$file" in
+              package.json|package-lock.json|tsconfig.json|eslint.config.mjs|vitest.config.ts|core/*|modules/*|tests/*|tooling/bundle-modules.mjs|.github/workflows/ci.yml)
+                ts_or_modules=true
+                ;;
+            esac
+            case "$file" in
+              engine/cobalt/*|tooling/*.sh|.github/workflows/cobalt-engine.yml|.github/workflows/ci.yml)
+                cobalt_tooling=true
+                docs_or_locks=true
+                ;;
+            esac
+          done <<< "$changed"
+
+          echo "docs_or_locks=$docs_or_locks" >> "$GITHUB_OUTPUT"
+          echo "ts_or_modules=$ts_or_modules" >> "$GITHUB_OUTPUT"
+          echo "cobalt_tooling=$cobalt_tooling" >> "$GITHUB_OUTPUT"
+
+  validate-foundation:
+    name: validate-docs-and-locks
+    needs: [changes]
+    if: needs.changes.outputs.docs_or_locks == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Verify locks, patch series, Markdown links, and workflow SHA pins
+        run: node tooling/verify-docs-and-locks.mjs
+
+      - name: Lint shell scripts
+        run: |
+          set -euo pipefail
+          bash -n tooling/*.sh
+          shellcheck -x tooling/*.sh
+
+  typescript-and-modules:
+    name: typescript-lint-test-bundle
+    needs: [changes]
+    if: needs.changes.outputs.ts_or_modules == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit and regression tests
+        run: npm test
+
+      - name: Build deterministic local module bundle
+        run: |
+          set -euo pipefail
+          npm run build:modules
+          first_hash="$(jq -r '.bundleSha256' dist/modules/manifest.json)"
+          npm run build:modules
+          second_hash="$(jq -r '.bundleSha256' dist/modules/manifest.json)"
+          [[ -n "$first_hash" && "$first_hash" == "$second_hash" ]]
+
+      - name: Upload bundled modules artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vireoflux-local-modules
+          path: dist/modules/
+          if-no-files-found: error
+          retention-days: 14
+
+  cobalt-tooling-smoke:
+    name: cobalt-tooling-guards
+    needs: [changes]
+    if: needs.changes.outputs.cobalt_tooling == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify Cobalt build guardrails and CLI contracts
+        run: |
+          set -euo pipefail
+          bash tooling/sync-cobalt.sh --help >/dev/null
+          bash tooling/build-cobalt.sh --help >/dev/null
+          if bash tooling/build-cobalt.sh -p android-arm64 -C debug 2>/dev/null; then
+            echo "Expected broken Android debug build_type to be rejected" >&2
+            exit 1
+          fi
+          if bash tooling/build-cobalt.sh -p evergreen-arm64 -C qa 2>/dev/null; then
+            echo "Expected non-Android-TV Evergreen platform to be rejected" >&2
+            exit 1
+          fi
+
+  ci-gate:
+    name: ci-gate
+    if: always()
+    needs:
+      - changes
+      - validate-foundation
+      - typescript-and-modules
+      - cobalt-tooling-smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate aggregate CI status
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$NEEDS_JSON" | jq .
+          bad_jobs="$(echo "$NEEDS_JSON" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key)=\(.value.result)"')"
+          if [[ -n "$bad_jobs" ]]; then
+            echo "CI gate failed due to non-passing jobs:" >&2
+            echo "$bad_jobs" >&2
+            exit 1
+          fi
+          echo "All required routed checks passed."

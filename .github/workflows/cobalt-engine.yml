@@ -1,0 +1,121 @@
+name: cobalt-engine
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Cobalt Android TV target platform'
+        required: true
+        type: choice
+        default: 'android-arm64'
+        options:
+          - android-arm64
+          - android-arm
+          - android-x86
+      build_type:
+        description: 'Cobalt build configuration (debug is disabled upstream on Android)'
+        required: true
+        type: choice
+        default: 'qa'
+        options:
+          - devel
+          - qa
+          - gold
+      stage:
+        description: 'Execution depth (use configure-only on standard GitHub-hosted runners; full-apk on high-disk runners)'
+        required: true
+        type: choice
+        default: 'configure-only'
+        options:
+          - bootstrap-only
+          - configure-only
+          - full-apk
+      runner_label:
+        description: 'Runner label (e.g. ubuntu-latest or self-hosted high-disk Linux runner)'
+        required: false
+        type: string
+        default: 'ubuntu-latest'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cobalt-engine-${{ inputs.platform }}-${{ inputs.build_type }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cobalt-android-tv:
+    name: cobalt-${{ inputs.platform }}-${{ inputs.build_type }}-${{ inputs.stage }}
+    runs-on: ${{ inputs.runner_label || 'ubuntu-latest' }}
+    timeout-minutes: 360
+    steps:
+      - name: Reclaim preinstalled runner disk space on GitHub-hosted Ubuntu
+        if: (inputs.runner_label == 'ubuntu-latest' || inputs.runner_label == '') && inputs.stage != 'bootstrap-only'
+        run: |
+          set -euo pipefail
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo docker image prune --all --force || true
+          df -h
+
+      - name: Checkout VireoFlux TV
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install host system dependencies matching engine/cobalt/Dockerfile
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            bzip2 ca-certificates curl file fuse-overlayfs gcc-multilib git gperf jq \
+            libasound2t64 libdbus-1-3 libgbm1 libglib2.0-0t64 libnss3 libpango-1.0-0 \
+            libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+            libxtst6 pkgconf python3 python3-dev python3-pip rsync unzip xz-utils zstd
+
+      - name: Enable sccache backed by GitHub Actions Cache
+        if: inputs.stage == 'full-apk'
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
+      - name: Restore CIPD toolchain cache
+        if: inputs.stage != 'bootstrap-only'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .work/cobalt/cache/cipd
+          key: cobalt-cipd-${{ hashFiles('engine/cobalt/upstream.lock') }}-${{ inputs.platform }}
+
+      - name: Bootstrap Cobalt 27.LTS.20 and depot_tools
+        if: inputs.stage == 'bootstrap-only'
+        run: bash tooling/sync-cobalt.sh --bootstrap-only
+
+      - name: Synchronize full Cobalt 27.LTS.20 Android TV dependencies
+        if: inputs.stage != 'bootstrap-only'
+        run: bash tooling/sync-cobalt.sh --min-free-gb 50
+
+      - name: Configure GN build graph (--no-rbe)
+        if: inputs.stage == 'configure-only'
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: bash tooling/build-cobalt.sh --platform "$PLATFORM" --build-type "$BUILD_TYPE" --configure-only
+
+      - name: Build Cobalt Android TV APK (cobalt_apk)
+        if: inputs.stage == 'full-apk'
+        env:
+          SCCACHE_GHA_ENABLED: 'true'
+          PLATFORM: ${{ inputs.platform }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          set -euo pipefail
+          bash tooling/build-cobalt.sh --platform "$PLATFORM" --build-type "$BUILD_TYPE" --use-sccache
+          sccache --show-stats
+
+      - name: Upload Cobalt Android TV APK and manifest
+        if: inputs.stage == 'full-apk'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobalt-${{ inputs.platform }}-${{ inputs.build_type }}-apk
+          path: |
+            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/apks/Cobalt.apk
+            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/gen/build_info.json
+            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/vireoflux-artifact-manifest.json
+          if-no-files-found: error
+          retention-days: 30
