@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <thread>
 
 int main() {
   constexpr char rules[] =
@@ -36,6 +37,37 @@ int main() {
   assert(!blocks(nullptr, "https://example.net/", "script"));
   assert(!vireoflux_content_filter_create(nullptr, 0, digest));
   assert(!vireoflux_content_filter_create(rule_bytes, 2 * 1024 * 1024 + 1, digest));
+
+  constexpr char next_rules[] = "||other.example.org^$script,third-party\n";
+  constexpr uint8_t next_digest[] = {
+      0x28, 0xcb, 0xfd, 0x49, 0x59, 0xe9, 0xa9, 0xbd,
+      0xd0, 0x4b, 0xcc, 0xcf, 0x34, 0x61, 0xba, 0x42,
+      0x1d, 0x21, 0x37, 0x31, 0x28, 0x21, 0xb8, 0xbf,
+      0xa6, 0xc3, 0xdd, 0xca, 0xa7, 0xb6, 0x49, 0xb1,
+  };
+  const auto* next_bytes = reinterpret_cast<const uint8_t*>(next_rules);
+  assert(!vireoflux_content_filter_replace(filter, 2, next_bytes,
+                                          sizeof(next_rules) - 1, digest));
+  assert(blocks("https://tracker.example.org/pixel.js",
+                "https://example.net/", "script"));
+
+  std::thread reader([&] {
+    for (int i = 0; i < 256; ++i) {
+      assert(!blocks("https://unrelated.example.com/app.js",
+                     "https://example.net/", "script"));
+    }
+  });
+  assert(vireoflux_content_filter_replace(filter, 2, next_bytes,
+                                         sizeof(next_rules) - 1, next_digest));
+  reader.join();
+  assert(!vireoflux_content_filter_replace(filter, 1, rule_bytes,
+                                          sizeof(rules) - 1, digest));
+  assert(!vireoflux_content_filter_replace(filter, 2, rule_bytes,
+                                          sizeof(rules) - 1, digest));
+  assert(!blocks("https://tracker.example.org/pixel.js",
+                 "https://example.net/", "script"));
+  assert(blocks("https://other.example.org/pixel.js",
+                "https://example.net/", "script"));
   vireoflux_content_filter_destroy(filter);
   vireoflux_content_filter_destroy(nullptr);
 }
