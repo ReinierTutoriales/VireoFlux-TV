@@ -8,7 +8,7 @@
 5. Report commit, tests actually executed, results, remaining risks and blockers. Never claim unmeasured optimization or hardware support.
 
 ## Non-negotiable
-- Independent original product code; no TizenTube scripts, packages, infrastructure or copied GPL implementation.
+- Independent original product code; use independently authored application modules and approved upstream components.
 - Official-first, upstream-first, local-first, event-driven, least privilege.
 - No remote executable product modules; restrict native bridge by origin, frame, operation and validated arguments. No secrets in Git/logs. No privileged APK installation from web content.
 - Support Android TV broadly through capability detection, not model assumptions. D-pad focus, accessibility, suspend/resume, audio focus and low-memory behavior are mandatory.
@@ -23,3 +23,7 @@ Source: https://github.com/ReinierTutoriales/VireoLumaTV-browser/tree/6e139e5df1
 Mandatory stable updates: adopt latest official stable existing components without routine approval, including major migrations when required; verify release notes, compatibility, locks and exact SHA. No alpha/beta/RC/nightly substitutes; report demonstrated blockers. Initial engine selection remains subject to ADR 0001.
 Use official Android skills catalog and applicable Cobalt upstream references before planning. Work in minimum coherent passes (normally 1–3, more only with concrete evidence). No redundant builds, tests or repeated CI polling. Never skip necessary gates. After verified failures, fix/test cause and update one relevant reusable skill; remove contradictory guidance.
 Owner-neutral branches; no AI attribution or fabricated owner identity/signature. Merge, release, branch deletion, closing PRs and unrelated product behavior require explicit owner authorization. Report remote SHA, PR, actual tests, blockers and next action; no waiting for remote CI. Keep app name VireoFlux TV and repository VireoFlux-TV. Do not inherit browser-specific WebView/Rust modules, commands, API floors, license choices or toolbar contracts. See docs/VALIDATION.md for product contracts and docs/BUILD.md for CI routing.
+
+
+## Product documentation
+Keep public documentation focused on VireoFlux TV requirements, verified behavior, official upstream sources and required third-party notices. Keep exploratory research separate. Preserve truthful authorship and provenance.
