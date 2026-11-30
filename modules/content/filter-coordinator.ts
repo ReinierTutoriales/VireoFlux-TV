@@ -57,6 +57,7 @@ export class ContentFilterCoordinator implements FeatureModule {
   private generation = 0;
   private lastFailureReason: string | null = null;
   private enabled = false;
+  private disposed = false;
 
   public constructor(deps: {
     readonly config: ConfigurationStore;
@@ -71,7 +72,7 @@ export class ContentFilterCoordinator implements FeatureModule {
   }
 
   public enable(): void {
-    this.enabled = true;
+    this.enabled = !this.disposed;
   }
 
   public disable(): void {
@@ -80,6 +81,7 @@ export class ContentFilterCoordinator implements FeatureModule {
   }
 
   public dispose(): void {
+    this.disposed = true;
     this.disable();
     this.activeBackend = null;
     this.activeRulesText = '';
@@ -98,19 +100,28 @@ export class ContentFilterCoordinator implements FeatureModule {
   }
 
   public async loadValidatedSnapshot(snapshot: FilterSnapshotInput): Promise<boolean> {
-    const byteLength = new TextEncoder().encode(snapshot.rawRulesText).byteLength;
+    if (this.disposed) {
+      return false;
+    }
+
+    const { rawRulesText, expectedSha256 } = snapshot;
+    const bytes = new TextEncoder().encode(rawRulesText);
+    const { byteLength } = bytes;
     if (byteLength > MAX_RULES_BYTES) {
       this.lastFailureReason = `Rule snapshot exceeds byte budget (${byteLength} > ${MAX_RULES_BYTES})`;
       return false;
     }
 
-    const actualSha256 = await sha256Hex(snapshot.rawRulesText);
-    if (actualSha256 !== snapshot.expectedSha256.toLowerCase()) {
+    const actualSha256 = await sha256Hex(bytes);
+    if (this.disposed) {
+      return false;
+    }
+    if (actualSha256 !== expectedSha256.toLowerCase()) {
       this.lastFailureReason = 'Rule snapshot SHA-256 integrity mismatch';
       return false;
     }
 
-    const rawLines = snapshot.rawRulesText.split(/\r?\n/);
+    const rawLines = rawRulesText.split(/\r?\n/);
     if (rawLines.length > MAX_RULE_LINES) {
       this.lastFailureReason = `Rule snapshot exceeds line budget (${rawLines.length} > ${MAX_RULE_LINES})`;
       return false;
@@ -132,9 +143,12 @@ export class ContentFilterCoordinator implements FeatureModule {
 
     try {
       const nextBackend = this.compileBackend(sanitizedRules);
+      if (this.disposed) {
+        return false;
+      }
       // Atomic replacement preserving concurrency safety and invalidating prior generation cache keys.
       this.activeBackend = nextBackend;
-      this.activeRulesText = snapshot.rawRulesText;
+      this.activeRulesText = rawRulesText;
       this.generation += 1;
       this.lastFailureReason = null;
       this.decisionCache.clear();
@@ -247,8 +261,7 @@ function isValidHostname(host: string): boolean {
   return host.length > 0 && host.length <= 253 && /^[a-z0-9.-]+$/.test(host);
 }
 
-async function sha256Hex(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
+async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
