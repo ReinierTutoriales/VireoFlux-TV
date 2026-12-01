@@ -29,3 +29,6 @@ Owner-neutral branches; no AI attribution or fabricated owner identity/signature
 
 ## Product documentation
 Keep public documentation focused on VireoFlux TV requirements, verified behavior, official upstream sources and required third-party notices. Keep exploratory research separate. Preserve truthful authorship and provenance.
+
+## Continuous evidence-driven audit
+Before changing CI, build scripts, caches or engine integration, read .agents/skills/build-audit/SKILL.md together with the existing applicable skills. Audit the complete affected execution path, not just the edited lines. Verify current PR state and branch ancestry before publishing; never append work to a merged PR without opening a new review. Require local syntax and contract checks before publication where tooling is available, and record unavailable checks explicitly. A successful API write is not a successful build. Maintain a single evidence ledger per change and do not repeat unchanged checks without a reason.
