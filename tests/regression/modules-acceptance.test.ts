@@ -91,10 +91,32 @@ describe('SmartSpeedModule acceptance', () => {
 
     speed.disable();
     expect(media.playbackRate).toBe(1);
+    expect(playback.getSnapshot().playbackRate).toBe(1);
   });
 });
 
 describe('SmartSkipModule acceptance', () => {
+  it('cancels obsolete lookups before dispatch when restarting the same video', async () => {
+    const abortedAtDispatch: boolean[] = [];
+    const runtime = new VireoFluxRuntime({
+      fetchFn: async (_url, options) => {
+        abortedAtDispatch.push(options?.signal?.aborted === true);
+        return new Response(null, { status: 404 });
+      },
+    });
+    try {
+      await runtime.start();
+      await runtime.config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: true } }));
+      await vi.waitFor(() => expect(runtime.registry.getStatus('smart-skip')?.state).toBe('enabled'));
+      const video = { videoId: 'abcDEF12345', durationSec: 120 };
+      runtime.playback.startSession(video);
+      runtime.playback.startSession(video);
+      await vi.waitFor(() => expect(abortedAtDispatch).toEqual([false]));
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it('makes zero provider requests when disabled', async () => {
     const config = new ConfigurationStore();
     await config.load();
@@ -279,6 +301,20 @@ describe('SmartSkipModule acceptance', () => {
 });
 
 describe('ClearViewModule acceptance', () => {
+  it('retains the original presentation of each repeated card when disabled', async () => {
+    const runtime = new VireoFluxRuntime();
+    try {
+      await runtime.start();
+      const cards = ['first', 'second'].map((originalTitle) => ({
+        videoId: 'abcDEF12345', originalTitle, originalThumbnailUrl: originalTitle,
+      }));
+      const results = await runtime.clearView.resolveBatch(cards);
+      expect(results.map((card) => card.title)).toEqual(['first', 'second']);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it('skips provider work when disabled while hashing a card ID', async () => {
     const config = new ConfigurationStore();
     await config.load();

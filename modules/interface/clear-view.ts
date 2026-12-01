@@ -98,24 +98,24 @@ export class ClearViewModule implements FeatureModule {
     items: readonly OriginalCardMetadata[],
     callerSignal?: AbortSignal,
   ): Promise<readonly ResolvedCardPresentation[]> {
-    // Prioritize focused TV cards ahead of background visible cards.
-    const ordered = [...items].sort((a, b) => {
-      const aRank = a.priority === 'focused' ? 0 : 1;
-      const bRank = b.priority === 'focused' ? 0 : 1;
-      return aRank - bRank;
-    });
-
-    const resolvedById = new Map<string, ResolvedCardPresentation>();
-    for (const item of ordered) {
-      if (callerSignal?.aborted) {
-        resolvedById.set(item.videoId, passthroughPresentation(item));
-        continue;
-      }
-      const result = await this.resolveCard(item, callerSignal);
-      resolvedById.set(item.videoId, result);
+    const settings = this.config.get().clearView;
+    if (!this.enabled || !settings.enabled || callerSignal?.aborted ||
+        (!settings.replaceTitles && !settings.replaceThumbnails)) {
+      return items.map(passthroughPresentation);
     }
 
-    return items.map((item) => resolvedById.get(item.videoId) ?? passthroughPresentation(item));
+    const results = new Array<ResolvedCardPresentation>(items.length);
+    // Visit focused cards first, preserving input order and metadata for repeated video IDs.
+    for (const focused of [true, false]) {
+      for (const [index, item] of items.entries()) {
+        if ((item.priority === 'focused') === focused) {
+          results[index] = callerSignal?.aborted
+            ? passthroughPresentation(item)
+            : await this.resolveCard(item, callerSignal);
+        }
+      }
+    }
+    return results;
   }
 
   public async resolveCard(
