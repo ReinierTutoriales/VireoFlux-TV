@@ -141,6 +141,19 @@ solutions = [
 target_os = ["android"]
 EOF
 
+if [[ -n "${COBALT_CACHE_ROOT:-}" ]]; then
+  python3 - "$work_root" "$cache_dir/git" <<'PY'
+from pathlib import Path
+import sys
+work, cache = (Path(p).resolve() for p in sys.argv[1:])
+if work == cache or work in cache.parents or cache in work.parents:
+    raise SystemExit("Git cache must be outside the gclient workspace")
+cache.mkdir(parents=True, exist_ok=True)
+with (work / ".gclient").open("a", encoding="utf-8") as stream:
+    stream.write(f"cache_dir = {str(cache)!r}\n")
+PY
+fi
+
 (
   cd "$work_root"
   gclient validate

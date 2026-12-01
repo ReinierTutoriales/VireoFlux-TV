@@ -41,6 +41,13 @@ docker run "${args[@]}" "$image" bash -euc '
   fi
   bash tooling/sync-cobalt.sh --min-free-gb 50 --purge-cipd-cache
   flags=(--platform "$platform" --build-type "$config" --symbol-level 0)
+  if [[ "$stage" == full-apk || "$stage" == content-engine-tests ]]; then
+    command -v sccache >/dev/null
+    export SCCACHE_DIR="${COBALT_CACHE_ROOT:-/workspace/.work/cobalt/cache}/sccache"
+    mkdir -p "$SCCACHE_DIR"
+    flags+=(--use-sccache)
+    trap "sccache --show-stats || true" EXIT
+  fi
   case "$stage" in
     configure-only) flags+=(--smoke-targets);;
     content-engine-tests) flags+=(--content-engine-tests);;
