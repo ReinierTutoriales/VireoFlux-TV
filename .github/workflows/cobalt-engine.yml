@@ -25,7 +25,7 @@ on:
         description: 'Execution depth (bootstrap-only, configure-only, content-engine-tests, or full-apk)'
         required: true
         type: choice
-        default: 'full-apk'
+        default: 'configure-only'
         options:
           - bootstrap-only
           - configure-only
@@ -41,7 +41,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cobalt-engine-${{ inputs.platform }}-${{ inputs.build_type }}-${{ github.ref }}
+  group: cobalt-engine-${{ inputs.platform }}-${{ inputs.build_type }}-${{ inputs.stage }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -50,6 +50,10 @@ jobs:
     runs-on: ${{ inputs.runner_label || 'ubuntu-latest' }}
     timeout-minutes: 360
     steps:
+      - name: Record job start for the full APK build budget
+        if: inputs.stage == 'full-apk'
+        run: echo "COBALT_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Reclaim preinstalled runner disk space on GitHub-hosted Ubuntu
         if: (inputs.runner_label == 'ubuntu-latest' || inputs.runner_label == '') && inputs.stage != 'bootstrap-only'
         run: |
@@ -146,16 +150,30 @@ jobs:
           BUILD_TYPE: ${{ inputs.build_type }}
         run: |
           set -euo pipefail
+          # Leave ten minutes for compiler shutdown, diagnostics and upload.
+          elapsed_minutes=$(( ($(date +%s) - COBALT_JOB_START + 59) / 60 ))
+          build_minutes=$((360 - elapsed_minutes - 10))
+          if (( build_minutes <= 0 )); then
+            echo "::error::No compilation budget remains after setup ($elapsed_minutes minutes)."
+            exit 1
+          fi
+          echo "Ninja budget: $build_minutes minutes after $elapsed_minutes minutes of setup"
           bash tooling/build-cobalt.sh \
             --platform "$PLATFORM" \
             --build-type "$BUILD_TYPE" \
             --symbol-level 0 \
             --use-sccache \
-            --max-build-minutes 310
+            --max-build-minutes "$build_minutes"
 
       - name: Report sccache compiler statistics and disk state
         if: always() && inputs.stage == 'full-apk'
         run: |
+          log=".work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/.ninja_log"
+          if [[ -s "$log" ]]; then
+            echo "Completed Ninja output records: $(awk 'NR > 1 {n++} END {print n+0}' "$log")"
+            echo "Last completed outputs:"
+            tail -n 10 "$log"
+          fi
           sccache --show-stats || true
           df -h || true
 

@@ -256,8 +256,10 @@ fi
   fi
   echo "=== Effective GN args ($out_rel) ==="
   gn args --list --short --overrides-only "$out_rel"
-  step_count="$(ninja -C "$out_rel" -n cobalt_apk | wc -l)"
-  echo "Planned Ninja build steps for cobalt_apk: $step_count"
+  if [[ "$configure_only" == true ]]; then
+    step_count="$(ninja -C "$out_rel" -n cobalt_apk | wc -l)"
+    echo "Planned Ninja build steps for cobalt_apk: $step_count"
+  fi
 )
 
 if [[ "$configure_only" == true ]]; then
