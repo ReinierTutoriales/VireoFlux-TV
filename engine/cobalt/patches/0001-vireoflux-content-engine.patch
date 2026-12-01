@@ -434,10 +434,10 @@ index 0000000000..3297839289
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000000..d20f93d2ee
+index 0000000000..1cfe128487
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,229 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -630,9 +630,9 @@ index 0000000000..d20f93d2ee
 +}
 +
 +bool ContentEngineService::ShouldBlock(const GURL& request_url,
-+                                       std::string_view source_url,
-+                                       std::string_view resource_type,
-+                                       std::string_view method) const {
++                                       const std::string& source_url,
++                                       const std::string& resource_type,
++                                       const std::string& method) const {
 +  if (!enabled_.load(std::memory_order_acquire)) {
 +    return false;
 +  }
@@ -649,15 +649,10 @@ index 0000000000..d20f93d2ee
 +    return false;
 +  }
 +
-+  const std::string source_str(source_url);
-+  const std::string resource_str =
-+      resource_type.empty() ? std::string("other") : std::string(resource_type);
-+  const std::string method_str =
-+      method.empty() ? std::string("GET") : std::string(method);
-+
 +  return vireoflux_content_filter_blocks(
-+      handle->get(), request_url.spec().c_str(), source_str.c_str(),
-+      resource_str.c_str(), method_str.c_str());
++      handle->get(), request_url.spec().c_str(), source_url.c_str(),
++      resource_type.empty() ? "other" : resource_type.c_str(),
++      method.empty() ? "GET" : method.c_str());
 +}
 +
 +void ContentEngineService::ResetForTesting() {
@@ -674,7 +669,7 @@ index 0000000000..d20f93d2ee
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000000..c7d459a3ba
+index 0000000000..8c46037eeb
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 @@ -0,0 +1,76 @@
@@ -683,7 +678,7 @@ index 0000000000..c7d459a3ba
 +
 +#include <atomic>
 +#include <cstdint>
-+#include <string_view>
++#include <string>
 +
 +#include "base/containers/span.h"
 +#include "base/memory/scoped_refptr.h"
@@ -730,9 +725,9 @@ index 0000000000..c7d459a3ba
 +  // requests made while disabled or before a verified snapshot is loaded always
 +  // return false (fail-open for browser stability).
 +  bool ShouldBlock(const GURL& request_url,
-+                   std::string_view source_url,
-+                   std::string_view resource_type,
-+                   std::string_view method) const;
++                   const std::string& source_url,
++                   const std::string& resource_type,
++                   const std::string& method) const;
 +
 +  void ResetForTesting();
 +
