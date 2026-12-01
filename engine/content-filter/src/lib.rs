@@ -191,11 +191,91 @@ pub unsafe extern "C" fn vireoflux_content_filter_destroy(filter: *mut Vireoflux
 
 #[cfg(test)]
 mod tests {
-    use super::VireofluxContentFilter;
+    use super::{
+        VireofluxContentFilter, vireoflux_content_filter_blocks, vireoflux_content_filter_create,
+        vireoflux_content_filter_destroy, vireoflux_content_filter_replace,
+    };
+    use std::ffi::CString;
 
     #[test]
     fn native_handle_can_be_shared_between_threads() {
         fn assert_thread_safe<T: Send + Sync>() {}
         assert_thread_safe::<VireofluxContentFilter>();
+    }
+
+    #[test]
+    fn bundled_default_rules_verify_sha256_and_enforce_exceptions() {
+        let rules = include_bytes!("../lists/default-rules.txt");
+        let sha_hex = include_str!("../lists/default-rules.sha256").trim();
+        assert_eq!(sha_hex.len(), 64);
+        let mut digest = [0u8; 32];
+        for (idx, slot) in digest.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&sha_hex[idx * 2..idx * 2 + 2], 16).expect("valid hex");
+        }
+
+        let handle =
+            unsafe { vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr()) };
+        assert!(!handle.is_null(), "bundled default-rules.txt must pass SHA-256 verification");
+
+        let check = |url: &str, source: &str, kind: &str| -> bool {
+            let c_url = CString::new(url).unwrap();
+            let c_source = CString::new(source).unwrap();
+            let c_kind = CString::new(kind).unwrap();
+            let c_method = CString::new("GET").unwrap();
+            unsafe {
+                vireoflux_content_filter_blocks(
+                    handle,
+                    c_url.as_ptr(),
+                    c_source.as_ptr(),
+                    c_kind.as_ptr(),
+                    c_method.as_ptr(),
+                )
+            }
+        };
+
+        assert!(check(
+            "https://tracker.vireoflux.invalid/collect.js",
+            "https://app.example.com/",
+            "script",
+        ));
+        assert!(!check(
+            "https://tracker.vireoflux.invalid/allowed/bootstrap.js",
+            "https://app.example.com/",
+            "script",
+        ));
+        assert!(check(
+            "https://telemetry-beacon.vireoflux.invalid/event",
+            "https://app.example.com/",
+            "xmlhttprequest",
+        ));
+        assert!(!check(
+            "https://telemetry-beacon.vireoflux.invalid/healthcheck.json",
+            "https://app.example.com/",
+            "xmlhttprequest",
+        ));
+        assert!(check(
+            "https://redirect-hop.vireoflux.invalid/landing",
+            "https://app.example.com/",
+            "subdocument",
+        ));
+
+        let mut bad_digest = digest;
+        bad_digest[0] ^= 0xff;
+        assert!(!unsafe {
+            vireoflux_content_filter_replace(
+                handle,
+                2,
+                rules.as_ptr(),
+                rules.len(),
+                bad_digest.as_ptr(),
+            )
+        });
+        assert!(check(
+            "https://tracker.vireoflux.invalid/collect.js",
+            "https://app.example.com/",
+            "script",
+        ));
+
+        unsafe { vireoflux_content_filter_destroy(handle) };
     }
 }

@@ -1,0 +1,13 @@
+[Adblock Plus 2.0]
+! Title: VireoFlux TV Local Baseline Network Rules
+! License: Apache-2.0
+! Homepage: https://github.com/ReinierTutoriales/VireoFlux-TV
+! Description: Offline network-only rule snapshot verified by SHA-256 before compilation.
+! Executable scriptlets and cosmetic rules are excluded at validation and engine parse boundaries.
+
+! Bundled blocking rules and explicit exception rules for deterministic verification
+||tracker.vireoflux.invalid^
+@@||tracker.vireoflux.invalid/allowed^
+||telemetry-beacon.vireoflux.invalid^$script,xmlhttprequest,ping,third-party
+@@||telemetry-beacon.vireoflux.invalid/healthcheck.json$xmlhttprequest
+||redirect-hop.vireoflux.invalid^

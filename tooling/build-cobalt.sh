@@ -10,6 +10,7 @@ symbol_level=""
 max_build_minutes=""
 configure_only=false
 smoke_targets=false
+content_engine_tests=false
 use_sccache=false
 run_junit=false
 
@@ -30,6 +31,8 @@ Options:
   --configure-only               Run GN generation and print Ninja build plan without compiling
   --smoke-targets                Build Android TV manifest, build_info, and JNI headers to verify
                                  toolchain execution without compiling all ~40k Chromium objects
+  --content-engine-tests         Build Content Engine ARM64 targets/assets/JNI and execute the
+                                 host C++ Mojo/adblock-rust end-to-end GTest suite
   --use-sccache                  Enable sccache compiler wrapper in GN configuration
   --with-junit                   Also build cobalt_coat_junit_tests
   --work-root DIR                Workspace root containing src/ and depot_tools/ (default: .work/cobalt)
@@ -60,6 +63,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --smoke-targets)
       smoke_targets=true
+      shift
+      ;;
+    --content-engine-tests)
+      content_engine_tests=true
       shift
       ;;
     --use-sccache)
@@ -170,13 +177,53 @@ if [[ -f "$series_file" ]]; then
       echo "Missing patch listed in SERIES: $patch_path" >&2
       exit 1
     }
-    if git -C "$src_dir" apply --reverse --check "$patch_path" >/dev/null 2>&1; then
+    if [[ ! -d "$src_dir/.git" ]]; then
+      if [[ "$configure_only" == true ]]; then
+        echo "Skipping patch $patch_rel on synthetic non-git work tree: $src_dir"
+        continue
+      fi
+      echo "Cannot apply patch $patch_rel: $src_dir is missing .git metadata." >&2
+      exit 1
+    fi
+    if git -C "$src_dir" --git-dir=".git" apply --reverse --check "$patch_path" >/dev/null 2>&1; then
       echo "Patch already applied: $patch_rel"
     else
-      git -C "$src_dir" apply --index "$patch_path"
+      git -C "$src_dir" --git-dir=".git" apply --index "$patch_path"
       echo "Applied patch: $patch_rel"
     fi
   done < "$series_file"
+fi
+
+content_filter_dir="$root/engine/content-filter"
+has_content_engine_gn=false
+if [[ -f "$src_dir/cobalt/browser/vireoflux_content_engine/BUILD.gn" ]]; then
+  has_content_engine_gn=true
+fi
+
+if [[ "$has_content_engine_gn" == true && "$configure_only" != true ]]; then
+  case "$platform" in
+    android-arm64) rust_target="aarch64-linux-android" ;;
+    android-arm) rust_target="armv7-linux-androideabi" ;;
+    android-x86) rust_target="i686-linux-android" ;;
+    *)
+      echo "Unsupported Content Engine Rust target for platform '$platform'" >&2
+      exit 1
+      ;;
+  esac
+
+  (
+    cd "$content_filter_dir"
+    if command -v rustup >/dev/null 2>&1; then
+      rustup target add "$rust_target"
+      if [[ "$content_engine_tests" == true ]]; then
+        rustup target add x86_64-unknown-linux-gnu
+      fi
+    fi
+    cargo build --locked --release --target "$rust_target" --target-dir "$content_filter_dir/target"
+    if [[ "$content_engine_tests" == true ]]; then
+      cargo build --locked --release --target x86_64-unknown-linux-gnu --target-dir "$content_filter_dir/target"
+    fi
+  )
 fi
 
 out_rel="out/${platform}_${build_type}"
@@ -188,8 +235,17 @@ fi
 (
   cd "$src_dir"
   python3 cobalt/build/gn.py "${gn_flags[@]}"
+  need_regen=false
   if [[ -n "$symbol_level" ]]; then
     sed -i -E "s/^symbol_level = [0-9]+/symbol_level = ${symbol_level}/" "$out_rel/args.gn"
+    need_regen=true
+  fi
+  if [[ "$has_content_engine_gn" == true ]]; then
+    sed -i -E '/^vireoflux_content_filter_dir = /d' "$out_rel/args.gn"
+    printf 'vireoflux_content_filter_dir = "%s"\n' "$content_filter_dir" >> "$out_rel/args.gn"
+    need_regen=true
+  fi
+  if [[ "$need_regen" == true ]]; then
     gn gen "$out_rel" --check
   fi
   echo "=== Effective GN args ($out_rel) ==="
@@ -204,14 +260,44 @@ if [[ "$configure_only" == true ]]; then
 fi
 
 if [[ "$smoke_targets" == true ]]; then
+  smoke_list=(
+    cobalt/android:cobalt_manifest
+    cobalt/android:cobalt_build_info_srcjar
+    cobalt/android:jni_headers
+  )
+  if [[ "$has_content_engine_gn" == true ]]; then
+    smoke_list+=(
+      cobalt/android:browser_jni_headers
+      cobalt/browser/vireoflux_content_engine:stage_default_rules
+      cobalt/browser/vireoflux_content_engine:vireoflux_content_filter_arm64_smoke
+    )
+  fi
+  (
+    cd "$src_dir"
+    autoninja -C "$out_rel" "${smoke_list[@]}"
+  )
+  echo "Smoke targets compiled at $src_dir/$out_rel"
+  exit 0
+fi
+
+if [[ "$content_engine_tests" == true ]]; then
+  [[ "$has_content_engine_gn" == true ]] || {
+    echo "Content Engine patch is not applied in $src_dir" >&2
+    exit 1
+  }
   (
     cd "$src_dir"
     autoninja -C "$out_rel" \
-      cobalt/android:cobalt_manifest \
-      cobalt/android:cobalt_build_info_srcjar \
-      cobalt/android:jni_headers
+      cobalt/browser/vireoflux_content_engine:stage_default_rules \
+      cobalt/browser/vireoflux_content_engine:vireoflux_content_filter_arm64_smoke \
+      cobalt/browser/vireoflux_content_engine:vireoflux_content_engine \
+      cobalt/shell/android:cobalt_shell_java_resources \
+      cobalt/android:cobalt_browser_java__compile_java \
+      cobalt/android:cobalt_apk_java__compile_java \
+      clang_x64/vireoflux_content_engine_unittests
+    "./$out_rel/clang_x64/vireoflux_content_engine_unittests"
   )
-  echo "Smoke targets (AndroidManifest, CobaltBuildInfo, JNI headers) compiled at $src_dir/$out_rel"
+  echo "Content Engine ARM64 targets, Android TV Java/JNI, and host C++ GTest suite passed at $src_dir/$out_rel"
   exit 0
 fi
 

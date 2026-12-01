@@ -52,4 +52,7 @@ RUN groupadd --gid "${BUILDER_GID}" builder \
     && useradd --uid "${BUILDER_UID}" --gid "${BUILDER_GID}" --create-home --shell /bin/bash builder
 
 USER builder
+ENV PATH="/home/builder/.cargo/bin:${PATH}"
+RUN curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location https://sh.rustup.rs \
+    | sh -s -- -y --default-toolchain 1.100.1 --profile minimal --target aarch64-linux-android x86_64-unknown-linux-gnu
 WORKDIR /workspace
