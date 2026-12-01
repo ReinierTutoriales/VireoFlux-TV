@@ -126,6 +126,11 @@ if build_type not in env["supported_build_types"]:
     )
 PY
 
+if [[ "$content_engine_tests" == true && "$platform" != android-arm64 ]]; then
+  echo "Content Engine integration tests currently require android-arm64" >&2
+  exit 2
+fi
+
 src_dir="$work_root/src"
 depot_dir="$work_root/depot_tools"
 [[ -d "$src_dir/cobalt/build" ]] || {
@@ -278,8 +283,10 @@ if [[ "$smoke_targets" == true ]]; then
     smoke_list+=(
       cobalt/android:browser_jni_headers
       cobalt/browser/vireoflux_content_engine:stage_default_rules
-      cobalt/browser/vireoflux_content_engine:vireoflux_content_filter_arm64_smoke
     )
+    if [[ "$platform" == android-arm64 ]]; then
+      smoke_list+=(cobalt/browser/vireoflux_content_engine:vireoflux_content_filter_arm64_smoke)
+    fi
   fi
   (
     cd "$src_dir"
