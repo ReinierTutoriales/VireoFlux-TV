@@ -188,6 +188,15 @@ jobs:
           if command -v sccache >/dev/null; then sccache --show-stats || true; fi
           df -h || true
 
+      - name: Validate APK integrity and manifest
+        if: inputs.stage == 'full-apk'
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          set -euo pipefail
+          python3 tooling/verify-cobalt-apk.py ".work/cobalt/src/out/${PLATFORM}_${BUILD_TYPE}"
+
       - name: Upload Cobalt Android TV APK and manifest
         if: inputs.stage == 'full-apk'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
