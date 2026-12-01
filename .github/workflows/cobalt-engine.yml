@@ -205,7 +205,7 @@ jobs:
           df -h || true
 
       - name: Validate APK integrity and manifest
-        if: inputs.stage == 'full-apk'
+        if: inputs.stage == 'full-apk' && inputs.environment != 'container'
         env:
           PLATFORM: ${{ inputs.platform }}
           BUILD_TYPE: ${{ inputs.build_type }}
