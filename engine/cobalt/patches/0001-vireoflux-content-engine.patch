@@ -1,0 +1,1635 @@
+diff --git a/cobalt/BUILD.gn b/cobalt/BUILD.gn
+index 0954d5574b..e3fb0eff09 100644
+--- a/cobalt/BUILD.gn
++++ b/cobalt/BUILD.gn
+@@ -57,7 +57,10 @@ group("gn_all") {
+   }
+   if (is_android) {
+     # TODO(cobalt): reuse build rules below to define Android target.
+-    deps += [ "android:cobalt_apk" ]
++    deps += [
++      "android:cobalt_apk",
++      "//cobalt/browser/vireoflux_content_engine:vireoflux_content_engine_unittests($host_toolchain)",
++    ]
+   } else if (is_ios && target_platform == "tvos") {
+     deps += [ ":cobalt" ]
+   } else if (!is_cobalt_hermetic_build) {
+diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
+index c0ea98aa3d..fa7256de07 100644
+--- a/cobalt/android/BUILD.gn
++++ b/cobalt/android/BUILD.gn
+@@ -345,9 +345,11 @@ android_library("cobalt_apk_java") {
+   resources_package = "dev.cobalt.coat"
+ 
+   deps = [
++    ":cobalt_browser_java",
+     ":cobalt_main_java",
+     ":cobalt_pip_java",
+     "//base:base_java",
++    "//third_party/androidx:androidx_annotation_annotation_java",
+   ]
+ 
+   sources = [
+@@ -358,10 +360,17 @@ android_library("cobalt_apk_java") {
+ 
+ android_assets("coat_assets") {
+   sources = [ "apk/app/src/app/assets/web/cobalt_logo_1024.png" ]
+-  renaming_sources = [ "$root_out_dir/fonts/fonts.xml" ]
+-  renaming_destinations = [ "fonts/fonts.xml" ]
++  renaming_sources = [
++    "$root_gen_dir/vireoflux/default-rules.txt",
++    "$root_out_dir/fonts/fonts.xml",
++  ]
++  renaming_destinations = [
++    "vireoflux/default-rules.txt",
++    "fonts/fonts.xml",
++  ]
+   disable_compression = true
+   deps = [
++    "//cobalt/browser/vireoflux_content_engine:stage_default_rules",
+     "//starboard/content/fonts:copy_font_data",
+     "//starboard/content/fonts:fonts_xml",
+   ]
+@@ -417,6 +426,11 @@ shared_library_with_jni("libchrobalt") {
+   sources = [ "cobalt_library_loader.cc" ]
+   configs -= [ "//build/config/android:hide_all_but_jni_onload" ]
+   configs += [ "//build/config/android:hide_all_but_jni" ]
++  if (current_cpu == "arm64") {
++    # Stable rustc 1.100.1 prebuilt aarch64-linux-android libstd lacks BTI notes;
++    # keep C++ PAC/BTI codegen intact while letting lld emit truthful ELF notes.
++    configs -= [ "//build/config/android:lld_branch_target_hardening" ]
++  }
+   if (is_official_build) {
+     configs += [ "//build/config/compiler:strip_debug" ]
+   }
+diff --git a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
+index cfc24f8668..415194d3a5 100644
+--- a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
++++ b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
+@@ -15,11 +15,20 @@
+ package dev.cobalt.app;
+ 
+ import android.app.Activity;
++import android.app.AlertDialog;
+ import android.app.Service;
++import android.content.Context;
++import android.content.SharedPreferences;
+ import android.os.Bundle;
++import android.view.KeyEvent;
++import android.view.View;
++import androidx.annotation.Nullable;
++import androidx.annotation.VisibleForTesting;
++import dev.cobalt.browser.CobaltContentBrowserClient;
+ import dev.cobalt.coat.ArtworkDownloaderDefault;
+ import dev.cobalt.coat.CobaltActivity;
+ import dev.cobalt.coat.CobaltService;
++import dev.cobalt.coat.R;
+ import dev.cobalt.coat.StarboardBridge;
+ import dev.cobalt.libraries.services.clientloginfo.ClientLogInfoModule;
+ import dev.cobalt.util.Holder;
+@@ -27,10 +36,15 @@ import dev.cobalt.util.Holder;
+ /**
+  * Main Activity for the "Cobalt on Android TV" app.
+  *
+- * <p>The real work is done in the abstract base class. This class is really just some factory
+- * methods to "inject" things that can be customized.
++ * <p>The real work is done in the abstract base class. This class injects platform services and
++ * exposes the D-pad-accessible VireoFlux TV Settings dialog for Content Engine.
+  */
+ public class MainActivity extends CobaltActivity {
++  @VisibleForTesting static final String PREFS_NAME = "vireoflux_settings";
++  @VisibleForTesting static final String PREF_CONTENT_ENGINE_ENABLED = "content_engine_enabled";
++
++  private boolean mSettingsKeyArmed = false;
++  @Nullable private AlertDialog mSettingsDialog;
+ 
+   @Override
+   protected StarboardBridge createStarboardBridge(String[] args, String startDeepLink) {
+@@ -55,5 +69,95 @@ public class MainActivity extends CobaltActivity {
+   @Override
+   public void onCreate(Bundle savedInstanceState) {
+     super.onCreate(savedInstanceState);
++    CobaltContentBrowserClient.setContentEngineEnabled(readPersistedContentEngineEnabled());
++  }
++
++  @Override
++  protected void onDestroy() {
++    if (mSettingsDialog != null && mSettingsDialog.isShowing()) {
++      mSettingsDialog.dismiss();
++    }
++    mSettingsDialog = null;
++    super.onDestroy();
++  }
++
++  @VisibleForTesting
++  static boolean isSettingsTriggerKey(int keyCode) {
++    return keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS;
++  }
++
++  @VisibleForTesting
++  boolean readPersistedContentEngineEnabled() {
++    SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
++    return prefs.getBoolean(PREF_CONTENT_ENGINE_ENABLED, true);
++  }
++
++  @VisibleForTesting
++  void applyContentEngineEnabled(boolean enabled) {
++    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
++        .edit()
++        .putBoolean(PREF_CONTENT_ENGINE_ENABLED, enabled)
++        .apply();
++    CobaltContentBrowserClient.setContentEngineEnabled(enabled);
++  }
++
++  @Override
++  public boolean onKeyDown(int keyCode, KeyEvent event) {
++    if (isSettingsTriggerKey(keyCode)) {
++      if (event.getRepeatCount() == 0) {
++        mSettingsKeyArmed = true;
++      }
++      return true;
++    }
++    return super.onKeyDown(keyCode, event);
++  }
++
++  @Override
++  public boolean onKeyUp(int keyCode, KeyEvent event) {
++    if (isSettingsTriggerKey(keyCode)) {
++      boolean shouldOpen = mSettingsKeyArmed && !event.isCanceled();
++      mSettingsKeyArmed = false;
++      if (shouldOpen) {
++        showVireoFluxSettingsDialog();
++      }
++      return true;
++    }
++    return super.onKeyUp(keyCode, event);
++  }
++
++  private void showVireoFluxSettingsDialog() {
++    if (isFinishing() || isDestroyed()) {
++      return;
++    }
++    if (mSettingsDialog != null && mSettingsDialog.isShowing()) {
++      return;
++    }
++
++    boolean currentEnabled = CobaltContentBrowserClient.isContentEngineEnabled();
++    CharSequence[] items = new CharSequence[] {getString(R.string.vireoflux_content_engine_toggle)};
++    boolean[] checkedItems = new boolean[] {currentEnabled};
++
++    mSettingsDialog =
++        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
++            .setTitle(R.string.vireoflux_settings_title)
++            .setMultiChoiceItems(
++                items,
++                checkedItems,
++                (dialog, which, isChecked) -> {
++                  if (which == 0) {
++                    applyContentEngineEnabled(isChecked);
++                  }
++                })
++            .setPositiveButton(R.string.vireoflux_settings_close, (dialog, which) -> dialog.dismiss())
++            .setOnDismissListener(
++                dialog -> {
++                  mSettingsDialog = null;
++                  View contentView = findViewById(android.R.id.content);
++                  if (contentView != null) {
++                    contentView.requestFocus();
++                  }
++                })
++            .create();
++    mSettingsDialog.show();
+   }
+ }
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
+index 9e4cefe96a..23366d73dd 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
+@@ -31,6 +31,10 @@ public class CobaltContentBrowserClient {
+     boolean isFreezeOnBackgroundEnabled();
+ 
+     int getFreezeOnBackgroundDelayMs();
++
++    boolean isContentEngineEnabled();
++
++    void setContentEngineEnabled(boolean enabled);
+   }
+ 
+   public static void flushCookiesAndLocalStorage() {
+@@ -60,4 +64,12 @@ public class CobaltContentBrowserClient {
+   public static int getFreezeOnBackgroundDelayMs() {
+     return CobaltContentBrowserClientJni.get().getFreezeOnBackgroundDelayMs();
+   }
++
++  public static boolean isContentEngineEnabled() {
++    return CobaltContentBrowserClientJni.get().isContentEngineEnabled();
++  }
++
++  public static void setContentEngineEnabled(boolean enabled) {
++    CobaltContentBrowserClientJni.get().setContentEngineEnabled(enabled);
++  }
+ }
+diff --git a/cobalt/browser/BUILD.gn b/cobalt/browser/BUILD.gn
+index e58c3fab8d..041c6de5db 100644
+--- a/cobalt/browser/BUILD.gn
++++ b/cobalt/browser/BUILD.gn
+@@ -98,6 +98,7 @@ source_set("browser") {
+     "//cobalt/browser/performance",
+     "//cobalt/browser/performance/public/mojom",
+     "//cobalt/browser/user_agent",
++    "//cobalt/browser/vireoflux_content_engine",
+     "//cobalt/build/configs:buildflags",
+     "//cobalt/common/features",
+     "//cobalt/media/service",
+diff --git a/cobalt/browser/cobalt_browser_main_parts.cc b/cobalt/browser/cobalt_browser_main_parts.cc
+index 90a4e2d141..1f096fa196 100644
+--- a/cobalt/browser/cobalt_browser_main_parts.cc
++++ b/cobalt/browser/cobalt_browser_main_parts.cc
+@@ -46,6 +46,7 @@
+ #include "cobalt/browser/metrics/cobalt_stability_metrics_helper.h"
+ #include "cobalt/browser/metrics/cobalt_storage_metrics_helper.h"
+ #include "cobalt/browser/switches.h"
++#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
+ #include "cobalt/memory/cobalt_memory_attribution_manager.h"
+ #include "cobalt/shell/browser/migrate_storage_record/migration_manager.h"
+ #include "cobalt/shell/browser/shell_content_browser_client.h"
+@@ -603,6 +604,7 @@ int CobaltBrowserMainParts::PreCreateThreads() {
+ }
+ 
+ int CobaltBrowserMainParts::PreMainMessageLoopRun() {
++  vireoflux::ContentEngineService::GetInstance()->InitializeBundledRulesAsync();
+   StartMetricsRecording();
+   LogStabilityMetricsCapacity("PreMainMessageLoopRun");
+ 
+diff --git a/cobalt/browser/cobalt_content_browser_client.cc b/cobalt/browser/cobalt_content_browser_client.cc
+index f4136f0e99..3f759ce02d 100644
+--- a/cobalt/browser/cobalt_content_browser_client.cc
++++ b/cobalt/browser/cobalt_content_browser_client.cc
+@@ -55,6 +55,8 @@
+ #include "cobalt/browser/mojom/h5vcc_settings.mojom.h"
+ #include "cobalt/browser/switches.h"
+ #include "cobalt/browser/user_agent/user_agent_platform_info.h"
++#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
++#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
+ #include "cobalt/build/configs/buildflags.h"
+ #include "cobalt/common/features/starboard_features_initialization.h"
+ #include "cobalt/media/service/platform_window_provider_service.h"
+@@ -234,6 +236,17 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
+     JNIEnv*) {
+   return std::max(0, features::kCobaltFreezeOnBackgroundDelayMs.Get());
+ }
++
++static jboolean JNI_CobaltContentBrowserClient_IsContentEngineEnabled(JNIEnv*) {
++  return vireoflux::ContentEngineService::GetInstance()->IsEnabled();
++}
++
++static void JNI_CobaltContentBrowserClient_SetContentEngineEnabled(
++    JNIEnv*,
++    jboolean enabled) {
++  vireoflux::ContentEngineService::GetInstance()->SetEnabled(
++      static_cast<bool>(enabled));
++}
+ #endif  // BUILDFLAG(IS_ANDROID)
+ 
+ std::string GetCobaltUserAgent() {
+@@ -716,6 +729,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
+     bool* disable_secure_dns,
+     network::mojom::URLLoaderFactoryOverridePtr* factory_override,
+     scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner) {
++  vireoflux::MaybeInterceptURLLoaderFactory(
++      factory_builder, request_initiator,
++      type == URLLoaderFactoryType::kNavigation);
+   if (base::FeatureList::IsEnabled(features::kCobaltSkipTrustedHeaderClient)) {
+     // With kCobaltSkipTrustedHeaderClient, the network service adds the client
+     // hint headers itself (see ConfigureNetworkContextParams()).
+diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
+new file mode 100644
+index 0000000000..3297839289
+--- /dev/null
++++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
+@@ -0,0 +1,124 @@
++import("//testing/test.gni")
++
++declare_args() {
++  # System-absolute path to VireoFlux TV's engine/content-filter directory.
++  vireoflux_content_filter_dir = rebase_path("//../../../engine/content-filter")
++}
++
++if (current_os == "android" && current_cpu == "arm64") {
++  _vireoflux_rust_target = "aarch64-linux-android"
++} else if (current_os == "android" && current_cpu == "arm") {
++  _vireoflux_rust_target = "armv7-linux-androideabi"
++} else if (current_os == "android" && current_cpu == "x86") {
++  _vireoflux_rust_target = "i686-linux-android"
++} else if (current_os == "android" && current_cpu == "x64") {
++  _vireoflux_rust_target = "x86_64-linux-android"
++} else if (current_os == "linux" && current_cpu == "x64") {
++  _vireoflux_rust_target = "x86_64-unknown-linux-gnu"
++} else if (current_os == "linux" && current_cpu == "arm64") {
++  _vireoflux_rust_target = "aarch64-unknown-linux-gnu"
++} else {
++  assert(
++      false,
++      "Unsupported VireoFlux Content Engine toolchain: $current_os/$current_cpu")
++}
++
++_vireoflux_static_lib = "$vireoflux_content_filter_dir/target/$_vireoflux_rust_target/release/libvireoflux_content_filter.a"
++
++config("content_filter_ffi_config") {
++  include_dirs = [
++    "$vireoflux_content_filter_dir/include",
++    "$root_gen_dir",
++  ]
++}
++
++source_set("content_filter_ffi") {
++  public_configs = [ ":content_filter_ffi_config" ]
++  inputs = [
++    "$vireoflux_content_filter_dir/include/content_filter.h",
++    _vireoflux_static_lib,
++  ]
++  libs = [ _vireoflux_static_lib ]
++  if (is_linux) {
++    libs += [
++      "dl",
++      "m",
++      "pthread",
++    ]
++  }
++}
++
++action("stage_default_rules") {
++  script = "stage_default_rules.py"
++  _rules_src = "$vireoflux_content_filter_dir/lists/default-rules.txt"
++  _sha_src = "$vireoflux_content_filter_dir/lists/default-rules.sha256"
++  _rules_out = "$root_gen_dir/vireoflux/default-rules.txt"
++  _header_out =
++      "$root_gen_dir/cobalt/browser/vireoflux_content_engine/default_rules_digest.h"
++
++  inputs = [
++    _rules_src,
++    _sha_src,
++  ]
++  outputs = [
++    _rules_out,
++    _header_out,
++  ]
++  args = [
++    rebase_path(_rules_src, root_build_dir),
++    rebase_path(_sha_src, root_build_dir),
++    rebase_path(_rules_out, root_build_dir),
++    rebase_path(_header_out, root_build_dir),
++  ]
++}
++
++source_set("vireoflux_content_engine") {
++  sources = [
++    "content_engine_service.cc",
++    "content_engine_service.h",
++    "filtering_url_loader_factory.cc",
++    "filtering_url_loader_factory.h",
++  ]
++  public_deps = [
++    "//base",
++    "//mojo/public/cpp/bindings",
++    "//net",
++    "//services/network/public/cpp",
++    "//services/network/public/mojom",
++    "//url",
++  ]
++  deps = [
++    ":content_filter_ffi",
++    ":stage_default_rules",
++  ]
++}
++
++if (is_android) {
++  executable("vireoflux_content_filter_arm64_smoke") {
++    testonly = true
++    sources = [ "$vireoflux_content_filter_dir/tests/network_smoke.cc" ]
++    deps = [ ":content_filter_ffi" ]
++    if (current_cpu == "arm64") {
++      # Stable rustc 1.100.1 prebuilt aarch64-linux-android libstd does not carry
++      # GNU_PROPERTY_AARCH64_FEATURE_1_BTI; omit -z force-bti so lld neither errors
++      # under --fatal-warnings nor mislabels non-BTI Rust pages on Armv8.5+ SoCs.
++      configs -= [ "//build/config/android:lld_branch_target_hardening" ]
++    }
++  }
++}
++
++if (current_toolchain == host_toolchain || !is_android) {
++  executable("vireoflux_content_engine_unittests") {
++    testonly = true
++    sources = [ "content_engine_unittest.cc" ]
++    deps = [
++      ":stage_default_rules",
++      ":vireoflux_content_engine",
++      "//base/test:test_support",
++      "//mojo/core/embedder",
++      "//mojo/core/test:run_all_unittests",
++      "//net/traffic_annotation:test_support",
++      "//testing/gtest",
++    ]
++  }
++}
+diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
+new file mode 100644
+index 0000000000..d20f93d2ee
+--- /dev/null
++++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
+@@ -0,0 +1,234 @@
++#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
++
++#include <optional>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/files/memory_mapped_file.h"
++#include "base/functional/bind.h"
++#include "base/logging.h"
++#include "base/memory/ref_counted.h"
++#include "base/task/thread_pool.h"
++#include "base/threading/scoped_blocking_call.h"
++#include "build/build_config.h"
++#include "cobalt/browser/vireoflux_content_engine/default_rules_digest.h"
++#include "content_filter.h"
++
++#if BUILDFLAG(IS_ANDROID)
++#include "base/android/apk_assets.h"
++#include "base/files/scoped_file.h"
++#endif
++
++namespace cobalt::vireoflux {
++
++namespace {
++
++#if BUILDFLAG(IS_ANDROID)
++constexpr char kBundledApkAssetPath[] = "assets/vireoflux/default-rules.txt";
++#endif
++
++bool LoadBundledRuleBytes(ContentEngineService* service) {
++  base::ScopedBlockingCall scoped_blocking_call(FROM_HERE,
++                                                base::BlockingType::MAY_BLOCK);
++#if BUILDFLAG(IS_ANDROID)
++  base::MemoryMappedFile::Region region =
++      base::MemoryMappedFile::Region::kWholeFile;
++  int fd = base::android::OpenApkAsset(kBundledApkAssetPath, &region);
++  if (fd >= 0) {
++    base::MemoryMappedFile mapped_asset;
++    if (mapped_asset.Initialize(base::File(base::ScopedFD(fd)), region)) {
++      return service->LoadOrReplaceSnapshot(1, mapped_asset.bytes(),
++                                            kDefaultRulesSha256);
++    }
++    LOG(ERROR) << "VireoFlux ContentEngine: failed to mmap APK asset "
++               << kBundledApkAssetPath;
++  } else {
++    LOG(WARNING) << "VireoFlux ContentEngine: APK asset not found at "
++                 << kBundledApkAssetPath << ", checking staged fallback.";
++  }
++#endif
++
++  const base::FilePath fallback_path =
++      base::FilePath::FromUTF8Unsafe(kStagedDefaultRulesPath);
++  std::optional<std::vector<uint8_t>> bytes =
++      base::ReadFileToBytes(fallback_path);
++  if (!bytes.has_value()) {
++    LOG(ERROR) << "VireoFlux ContentEngine: bundled rules unavailable at "
++               << fallback_path;
++    return false;
++  }
++  return service->LoadOrReplaceSnapshot(1, *bytes, kDefaultRulesSha256);
++}
++
++}  // namespace
++
++class ContentEngineService::RefCountedFilterHandle
++    : public base::RefCountedThreadSafe<RefCountedFilterHandle> {
++ public:
++  explicit RefCountedFilterHandle(VireofluxContentFilter* handle)
++      : handle_(handle) {}
++
++  RefCountedFilterHandle(const RefCountedFilterHandle&) = delete;
++  RefCountedFilterHandle& operator=(const RefCountedFilterHandle&) = delete;
++
++  VireofluxContentFilter* get() const { return handle_; }
++
++ private:
++  friend class base::RefCountedThreadSafe<RefCountedFilterHandle>;
++  ~RefCountedFilterHandle() { vireoflux_content_filter_destroy(handle_); }
++
++  VireofluxContentFilter* const handle_;
++};
++
++// static
++ContentEngineService* ContentEngineService::GetInstance() {
++  static base::NoDestructor<ContentEngineService> instance;
++  return instance.get();
++}
++
++ContentEngineService::ContentEngineService() = default;
++ContentEngineService::~ContentEngineService() = default;
++
++void ContentEngineService::InitializeBundledRulesAsync() {
++  bool expected = false;
++  if (!async_init_scheduled_.compare_exchange_strong(
++          expected, true, std::memory_order_acq_rel)) {
++    return;
++  }
++  base::ThreadPool::PostTask(
++      FROM_HERE,
++      {base::MayBlock(), base::TaskPriority::USER_BLOCKING,
++       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++      base::BindOnce(
++          [](ContentEngineService* service) {
++            if (!service->EnsureBundledRulesLoaded()) {
++              LOG(ERROR) << "VireoFlux ContentEngine: failed to initialize "
++                            "bundled baseline rules.";
++            }
++          },
++          base::Unretained(this)));
++}
++
++bool ContentEngineService::EnsureBundledRulesLoaded() {
++  {
++    base::AutoLock auto_lock(lock_);
++    if (active_handle_ && active_generation_ >= 1) {
++      return true;
++    }
++  }
++  return LoadBundledRuleBytes(this);
++}
++
++bool ContentEngineService::LoadOrReplaceSnapshot(
++    uint64_t generation,
++    base::span<const uint8_t> rules,
++    base::span<const uint8_t, 32> expected_sha256) {
++  if (generation == 0) {
++    return false;
++  }
++
++  scoped_refptr<RefCountedFilterHandle> existing_handle;
++  {
++    base::AutoLock auto_lock(lock_);
++    if (active_handle_) {
++      if (generation <= active_generation_) {
++        return false;
++      }
++      existing_handle = active_handle_;
++    }
++  }
++
++  if (!existing_handle) {
++    if (generation != 1) {
++      return false;
++    }
++    VireofluxContentFilter* raw = vireoflux_content_filter_create(
++        rules.data(), rules.size(), expected_sha256.data());
++    if (!raw) {
++      return false;
++    }
++    auto created = base::MakeRefCounted<RefCountedFilterHandle>(raw);
++    base::AutoLock auto_lock(lock_);
++    if (!active_handle_) {
++      active_handle_ = std::move(created);
++      active_generation_ = 1;
++      return true;
++    }
++    existing_handle = active_handle_;
++    if (generation <= active_generation_) {
++      return true;
++    }
++  }
++
++  if (!vireoflux_content_filter_replace(existing_handle->get(), generation,
++                                        rules.data(), rules.size(),
++                                        expected_sha256.data())) {
++    return false;
++  }
++
++  base::AutoLock auto_lock(lock_);
++  if (active_handle_ == existing_handle && generation > active_generation_) {
++    active_generation_ = generation;
++  }
++  return true;
++}
++
++void ContentEngineService::SetEnabled(bool enabled) {
++  enabled_.store(enabled, std::memory_order_release);
++}
++
++bool ContentEngineService::IsEnabled() const {
++  return enabled_.load(std::memory_order_acquire);
++}
++
++uint64_t ContentEngineService::ActiveGeneration() const {
++  base::AutoLock auto_lock(lock_);
++  return active_generation_;
++}
++
++bool ContentEngineService::ShouldBlock(const GURL& request_url,
++                                       std::string_view source_url,
++                                       std::string_view resource_type,
++                                       std::string_view method) const {
++  if (!enabled_.load(std::memory_order_acquire)) {
++    return false;
++  }
++  if (!request_url.is_valid() || !request_url.SchemeIsHTTPOrHTTPS()) {
++    return false;
++  }
++
++  scoped_refptr<RefCountedFilterHandle> handle;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++  }
++  if (!handle) {
++    return false;
++  }
++
++  const std::string source_str(source_url);
++  const std::string resource_str =
++      resource_type.empty() ? std::string("other") : std::string(resource_type);
++  const std::string method_str =
++      method.empty() ? std::string("GET") : std::string(method);
++
++  return vireoflux_content_filter_blocks(
++      handle->get(), request_url.spec().c_str(), source_str.c_str(),
++      resource_str.c_str(), method_str.c_str());
++}
++
++void ContentEngineService::ResetForTesting() {
++  scoped_refptr<RefCountedFilterHandle> old_handle;
++  {
++    base::AutoLock auto_lock(lock_);
++    old_handle = std::move(active_handle_);
++    active_generation_ = 0;
++  }
++  enabled_.store(true, std::memory_order_release);
++  async_init_scheduled_.store(false, std::memory_order_release);
++}
++
++}  // namespace cobalt::vireoflux
+diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
+new file mode 100644
+index 0000000000..c7d459a3ba
+--- /dev/null
++++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
+@@ -0,0 +1,76 @@
++#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
++#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
++
++#include <atomic>
++#include <cstdint>
++#include <string_view>
++
++#include "base/containers/span.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/no_destructor.h"
++#include "base/synchronization/lock.h"
++#include "base/thread_annotations.h"
++#include "url/gurl.h"
++
++namespace cobalt::vireoflux {
++
++// Process-wide coordinator owning the verified Brave `adblock-rust` network
++// matcher handle (`VireofluxContentFilter`) behind a reference-counted lifetime
++// guard so concurrent network readers never block rule compilation and handle
++// teardown waits for all in-flight evaluations to finish.
++class ContentEngineService {
++ public:
++  static ContentEngineService* GetInstance();
++
++  ContentEngineService(const ContentEngineService&) = delete;
++  ContentEngineService& operator=(const ContentEngineService&) = delete;
++
++  // Schedules asynchronous verification and compilation of the bundled local
++  // baseline rule list (`assets/vireoflux/default-rules.txt`) on ThreadPool.
++  void InitializeBundledRulesAsync();
++
++  // Synchronously loads the bundled local baseline rule list if no snapshot is
++  // active yet. Must run on a sequence that permits blocking I/O.
++  bool EnsureBundledRulesLoaded();
++
++  // Loads generation 1 (if uninitialized) or replaces the active snapshot with
++  // a strictly newer verified generation. On invalid SHA-256, malformed UTF-8,
++  // budget overflow, or non-increasing generation, returns false and preserves
++  // the last known valid generation.
++  bool LoadOrReplaceSnapshot(uint64_t generation,
++                             base::span<const uint8_t> rules,
++                             base::span<const uint8_t, 32> expected_sha256);
++
++  void SetEnabled(bool enabled);
++  bool IsEnabled() const;
++
++  uint64_t ActiveGeneration() const;
++
++  // Evaluates whether `request_url` should be blocked. Non-HTTP(S) schemes and
++  // requests made while disabled or before a verified snapshot is loaded always
++  // return false (fail-open for browser stability).
++  bool ShouldBlock(const GURL& request_url,
++                   std::string_view source_url,
++                   std::string_view resource_type,
++                   std::string_view method) const;
++
++  void ResetForTesting();
++
++ private:
++  friend class base::NoDestructor<ContentEngineService>;
++  class RefCountedFilterHandle;
++
++  ContentEngineService();
++  ~ContentEngineService();
++
++  std::atomic<bool> enabled_{true};
++  std::atomic<bool> async_init_scheduled_{false};
++
++  mutable base::Lock lock_;
++  scoped_refptr<RefCountedFilterHandle> active_handle_ GUARDED_BY(lock_);
++  uint64_t active_generation_ GUARDED_BY(lock_) = 0;
++};
++
++}  // namespace cobalt::vireoflux
++
++#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
+diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
+new file mode 100644
+index 0000000000..997915c14f
+--- /dev/null
++++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
+@@ -0,0 +1,333 @@
++#include <array>
++#include <cstdint>
++#include <optional>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "base/containers/span.h"
++#include "base/run_loop.h"
++#include "base/test/task_environment.h"
++#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
++#include "cobalt/browser/vireoflux_content_engine/default_rules_digest.h"
++#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
++#include "mojo/public/cpp/base/big_buffer.h"
++#include "mojo/public/cpp/bindings/pending_receiver.h"
++#include "mojo/public/cpp/bindings/pending_remote.h"
++#include "mojo/public/cpp/bindings/receiver.h"
++#include "mojo/public/cpp/bindings/receiver_set.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "mojo/public/cpp/system/data_pipe.h"
++#include "net/base/net_errors.h"
++#include "net/http/http_request_headers.h"
++#include "net/traffic_annotation/network_traffic_annotation_test_helper.h"
++#include "net/url_request/redirect_info.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/shared_url_loader_factory.h"
++#include "services/network/public/cpp/url_loader_completion_status.h"
++#include "services/network/public/cpp/url_loader_factory_builder.h"
++#include "services/network/public/mojom/early_hints.mojom.h"
++#include "services/network/public/mojom/fetch_api.mojom-shared.h"
++#include "services/network/public/mojom/url_loader.mojom.h"
++#include "services/network/public/mojom/url_loader_factory.mojom.h"
++#include "services/network/public/mojom/url_response_head.mojom.h"
++#include "testing/gtest/include/gtest/gtest.h"
++#include "url/gurl.h"
++#include "url/origin.h"
++
++namespace cobalt::vireoflux {
++namespace {
++
++class FakeTerminalURLLoader final : public network::mojom::URLLoader {
++ public:
++  FakeTerminalURLLoader(
++      mojo::PendingReceiver<network::mojom::URLLoader> receiver,
++      mojo::PendingRemote<network::mojom::URLLoaderClient> client,
++      std::optional<GURL> redirect_target,
++      int* follow_redirect_count)
++      : receiver_(this, std::move(receiver)),
++        client_(std::move(client)),
++        redirect_target_(std::move(redirect_target)),
++        follow_redirect_count_(follow_redirect_count) {
++    if (redirect_target_.has_value()) {
++      net::RedirectInfo info;
++      info.status_code = 302;
++      info.new_method = "GET";
++      info.new_url = *redirect_target_;
++      client_->OnReceiveRedirect(info, network::mojom::URLResponseHead::New());
++    } else {
++      client_->OnReceiveResponse(network::mojom::URLResponseHead::New(),
++                                 mojo::ScopedDataPipeConsumerHandle(),
++                                 std::nullopt);
++      client_->OnComplete(network::URLLoaderCompletionStatus(net::OK));
++    }
++  }
++
++  void FollowRedirect(
++      const std::vector<std::string>&,
++      const net::HttpRequestHeaders&,
++      const net::HttpRequestHeaders&,
++      const std::optional<GURL>&) override {
++    ++(*follow_redirect_count_);
++    client_->OnReceiveResponse(network::mojom::URLResponseHead::New(),
++                               mojo::ScopedDataPipeConsumerHandle(),
++                               std::nullopt);
++    client_->OnComplete(network::URLLoaderCompletionStatus(net::OK));
++  }
++
++  void SetPriority(net::RequestPriority, int32_t) override {}
++
++ private:
++  mojo::Receiver<network::mojom::URLLoader> receiver_;
++  mojo::Remote<network::mojom::URLLoaderClient> client_;
++  std::optional<GURL> redirect_target_;
++  int* const follow_redirect_count_;
++};
++
++class FakeTerminalURLLoaderFactory final
++    : public network::mojom::URLLoaderFactory {
++ public:
++  mojo::PendingRemote<network::mojom::URLLoaderFactory> BindNewRemote() {
++    mojo::PendingRemote<network::mojom::URLLoaderFactory> remote;
++    receivers_.Add(this, remote.InitWithNewPipeAndPassReceiver());
++    return remote;
++  }
++
++  void SetRedirectTarget(std::optional<GURL> target) {
++    redirect_target_ = std::move(target);
++  }
++
++  int terminal_requests() const { return terminal_requests_; }
++  int follow_redirect_count() const { return follow_redirect_count_; }
++
++  void CreateLoaderAndStart(
++      mojo::PendingReceiver<network::mojom::URLLoader> loader,
++      int32_t,
++      uint32_t,
++      const network::ResourceRequest&,
++      mojo::PendingRemote<network::mojom::URLLoaderClient> client,
++      const net::MutableNetworkTrafficAnnotationTag&) override {
++    ++terminal_requests_;
++    loaders_.push_back(std::make_unique<FakeTerminalURLLoader>(
++        std::move(loader), std::move(client), redirect_target_,
++        &follow_redirect_count_));
++  }
++
++  void Clone(mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver)
++      override {
++    receivers_.Add(this, std::move(receiver));
++  }
++
++ private:
++  mojo::ReceiverSet<network::mojom::URLLoaderFactory> receivers_;
++  std::vector<std::unique_ptr<FakeTerminalURLLoader>> loaders_;
++  std::optional<GURL> redirect_target_;
++  int terminal_requests_ = 0;
++  int follow_redirect_count_ = 0;
++};
++
++class TestURLLoaderClient final : public network::mojom::URLLoaderClient {
++ public:
++  explicit TestURLLoaderClient(bool auto_follow_redirects = true)
++      : auto_follow_redirects_(auto_follow_redirects) {}
++
++  mojo::PendingRemote<network::mojom::URLLoaderClient> BindNewRemote() {
++    return receiver_.BindNewPipeAndPassRemote();
++  }
++
++  mojo::PendingReceiver<network::mojom::URLLoader> BindLoaderReceiver() {
++    return loader_.BindNewPipeAndPassReceiver();
++  }
++
++  int RunUntilComplete() {
++    run_loop_.Run();
++    return completion_status_.error_code;
++  }
++
++  bool saw_redirect() const { return saw_redirect_; }
++
++  void OnReceiveEarlyHints(network::mojom::EarlyHintsPtr) override {}
++  void OnReceiveResponse(network::mojom::URLResponseHeadPtr,
++                         mojo::ScopedDataPipeConsumerHandle,
++                         std::optional<mojo_base::BigBuffer>) override {}
++  void OnReceiveRedirect(const net::RedirectInfo&,
++                         network::mojom::URLResponseHeadPtr) override {
++    saw_redirect_ = true;
++    if (auto_follow_redirects_ && loader_.is_bound()) {
++      loader_->FollowRedirect({}, net::HttpRequestHeaders(),
++                              net::HttpRequestHeaders(), std::nullopt);
++    }
++  }
++  void OnUploadProgress(int64_t,
++                        int64_t,
++                        OnUploadProgressCallback callback) override {
++    std::move(callback).Run();
++  }
++  void OnTransferSizeUpdated(int32_t) override {}
++  void OnComplete(const network::URLLoaderCompletionStatus& status) override {
++    completion_status_ = status;
++    run_loop_.Quit();
++  }
++
++ private:
++  const bool auto_follow_redirects_;
++  bool saw_redirect_ = false;
++  network::URLLoaderCompletionStatus completion_status_{net::ERR_IO_PENDING};
++  base::RunLoop run_loop_;
++  mojo::Receiver<network::mojom::URLLoaderClient> receiver_{this};
++  mojo::Remote<network::mojom::URLLoader> loader_;
++};
++
++class ContentEngineEndToEndTest : public testing::Test {
++ protected:
++  void SetUp() override {
++    auto* service = ContentEngineService::GetInstance();
++    service->ResetForTesting();
++    ASSERT_TRUE(service->EnsureBundledRulesLoaded());
++    EXPECT_EQ(service->ActiveGeneration(), 1u);
++  }
++
++  void TearDown() override {
++    ContentEngineService::GetInstance()->ResetForTesting();
++  }
++
++  scoped_refptr<network::SharedURLLoaderFactory> BuildInterceptedFactory(
++      FakeTerminalURLLoaderFactory* terminal) {
++    network::URLLoaderFactoryBuilder builder;
++    MaybeInterceptURLLoaderFactory(
++        builder, url::Origin::Create(GURL("https://app.example.com")),
++        /*is_navigation=*/false);
++    return std::move(builder).Finish(terminal->BindNewRemote());
++  }
++
++  int ExecuteRequest(network::SharedURLLoaderFactory* factory,
++                     const GURL& url,
++                     network::mojom::RequestDestination destination,
++                     TestURLLoaderClient* out_client = nullptr) {
++    TestURLLoaderClient local_client;
++    TestURLLoaderClient* client = out_client ? out_client : &local_client;
++
++    network::ResourceRequest request;
++    request.url = url;
++    request.method = "GET";
++    request.destination = destination;
++    request.request_initiator =
++        url::Origin::Create(GURL("https://app.example.com"));
++
++    factory->CreateLoaderAndStart(
++        client->BindLoaderReceiver(), /*request_id=*/1, /*options=*/0, request,
++        client->BindNewRemote(),
++        net::MutableNetworkTrafficAnnotationTag(TRAFFIC_ANNOTATION_FOR_TESTS));
++    return client->RunUntilComplete();
++  }
++
++  base::test::TaskEnvironment task_environment_;
++};
++
++TEST_F(ContentEngineEndToEndTest,
++       BlocksMatchingRuleAndAllowsExceptionRuleFromBundledSnapshot) {
++  FakeTerminalURLLoaderFactory terminal;
++  auto factory = BuildInterceptedFactory(&terminal);
++
++  // 1. Blocked rule (`||tracker.vireoflux.invalid^`) never reaches terminal.
++  EXPECT_EQ(ExecuteRequest(factory.get(),
++                           GURL("https://tracker.vireoflux.invalid/pixel.js"),
++                           network::mojom::RequestDestination::kScript),
++            net::ERR_BLOCKED_BY_CLIENT);
++  EXPECT_EQ(terminal.terminal_requests(), 0);
++
++  // 2. Exception rule (`@@||tracker.vireoflux.invalid/allowed^`) succeeds.
++  EXPECT_EQ(
++      ExecuteRequest(factory.get(),
++                     GURL("https://tracker.vireoflux.invalid/allowed/sdk.js"),
++                     network::mojom::RequestDestination::kScript),
++      net::OK);
++  EXPECT_EQ(terminal.terminal_requests(), 1);
++}
++
++TEST_F(ContentEngineEndToEndTest,
++       BlocksRedirectHopToFilteredDestinationBeforeFollowRedirect) {
++  FakeTerminalURLLoaderFactory terminal;
++  terminal.SetRedirectTarget(
++      GURL("https://redirect-hop.vireoflux.invalid/bounce"));
++  auto factory = BuildInterceptedFactory(&terminal);
++
++  TestURLLoaderClient client;
++  EXPECT_EQ(ExecuteRequest(factory.get(),
++                           GURL("https://cdn.example.com/start"),
++                           network::mojom::RequestDestination::kIframe,
++                           &client),
++            net::ERR_BLOCKED_BY_CLIENT);
++  EXPECT_FALSE(client.saw_redirect());
++  EXPECT_EQ(terminal.terminal_requests(), 1);
++  EXPECT_EQ(terminal.follow_redirect_count(), 0);
++}
++
++TEST_F(ContentEngineEndToEndTest,
++       AllowsAllowedRedirectAndForwardsFollowRedirect) {
++  FakeTerminalURLLoaderFactory terminal;
++  terminal.SetRedirectTarget(
++      GURL("https://tracker.vireoflux.invalid/allowed/final.js"));
++  auto factory = BuildInterceptedFactory(&terminal);
++
++  TestURLLoaderClient client;
++  EXPECT_EQ(ExecuteRequest(factory.get(),
++                           GURL("https://cdn.example.com/start.js"),
++                           network::mojom::RequestDestination::kScript,
++                           &client),
++            net::OK);
++  EXPECT_TRUE(client.saw_redirect());
++  EXPECT_EQ(terminal.follow_redirect_count(), 1);
++}
++
++TEST_F(ContentEngineEndToEndTest,
++       DisablingSettingsToggleBypassesFilterUntilReenabled) {
++  FakeTerminalURLLoaderFactory terminal;
++  auto factory = BuildInterceptedFactory(&terminal);
++  auto* service = ContentEngineService::GetInstance();
++
++  service->SetEnabled(false);
++  EXPECT_FALSE(service->IsEnabled());
++  EXPECT_EQ(ExecuteRequest(factory.get(),
++                           GURL("https://tracker.vireoflux.invalid/pixel.js"),
++                           network::mojom::RequestDestination::kScript),
++            net::OK);
++  EXPECT_EQ(terminal.terminal_requests(), 1);
++
++  service->SetEnabled(true);
++  EXPECT_TRUE(service->IsEnabled());
++  EXPECT_EQ(ExecuteRequest(factory.get(),
++                           GURL("https://tracker.vireoflux.invalid/pixel.js"),
++                           network::mojom::RequestDestination::kScript),
++            net::ERR_BLOCKED_BY_CLIENT);
++  EXPECT_EQ(terminal.terminal_requests(), 1);
++}
++
++TEST_F(ContentEngineEndToEndTest,
++       CorruptRuleSnapshotIsRejectedAndPreservesLastValidGeneration) {
++  FakeTerminalURLLoaderFactory terminal;
++  auto factory = BuildInterceptedFactory(&terminal);
++  auto* service = ContentEngineService::GetInstance();
++  ASSERT_EQ(service->ActiveGeneration(), 1u);
++
++  const std::string corrupt_candidate =
++      "@@||tracker.vireoflux.invalid^\n||cdn.example.com^\n";
++  std::array<uint8_t, 32> wrong_sha256 = kDefaultRulesSha256;
++  wrong_sha256[0] ^= 0xff;
++
++  EXPECT_FALSE(service->LoadOrReplaceSnapshot(
++      /*generation=*/2, base::as_byte_span(corrupt_candidate), wrong_sha256));
++  EXPECT_EQ(service->ActiveGeneration(), 1u);
++
++  // Generation 1 rules remain intact: tracker stays blocked, cdn stays allowed.
++  EXPECT_EQ(ExecuteRequest(factory.get(),
++                           GURL("https://tracker.vireoflux.invalid/pixel.js"),
++                           network::mojom::RequestDestination::kScript),
++            net::ERR_BLOCKED_BY_CLIENT);
++  EXPECT_EQ(ExecuteRequest(factory.get(), GURL("https://cdn.example.com/ok.js"),
++                           network::mojom::RequestDestination::kScript),
++            net::OK);
++}
++
++}  // namespace
++}  // namespace cobalt::vireoflux
+diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
+new file mode 100644
+index 0000000000..cea8460b29
+--- /dev/null
++++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
+@@ -0,0 +1,381 @@
++#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
++
++#include <cstdint>
++#include <optional>
++#include <string>
++#include <tuple>
++#include <utility>
++#include <vector>
++
++#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
++#include "mojo/public/cpp/base/big_buffer.h"
++#include "mojo/public/cpp/bindings/pending_receiver.h"
++#include "mojo/public/cpp/bindings/pending_remote.h"
++#include "mojo/public/cpp/bindings/receiver.h"
++#include "mojo/public/cpp/bindings/receiver_set.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "mojo/public/cpp/system/data_pipe.h"
++#include "net/base/net_errors.h"
++#include "net/base/request_priority.h"
++#include "net/http/http_request_headers.h"
++#include "net/traffic_annotation/network_traffic_annotation.h"
++#include "net/url_request/redirect_info.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/url_loader_completion_status.h"
++#include "services/network/public/mojom/early_hints.mojom.h"
++#include "services/network/public/mojom/url_loader.mojom.h"
++#include "services/network/public/mojom/url_loader_factory.mojom.h"
++#include "services/network/public/mojom/url_response_head.mojom.h"
++#include "url/gurl.h"
++
++namespace cobalt::vireoflux {
++
++namespace {
++
++std::string ResolveSourceUrl(const network::ResourceRequest& request,
++                             const std::string& factory_initiator_url) {
++  if (request.request_initiator.has_value() &&
++      !request.request_initiator->opaque()) {
++    GURL initiator_url = request.request_initiator->GetURL();
++    if (initiator_url.is_valid()) {
++      return initiator_url.spec();
++    }
++  }
++  if (!factory_initiator_url.empty()) {
++    return factory_initiator_url;
++  }
++  GURL cookie_site = request.site_for_cookies.RepresentativeUrl();
++  if (cookie_site.is_valid()) {
++    return cookie_site.spec();
++  }
++  if (request.referrer.is_valid()) {
++    return request.referrer.spec();
++  }
++  return std::string();
++}
++
++// Self-owned per-request proxy instantiated only when Content Engine is enabled
++// and an HTTP(S) request passed the initial load check, so redirect hops are
++// re-evaluated before FollowRedirect can proceed.
++class RedirectFilteringURLLoader final : public network::mojom::URLLoader,
++                                         public network::mojom::URLLoaderClient {
++ public:
++  static void Start(
++      mojo::PendingReceiver<network::mojom::URLLoader> downstream_loader,
++      int32_t request_id,
++      uint32_t options,
++      const network::ResourceRequest& request,
++      mojo::PendingRemote<network::mojom::URLLoaderClient> downstream_client,
++      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation,
++      network::mojom::URLLoaderFactory* target_factory,
++      std::string source_url,
++      std::string resource_type) {
++    new RedirectFilteringURLLoader(
++        std::move(downstream_loader), request_id, options, request,
++        std::move(downstream_client), traffic_annotation, target_factory,
++        std::move(source_url), std::move(resource_type));
++  }
++
++  RedirectFilteringURLLoader(const RedirectFilteringURLLoader&) = delete;
++  RedirectFilteringURLLoader& operator=(const RedirectFilteringURLLoader&) =
++      delete;
++
++ private:
++  RedirectFilteringURLLoader(
++      mojo::PendingReceiver<network::mojom::URLLoader> downstream_loader,
++      int32_t request_id,
++      uint32_t options,
++      const network::ResourceRequest& request,
++      mojo::PendingRemote<network::mojom::URLLoaderClient> downstream_client,
++      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation,
++      network::mojom::URLLoaderFactory* target_factory,
++      std::string source_url,
++      std::string resource_type)
++      : source_url_(std::move(source_url)),
++        resource_type_(std::move(resource_type)),
++        current_method_(request.method),
++        downstream_client_(std::move(downstream_client)) {
++    downstream_client_.set_disconnect_handler(base::BindOnce(
++        &RedirectFilteringURLLoader::DestroySelf, base::Unretained(this)));
++
++    if (downstream_loader.is_valid()) {
++      loader_receiver_.Bind(std::move(downstream_loader));
++      loader_receiver_.set_disconnect_handler(base::BindOnce(
++          &RedirectFilteringURLLoader::DestroySelf, base::Unretained(this)));
++    }
++
++    mojo::PendingRemote<network::mojom::URLLoaderClient> upstream_client =
++        client_receiver_.BindNewPipeAndPassRemote();
++    client_receiver_.set_disconnect_handler(base::BindOnce(
++        &RedirectFilteringURLLoader::OnUpstreamDisconnected,
++        base::Unretained(this)));
++
++    target_factory->CreateLoaderAndStart(
++        target_loader_.BindNewPipeAndPassReceiver(), request_id, options,
++        request, std::move(upstream_client), traffic_annotation);
++  }
++
++  ~RedirectFilteringURLLoader() override = default;
++
++  // network::mojom::URLLoader:
++  void FollowRedirect(
++      const std::vector<std::string>& removed_headers,
++      const net::HttpRequestHeaders& modified_headers,
++      const net::HttpRequestHeaders& modified_cors_exempt_headers,
++      const std::optional<GURL>& new_url) override {
++    if (new_url.has_value() &&
++        ContentEngineService::GetInstance()->ShouldBlock(
++            *new_url, source_url_, resource_type_, current_method_)) {
++      BlockAndDestroy();
++      return;
++    }
++    if (target_loader_.is_bound()) {
++      target_loader_->FollowRedirect(removed_headers, modified_headers,
++                                     modified_cors_exempt_headers, new_url);
++    }
++  }
++
++  void SetPriority(net::RequestPriority priority,
++                   int32_t intra_priority_value) override {
++    if (target_loader_.is_bound()) {
++      target_loader_->SetPriority(priority, intra_priority_value);
++    }
++  }
++
++  // network::mojom::URLLoaderClient:
++  void OnReceiveEarlyHints(network::mojom::EarlyHintsPtr early_hints) override {
++    if (downstream_client_.is_bound()) {
++      downstream_client_->OnReceiveEarlyHints(std::move(early_hints));
++    }
++  }
++
++  void OnReceiveResponse(
++      network::mojom::URLResponseHeadPtr head,
++      mojo::ScopedDataPipeConsumerHandle body,
++      std::optional<mojo_base::BigBuffer> cached_metadata) override {
++    if (downstream_client_.is_bound()) {
++      downstream_client_->OnReceiveResponse(std::move(head), std::move(body),
++                                            std::move(cached_metadata));
++    }
++  }
++
++  void OnReceiveRedirect(const net::RedirectInfo& redirect_info,
++                         network::mojom::URLResponseHeadPtr head) override {
++    const std::string& next_method = redirect_info.new_method.empty()
++                                         ? current_method_
++                                         : redirect_info.new_method;
++    if (ContentEngineService::GetInstance()->ShouldBlock(
++            redirect_info.new_url, source_url_, resource_type_, next_method)) {
++      BlockAndDestroy();
++      return;
++    }
++    current_method_ = next_method;
++    if (downstream_client_.is_bound()) {
++      downstream_client_->OnReceiveRedirect(redirect_info, std::move(head));
++    }
++  }
++
++  void OnUploadProgress(int64_t current_position,
++                        int64_t total_size,
++                        OnUploadProgressCallback callback) override {
++    if (downstream_client_.is_bound()) {
++      downstream_client_->OnUploadProgress(current_position, total_size,
++                                           std::move(callback));
++    }
++  }
++
++  void OnTransferSizeUpdated(int32_t transfer_size_diff) override {
++    if (downstream_client_.is_bound()) {
++      downstream_client_->OnTransferSizeUpdated(transfer_size_diff);
++    }
++  }
++
++  void OnComplete(const network::URLLoaderCompletionStatus& status) override {
++    completed_ = true;
++    if (downstream_client_.is_bound()) {
++      downstream_client_->OnComplete(status);
++    }
++    DestroySelf();
++  }
++
++  void BlockAndDestroy() {
++    completed_ = true;
++    target_loader_.reset();
++    client_receiver_.reset();
++    if (downstream_client_.is_bound()) {
++      downstream_client_->OnComplete(
++          network::URLLoaderCompletionStatus(net::ERR_BLOCKED_BY_CLIENT));
++    }
++    DestroySelf();
++  }
++
++  void OnUpstreamDisconnected() {
++    if (!completed_ && downstream_client_.is_bound()) {
++      downstream_client_->OnComplete(
++          network::URLLoaderCompletionStatus(net::ERR_ABORTED));
++    }
++    DestroySelf();
++  }
++
++  void DestroySelf() { delete this; }
++
++  const std::string source_url_;
++  const std::string resource_type_;
++  std::string current_method_;
++  bool completed_ = false;
++
++  mojo::Receiver<network::mojom::URLLoader> loader_receiver_{this};
++  mojo::Remote<network::mojom::URLLoader> target_loader_;
++  mojo::Receiver<network::mojom::URLLoaderClient> client_receiver_{this};
++  mojo::Remote<network::mojom::URLLoaderClient> downstream_client_;
++};
++
++class FilteringURLLoaderFactory final
++    : public network::mojom::URLLoaderFactory {
++ public:
++  FilteringURLLoaderFactory(
++      mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
++      mojo::PendingRemote<network::mojom::URLLoaderFactory> target_factory,
++      std::string factory_initiator_url,
++      bool is_navigation)
++      : target_factory_(std::move(target_factory)),
++        factory_initiator_url_(std::move(factory_initiator_url)),
++        is_navigation_(is_navigation) {
++    target_factory_.set_disconnect_handler(base::BindOnce(
++        &FilteringURLLoaderFactory::OnTargetDisconnected,
++        base::Unretained(this)));
++    receivers_.Add(this, std::move(receiver));
++    receivers_.set_disconnect_handler(base::BindRepeating(
++        &FilteringURLLoaderFactory::OnReceiverDisconnected,
++        base::Unretained(this)));
++  }
++
++  FilteringURLLoaderFactory(const FilteringURLLoaderFactory&) = delete;
++  FilteringURLLoaderFactory& operator=(const FilteringURLLoaderFactory&) =
++      delete;
++
++ private:
++  ~FilteringURLLoaderFactory() override = default;
++
++  void CreateLoaderAndStart(
++      mojo::PendingReceiver<network::mojom::URLLoader> loader,
++      int32_t request_id,
++      uint32_t options,
++      const network::ResourceRequest& request,
++      mojo::PendingRemote<network::mojom::URLLoaderClient> client,
++      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation)
++      override {
++    auto* service = ContentEngineService::GetInstance();
++    if (!service->IsEnabled() || !request.url.is_valid() ||
++        !request.url.SchemeIsHTTPOrHTTPS()) {
++      target_factory_->CreateLoaderAndStart(std::move(loader), request_id,
++                                            options, request, std::move(client),
++                                            traffic_annotation);
++      return;
++    }
++
++    std::string source_url = ResolveSourceUrl(request, factory_initiator_url_);
++    std::string resource_type(
++        MapToAdblockResourceType(request.destination, is_navigation_));
++
++    if (service->ShouldBlock(request.url, source_url, resource_type,
++                             request.method)) {
++      mojo::Remote<network::mojom::URLLoaderClient> client_remote(
++          std::move(client));
++      if (client_remote.is_bound()) {
++        client_remote->OnComplete(
++            network::URLLoaderCompletionStatus(net::ERR_BLOCKED_BY_CLIENT));
++      }
++      return;
++    }
++
++    RedirectFilteringURLLoader::Start(
++        std::move(loader), request_id, options, request, std::move(client),
++        traffic_annotation, target_factory_.get(), std::move(source_url),
++        std::move(resource_type));
++  }
++
++  void Clone(mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver)
++      override {
++    receivers_.Add(this, std::move(receiver));
++  }
++
++  void OnReceiverDisconnected() {
++    if (receivers_.empty()) {
++      delete this;
++    }
++  }
++
++  void OnTargetDisconnected() { delete this; }
++
++  mojo::ReceiverSet<network::mojom::URLLoaderFactory> receivers_;
++  mojo::Remote<network::mojom::URLLoaderFactory> target_factory_;
++  const std::string factory_initiator_url_;
++  const bool is_navigation_;
++};
++
++}  // namespace
++
++std::string_view MapToAdblockResourceType(
++    network::mojom::RequestDestination destination,
++    bool is_navigation) {
++  if (is_navigation) {
++    return "document";
++  }
++  using Dest = network::mojom::RequestDestination;
++  switch (destination) {
++    case Dest::kDocument:
++      return "document";
++    case Dest::kIframe:
++    case Dest::kFrame:
++    case Dest::kFencedframe:
++    case Dest::kEmbed:
++    case Dest::kObject:
++      return "subdocument";
++    case Dest::kScript:
++    case Dest::kAudioWorklet:
++    case Dest::kPaintWorklet:
++    case Dest::kSharedStorageWorklet:
++    case Dest::kServiceWorker:
++    case Dest::kSharedWorker:
++    case Dest::kWorker:
++    case Dest::kJson:
++      return "script";
++    case Dest::kStyle:
++    case Dest::kXslt:
++      return "stylesheet";
++    case Dest::kImage:
++      return "image";
++    case Dest::kFont:
++      return "font";
++    case Dest::kAudio:
++    case Dest::kVideo:
++    case Dest::kTrack:
++      return "media";
++    case Dest::kReport:
++    case Dest::kSpeculationRules:
++      return "ping";
++    case Dest::kEmpty:
++      return "xmlhttprequest";
++    default:
++      return "other";
++  }
++}
++
++void MaybeInterceptURLLoaderFactory(
++    network::URLLoaderFactoryBuilder& factory_builder,
++    const url::Origin& factory_initiator,
++    bool is_navigation) {
++  std::string initiator_url;
++  if (!factory_initiator.opaque()) {
++    GURL parsed = factory_initiator.GetURL();
++    if (parsed.is_valid()) {
++      initiator_url = parsed.spec();
++    }
++  }
++  auto [receiver, target_factory] = factory_builder.Append();
++  new FilteringURLLoaderFactory(std::move(receiver), std::move(target_factory),
++                                std::move(initiator_url), is_navigation);
++}
++
++}  // namespace cobalt::vireoflux
+diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h
+new file mode 100644
+index 0000000000..abdfaa1e8b
+--- /dev/null
++++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h
+@@ -0,0 +1,30 @@
++#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
++#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
++
++#include <string>
++#include <string_view>
++
++#include "services/network/public/cpp/url_loader_factory_builder.h"
++#include "services/network/public/mojom/fetch_api.mojom-shared.h"
++#include "url/origin.h"
++
++namespace cobalt::vireoflux {
++
++// Maps Chromium Fetch `RequestDestination` and factory context to Adblock Plus /
++// Brave `adblock-rust` network resource type strings.
++std::string_view MapToAdblockResourceType(
++    network::mojom::RequestDestination destination,
++    bool is_navigation);
++
++// Appends a Mojo `URLLoaderFactory` interceptor onto `factory_builder` that
++// evaluates initial requests and every HTTP redirect hop against
++// `ContentEngineService` without altering `TrustedURLLoaderHeaderClient`, CORS,
++// CSP, TLS, or Widevine/Starboard DRM pipelines.
++void MaybeInterceptURLLoaderFactory(
++    network::URLLoaderFactoryBuilder& factory_builder,
++    const url::Origin& factory_initiator,
++    bool is_navigation);
++
++}  // namespace cobalt::vireoflux
++
++#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
+diff --git a/cobalt/browser/vireoflux_content_engine/stage_default_rules.py b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
+new file mode 100644
+index 0000000000..d4f23a4e88
+--- /dev/null
++++ b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
+@@ -0,0 +1,75 @@
++#!/usr/bin/env python3
++"""Verifies and stages VireoFlux Content Engine bundled network rules."""
++
++import hashlib
++from pathlib import Path
++import shutil
++import sys
++
++
++def main() -> int:
++  if len(sys.argv) != 5:
++    sys.stderr.write(
++        "Usage: stage_default_rules.py <rules.txt> <rules.sha256> "
++        "<out_rules.txt> <out_digest.h>\n"
++    )
++    return 2
++
++  rules_path = Path(sys.argv[1])
++  sha_path = Path(sys.argv[2])
++  out_rules_path = Path(sys.argv[3])
++  out_header_path = Path(sys.argv[4])
++
++  rules_bytes = rules_path.read_bytes()
++  expected_hex = sha_path.read_text(encoding="utf-8").strip().lower()
++  if len(expected_hex) != 64:
++    sys.stderr.write(f"Invalid SHA-256 hex length in {sha_path}\n")
++    return 1
++
++  actual_hex = hashlib.sha256(rules_bytes).hexdigest()
++  if actual_hex != expected_hex:
++    sys.stderr.write(
++        f"Rule snapshot SHA-256 mismatch for {rules_path}: "
++        f"expected {expected_hex}, got {actual_hex}\n"
++    )
++    return 1
++
++  rules_text = rules_bytes.decode("utf-8")
++  for raw_line in rules_text.splitlines():
++    trimmed = raw_line.strip()
++    if not trimmed or trimmed.startswith("!") or trimmed.startswith("["):
++      continue
++    for forbidden in ("+js(", "#%#", "scriptlet"):
++      if forbidden in trimmed:
++        sys.stderr.write(
++            f"Forbidden executable token '{forbidden}' in {rules_path}\n"
++        )
++        return 1
++
++  out_rules_path.parent.mkdir(parents=True, exist_ok=True)
++  shutil.copyfile(rules_path, out_rules_path)
++
++  byte_literals = ", ".join(
++      f"0x{expected_hex[idx : idx + 2]}" for idx in range(0, 64, 2)
++  )
++  escaped_staged = str(out_rules_path.resolve()).replace("\\", "\\\\").replace('"', '\\"')
++
++  out_header_path.parent.mkdir(parents=True, exist_ok=True)
++  out_header_path.write_text(
++      "// Generated by stage_default_rules.py. Do not edit manually.\n"
++      "#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_DEFAULT_RULES_DIGEST_H_\n"
++      "#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_DEFAULT_RULES_DIGEST_H_\n\n"
++      "#include <array>\n"
++      "#include <cstdint>\n\n"
++      "namespace cobalt::vireoflux {\n\n"
++      f"inline constexpr std::array<uint8_t, 32> kDefaultRulesSha256 = {{{byte_literals}}};\n"
++      f'inline constexpr char kStagedDefaultRulesPath[] = "{escaped_staged}";\n\n'
++      "}  // namespace cobalt::vireoflux\n\n"
++      "#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_DEFAULT_RULES_DIGEST_H_\n",
++      encoding="utf-8",
++  )
++  return 0
++
++
++if __name__ == "__main__":
++  sys.exit(main())
+diff --git a/cobalt/shell/android/BUILD.gn b/cobalt/shell/android/BUILD.gn
+index f098770e6c..4ca0cc6b06 100644
+--- a/cobalt/shell/android/BUILD.gn
++++ b/cobalt/shell/android/BUILD.gn
+@@ -39,6 +39,7 @@ android_resources("cobalt_shell_java_resources") {
+     "java/res/values/rro_variables.xml",
+     "java/res/values/strings.xml",
+     "java/res/values/styles.xml",
++    "java/res/values-es/strings.xml",
+   ]
+ 
+   deps = [ "//third_party/androidx:androidx_leanback_leanback_java" ]
+diff --git a/cobalt/shell/android/java/res/values-es/strings.xml b/cobalt/shell/android/java/res/values-es/strings.xml
+new file mode 100644
+index 0000000000..d809aed9a4
+--- /dev/null
++++ b/cobalt/shell/android/java/res/values-es/strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="vireoflux_settings_title">Ajustes de VireoFlux TV</string>
++    <string name="vireoflux_content_engine_toggle">Content Engine (filtro de red Brave)</string>
++    <string name="vireoflux_settings_close">Cerrar</string>
++</resources>
+diff --git a/cobalt/shell/android/java/res/values/strings.xml b/cobalt/shell/android/java/res/values/strings.xml
+index 58dd9d4882..36f6b7963b 100644
+--- a/cobalt/shell/android/java/res/values/strings.xml
++++ b/cobalt/shell/android/java/res/values/strings.xml
+@@ -35,4 +35,7 @@
+     <string name="starboard_missing_account">Account not available:\n%1$s</string>
+     <!-- Toast message shown when the user has denied permission to get device accounts. -->
+     <string name="starboard_accounts_permission">Sign in requires Contacts permission to be granted in system settings.</string>
++    <string name="vireoflux_settings_title">VireoFlux TV Settings</string>
++    <string name="vireoflux_content_engine_toggle">Content Engine (Brave network filter)</string>
++    <string name="vireoflux_settings_close">Close</string>
+ </resources>
