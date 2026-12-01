@@ -1,6 +1,7 @@
 import {
   ConfigurationStore,
   type StorageAdapter,
+  type VireoFluxSettings,
 } from '../configuration/configuration-store.js';
 import type { DisposeFn } from '../events/typed-event-bus.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
@@ -18,6 +19,9 @@ import {
   type Scheduler,
 } from '../../modules/playback/smart-skip.js';
 import { SmartSpeedModule } from '../../modules/playback/smart-speed.js';
+
+const featureKeys = ['smartSpeed', 'smartSkip', 'clearView', 'contentFilter'] as const;
+type FeatureKey = (typeof featureKeys)[number];
 
 export interface VireoFluxRuntimeOptions {
   readonly storage?: StorageAdapter;
@@ -91,10 +95,9 @@ export class VireoFluxRuntime {
         : {}),
     });
 
-    this.registry.register(this.smartSpeed);
-    this.registry.register(this.smartSkip);
-    this.registry.register(this.clearView);
-    this.registry.register(this.contentFilter);
+    for (const key of featureKeys) {
+      this.registry.register(this[key]);
+    }
   }
 
   public async start(): Promise<void> {
@@ -126,13 +129,9 @@ export class VireoFluxRuntime {
     }
 
     this.configSub = this.config.onChange(({ previous, current }) => {
-      if (
-        previous.smartSpeed.enabled !== current.smartSpeed.enabled ||
-        previous.smartSkip.enabled !== current.smartSkip.enabled ||
-        previous.clearView.enabled !== current.clearView.enabled ||
-        previous.contentFilter.enabled !== current.contentFilter.enabled
-      ) {
-        this.queueModuleEnablement(current);
+      const changed = featureKeys.filter((key) => previous[key].enabled !== current[key].enabled);
+      if (changed.length > 0) {
+        this.queueModuleEnablement(current, changed);
       }
     });
     await this.queueModuleEnablement(this.config.get());
@@ -152,25 +151,19 @@ export class VireoFluxRuntime {
   }
 
   private queueModuleEnablement(
-    settings: ReturnType<ConfigurationStore['get']>,
+    settings: VireoFluxSettings,
+    keys: readonly FeatureKey[] = featureKeys,
   ): Promise<void> {
     const transition = this.settingsQueue.then(async () => {
       if (!this.shutdown) {
-        await this.syncModuleEnablement(settings);
+        for (const key of keys) {
+          await this.registry.setEnabled(this[key].id, settings[key].enabled);
+        }
       }
     });
     // Keep the queue usable after a failed transition.
     this.settingsQueue = transition.catch(() => undefined);
     return transition;
-  }
-
-  private async syncModuleEnablement(
-    settings: ReturnType<ConfigurationStore['get']>,
-  ): Promise<void> {
-    await this.registry.setEnabled(this.smartSpeed.id, settings.smartSpeed.enabled);
-    await this.registry.setEnabled(this.smartSkip.id, settings.smartSkip.enabled);
-    await this.registry.setEnabled(this.clearView.id, settings.clearView.enabled);
-    await this.registry.setEnabled(this.contentFilter.id, settings.contentFilter.enabled);
   }
 }
 
