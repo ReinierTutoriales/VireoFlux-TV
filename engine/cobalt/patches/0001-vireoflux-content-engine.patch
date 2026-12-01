@@ -1095,10 +1095,9 @@ index 0000000000..997915c14f
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000000..cea8460b29
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,381 @@
+@@ -0,0 +1,378 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <cstdint>
@@ -1420,9 +1419,6 @@ index 0000000000..cea8460b29
 +std::string_view MapToAdblockResourceType(
 +    network::mojom::RequestDestination destination,
 +    bool is_navigation) {
-+  if (is_navigation) {
-+    return "document";
-+  }
 +  using Dest = network::mojom::RequestDestination;
 +  switch (destination) {
 +    case Dest::kDocument:
@@ -1457,9 +1453,9 @@ index 0000000000..cea8460b29
 +    case Dest::kSpeculationRules:
 +      return "ping";
 +    case Dest::kEmpty:
-+      return "xmlhttprequest";
++      return is_navigation ? "document" : "xmlhttprequest";
 +    default:
-+      return "other";
++      return is_navigation ? "document" : "other";
 +  }
 +}
 +
