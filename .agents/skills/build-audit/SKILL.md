@@ -21,3 +21,5 @@ description: Audit and optimize Cobalt, CI, container, dependency cache and APK 
 
 ## Evidence ledger
 Record baseline SHA, official source and revision, confirmed defect, changed files, executed checks and outcomes, unexecuted checks with reason, remote SHA and PR. Reuse evidence for unchanged code; rerun affected gates only. Update this skill when a verified failure exposes a missing invariant.
+
+For assets opened through OpenApkAsset, test the final APK entry path, storage method and digest against the runtime contract.
