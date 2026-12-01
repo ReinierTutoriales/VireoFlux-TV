@@ -238,6 +238,17 @@ if [[ "$has_content_engine_gn" == true && "$configure_only" != true ]]; then
   )
 fi
 
+package_modules=false
+if [[ "$configure_only" == false && "$smoke_targets" == false && "$content_engine_tests" == false ]]; then
+  package_modules=true
+  if [[ "${VIREOFLUX_HOST_BUILT_MODULES:-0}" != 1 ]]; then
+    (cd "$root" && npm ci --no-audit --no-fund && npm run build:modules)
+  fi
+  module_assets="$src_dir/cobalt/android/vireoflux_modules"
+  mkdir -p "$module_assets"
+  install -m 644 "$root/dist/modules/"{vireoflux-modules.js,manifest.json} "$module_assets/"
+fi
+
 out_rel="out/${platform}_${build_type}"
 gn_flags=(-p "$platform" -C "$build_type" --no-rbe)
 if [[ "$use_sccache" == true ]]; then
@@ -255,6 +266,8 @@ fi
   if [[ "$has_content_engine_gn" == true ]]; then
     sed -i -E '/^vireoflux_content_filter_dir = /d' "$out_rel/args.gn"
     printf 'vireoflux_content_filter_dir = "%s"\n' "$content_filter_dir" >> "$out_rel/args.gn"
+    sed -i -E '/^vireoflux_package_modules = /d' "$out_rel/args.gn"
+    printf 'vireoflux_package_modules = %s\n' "$package_modules" >> "$out_rel/args.gn"
     need_regen=true
   fi
   if [[ "$need_regen" == true ]]; then
@@ -338,7 +351,7 @@ apk_path="$src_dir/$out_rel/apks/Cobalt.apk"
 }
 
 manifest_out="$src_dir/$out_rel/vireoflux-artifact-manifest.json"
-python3 - "$lock" "$platform" "$build_type" "$apk_path" "$manifest_out" <<'PY'
+python3 - "$lock" "$platform" "$build_type" "$apk_path" "$manifest_out" "$root/dist/modules/manifest.json" <<'PY'
 import hashlib
 import json
 import os
@@ -353,7 +366,11 @@ with open(apk_path, "rb") as apk_fh:
     for chunk in iter(lambda: apk_fh.read(1024 * 1024), b""):
         sha256.update(chunk)
 
+with open(sys.argv[6], "rb") as module_manifest:
+    module_manifest_digest = hashlib.sha256(module_manifest.read()).hexdigest()
+
 manifest = {
+    "module_manifest_sha256": module_manifest_digest,
     "cobalt_release": lock["release"],
     "cobalt_commit": lock["commit"],
     "depot_tools_commit": lock["upstream_build_env"]["depot_tools_commit"],

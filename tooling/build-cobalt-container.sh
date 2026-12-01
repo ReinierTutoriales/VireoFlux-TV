@@ -33,6 +33,10 @@ if [[ -n "${COBALT_CACHE_ROOT:-}" ]]; then
   cache="$(cd "$COBALT_CACHE_ROOT" && pwd)"
   args+=(--mount "type=bind,src=$cache,dst=/dependency-cache" -e COBALT_CACHE_ROOT=/dependency-cache)
 fi
+if [[ "$stage" == full-apk ]]; then
+  (cd "$root" && npm ci --no-audit --no-fund && npm run build:modules)
+  args+=(-e VIREOFLUX_HOST_BUILT_MODULES=1)
+fi
 docker run "${args[@]}" "$image" bash -euc '
   stage="$1"; platform="$2"; config="$3"
   if [[ "$stage" == bootstrap-only ]]; then
