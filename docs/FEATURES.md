@@ -2,6 +2,31 @@
 
 Status: design requirements, not implemented. Follow ENGINEERING-GUIDE.md and VALIDATION.md.
 
+## Owner-approved architecture baseline (2026-12-01)
+
+This section governs sequencing and scope; existing module descriptions below remain detailed contracts, not evidence of runtime readiness.
+
+- Pin the official stable Cobalt release, exact commit, DEPS and coupled toolchain. Upgrade together; never independently replace Chromium. Current lock is 27.lts.20; latest upstream status requires verification.
+- One production Rust matcher sourced from VireoLumaTV-browser; local packaged code, no EasyList/EasyPrivacy, WebView, blocker JNI, second engine or remote executable code. Retain current direct C ABI provisionally; evaluate cxx only against measured safety/build benefits. Contain panics and fail open at the filtering boundary.
+- Network filtering first; evaluate narrowly scoped authorized response processing and packaged local scriptlets only after proving feasibility and preserving CSP, DRM, access controls and legitimate playback. No global JSON monkey-patching.
+- Independent signed rule data releases: Ed25519 trust anchor packaged in APK, signed manifest covering digest, schema, size and monotonic generation; bounded download/compile, atomic activation, last-known-good fallback, rollback protection and degraded operation. Choose signature implementation after upstream compatibility review.
+- SponsorBlock and DeArrow optional, official current API contracts, hash-prefix where documented, bounded cache, cancellation, deduplication, original content fallback and zero traffic when disabled. Verify each provider's code/data licenses, attribution, privacy and terms separately before live enablement. Preserve MPL-2.0 obligations.
+- Native Cobalt/Starboard media only; SmartSpeed and automatic refresh rate conditional on supported hooks and physical tests. Shorts hiding remains unapproved.
+- Independent branding and GitHub Releases sideload distribution, signed APK with owner-controlled backed-up keystore outside repository, SHA-256 manifest, ADB/Downloader instructions. Version 1 update notification only; later installation requires explicit approval, verified signer and digest. Optional mirror is not part of v1.
+- Heavy Cobalt builds local or trusted self-hosted runner; hosted CI for lightweight Rust/TS checks, lint and release publication. Verify Oracle ARM64 host toolchain feasibility before selecting host. Preserve current workflows until replacement is validated. Dependabot for Cargo/npm/Docker/Actions; DEPS coordinated manually with upstream release.
+- No optimization claim without baseline and reproducible measurements. Record cold start, PSS on 1.5–2 GB devices, dropped frames, matching latency percentiles, fixed authorized filtering corpus and false positives. Device issue template should capture SoC, Android, RAM, codecs, display and results.
+
+### Ordered delivery gates
+
+1. Minimal signed Cobalt APK with migrated Rust network blocker; physical TV playback, D-pad, lifecycle and baseline measurements.
+2. Signed rule channel and authorized specialized response-processing feasibility.
+3. SmartSkip live integration after provider review.
+4. ClearView live integration after provider review.
+5. SmartSpeed and refresh rate only with verified hooks.
+6. Final UI, update notification, distribution and measured stabilization. Automatic installation is a separate later decision.
+
+Do not advance release gates on documentation or portable unit tests alone. Unverified versions, provider licenses, host architecture, response hooks and hardware behavior remain explicit blockers.
+
 ## Shared contracts
 One player adapter and session owner; typed playback events, cancellation on session replacement, bounded discovery only when necessary. Local settings, versioned modules and bounded request/cache budgets. No global JSON monkey-patching or remote executable modules. Introduce shared infrastructure only when consumers require it. Disabled modules must release their resources and make no provider requests.
 
@@ -24,7 +49,7 @@ Optional SponsorBlock provider using documented API after authorization, privacy
 Optional DeArrow provider using documented branding API after attribution, licensing and policy review. Separate title and thumbnail settings; prioritize visible/focused items, deduplicate in-flight requests, bounded LRU/TTL caches, cancel stale work, preserve original metadata and artwork on failure. Validate confidence and response identity; offer original presentation. Use documented privacy-preserving query modes where appropriate. No provider traffic when disabled. Do not modify global JSON functions. Test rapid navigation, focus, offline, invalid data and memory budgets.
 
 ## Delivery and acceptance
-P0: official Cobalt build, supported service integration, player/lifecycle/settings contracts and security. P1: SmartSpeed, shared Rust Content Engine migration and specialized filtering validation, SmartSkip and ClearView after provider policy review. P2: optional profiles and local statistics, measured optimization. No duplicate engines, permanent redundant polling, remote executable modules or in-flight duplicate requests. Test that disabling features stops their work, stale results cannot alter current sessions and provider failure does not interrupt legitimate playback. Baseline measurements before claims.
+Follow the ordered delivery gates above. No duplicate engines, permanent redundant polling, remote executable modules or in-flight duplicate requests. Test that disabling features stops their work, stale results cannot alter current sessions and provider failure does not interrupt legitimate playback. Baseline measurements before claims.
 
 ## Maintenance
 Prefer upstream releases and existing platform APIs. Keep owned reusable core logic separate from Cobalt and Android adapters. Assess a shared package only when both products demonstrate stable compatible contracts and independent tests; no runtime dependency on another application. Use exact version locks and regression fixtures, review upstream changelogs, cache format changes, rule coverage and dependency licenses. No new dependency without a real consumer. 
