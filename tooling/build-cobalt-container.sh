@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+job_start="${COBALT_JOB_START:-$(date +%s)}"
+job_budget="${COBALT_JOB_BUDGET:-360}"
+[[ "$job_start" =~ ^[0-9]+$ && "$job_budget" =~ ^[1-9][0-9]*$ ]] || exit 2
 stage="${1:-configure-only}"
 platform="${2:-android-arm64}"
 config="${3:-devel}"
@@ -12,16 +15,19 @@ docker buildx version
 uid="$(id -u)"
 gid="$(id -g)"
 [[ "$uid" != 0 && "$gid" != 0 ]] || { echo "Run as an unprivileged user" >&2; exit 2; }
-key="$(sha256sum "$root/engine/cobalt/Dockerfile" "$root/engine/cobalt/upstream.lock" | sha256sum | cut -c1-20)"
+key="$(cd "$root" && sha256sum engine/cobalt/Dockerfile engine/cobalt/upstream.lock | sha256sum | cut -c1-20)"
 image="vireoflux-cobalt:$key-$uid-$gid"
-# Empty build context: the Dockerfile has no COPY instructions.
+# Dockerfile-only build context; no source tree transfer.
 cache_flags=()
 if [[ -n "${COBALT_BUILDKIT_CACHE:-}" ]]; then
   cache_flags+=(--cache-from "$COBALT_BUILDKIT_CACHE")
 fi
-docker buildx build "${cache_flags[@]}" --load --build-arg "BUILDER_UID=$uid" --build-arg "BUILDER_GID=$gid" -t "$image" -f "$root/engine/cobalt/Dockerfile" - </dev/null
+if [[ -n "${COBALT_BUILDKIT_CACHE_EXPORT:-}" ]]; then
+  cache_flags+=(--cache-to "$COBALT_BUILDKIT_CACHE_EXPORT")
+fi
+docker buildx build "${cache_flags[@]}" --load --build-arg "BUILDER_UID=$uid" --build-arg "BUILDER_GID=$gid" -t "$image" -f "$root/engine/cobalt/Dockerfile" "$root/engine/cobalt"
 mkdir -p "$root/.work"
-args=(--rm --init -e COBALT_JOB_START="${COBALT_JOB_START:-$(date +%s)}" -e COBALT_JOB_BUDGET="${COBALT_JOB_BUDGET:-360}" --mount "type=bind,src=$root,dst=/workspace" --workdir /workspace)
+args=(--rm --init -e COBALT_JOB_START="$job_start" -e COBALT_JOB_BUDGET="$job_budget" --mount "type=bind,src=$root,dst=/workspace" --workdir /workspace)
 if [[ -n "${COBALT_CACHE_ROOT:-}" ]]; then
   mkdir -p "$COBALT_CACHE_ROOT"
   cache="$(cd "$COBALT_CACHE_ROOT" && pwd)"
