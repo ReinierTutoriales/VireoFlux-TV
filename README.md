@@ -19,4 +19,4 @@ Independent project by ReinierTutoriales.
 - [Third-party and licensing policy](THIRD_PARTY_NOTICES.md)
 
 ## License
-Original VireoFlux TV materials are proprietary, all rights reserved. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md). Public visibility does not grant general reuse rights. Third-party and prior valid license grants remain unaffected.
+Original VireoFlux TV software is licensed under [GPL-3.0-only](LICENSE). Third-party components retain their applicable licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Prior valid grants remain unaffected.
