@@ -19,6 +19,16 @@ def verify(out: Path) -> None:
         names = archive.namelist()
         if "AndroidManifest.xml" not in names or not any(n.startswith(f"lib/{abi}/") and n.endswith(".so") for n in names):
             raise ValueError("APK manifest or expected native ABI missing")
+        rules_path = "assets/vireoflux/default-rules.txt"
+        if names.count(rules_path) != 1:
+            raise ValueError("Bundled rules missing or duplicated")
+        rules = archive.getinfo(rules_path)
+        if rules.compress_type != zipfile.ZIP_STORED:
+            raise ValueError("Bundled rules must be uncompressed for memory mapping")
+        digest_file = Path(__file__).resolve().parents[1] / "engine/content-filter/lists/default-rules.sha256"
+        with archive.open(rules) as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest_file.read_text().strip():
+                raise ValueError("Bundled rules SHA-256 mismatch")
         if archive.testzip() is not None:
             raise ValueError("APK ZIP integrity check failed")
     print(f"Verified APK integrity and native ABI: {abi}")
