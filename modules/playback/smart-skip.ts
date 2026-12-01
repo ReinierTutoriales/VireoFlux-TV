@@ -94,7 +94,6 @@ export class SmartSkipModule implements FeatureModule {
   private readonly onManualPrompt: ((prompt: ManualSkipPrompt) => void) | undefined;
 
   private readonly cache = new Map<string, CacheEntry>();
-  private readonly inFlight = new Map<string, Promise<readonly RawValidatedSegment[]>>();
   private readonly skippedUuidsInSession = new Set<string>();
   private readonly cleanups: DisposeFn[] = [];
 
@@ -181,7 +180,6 @@ export class SmartSkipModule implements FeatureModule {
       this.cleanups.pop()?.();
     }
     this.resetSessionWork();
-    this.inFlight.clear();
   }
 
   public dispose(): void {
@@ -284,18 +282,7 @@ export class SmartSkipModule implements FeatureModule {
       return [];
     }
 
-    const existingFlight = this.inFlight.get(videoId);
-    if (existingFlight) {
-      return existingFlight;
-    }
-
-    const requestPromise = this.fetchByHashPrefix(videoId, durationSec, signal);
-    this.inFlight.set(videoId, requestPromise);
-    try {
-      return await requestPromise;
-    } finally {
-      this.inFlight.delete(videoId);
-    }
+    return this.fetchByHashPrefix(videoId, durationSec, signal);
   }
 
   private async fetchByHashPrefix(
@@ -309,7 +296,7 @@ export class SmartSkipModule implements FeatureModule {
       .filter(([, policy]) => policy !== 'off')
       .map(([category]) => category);
 
-    if (activeCategories.length === 0) {
+    if (signal.aborted || activeCategories.length === 0) {
       return [];
     }
 
@@ -327,6 +314,7 @@ export class SmartSkipModule implements FeatureModule {
         headers: { Accept: 'application/json' },
       });
 
+      if (signal.aborted) return [];
       const now = this.scheduler.nowMs();
       if (response.status === 404) {
         this.consecutiveFailures = 0;
@@ -344,6 +332,7 @@ export class SmartSkipModule implements FeatureModule {
       }
 
       const payload: unknown = await response.json();
+      if (signal.aborted) return [];
       const validated = extractMatchingVideoSegments(payload, videoId, durationSec);
       this.consecutiveFailures = 0;
       this.putCache(videoId, {
