@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Read-only freshness report. New releases are candidates, not compatible pins."""
+import json
+import os
+from pathlib import Path
+import re
+import tomllib
+from urllib.request import Request, urlopen
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+
+def fetch(url):
+    headers = {"User-Agent": "VireoFlux-dependency-audit"}
+    if url.startswith("https://api.github.com/") and os.getenv("GH_TOKEN"):
+        headers["Authorization"] = "Bearer " + os.environ["GH_TOKEN"]
+    with urlopen(Request(url, headers=headers), timeout=30) as response:
+        return response.read()
+
+def version(value):
+    return tuple(map(int, re.findall(r"\d+", value)))
+
+def release(repo, pattern):
+    data = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases?per_page=100"))
+    tags = [r["tag_name"] for r in data if not r["draft"] and not r["prerelease"]
+            and re.fullmatch(pattern, r["tag_name"])]
+    return max(tags, key=version)
+
+def android():
+    root = ET.fromstring(fetch("https://dl.google.com/android/repository/repository2-1.xml"))
+    result = {}
+    for package in root.findall(".//remotePackage"):
+        path = package.attrib["path"]
+        channel = package.find("channelRef")
+        if channel is not None and channel.get("ref") != "channel-0":
+            continue
+        if package.find("obsolete") is not None:
+            continue
+        for kind, pattern in (("SDK", r"platforms;android-(\d+)"),
+                              ("Build Tools", r"build-tools;(\d+\.\d+\.\d+)"),
+                              ("NDK", r"ndk;(\d+\.\d+\.\d+)")):
+            match = re.fullmatch(pattern, path)
+            if match:
+                candidate = match.group(1)
+                if kind not in result or version(candidate) > version(result[kind]):
+                    result[kind] = candidate
+    return result
+
+def main():
+    lock = json.loads((ROOT / "engine/cobalt/upstream.lock").read_text())
+    rust = tomllib.loads((ROOT / "engine/content-filter/rust-toolchain.toml").read_text())
+    sdk = lock["android_tv"]
+    rows = []
+    failures = []
+    def check(name, current, getter):
+        try:
+            latest = getter()
+            rows.append((name, str(current), latest, "Review update" if version(latest) > version(str(current)) else "No newer candidate detected"))
+        except Exception as error:
+            failures.append(name)
+            rows.append((name, str(current), "Unavailable", type(error).__name__))
+    check("Cobalt", lock["release"], lambda: release("youtube/cobalt", r"\d+\.lts\.\d+"))
+    check("Rust", rust["toolchain"]["channel"], lambda: tomllib.loads(fetch("https://static.rust-lang.org/dist/channel-rust-stable.toml").decode())["pkg"]["rust"]["version"].split()[0])
+    try:
+        packages = android()
+    except Exception:
+        packages = {}
+    for name, current in (("SDK", sdk["public_sdk_platform"]), ("Build Tools", sdk["public_build_tools"]), ("NDK", sdk["ndk_default"])):
+        check(name, current, lambda: packages[name])
+    rows.append(("Chromium / V8 / GN / Ninja / depot_tools / CIPD", "Cobalt lock", "Coupled upstream pins", "Review against candidate Cobalt DEPS; do not update independently"))
+    report = "\n".join(["# Upstream dependency freshness", "", "| Component | Pinned | Stable candidate | Action |", "|---|---|---|---|"] + ["| " + " | ".join(row) + " |" for row in rows])
+    print(report)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
+            stream.write(report + "\n")
+    return int(bool(failures))
+
+if __name__ == "__main__":
+    raise SystemExit(main())
