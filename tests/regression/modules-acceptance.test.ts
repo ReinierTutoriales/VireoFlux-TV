@@ -522,6 +522,23 @@ describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
     }
   });
 
+  it('routes simultaneous setting changes only to their owning modules', async () => {
+    const runtime = new VireoFluxRuntime();
+    try {
+      await runtime.start();
+      const transition = vi.spyOn(runtime.registry, 'setEnabled');
+      await runtime.config.update((settings) => ({
+        ...settings,
+        smartSpeed: { ...settings.smartSpeed, enabled: false },
+        contentFilter: { ...settings.contentFilter, enabled: true },
+      }));
+      await vi.waitFor(() => expect(runtime.registry.getStatus('content-filter')?.state).toBe('enabled'));
+      expect(transition.mock.calls).toEqual([['smart-speed', false], ['content-filter', true]]);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it('applies a disabling setting after a pending Content Engine enable completes', async () => {
     const runtime = new VireoFluxRuntime();
     let finishEnable = () => {};
