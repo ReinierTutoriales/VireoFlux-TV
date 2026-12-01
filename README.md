@@ -17,3 +17,6 @@ Independent project by ReinierTutoriales.
 - [Build and maintenance strategy](docs/BUILD.md)
 - [Development rules](AGENTS.md)
 - [Third-party and licensing policy](THIRD_PARTY_NOTICES.md)
+
+## License
+Original VireoFlux TV materials are proprietary, all rights reserved. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md). Public visibility does not grant general reuse rights. Third-party and prior valid license grants remain unaffected.
