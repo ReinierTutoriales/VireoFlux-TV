@@ -16,7 +16,7 @@ fs.mkdirSync(outDir, { recursive: true });
 
 const bundleFile = path.join(outDir, 'vireoflux-modules.js');
 await build({
-  entryPoints: [path.join(root, 'core/runtime/vireoflux-runtime.ts')],
+  entryPoints: [path.join(root, 'core/runtime/tv-document.ts')],
   outfile: bundleFile,
   bundle: true,
   format: 'iife',
