@@ -27,3 +27,14 @@ Reproducible build from pinned sources, dependency/license/SBOM review, signed A
 
 ## Functional acceptance
 See FEATURES.md. Validate rate/pitch and session replacement; segment overlap, seek, undo and rate changes; metadata cancellation, cache limits and original fallback; filter rule correctness, cache generation invalidation, offline startup, failed update rollback, bounded DOM work and legitimate playback. Assert no provider requests when disabled, no stale session effects, no duplicate in-flight requests and no surviving owned work after disposal. Measure filter hot-path p50/p95, allocations, PSS and compilation time on target devices. No claims before evidence.
+
+## YouTube account activation and phone pairing on TV
+
+Status: pending on the signed VireoFlux TV APK. Use the service-provided screens in the existing YouTube TV surface. Record the APK revision, device, OS, filter state and pass/fail for each step. Keep codes, QR images, tokens and account identifiers out of the report.
+
+1. Start signed out. Using only the TV remote, select Sign in and choose the phone option. Verify that the TV shows the activation instructions. On a separate device open the official activation page, enter the displayed code and select the intended Google account. Confirm the same account becomes active on the TV and its Library is accessible.
+2. Relaunch the app and check that the session persists. Sign out, relaunch, and confirm the private Library is no longer accessible. Cancel a fresh activation attempt and verify that guest playback still works. Check retry after an expired code.
+3. Independently test phone playback control through YouTube's Link with TV code setting. Enter that pairing code in the mobile YouTube app, send a video, pause and resume. Remove the link and verify that the removed pairing no longer controls playback.
+4. Repeat the sign-in and pairing journeys with the bundled filter enabled and disabled. If the service does not offer a flow on this client, record the visible outcome and stop that case.
+
+Official instructions: [sign in on a TV](https://support.google.com/youtube/answer/3015415), [connect a phone using a TV code](https://support.google.com/youtube/answer/7640706).
