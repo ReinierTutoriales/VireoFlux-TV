@@ -22,13 +22,14 @@ on:
           - qa
           - gold
       stage:
-        description: 'Execution depth (bootstrap-only, configure-only, or full-apk)'
+        description: 'Execution depth (bootstrap-only, configure-only, content-engine-tests, or full-apk)'
         required: true
         type: choice
         default: 'full-apk'
         options:
           - bootstrap-only
           - configure-only
+          - content-engine-tests
           - full-apk
       runner_label:
         description: 'Runner label (e.g. ubuntu-latest or self-hosted high-disk Linux runner)'
@@ -82,8 +83,22 @@ jobs:
             libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
             libxtst6 pkgconf python3 python3-dev python3-pip rsync unzip xz-utils zstd
 
+      - name: Verify pinned Rust toolchain for Content Engine FFI
+        if: inputs.stage != 'bootstrap-only'
+        working-directory: engine/content-filter
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+              https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustc --version
+          cargo --version
+
       - name: Enable sccache backed by GitHub Actions Cache
-        if: inputs.stage == 'full-apk'
+        if: inputs.stage == 'full-apk' || inputs.stage == 'content-engine-tests'
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
       - name: Bootstrap Cobalt 27.LTS.20 and depot_tools
@@ -105,6 +120,22 @@ jobs:
         run: |
           set -euo pipefail
           bash tooling/build-cobalt.sh --platform "$PLATFORM" --build-type "$BUILD_TYPE" --symbol-level 0 --smoke-targets
+
+      - name: Build Content Engine ARM64 targets and execute host Mojo/adblock-rust GTests
+        if: inputs.stage == 'content-engine-tests'
+        env:
+          SCCACHE_GHA_ENABLED: 'true'
+          SCCACHE_IDLE_TIMEOUT: '0'
+          PLATFORM: ${{ inputs.platform }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          set -euo pipefail
+          bash tooling/build-cobalt.sh \
+            --platform "$PLATFORM" \
+            --build-type "$BUILD_TYPE" \
+            --symbol-level 0 \
+            --use-sccache \
+            --content-engine-tests
 
       - name: Build Cobalt Android TV APK (cobalt_apk)
         if: inputs.stage == 'full-apk'

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,6 +74,31 @@ if (fs.existsSync(seriesPath)) {
     if (!trimmed) continue;
     const patchFile = path.join(root, 'engine/cobalt/patches', trimmed);
     assert(fs.existsSync(patchFile), `Patch listed in SERIES does not exist: ${trimmed}`);
+  }
+}
+
+// 2b. Validate bundled Content Engine baseline rule snapshot and SHA-256 digest
+const defaultRulesPath = path.join(root, 'engine/content-filter/lists/default-rules.txt');
+const defaultRulesShaPath = path.join(root, 'engine/content-filter/lists/default-rules.sha256');
+assert(fs.existsSync(defaultRulesPath), 'Missing engine/content-filter/lists/default-rules.txt');
+assert(fs.existsSync(defaultRulesShaPath), 'Missing engine/content-filter/lists/default-rules.sha256');
+if (fs.existsSync(defaultRulesPath) && fs.existsSync(defaultRulesShaPath)) {
+  const rulesBytes = fs.readFileSync(defaultRulesPath);
+  const expectedHex = fs.readFileSync(defaultRulesShaPath, 'utf8').trim();
+  const actualHex = crypto.createHash('sha256').update(rulesBytes).digest('hex');
+  assert(/^[0-9a-f]{64}$/.test(expectedHex), 'default-rules.sha256 must be a 64-hex SHA-256');
+  assert(
+    actualHex === expectedHex,
+    `default-rules.txt SHA-256 (${actualHex}) does not match default-rules.sha256 (${expectedHex})`,
+  );
+  const rulesText = rulesBytes.toString('utf8');
+  for (const rawLine of rulesText.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('!') || trimmed.startsWith('[')) continue;
+    assert(
+      !trimmed.includes('+js(') && !trimmed.includes('#%#') && !trimmed.includes('scriptlet'),
+      'default-rules.txt must not contain executable scriptlet rules',
+    );
   }
 }
 
