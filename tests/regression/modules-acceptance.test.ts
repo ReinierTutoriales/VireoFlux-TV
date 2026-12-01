@@ -1,3 +1,4 @@
+import type { FilterRequestContext } from '../../modules/content/filter-coordinator.js';
 import crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
@@ -501,6 +502,41 @@ describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
         sourceOrigin: 'https://example.org',
         resourceType: 'image',
       }).action).toBe('block');
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it('isolates HTTP methods in the runtime filter cache and retries failed matches', async () => {
+    const evaluate = vi.fn((context: FilterRequestContext): 'allow' | 'block' =>
+      context.method === 'POST' ? 'block' : 'allow');
+    const runtime = new VireoFluxRuntime({ contentFilterCompiler: () => ({ evaluate }) });
+    try {
+      await runtime.start();
+      await runtime.config.update((settings) => ({
+        ...settings,
+        contentFilter: { ...settings.contentFilter, enabled: true },
+      }));
+      const rules = '||example.org^';
+      expect(await runtime.contentFilter.loadValidatedSnapshot({
+        rawRulesText: rules,
+        expectedSha256: crypto.createHash('sha256').update(rules).digest('hex'),
+      })).toBe(true);
+      const request = {
+        requestUrl: 'https://example.org/video',
+        sourceOrigin: 'https://example.org',
+        resourceType: 'media',
+      } as const;
+      expect(runtime.contentFilter.evaluateRequest(request).action).toBe('allow');
+      expect(runtime.contentFilter.evaluateRequest({ ...request, method: 'GET' }).action).toBe('allow');
+      expect(evaluate).toHaveBeenCalledTimes(1);
+      expect(evaluate.mock.calls[0]?.[0].method).toBe('GET');
+      evaluate.mockImplementationOnce(() => { throw new Error('matcher unavailable'); });
+      const post = { ...request, method: 'POST' };
+      expect(runtime.contentFilter.evaluateRequest(post).action).toBe('allow');
+      expect(runtime.contentFilter.evaluateRequest(post).action).toBe('block');
+      expect(runtime.contentFilter.evaluateRequest(post).action).toBe('block');
+      expect(evaluate).toHaveBeenCalledTimes(3);
     } finally {
       await runtime.dispose();
     }

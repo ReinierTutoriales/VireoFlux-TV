@@ -13,6 +13,7 @@ export type FilterResourceType =
 
 export interface FilterRequestContext {
   readonly requestUrl: string;
+  readonly method?: string;
   readonly sourceOrigin: string;
   readonly resourceType: FilterResourceType;
 }
@@ -42,7 +43,7 @@ const MAX_DECISION_CACHE_ENTRIES = 512;
  * Portable generation-aware Content Engine coordinator per docs/FEATURES.md:
  * - Validates snapshot SHA-256 integrity, byte/line budgets, and rejects executable scriptlet injection.
  * - Promotes compiled rule generations atomically and preserves last-known-good generation on failed update.
- * - Keys bounded LRU decision cache by `(generation, settingsFlags, sourceOrigin, resourceType, requestUrl)`
+ * - Keys bounded LRU decision cache by `(generation, settingsFlags, sourceOrigin, resourceType, method, requestUrl)`
  *   so rule updates or setting toggles immediately invalidate stale decisions.
  */
 export class ContentFilterCoordinator implements FeatureModule {
@@ -170,7 +171,11 @@ export class ContentFilterCoordinator implements FeatureModule {
       };
     }
 
-    const cacheKey = `${this.generation}|${filterSettings.cosmeticFiltering ? 1 : 0}|${context.sourceOrigin}|${context.resourceType}|${context.requestUrl}`;
+    const method = context.method || 'GET';
+    const cacheKey = JSON.stringify([
+      this.generation, filterSettings.cosmeticFiltering, context.sourceOrigin,
+      context.resourceType, method, context.requestUrl,
+    ]);
     const cached = this.decisionCache.get(cacheKey);
     if (cached) {
       this.decisionCache.delete(cacheKey);
@@ -178,7 +183,13 @@ export class ContentFilterCoordinator implements FeatureModule {
       return cached;
     }
 
-    const verdict = this.activeBackend.evaluate(context);
+    let verdict: FilterDecision['action'];
+    try {
+      verdict = this.activeBackend.evaluate(context.method === method ? context : { ...context, method });
+    } catch {
+      // A transient matcher failure must neither interrupt playback nor enter the cache.
+      return { matched: false, action: 'allow', generation: this.generation };
+    }
     const decision: FilterDecision = {
       matched: verdict === 'block',
       action: verdict,
