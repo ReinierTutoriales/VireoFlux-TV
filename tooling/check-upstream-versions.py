@@ -21,14 +21,24 @@ def version(value):
     return tuple(map(int, re.findall(r"\d+", value)))
 
 def release(repo, pattern):
-    data = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases?per_page=100"))
-    tags = [r["tag_name"] for r in data if not r["draft"] and not r["prerelease"]
-            and re.fullmatch(pattern, r["tag_name"])]
+    tags = []
+    page = 1
+    while True:
+        data = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}"))
+        tags.extend(r["tag_name"] for r in data if not r["draft"] and not r["prerelease"]
+                    and re.fullmatch(pattern, r["tag_name"]))
+        if len(data) < 100:
+            break
+        page += 1
+    if not tags:
+        raise ValueError("No matching stable releases")
     return max(tags, key=version)
 
 def android():
     root = ET.fromstring(fetch("https://dl.google.com/android/repository/repository2-1.xml"))
     result = {}
+    for element in root.iter():
+        element.tag = element.tag.rsplit("}", 1)[-1]
     for package in root.findall(".//remotePackage"):
         path = package.attrib["path"]
         channel = package.find("channelRef")
@@ -55,15 +65,23 @@ def main():
     def check(name, current, getter):
         try:
             latest = getter()
-            rows.append((name, str(current), latest, "Review update" if version(latest) > version(str(current)) else "No newer candidate detected"))
+            pinned = version(str(current))
+            candidate = version(latest)
+            if name == "NDK" and re.fullmatch(r"r\d+", str(current)) and candidate[0] == pinned[0]:
+                action = "Exact installed revision required"
+            else:
+                action = "Review update" if candidate > pinned else "No newer candidate detected"
+            rows.append((name, str(current), latest, action))
         except Exception as error:
+            print(f"{name}: {error}")
             failures.append(name)
             rows.append((name, str(current), "Unavailable", type(error).__name__))
     check("Cobalt", lock["release"], lambda: release("youtube/cobalt", r"\d+\.lts\.\d+"))
     check("Rust", rust["toolchain"]["channel"], lambda: tomllib.loads(fetch("https://static.rust-lang.org/dist/channel-rust-stable.toml").decode())["pkg"]["rust"]["version"].split()[0])
     try:
         packages = android()
-    except Exception:
+    except Exception as error:
+        print(f"Android repository query failed: {error}")
         packages = {}
     for name, current in (("SDK", sdk["public_sdk_platform"]), ("Build Tools", sdk["public_build_tools"]), ("NDK", sdk["ndk_default"])):
         check(name, current, lambda: packages[name])
