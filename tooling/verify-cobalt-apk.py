@@ -29,6 +29,18 @@ def verify(out: Path) -> None:
         with archive.open(rules) as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != digest_file.read_text().strip():
                 raise ValueError("Bundled rules SHA-256 mismatch")
+        module_dir = "assets/vireoflux/modules/"
+        bundle = module_dir + "vireoflux-modules.js"
+        metadata = module_dir + "manifest.json"
+        if names.count(bundle) != 1 or names.count(metadata) != 1:
+            raise ValueError("Module assets missing or duplicated")
+        raw_metadata = archive.read(metadata)
+        if hashlib.sha256(raw_metadata).hexdigest() != manifest["module_manifest_sha256"]:
+            raise ValueError("Module manifest SHA-256 mismatch")
+        expected = json.loads(raw_metadata)
+        with archive.open(bundle) as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != expected["bundleSha256"]:
+                raise ValueError("Module bundle SHA-256 mismatch")
         if archive.testzip() is not None:
             raise ValueError("APK ZIP integrity check failed")
     print(f"Verified APK integrity and native ABI: {abi}")
