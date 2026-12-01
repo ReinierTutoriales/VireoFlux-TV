@@ -11,11 +11,13 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Validate audit script syntax
+        run: python3 -m py_compile tooling/check-upstream-versions.py
       - name: Check official upstream releases
         env:
           GH_TOKEN: ${{ github.token }}

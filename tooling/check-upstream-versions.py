@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import tomllib
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
@@ -85,6 +86,19 @@ def main():
         packages = {}
     for name, current in (("SDK", sdk["public_sdk_platform"]), ("Build Tools", sdk["public_build_tools"]), ("NDK", sdk["ndk_default"])):
         check(name, current, lambda: packages[name])
+    npm = json.loads((ROOT / "package.json").read_text())
+    for name, current in sorted(npm.get("devDependencies", {}).items()):
+        check("npm:" + name, current,
+              lambda name=name: json.loads(fetch(
+                  "https://registry.npmjs.org/" + quote(name, safe="") + "/latest"
+              ))["version"])
+    cargo = tomllib.loads((ROOT / "engine/content-filter/Cargo.toml").read_text())
+    for name, spec in sorted(cargo["dependencies"].items()):
+        current = spec if isinstance(spec, str) else spec["version"]
+        check("Cargo:" + name, current,
+              lambda name=name: json.loads(fetch(
+                  "https://crates.io/api/v1/crates/" + quote(name, safe="")
+              ))["crate"]["max_stable_version"])
     rows.append(("Chromium / V8 / GN / Ninja / depot_tools / CIPD", "Cobalt lock", "Coupled upstream pins", "Review against candidate Cobalt DEPS; do not update independently"))
     report = "\n".join(["# Upstream dependency freshness", "", "| Component | Pinned | Stable candidate | Action |", "|---|---|---|---|"] + ["| " + " | ".join(row) + " |" for row in rows])
     print(report)
