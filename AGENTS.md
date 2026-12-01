@@ -38,3 +38,6 @@ Before each engineering change, check official stable releases for affected depe
 
 ## Product scope and sequencing
 The owner-approved architecture baseline and ordered delivery gates in docs/FEATURES.md govern all work. Do not introduce alternate engines, expand product scope, or advance release gates without evidence. Preserve existing working code and distinguish approved requirements from implemented and physically validated behavior. Resolve conflicting older planning text against this baseline; update the roadmap and validation evidence as work progresses.
+
+## Licensing
+Original owner-controlled materials are proprietary under LICENSE. Never change licensing or relicense imported materials without explicit owner authorization. Preserve prior valid grants, third-party notices and source obligations. Distribution remains blocked until exact artifact license inventory and provider terms are verified.
