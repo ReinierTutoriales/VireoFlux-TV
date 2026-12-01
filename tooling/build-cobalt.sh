@@ -167,8 +167,9 @@ export DEPOT_TOOLS_UPDATE=0
 export DEPOT_TOOLS_REPORT_BUILD=0
 export DEPOT_TOOLS_COLLECT_METRICS=0
 export DEPOT_TOOLS_METRICS=0
-export CIPD_CACHE_DIR="$work_root/cache/cipd"
-export VPYTHON_VIRTUALENV_ROOT="$work_root/cache/vpython"
+cache_dir="${COBALT_CACHE_ROOT:-$work_root/cache}"
+export CIPD_CACHE_DIR="$cache_dir/cipd"
+export VPYTHON_VIRTUALENV_ROOT="$cache_dir/vpython"
 export PATH="$depot_dir:$PATH"
 
 series_file="$root/engine/cobalt/patches/SERIES"
@@ -317,7 +318,7 @@ fi
 (
   cd "$src_dir"
   if [[ -n "$max_build_minutes" ]]; then
-    timeout --signal=INT "${max_build_minutes}m" autoninja -C "$out_rel" "${targets[@]}"
+    timeout --signal=INT --kill-after=120s "${max_build_minutes}m" autoninja -C "$out_rel" "${targets[@]}"
   else
     autoninja -C "$out_rel" "${targets[@]}"
   fi
