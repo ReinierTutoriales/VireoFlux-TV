@@ -20,3 +20,17 @@ Adaptive capability engine detects RAM, ABI, codecs, HDR and display modes. Disp
 
 ## Functional modules
 See [Functional architecture](FEATURES.md) for Content Engine, SmartSpeed, SmartSkip and ClearView. Reuse portable owned filtering logic only after compatibility and license review; isolate Cobalt-specific integration. No extra native bridge or shared service without a demonstrated consumer.
+
+## Android TV and Google TV — first delivery gate
+
+The owner-approved [delivery order](FEATURES.md#ordered-delivery-gates) governs implementation. The first user journey starts in the TV launcher: open VireoFlux TV, play authorized content with sound, access the filter setting using a standard remote, return to playback, suspend and resume. Use the official Cobalt Android TV configuration, Starboard media and one native Rust network matcher. Record a signed APK, revision, device, firmware and observed results before closing this gate.
+
+| Boundary | Evidence in the repository | Acceptance for the first APK |
+|---|---|---|
+| TV launcher and identity | ADR 0002 identifies the upstream package and manifest changes required. The production package ID is absent from the current engine patch. | Inspect the packaged manifest for the independent application ID, TV launcher activity, banner, touchscreen declaration and justified permissions. Install and launch from the TV home screen. |
+| Remote and settings | The MainActivity patch opens the dialog from MENU or SETTINGS. The entry point depends on keys outside the standard directional, Select and Back controls. | Provide a visible, focusable settings entry. From launch, use directions and Select to open it and change the setting. Back restores focus and ordinary playback controls still work. |
+| Media and lifecycle | The Android TV lock selects Starboard media. Portable session tests cover local logic. Physical playback remains pending. | On the same signed build, exercise first frame with audio, seek, Home and resume, and Back. Record focus, audio continuity and observed session state. |
+| Native filter | The patch connects network requests and redirects to the Rust matcher. Migration of the approved source blocker remains a separate implementation requirement. | Verify the packaged offline baseline, toggle persistence and legitimate playback with filtering enabled and disabled. Record the matcher revision and applicable notices. |
+| Performance | Hardware baselines are pending. | Record cold start, time to first frame, dropped frames and PSS on a target TV. Compare changes on the same device, firmware, content and playback quality. Use traces to select the optimization. |
+
+Official references: [TV app manifest and launcher](https://developer.android.com/training/tv/start/start), [TV navigation and remote controls](https://developer.android.com/training/tv/start/navigation), [TV app quality](https://developer.android.com/docs/quality-guidelines/tv-app-quality), [Android performance tracing](https://developer.android.com/topic/performance/tracing).
