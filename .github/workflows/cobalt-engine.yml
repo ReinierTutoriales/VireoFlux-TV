@@ -31,6 +31,13 @@ on:
           - configure-only
           - content-engine-tests
           - full-apk
+      environment:
+        description: 'Build environment'
+        type: choice
+        default: native
+        options:
+          - native
+          - container
       runner_label:
         description: 'Runner label (e.g. ubuntu-26.04 or self-hosted high-disk Linux runner)'
         required: false
@@ -74,6 +81,7 @@ jobs:
           fi
 
       - name: Install missing host dependencies
+        if: inputs.environment != 'container'
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -84,7 +92,7 @@ jobs:
             libxtst6 pkgconf python3 python3-dev python3-pip rsync unzip xz-utils zstd
 
       - name: Verify pinned Rust toolchain for Content Engine FFI
-        if: inputs.stage != 'bootstrap-only'
+        if: inputs.environment != 'container' && (inputs.stage != 'bootstrap-only')
         working-directory: engine/content-filter
         run: |
           set -euo pipefail
@@ -98,7 +106,7 @@ jobs:
           cargo --version
 
       - name: Enable sccache backed by GitHub Actions Cache
-        if: inputs.stage == 'full-apk' || inputs.stage == 'content-engine-tests'
+        if: inputs.environment != 'container' && (inputs.stage == 'full-apk' || inputs.stage == 'content-engine-tests')
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
       - name: Configure optional persistent dependency cache
@@ -117,18 +125,18 @@ jobs:
           fi
 
       - name: Bootstrap Cobalt 27.LTS.20 and depot_tools
-        if: inputs.stage == 'bootstrap-only'
+        if: inputs.environment != 'container' && (inputs.stage == 'bootstrap-only')
         run: bash tooling/sync-cobalt.sh --bootstrap-only
 
       - name: Synchronize full Cobalt 27.LTS.20 Android TV dependencies
-        if: inputs.stage != 'bootstrap-only'
+        if: inputs.environment != 'container' && (inputs.stage != 'bootstrap-only')
         run: |
           set -euo pipefail
           bash tooling/sync-cobalt.sh --min-free-gb 50 --purge-cipd-cache
           df -h
 
       - name: Configure GN build graph and smoke-build Android TV codegen targets
-        if: inputs.stage == 'configure-only'
+        if: inputs.environment != 'container' && (inputs.stage == 'configure-only')
         env:
           PLATFORM: ${{ inputs.platform }}
           BUILD_TYPE: ${{ inputs.build_type }}
@@ -137,7 +145,7 @@ jobs:
           bash tooling/build-cobalt.sh --platform "$PLATFORM" --build-type "$BUILD_TYPE" --symbol-level 0 --smoke-targets
 
       - name: Build Content Engine ARM64 targets and execute host Mojo/adblock-rust GTests
-        if: inputs.stage == 'content-engine-tests'
+        if: inputs.environment != 'container' && (inputs.stage == 'content-engine-tests')
         env:
           SCCACHE_GHA_ENABLED: 'true'
           SCCACHE_IDLE_TIMEOUT: '0'
@@ -153,7 +161,7 @@ jobs:
             --content-engine-tests
 
       - name: Build Cobalt Android TV APK (cobalt_apk)
-        if: inputs.stage == 'full-apk'
+        if: inputs.environment != 'container' && (inputs.stage == 'full-apk')
         env:
           SCCACHE_GHA_ENABLED: 'true'
           SCCACHE_IDLE_TIMEOUT: '0'
@@ -175,6 +183,14 @@ jobs:
             --symbol-level 0 \
             --use-sccache \
             --max-build-minutes "$build_minutes"
+
+      - name: Build using isolated container
+        if: inputs.environment == 'container'
+        env:
+          STAGE: ${{ inputs.stage }}
+          PLATFORM: ${{ inputs.platform }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: bash tooling/build-cobalt-container.sh "$STAGE" "$PLATFORM" "$BUILD_TYPE"
 
       - name: Report sccache compiler statistics and disk state
         if: always() && inputs.stage == 'full-apk'
