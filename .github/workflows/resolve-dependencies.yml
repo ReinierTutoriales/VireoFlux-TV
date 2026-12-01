@@ -46,7 +46,7 @@ jobs:
           if-no-files-found: error
   resolve-native:
     runs-on: ubuntu-26.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: engine/content-filter
@@ -89,11 +89,25 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/network_smoke.cc \
             target/release/libvireoflux_content_filter.a -ldl -pthread -lm -o target/network_smoke
           target/network_smoke
-      - name: Save host-validated native candidate patch
+      - name: Link the Content Engine smoke test for Android ARM64
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          ndk_workspace="$(mktemp -d "$RUNNER_TEMP/vireoflux-ndk.XXXXXXXX")"
+          trap 'rm -rf -- "$ndk_workspace"' EXIT
+          archive="$ndk_workspace/android-ndk-r28-linux.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/android-ndk-r28-linux.zip \
+            --output "$archive"
+          # Google publishes this archive checksum in Android SDK repository metadata.
+          printf '%s  %s\n' 894f469c5192a116d21f412de27966140a530ebc "$archive" | sha1sum --check
+          unzip -q "$archive" -d "$ndk_workspace"
+          bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28"
+      - name: Save host and Android-link-validated native candidate patch
         working-directory: .
         run: git diff -- engine/content-filter/Cargo.toml engine/content-filter/Cargo.lock > cargo-update.patch
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: host-validated-cargo-update
+          name: android-link-validated-cargo-update
           path: cargo-update.patch
           if-no-files-found: error
