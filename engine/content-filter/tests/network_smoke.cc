@@ -1,8 +1,18 @@
 #include "content_filter.h"
 
-#include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <thread>
+
+namespace {
+
+void require(bool condition) {
+  if (!condition) {
+    std::abort();
+  }
+}
+
+}  // namespace
 
 int main() {
   constexpr char rules[] =
@@ -15,28 +25,29 @@ int main() {
       0x7c, 0xc0, 0x09, 0x2c, 0x8e, 0x0c, 0x28, 0x79,
   };
   const auto* rule_bytes = reinterpret_cast<const uint8_t*>(rules);
-  assert(!vireoflux_content_filter_create(rule_bytes, sizeof(rules) - 2, digest));
-  assert(!vireoflux_content_filter_create(rule_bytes, sizeof(rules) - 1, nullptr));
-  auto* filter = vireoflux_content_filter_create(
-      rule_bytes, sizeof(rules) - 1, digest);
-  assert(filter);
+  require(!vireoflux_content_filter_create(rule_bytes, sizeof(rules) - 2, digest));
+  require(!vireoflux_content_filter_create(rule_bytes, sizeof(rules) - 1, nullptr));
+  auto* filter =
+      vireoflux_content_filter_create(rule_bytes, sizeof(rules) - 1, digest);
+  require(filter != nullptr);
   const auto blocks = [filter](const char* url, const char* source,
                                const char* kind) {
     return vireoflux_content_filter_blocks(filter, url, source, kind, "GET");
   };
 
-  assert(blocks("https://tracker.example.org/pixel.js",
-                "https://example.net/", "script"));
-  assert(!blocks("https://tracker.example.org/pixel.js",
-                 "https://example.org/", "script"));
-  assert(!blocks("https://tracker.example.org/pixel.js",
-                 "https://example.net/", "image"));
-  assert(!blocks("https://tracker.example.org/allowed.js",
+  require(blocks("https://tracker.example.org/pixel.js",
                  "https://example.net/", "script"));
-  assert(!blocks("not a URL", "https://example.net/", "script"));
-  assert(!blocks(nullptr, "https://example.net/", "script"));
-  assert(!vireoflux_content_filter_create(nullptr, 0, digest));
-  assert(!vireoflux_content_filter_create(rule_bytes, 2 * 1024 * 1024 + 1, digest));
+  require(!blocks("https://tracker.example.org/pixel.js",
+                  "https://example.org/", "script"));
+  require(!blocks("https://tracker.example.org/pixel.js",
+                  "https://example.net/", "image"));
+  require(!blocks("https://tracker.example.org/allowed.js",
+                  "https://example.net/", "script"));
+  require(!blocks("not a URL", "https://example.net/", "script"));
+  require(!blocks(nullptr, "https://example.net/", "script"));
+  require(!vireoflux_content_filter_create(nullptr, 0, digest));
+  require(
+      !vireoflux_content_filter_create(rule_bytes, 2 * 1024 * 1024 + 1, digest));
 
   constexpr char next_rules[] = "||other.example.org^$script,third-party\n";
   constexpr uint8_t next_digest[] = {
@@ -46,28 +57,28 @@ int main() {
       0xa6, 0xc3, 0xdd, 0xca, 0xa7, 0xb6, 0x49, 0xb1,
   };
   const auto* next_bytes = reinterpret_cast<const uint8_t*>(next_rules);
-  assert(!vireoflux_content_filter_replace(filter, 2, next_bytes,
-                                          sizeof(next_rules) - 1, digest));
-  assert(blocks("https://tracker.example.org/pixel.js",
-                "https://example.net/", "script"));
+  require(!vireoflux_content_filter_replace(filter, 2, next_bytes,
+                                            sizeof(next_rules) - 1, digest));
+  require(blocks("https://tracker.example.org/pixel.js",
+                 "https://example.net/", "script"));
 
   std::thread reader([&] {
     for (int i = 0; i < 256; ++i) {
-      assert(!blocks("https://unrelated.example.com/app.js",
-                     "https://example.net/", "script"));
+      require(!blocks("https://unrelated.example.com/app.js",
+                      "https://example.net/", "script"));
     }
   });
-  assert(vireoflux_content_filter_replace(filter, 2, next_bytes,
-                                         sizeof(next_rules) - 1, next_digest));
+  require(vireoflux_content_filter_replace(
+      filter, 2, next_bytes, sizeof(next_rules) - 1, next_digest));
   reader.join();
-  assert(!vireoflux_content_filter_replace(filter, 1, rule_bytes,
-                                          sizeof(rules) - 1, digest));
-  assert(!vireoflux_content_filter_replace(filter, 2, rule_bytes,
-                                          sizeof(rules) - 1, digest));
-  assert(!blocks("https://tracker.example.org/pixel.js",
+  require(!vireoflux_content_filter_replace(filter, 1, rule_bytes,
+                                            sizeof(rules) - 1, digest));
+  require(!vireoflux_content_filter_replace(filter, 2, rule_bytes,
+                                            sizeof(rules) - 1, digest));
+  require(!blocks("https://tracker.example.org/pixel.js",
+                  "https://example.net/", "script"));
+  require(blocks("https://other.example.org/pixel.js",
                  "https://example.net/", "script"));
-  assert(blocks("https://other.example.org/pixel.js",
-                "https://example.net/", "script"));
   vireoflux_content_filter_destroy(filter);
   vireoflux_content_filter_destroy(nullptr);
 }

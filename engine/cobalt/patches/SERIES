@@ -1,3 +1,9 @@
 # Ordered patch series applied on top of Cobalt 27.lts.20 (2696eee848323a48fb4812923b61f63e7ed94409).
-# Keep empty for stage-1 clean upstream baseline builds (`cobalt_apk`).
-# Every future entry must record: patch filename, purpose, ADR reference, and upstream removal condition.
+# Every entry records: patch filename, purpose, ADR reference, and upstream removal condition.
+
+# Purpose: Link Brave adblock-rust Content Engine static FFI in GN, intercept browser URLLoaderFactory
+#          requests and HTTP redirects, stage SHA-256-verified bundled rules, and expose Android TV Settings toggle.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Retire when upstream Cobalt exposes an embedder URLLoaderThrottle/network filter hook
+#                    and stable Rust ships BTI-annotated aarch64-linux-android libstd.
+0001-vireoflux-content-engine.patch
