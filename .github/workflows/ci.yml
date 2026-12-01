@@ -64,7 +64,7 @@ jobs:
                 ;;
             esac
             case "$file" in
-              engine/cobalt/*|engine/content-filter/*|tooling/*.sh|.github/workflows/cobalt-engine.yml|.github/workflows/ci.yml)
+              engine/cobalt/*|engine/content-filter/*|tooling/*.sh|tooling/*verify-cobalt-apk.py|.github/workflows/cobalt-engine.yml|.github/workflows/ci.yml)
                 cobalt_tooling=true
                 docs_or_locks=true
                 ;;
@@ -169,6 +169,7 @@ jobs:
             echo "Expected non-Android-TV Evergreen platform to be rejected" >&2
             exit 1
           fi
+          python3 tooling/test-verify-cobalt-apk.py
           bash tooling/test-cobalt-node-scope.sh
 
   content-filter-native:
