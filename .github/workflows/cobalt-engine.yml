@@ -101,6 +101,21 @@ jobs:
         if: inputs.stage == 'full-apk' || inputs.stage == 'content-engine-tests'
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
+      - name: Configure optional persistent dependency cache
+        env:
+          CACHE_ROOT: ${{ vars.COBALT_CACHE_ROOT }}
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted && -n "$CACHE_ROOT" ]]; then
+            [[ "$CACHE_ROOT" == /* && -d "$CACHE_ROOT" && -w "$CACHE_ROOT" ]] || {
+              echo "::error::COBALT_CACHE_ROOT must be an existing writable absolute directory."
+              exit 1
+            }
+            key=$(sha256sum engine/cobalt/upstream.lock engine/cobalt/Dockerfile | sha256sum | cut -d ' ' -f 1)
+            mkdir -p "$CACHE_ROOT/$key"
+            echo "COBALT_CACHE_ROOT=$CACHE_ROOT/$key" >> "$GITHUB_ENV"
+          fi
+
       - name: Bootstrap Cobalt 27.LTS.20 and depot_tools
         if: inputs.stage == 'bootstrap-only'
         run: bash tooling/sync-cobalt.sh --bootstrap-only
@@ -172,6 +187,15 @@ jobs:
           fi
           if command -v sccache >/dev/null; then sccache --show-stats || true; fi
           df -h || true
+
+      - name: Validate APK integrity and manifest
+        if: inputs.stage == 'full-apk'
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          set -euo pipefail
+          python3 tooling/verify-cobalt-apk.py ".work/cobalt/src/out/${PLATFORM}_${BUILD_TYPE}"
 
       - name: Upload Cobalt Android TV APK and manifest
         if: inputs.stage == 'full-apk'

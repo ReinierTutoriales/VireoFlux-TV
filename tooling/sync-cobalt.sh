@@ -85,7 +85,9 @@ depot_commit="${pins[3]}"
 mkdir -p "$work_root"
 src_dir="$work_root/src"
 depot_dir="$work_root/depot_tools"
-cache_dir="$work_root/cache"
+cache_dir="${COBALT_CACHE_ROOT:-$work_root/cache}"
+mkdir -p "$cache_dir"
+cache_dir="$(cd "$cache_dir" && pwd)"
 mkdir -p "$cache_dir/cipd" "$cache_dir/vpython"
 
 bash "$root/tooling/fetch-cobalt.sh" "$src_dir"
@@ -164,13 +166,12 @@ fi
     --shallow \
     --no-history \
     --nohooks \
-    --force \
     --delete_unversioned_trees \
     --revision "src@${cobalt_commit}"
   gclient runhooks --verbose
 )
 
-if [[ "$purge_cipd_cache" == true ]]; then
+if [[ "$purge_cipd_cache" == true && -z "${COBALT_CACHE_ROOT:-}" ]]; then
   rm -rf "$cache_dir/cipd"
   mkdir -p "$cache_dir/cipd"
   echo "Purged compressed CIPD archive cache after extraction."
