@@ -25,7 +25,7 @@ on:
         description: 'Execution depth (bootstrap-only, configure-only, content-engine-tests, or full-apk)'
         required: true
         type: choice
-        default: 'full-apk'
+        default: 'configure-only'
         options:
           - bootstrap-only
           - configure-only
@@ -41,7 +41,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cobalt-engine-${{ inputs.platform }}-${{ inputs.build_type }}-${{ github.ref }}
+  group: cobalt-engine-${{ inputs.platform }}-${{ inputs.build_type }}-${{ inputs.stage }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
