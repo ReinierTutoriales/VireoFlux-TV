@@ -95,7 +95,7 @@ export class SmartSpeedModule implements FeatureModule {
     this.flushSubscriptions();
     if (this.mediaTarget) {
       this.mediaTarget.removeEventListener('ratechange', this.handleExternalRateChange);
-      this.writeMediaRate(1, true);
+      this.applySessionRate(1, true);
     }
   }
 
@@ -182,7 +182,11 @@ export class SmartSpeedModule implements FeatureModule {
     }
     const settings = this.config.get().smartSpeed;
     const desired = this.resolveTargetRate();
-    const accepted = this.writeMediaRate(desired, settings.preservesPitch);
+    this.applySessionRate(desired, settings.preservesPitch);
+  }
+
+  private applySessionRate(rate: number, preservesPitch: boolean): void {
+    const accepted = this.writeMediaRate(rate, preservesPitch);
     const snapshot = this.playback.getSnapshot();
     if (snapshot.sessionId > 0) {
       this.playback.updateSession({
