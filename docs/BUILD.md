@@ -20,6 +20,7 @@ Official Android TV source build, Cobalt `27.lts.20` (`2696eee848323a48fb4812923
 
 ## Owned local module toolchain and CI workflows
 - Node.js `>=22`, `typescript@6.0.3` (latest stable within `typescript-eslint@8.74.0` `<6.1.0` peer range), `eslint@10.16.0`, `vitest@5.1.2`, and `esbuild@0.28.2` (`target: chrome138` matching Cobalt 27's Chromium `138.0.7204.311` / V8 `13.8.258.54`).
+- Full native and container APK builds require Node.js >=22 and npm on the Linux host. The build compiles the locked local modules once and packages the bundle and digest manifest under `assets/vireoflux/modules/`. The final artifact verifier checks both assets. Runtime activation on the authorized top-level TV document remains pending.
 - Run `npm run check` to execute `verify-docs-and-locks.mjs`, `tsc --noEmit`, `eslint`, `vitest run`, and deterministic local module bundling (`dist/modules/vireoflux-modules.js` + `manifest.json`).
 - `.github/workflows/ci.yml` routes documentation/lock checks, shell checks, Cobalt CLI guardrails, and TypeScript lint/test/bundle checks with SHA-pinned Actions and a required `ci-gate` aggregate status check.
 - `.github/workflows/cobalt-engine.yml` provides manual (`workflow_dispatch`) Cobalt Android TV bootstrap, GN configuration, and `sccache`-backed `cobalt_apk` builds for high-disk runners.

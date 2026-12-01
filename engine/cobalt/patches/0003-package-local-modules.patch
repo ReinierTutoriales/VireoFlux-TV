@@ -1,0 +1,39 @@
+diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
+--- a/cobalt/android/BUILD.gn
++++ b/cobalt/android/BUILD.gn
+@@ -435,6 +435,24 @@
+   java_targets = [ ":cobalt_apk" ]
+ }
+ 
++declare_args() {
++  vireoflux_package_modules = false
++}
++
++if (vireoflux_package_modules) {
++  android_assets("vireoflux_modules") {
++    sources = []
++    renaming_sources = [
++      "vireoflux_modules/vireoflux-modules.js",
++      "vireoflux_modules/manifest.json",
++    ]
++    renaming_destinations = [
++      "vireoflux/modules/vireoflux-modules.js",
++      "vireoflux/modules/manifest.json",
++    ]
++  }
++}
++
+ android_apk("cobalt_apk") {
+   apk_name = "Cobalt"
+   android_manifest = cobalt_manifest
+@@ -446,6 +464,10 @@
+     "//components/crash/core/app:chrome_crashpad_handler_named_as_so",
+     "//components/metrics:metrics_java",
+   ]
++
++  if (vireoflux_package_modules) {
++    deps += [ ":vireoflux_modules" ]
++  }
+ 
+   # This is the packaging strategy used by Chrome on Android L through M. In a
+   # production implementation we should consider the N through P or Q+

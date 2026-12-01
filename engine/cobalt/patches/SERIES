@@ -12,3 +12,8 @@
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
 # Removal condition: Upstream exposes equivalent product identity and release manifest configuration.
 0002-tv-launcher-identity.patch
+
+# Purpose: Package the local feature bundle and its manifest in full Android APKs.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Upstream supports adding embedder assets to cobalt_apk directly.
+0003-package-local-modules.patch
