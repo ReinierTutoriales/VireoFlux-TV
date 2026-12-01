@@ -35,3 +35,6 @@ Before changing CI, build scripts, caches or engine integration, read .agents/sk
 
 ## Continuous dependency freshness
 Before each engineering change, check official stable releases for affected dependencies and review outstanding automated update PRs. Dependabot checks npm, Cargo, Actions and Docker daily. Independently check Cobalt releases, Rust toolchain, Android SDK/NDK, Build Tools, depot_tools, GN, Ninja and CIPD pins against official sources; update coupled pins together only with verified compatibility and actual lock regeneration. Record upstream latest, installed version, source, and concrete blockers. Never silently defer an available compatible stable update or substitute a prerelease. Do not merge updates without required validation and owner authorization.
+
+## Product scope and sequencing
+The owner-approved architecture baseline and ordered delivery gates in docs/FEATURES.md govern all work. Do not introduce alternate engines, expand product scope, or advance release gates without evidence. Preserve existing working code and distinguish approved requirements from implemented and physically validated behavior. Resolve conflicting older planning text against this baseline; update the roadmap and validation evidence as work progresses.
