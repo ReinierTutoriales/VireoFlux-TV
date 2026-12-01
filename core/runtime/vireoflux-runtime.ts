@@ -20,6 +20,8 @@ import {
 } from '../../modules/playback/smart-skip.js';
 import { SmartSpeedModule } from '../../modules/playback/smart-speed.js';
 
+import { MediaSessionBinding } from './media-session-binding.js';
+
 const featureKeys = ['smartSpeed', 'smartSkip', 'clearView', 'contentFilter'] as const;
 type FeatureKey = (typeof featureKeys)[number];
 
@@ -42,6 +44,7 @@ export class VireoFluxRuntime {
   public readonly config: ConfigurationStore;
   public readonly bridgeGuard: BridgeGuard;
   public readonly playback: PlaybackStateMachine;
+  public readonly player: MediaSessionBinding;
   public readonly registry: ModuleRegistry;
   public readonly smartSpeed: SmartSpeedModule;
   public readonly smartSkip: SmartSkipModule;
@@ -74,12 +77,13 @@ export class VireoFluxRuntime {
       config: this.config,
       playback: this.playback,
     });
+    this.player = new MediaSessionBinding(this.playback, this.smartSpeed);
     this.smartSkip = new SmartSkipModule({
       config: this.config,
       playback: this.playback,
       ...(options?.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
       ...(options?.scheduler !== undefined ? { scheduler: options.scheduler } : {}),
-      onSeekTo: options?.onSeekTo ?? (() => undefined),
+      onSeekTo: options?.onSeekTo ?? ((time, sessionId) => this.player.seek(time, sessionId)),
       ...(options?.onManualSkipPrompt !== undefined
         ? { onManualPrompt: options.onManualSkipPrompt }
         : {}),
@@ -138,6 +142,7 @@ export class VireoFluxRuntime {
   }
 
   private async releaseResources(): Promise<void> {
+    this.player.unbind();
     this.configSub?.();
     this.configSub = null;
     await this.startup?.catch(() => undefined);

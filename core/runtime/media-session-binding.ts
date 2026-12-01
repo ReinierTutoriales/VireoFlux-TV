@@ -1,0 +1,70 @@
+import type { PlaybackPhase, PlaybackStateMachine, StartSessionInput } from '../lifecycle/playback-state-machine.js';
+import type { SmartSpeedModule } from '../../modules/playback/smart-speed.js';
+
+const phases = {
+  playing: 'playing', pause: 'paused', waiting: 'buffering', seeking: 'seeking',
+  ended: 'ended', error: 'error',
+} as const satisfies Record<string, PlaybackPhase>;
+
+export class MediaSessionBinding {
+  private video: HTMLVideoElement | null = null;
+  private sessionId = 0;
+
+  public constructor(
+    private readonly playback: PlaybackStateMachine,
+    private readonly speed: SmartSpeedModule,
+  ) {}
+
+  public bind(video: HTMLVideoElement, identity: Pick<StartSessionInput, 'videoId' | 'channelId'>): void {
+    const current = this.playback.getSnapshot();
+    if (video === this.video && current.videoId === identity.videoId &&
+        current.channelId === (identity.channelId ?? null)) return;
+
+    const { snapshot, signal } = this.playback.startSession({
+      ...identity, durationSec: video.duration, initialRate: video.playbackRate,
+    });
+    this.video = video;
+    this.sessionId = snapshot.sessionId;
+    this.speed.attachMediaElement(video);
+    signal.addEventListener('abort', () => {
+      this.video = null;
+      this.sessionId = 0;
+      this.speed.attachMediaElement(null);
+    }, { once: true });
+
+    const update = (phase?: PlaybackPhase): void => {
+      this.playback.updateSession({
+        sessionId: snapshot.sessionId, currentTimeSec: video.currentTime,
+        durationSec: video.duration, playbackRate: video.playbackRate,
+        ...(phase === undefined ? {} : { phase }),
+        ...(video.error ? { errorCode: String(video.error.code) } : {}),
+      });
+    };
+    const mediaPhase = (): PlaybackPhase => {
+      if (video.error) return 'error';
+      if (video.ended) return 'ended';
+      if (video.seeking) return 'seeking';
+      if (video.paused) return 'paused';
+      return video.readyState >= 3 ? 'playing' : 'buffering';
+    };
+    for (const [event, phase] of Object.entries(phases)) {
+      video.addEventListener(event, () => update(phase), { signal });
+    }
+    video.addEventListener('seeked', () => update(mediaPhase()), { signal });
+    for (const event of ['timeupdate', 'durationchange', 'ratechange']) {
+      video.addEventListener(event, () => update(), { signal });
+    }
+    video.addEventListener('emptied', () => this.unbind(), { signal });
+    update(mediaPhase());
+  }
+
+  public seek(time: number, sessionId: number): void {
+    if (this.video && this.sessionId === sessionId && Number.isFinite(time) && time >= 0) {
+      this.video.currentTime = time;
+    }
+  }
+
+  public unbind(): void {
+    if (this.video) this.playback.resetToIdle();
+  }
+}
