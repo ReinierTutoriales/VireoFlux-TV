@@ -32,52 +32,48 @@ on:
           - content-engine-tests
           - full-apk
       runner_label:
-        description: 'Runner label (e.g. ubuntu-latest or self-hosted high-disk Linux runner)'
+        description: 'Runner label (e.g. ubuntu-26.04 or self-hosted high-disk Linux runner)'
         required: false
         type: string
-        default: 'ubuntu-latest'
+        default: 'ubuntu-26.04'
 
 permissions:
   contents: read
 
 concurrency:
   group: cobalt-engine-${{ inputs.platform }}-${{ inputs.build_type }}-${{ inputs.stage }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   cobalt-android-tv:
     name: cobalt-${{ inputs.platform }}-${{ inputs.build_type }}-${{ inputs.stage }}
-    runs-on: ${{ inputs.runner_label || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.runner_label || 'ubuntu-26.04' }}
     timeout-minutes: 360
     steps:
       - name: Record job start for the full APK build budget
         if: inputs.stage == 'full-apk'
         run: echo "COBALT_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
 
-      - name: Reclaim preinstalled runner disk space on GitHub-hosted Ubuntu
-        if: (inputs.runner_label == 'ubuntu-latest' || inputs.runner_label == '') && inputs.stage != 'bootstrap-only'
-        run: |
-          set -euo pipefail
-          df -h
-          sudo rm -rf \
-            /usr/share/dotnet \
-            /usr/local/lib/android \
-            /opt/ghc \
-            /opt/hostedtoolcache \
-            /usr/local/share/powershell \
-            /usr/share/swift \
-            /usr/local/share/boost \
-            /opt/az \
-            /usr/lib/jvm \
-            /usr/local/graalvm \
-            /usr/share/sbt || true
-          sudo docker image prune --all --force || true
-          df -h
-
       - name: Checkout VireoFlux TV
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Install host system dependencies matching engine/cobalt/Dockerfile
+      - name: Check host resources
+        run: |
+          set -euo pipefail
+          df -h .
+          free -h
+          nproc
+          if [[ "${{ inputs.stage }}" != bootstrap-only ]]; then
+            available=$(df -Pk . | awk 'NR==2 {print $4}')
+            if (( available < 50 * 1024 * 1024 )); then
+              echo "::error::Insufficient workspace disk; use a larger Linux runner."
+              exit 1
+            fi
+          fi
+
+      - name: Install missing host dependencies
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -174,7 +170,7 @@ jobs:
             echo "Last completed outputs:"
             tail -n 10 "$log"
           fi
-          sccache --show-stats || true
+          if command -v sccache >/dev/null; then sccache --show-stats || true; fi
           df -h || true
 
       - name: Upload Cobalt Android TV APK and manifest
