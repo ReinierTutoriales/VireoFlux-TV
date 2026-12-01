@@ -44,3 +44,56 @@ jobs:
           name: validated-npm-update
           path: npm-update.patch
           if-no-files-found: error
+  resolve-native:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: engine/content-filter
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Resolve stable direct crates and transitive lockfile
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import re
+          import tomllib
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          path = Path("Cargo.toml")
+          content = path.read_text()
+          dependencies = tomllib.loads(content)["dependencies"]
+          for name, spec in dependencies.items():
+              current = spec if isinstance(spec, str) else spec["version"]
+              if not re.fullmatch(r"=\d+\.\d+\.\d+", current):
+                  raise ValueError(f"Unsupported dependency pin: {name}")
+              request = Request(f"https://crates.io/api/v1/crates/{name}",
+                                headers={"User-Agent": "VireoFlux-dependency-resolution"})
+              with urlopen(request, timeout=30) as response:
+                  latest = json.load(response)["crate"]["max_stable_version"]
+              if not re.fullmatch(r"\d+\.\d+\.\d+", latest):
+                  raise ValueError(f"Invalid stable version: {name}")
+              pattern = rf'(?m)^({re.escape(name)}\s*=\s*(?:\{{[^\n]*?version\s*=\s*)?")({re.escape(current)})(")'
+              content, count = re.subn(pattern, lambda m: m[1] + "=" + latest + m[3], content)
+              if count != 1:
+                  raise ValueError(f"Cannot safely update {name}")
+          path.write_text(content)
+          PY
+          cargo update
+          cargo test --locked --release
+          cargo build --locked --release
+          c++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/network_smoke.cc \
+            target/release/libvireoflux_content_filter.a -ldl -pthread -lm -o target/network_smoke
+          target/network_smoke
+      - name: Save host-validated native candidate patch
+        working-directory: .
+        run: git diff -- engine/content-filter/Cargo.toml engine/content-filter/Cargo.lock > cargo-update.patch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: host-validated-cargo-update
+          path: cargo-update.patch
+          if-no-files-found: error
