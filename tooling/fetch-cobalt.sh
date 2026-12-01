@@ -47,7 +47,38 @@ tag="${pins[2]}"
 }
 
 if [[ -e "$dest" ]]; then
-  if [[ -d "$dest/.git" ]] && [[ -z "$(git -C "$dest" status --porcelain --untracked-files=no)" ]]; then
+  if [[ -d "$dest/.git" ]]; then
+    # Verify staged changes against the exact authorized patch series using
+    # an isolated index. Never reset or discard unknown user changes.
+    python3 - "$root" "$dest" "$commit" <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+root, src, commit = sys.argv[1:]
+def git(*args, env=None):
+    return subprocess.check_output(["git", "-C", src, *args], env=env, text=True).strip()
+
+if git("rev-parse", "HEAD") != commit:
+    raise SystemExit("Unexpected Cobalt HEAD")
+if subprocess.run(["git", "-C", src, "diff", "--quiet", "--ignore-submodules"]).returncode:
+    raise SystemExit("Unstaged Cobalt changes; refusing workspace reuse")
+actual = git("write-tree")
+base = git("rev-parse", "HEAD^{tree}")
+if actual != base:
+    patches = Path(root) / "engine/cobalt/patches"
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(tmp) / "index"))
+        git("read-tree", commit, env=env)
+        for line in (patches / "SERIES").read_text().splitlines():
+            entry = line.split("#", 1)[0].strip()
+            if entry:
+                git("apply", "--cached", str(patches / entry), env=env)
+        if actual != git("write-tree", env=env):
+            raise SystemExit("Unexpected staged Cobalt changes; refusing workspace reuse")
+PY
     verify_checkout "$dest"
     echo "Existing official Cobalt checkout verified at $commit ($tag)."
     exit 0
