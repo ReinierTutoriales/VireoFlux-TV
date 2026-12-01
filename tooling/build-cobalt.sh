@@ -130,24 +130,30 @@ depot_dir="$work_root/depot_tools"
   exit 1
 }
 
-# Keep upstream CommonJS generators outside the enclosing VireoFlux ESM scope.
-# Place the boundary beside src so the pinned upstream checkout stays untouched.
+# Isolate upstream Node.js generators from the enclosing VireoFlux ESM package.json
+# using a typeless `{}` package boundary so Node v22 runs CommonJS scripts (such as
+# html_minifier.js) as CJS while still auto-detecting ESM scripts (such as minify_js.js).
 python3 - "$work_root/package.json" <<'PY'
 import json
 from pathlib import Path
 import sys
 
 manifest = Path(sys.argv[1])
-try:
-    with manifest.open("x", encoding="utf-8") as fh:
-        fh.write('{"type":"commonjs"}\n')
-except FileExistsError:
+if manifest.exists():
     try:
         package = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise SystemExit(f"Cannot read Node package scope {manifest}: {error}")
-    if not isinstance(package, dict) or package.get("type") != "commonjs":
-        raise SystemExit(f"{manifest} must explicitly set type to commonjs")
+    if not isinstance(package, dict):
+        raise SystemExit(f"{manifest} must contain a JSON object")
+    if package == {"type": "commonjs"}:
+        manifest.write_text("{}\n", encoding="utf-8")
+    elif "type" in package:
+        raise SystemExit(
+            f"{manifest} must omit 'type' so both CommonJS and ESM Chromium tools work"
+        )
+else:
+    manifest.write_text("{}\n", encoding="utf-8")
 PY
 
 export DEPOT_TOOLS_UPDATE=0
