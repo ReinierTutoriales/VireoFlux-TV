@@ -3,6 +3,30 @@
 Status: actionable design and acceptance criteria, **not** claims of implementation, superiority or hardware validation.
 Baseline reviewed: `main` at `2d22dcf85c35810416470f70b1d1abe012c31ced` (2026-12-01). This document complements [FEATURES.md](FEATURES.md), [ROADMAP.md](ROADMAP.md), [VALIDATION.md](VALIDATION.md) and [ENGINEERING-GUIDE.md](ENGINEERING-GUIDE.md).
 
+## Unified product architecture and implementation contract
+
+One repository, one APK, one integrated TV experience. Preserve the reference implementation's effective command integration, reactive preferences, compact bundled features, media events and native capability bridge. Do not replace proven behavior solely to modernize syntax. The following are product responsibility names, not additional services or mandatory classes:
+
+| Name | Ownership |
+|---|---|
+| FluxCore | Single document bootstrap and teardown |
+| FluxCommand | Typed command adapter and integrated menu actions |
+| FluxSettings | Validated versioned preferences and change notifications |
+| FluxBridge | Native document-bound Mojo/JNI capability boundary |
+| FluxShield | Existing Rust network engine and scoped content processing |
+| FluxSkip | Existing SmartSkip behavior and segment provider |
+| FluxClarity | Existing ClearView behavior and branding provider |
+| FluxPlayback | Single media session, speed, quality, codec, queue and mini-player |
+| FluxDisplay | Display capabilities and refresh-rate hints |
+| FluxCaptions | Caption languages and persistent style |
+| FluxConnect | Authorized discovery and pairing |
+| FluxUI | Integrated TV menus, focus, localization and accessibility |
+| FluxUpdate | Verified release discovery |
+
+Keep existing working implementations until their replacements pass equivalent behavior tests. Names are not a reason to rename persisted keys, public contracts or upstream APIs. No duplicate event buses, settings stores, media sessions, filter engines or network stacks. Use one local compiled bundle; initialize optional features on demand, cancel on document/session replacement, and share bounded caches only where keys and ownership agree. Keep native IPC coarse-grained and capability-based; use existing Cobalt/Android facilities before adding dependencies.
+
+First vertical slice: inspect the actual reference command dispatcher, bootstrap and settings integration, inventory every action and preference, map to existing VireoFlux consumers, implement a single typed adapter with feature detection and safe fallback, then exercise real remote navigation and playback. Preserve functional parity before deleting old paths. Private page interfaces are compatibility adapters, not stable platform APIs. Review official Cobalt, Chromium Mojo and Android TV documentation for each affected boundary. Measure bundle size, initialization, event dispatch and memory before claiming improvement. Preserve GPL attribution and third-party notices wherever code is reused.
+
 ## Outcome and sequencing
 
 Deliver an independently branded, secure, responsive Android TV app built on official pinned Cobalt/Chromium/Starboard. Prioritize a **working signed APK and physical playback** ahead of cosmetic, provider and display enhancements. Compare products only with matching devices, network, video, feature settings and repeatable measurements. A feature contract, passing portable tests or asset in an APK is not proof of runtime activation.
