@@ -25,6 +25,7 @@ interface WindowWithNativeBridge extends Window {
     setContentEngineEnabled?: (enabled: boolean) => boolean;
     setFrameRateHint?: (fps: number, seamlessOnly: boolean) => string;
     restoreFrameRate?: () => string;
+    getCosmeticSelectors?: (url: string) => string;
   };
 }
 
@@ -56,6 +57,7 @@ export function activateTvDocument(view: Window): void {
   let tvAdapter: TvCommandAdapter | null = null;
   let clearViewObserver: ClearViewDomObserver | null = null;
   const cosmeticShield = new CosmeticShield(doc);
+  let cosmeticGeneration = 0;
   let fpsProbeController: AbortController | null = null;
   let lastFpsSessionId = 0;
 
@@ -108,6 +110,14 @@ export function activateTvDocument(view: Window): void {
               }
               if (operation === 'display.restoreFrameRate') {
                 return nativeBridge.restoreFrameRate?.() === 'accepted';
+              }
+              if (operation === 'content.getCosmeticSelectors') {
+                const parsed = JSON.parse(payloadJson) as { url?: unknown };
+                if (typeof parsed.url === 'string') {
+                  const raw = nativeBridge.getCosmeticSelectors?.(parsed.url) ?? '';
+                  return raw.length > 0 ? raw.split('\n').filter(Boolean) : [];
+                }
+                return [];
               }
               return false;
             },
@@ -239,9 +249,24 @@ export function activateTvDocument(view: Window): void {
       clearViewObserver.dispose();
       clearViewObserver = null;
     }
-    cosmeticShield.setEnabled(
-      settings.contentFilter.enabled && settings.contentFilter.cosmeticFiltering,
-    );
+
+    const gen = ++cosmeticGeneration;
+    const cosmeticActive =
+      settings.contentFilter.enabled && settings.contentFilter.cosmeticFiltering;
+    if (!cosmeticActive) {
+      cosmeticShield.setEnabled(false);
+      return;
+    }
+    void runtime.bridge.getCosmeticSelectors(bridgeContext(), view.location.href).then((res) => {
+      if (signal.aborted || gen !== cosmeticGeneration) return;
+      const latest = runtime.config.get().contentFilter;
+      if (!latest.enabled || !latest.cosmeticFiltering) {
+        cosmeticShield.setEnabled(false);
+        return;
+      }
+      cosmeticShield.setSelectors(res.ok ? res.data : []);
+      cosmeticShield.setEnabled(true);
+    });
   };
 
   view.addEventListener('pagehide', (event) => {

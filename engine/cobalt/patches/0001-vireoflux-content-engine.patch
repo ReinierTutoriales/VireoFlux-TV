@@ -1,5 +1,5 @@
 diff --git a/cobalt/BUILD.gn b/cobalt/BUILD.gn
-index 0954d5574b..e3fb0eff09 100644
+index 452fd18..156bcd3 100644
 --- a/cobalt/BUILD.gn
 +++ b/cobalt/BUILD.gn
 @@ -57,7 +57,10 @@ group("gn_all") {
@@ -15,10 +15,10 @@ index 0954d5574b..e3fb0eff09 100644
      deps += [ ":cobalt" ]
    } else if (!is_cobalt_hermetic_build) {
 diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
-index c0ea98aa3d..fa7256de07 100644
+index 440ccc8..8619c55 100644
 --- a/cobalt/android/BUILD.gn
 +++ b/cobalt/android/BUILD.gn
-@@ -345,9 +345,11 @@ android_library("cobalt_apk_java") {
+@@ -330,9 +330,11 @@ android_library("cobalt_apk_java") {
    resources_package = "dev.cobalt.coat"
  
    deps = [
@@ -30,7 +30,7 @@ index c0ea98aa3d..fa7256de07 100644
    ]
  
    sources = [
-@@ -358,10 +360,17 @@ android_library("cobalt_apk_java") {
+@@ -343,10 +345,17 @@ android_library("cobalt_apk_java") {
  
  android_assets("coat_assets") {
    sources = [ "apk/app/src/app/assets/web/cobalt_logo_1024.png" ]
@@ -50,7 +50,7 @@ index c0ea98aa3d..fa7256de07 100644
      "//starboard/content/fonts:copy_font_data",
      "//starboard/content/fonts:fonts_xml",
    ]
-@@ -417,6 +426,11 @@ shared_library_with_jni("libchrobalt") {
+@@ -402,6 +411,11 @@ shared_library_with_jni("libchrobalt") {
    sources = [ "cobalt_library_loader.cc" ]
    configs -= [ "//build/config/android:hide_all_but_jni_onload" ]
    configs += [ "//build/config/android:hide_all_but_jni" ]
@@ -63,7 +63,7 @@ index c0ea98aa3d..fa7256de07 100644
      configs += [ "//build/config/compiler:strip_debug" ]
    }
 diff --git a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
-index cfc24f8668..415194d3a5 100644
+index cfc24f8..415194d 100644
 --- a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
 +++ b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
 @@ -15,11 +15,20 @@
@@ -202,10 +202,10 @@ index cfc24f8668..415194d3a5 100644
    }
  }
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-index 9e4cefe96a..23366d73dd 100644
+index 9e4cefe..89b5214 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-@@ -31,6 +31,10 @@ public class CobaltContentBrowserClient {
+@@ -31,6 +31,12 @@ public class CobaltContentBrowserClient {
      boolean isFreezeOnBackgroundEnabled();
  
      int getFreezeOnBackgroundDelayMs();
@@ -213,10 +213,12 @@ index 9e4cefe96a..23366d73dd 100644
 +    boolean isContentEngineEnabled();
 +
 +    void setContentEngineEnabled(boolean enabled);
++
++    String getCosmeticSelectors(String url);
    }
  
    public static void flushCookiesAndLocalStorage() {
-@@ -60,4 +64,12 @@ public class CobaltContentBrowserClient {
+@@ -60,4 +66,16 @@ public class CobaltContentBrowserClient {
    public static int getFreezeOnBackgroundDelayMs() {
      return CobaltContentBrowserClientJni.get().getFreezeOnBackgroundDelayMs();
    }
@@ -228,9 +230,13 @@ index 9e4cefe96a..23366d73dd 100644
 +  public static void setContentEngineEnabled(boolean enabled) {
 +    CobaltContentBrowserClientJni.get().setContentEngineEnabled(enabled);
 +  }
++
++  public static String getCosmeticSelectors(String url) {
++    return CobaltContentBrowserClientJni.get().getCosmeticSelectors(url);
++  }
  }
 diff --git a/cobalt/browser/BUILD.gn b/cobalt/browser/BUILD.gn
-index e58c3fab8d..041c6de5db 100644
+index 9ffcc9e..fef0eae 100644
 --- a/cobalt/browser/BUILD.gn
 +++ b/cobalt/browser/BUILD.gn
 @@ -98,6 +98,7 @@ source_set("browser") {
@@ -242,7 +248,7 @@ index e58c3fab8d..041c6de5db 100644
      "//cobalt/common/features",
      "//cobalt/media/service",
 diff --git a/cobalt/browser/cobalt_browser_main_parts.cc b/cobalt/browser/cobalt_browser_main_parts.cc
-index 90a4e2d141..1f096fa196 100644
+index 90a4e2d..1f096fa 100644
 --- a/cobalt/browser/cobalt_browser_main_parts.cc
 +++ b/cobalt/browser/cobalt_browser_main_parts.cc
 @@ -46,6 +46,7 @@
@@ -262,19 +268,20 @@ index 90a4e2d141..1f096fa196 100644
    LogStabilityMetricsCapacity("PreMainMessageLoopRun");
  
 diff --git a/cobalt/browser/cobalt_content_browser_client.cc b/cobalt/browser/cobalt_content_browser_client.cc
-index f4136f0e99..3f759ce02d 100644
+index d102cfc..31bd75c 100644
 --- a/cobalt/browser/cobalt_content_browser_client.cc
 +++ b/cobalt/browser/cobalt_content_browser_client.cc
-@@ -55,6 +55,8 @@
+@@ -55,6 +55,9 @@
  #include "cobalt/browser/mojom/h5vcc_settings.mojom.h"
  #include "cobalt/browser/switches.h"
  #include "cobalt/browser/user_agent/user_agent_platform_info.h"
++#include "base/android/jni_string.h"
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
  #include "cobalt/build/configs/buildflags.h"
  #include "cobalt/common/features/starboard_features_initialization.h"
  #include "cobalt/media/service/platform_window_provider_service.h"
-@@ -234,6 +236,17 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
+@@ -237,6 +240,28 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
      JNIEnv*) {
    return std::max(0, features::kCobaltFreezeOnBackgroundDelayMs.Get());
  }
@@ -289,10 +296,21 @@ index f4136f0e99..3f759ce02d 100644
 +  vireoflux::ContentEngineService::GetInstance()->SetEnabled(
 +      static_cast<bool>(enabled));
 +}
++
++static base::android::ScopedJavaLocalRef<jstring>
++JNI_CobaltContentBrowserClient_GetCosmeticSelectors(
++    JNIEnv* env,
++    const jni_zero::JavaParamRef<jstring>& j_url) {
++  std::string url_str = base::android::ConvertJavaStringToUTF8(env, j_url);
++  std::string selectors =
++      vireoflux::ContentEngineService::GetInstance()
++          ->GetCosmeticSelectorsDelimited(GURL(url_str));
++  return base::android::ConvertUTF8ToJavaString(env, selectors);
++}
  #endif  // BUILDFLAG(IS_ANDROID)
  
  std::string GetCobaltUserAgent() {
-@@ -716,6 +729,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
+@@ -755,6 +780,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
      bool* disable_secure_dns,
      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner) {
@@ -304,7 +322,7 @@ index f4136f0e99..3f759ce02d 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000000..3297839289
+index 0000000..3297839
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 @@ -0,0 +1,124 @@
@@ -434,10 +452,10 @@ index 0000000000..3297839289
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000000..1cfe128487
+index 0000000..bd5120f
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,255 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -655,6 +673,32 @@ index 0000000000..1cfe128487
 +      method.empty() ? "GET" : method.c_str());
 +}
 +
++std::string ContentEngineService::GetCosmeticSelectorsDelimited(
++    const GURL& document_url) const {
++  if (!enabled_.load(std::memory_order_acquire) || !document_url.is_valid() ||
++      !document_url.SchemeIsHTTPOrHTTPS()) {
++    return {};
++  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++  }
++  if (!handle) {
++    return {};
++  }
++  std::string buffer(16 * 1024, '\0');
++  size_t out_len = 0;
++  VireofluxCosmeticStatus status = vireoflux_content_filter_cosmetic_selectors(
++      handle->get(), document_url.spec().c_str(), buffer.data(), buffer.size(),
++      &out_len);
++  if (status != VIREOFLUX_COSMETIC_OK || out_len == 0) {
++    return {};
++  }
++  buffer.resize(out_len);
++  return buffer;
++}
++
 +void ContentEngineService::ResetForTesting() {
 +  scoped_refptr<RefCountedFilterHandle> old_handle;
 +  {
@@ -669,10 +713,10 @@ index 0000000000..1cfe128487
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000000..8c46037eeb
+index 0000000..050d0d8
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,80 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -729,6 +773,10 @@ index 0000000000..8c46037eeb
 +                   const std::string& resource_type,
 +                   const std::string& method) const;
 +
++  // Returns newline-delimited CSS hide selectors from adblock-rust for `url`,
++  // or empty string when disabled, uninitialized, or no selectors match.
++  std::string GetCosmeticSelectorsDelimited(const GURL& document_url) const;
++
 +  void ResetForTesting();
 +
 + private:
@@ -751,7 +799,7 @@ index 0000000000..8c46037eeb
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000000..997915c14f
+index 0000000..997915c
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 @@ -0,0 +1,333 @@
@@ -1090,6 +1138,7 @@ index 0000000000..997915c14f
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
+index 0000000..b947780
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 @@ -0,0 +1,378 @@
@@ -1473,7 +1522,7 @@ new file mode 100644
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h
 new file mode 100644
-index 0000000000..abdfaa1e8b
+index 0000000..abdfaa1
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h
 @@ -0,0 +1,30 @@
@@ -1509,7 +1558,7 @@ index 0000000000..abdfaa1e8b
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/stage_default_rules.py b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
 new file mode 100644
-index 0000000000..d4f23a4e88
+index 0000000..d4f23a4
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
 @@ -0,0 +1,75 @@
@@ -1589,7 +1638,7 @@ index 0000000000..d4f23a4e88
 +if __name__ == "__main__":
 +  sys.exit(main())
 diff --git a/cobalt/shell/android/BUILD.gn b/cobalt/shell/android/BUILD.gn
-index f098770e6c..4ca0cc6b06 100644
+index f098770..4ca0cc6 100644
 --- a/cobalt/shell/android/BUILD.gn
 +++ b/cobalt/shell/android/BUILD.gn
 @@ -39,6 +39,7 @@ android_resources("cobalt_shell_java_resources") {
@@ -1602,7 +1651,7 @@ index f098770e6c..4ca0cc6b06 100644
    deps = [ "//third_party/androidx:androidx_leanback_leanback_java" ]
 diff --git a/cobalt/shell/android/java/res/values-es/strings.xml b/cobalt/shell/android/java/res/values-es/strings.xml
 new file mode 100644
-index 0000000000..d809aed9a4
+index 0000000..d809aed
 --- /dev/null
 +++ b/cobalt/shell/android/java/res/values-es/strings.xml
 @@ -0,0 +1,6 @@
@@ -1613,7 +1662,7 @@ index 0000000000..d809aed9a4
 +    <string name="vireoflux_settings_close">Cerrar</string>
 +</resources>
 diff --git a/cobalt/shell/android/java/res/values/strings.xml b/cobalt/shell/android/java/res/values/strings.xml
-index 58dd9d4882..36f6b7963b 100644
+index 58dd9d4..36f6b79 100644
 --- a/cobalt/shell/android/java/res/values/strings.xml
 +++ b/cobalt/shell/android/java/res/values/strings.xml
 @@ -35,4 +35,7 @@

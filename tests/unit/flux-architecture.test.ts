@@ -12,6 +12,7 @@ import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machin
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { FluxConnectModule } from '../../modules/connect/flux-connect.js';
+import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import { FluxUIModule } from '../../modules/interface/flux-ui.js';
 import { FluxCaptionsModule, type CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
@@ -421,5 +422,74 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
     emitter.dispatchEvent(new Event('addtrack'));
     expect(tracks[0]?.mode).toBe('showing');
     captions.dispose();
+  });
+});
+
+describe('FluxBridge -> CosmeticShield end-to-end', () => {
+  it('applies Rust selectors via FluxBridge, respects empty/excepted results without static fallback, and filters invalid selectors', async () => {
+    const bridge = new FluxBridgeClient({
+      transport: {
+        invoke: (op, payloadJson) => {
+          if (op === 'content.getCosmeticSelectors') {
+            const parsed = JSON.parse(payloadJson) as { url: string };
+            if (parsed.url === 'https://www.youtube.com/tv') {
+              return ['ytlr-ad-slot-renderer', 'bad{selector}', '.valid-ad'];
+            }
+            return [];
+          }
+          return false;
+        },
+      },
+    });
+
+    const appended: Array<{ id: string; textContent: string; removed: boolean }> = [];
+    const fakeDoc = {
+      head: {
+        appendChild: (el: { id: string; textContent: string; removed: boolean }) => {
+          appended.push(el);
+        },
+      },
+      getElementById: (id: string) => appended.find((el) => !el.removed && el.id === id) ?? null,
+      createElement: () => {
+        const node = {
+          id: '',
+          tagName: 'STYLE',
+          textContent: '',
+          removed: false,
+          remove() {
+            node.removed = true;
+          },
+        };
+        return node;
+      },
+    } as unknown as Document;
+
+    const shield = new CosmeticShield(fakeDoc);
+    const res = await bridge.getCosmeticSelectors(TRUSTED_CTX, 'https://www.youtube.com/tv');
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      shield.setSelectors(res.data);
+      shield.setEnabled(true);
+    }
+
+    expect(appended).toHaveLength(1);
+    expect(appended[0]?.textContent).toBe('ytlr-ad-slot-renderer,.valid-ad{display:none!important}');
+    expect(shield.getActiveSelectors()).toEqual(['ytlr-ad-slot-renderer', '.valid-ad']);
+
+    // Empty result (e.g. cosmetic exception) must remove stylesheet rather than invent static fallback.
+    const emptyRes = await bridge.getCosmeticSelectors(TRUSTED_CTX, 'https://www.youtube.com/exempt');
+    expect(emptyRes).toEqual({ ok: true, data: [] });
+    if (emptyRes.ok) {
+      shield.setSelectors(emptyRes.data);
+    }
+    expect(appended[0]?.removed).toBe(true);
+    expect(shield.getActiveSelectors()).toEqual([]);
+
+    // Re-enabling with valid selectors then disabling removes stylesheet immediately.
+    shield.setSelectors(['ytlr-ad-slot-renderer']);
+    expect(appended).toHaveLength(2);
+    shield.setEnabled(false);
+    expect(appended[1]?.removed).toBe(true);
+    shield.dispose();
   });
 });

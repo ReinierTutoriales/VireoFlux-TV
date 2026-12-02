@@ -20,11 +20,13 @@
 www.youtube.com##ytlr-ad-slot-renderer
 www.youtube.com##ytlr-promoted-sparkles-web-renderer
 www.youtube.com##ytlr-companion-slot-renderer
-www.youtube.com##ytlr-feed-nudge-renderer
 
-! Deterministic verification fixtures
+! Deterministic verification fixtures (network + cosmetic exception)
 ||tracker.vireoflux.invalid^
 @@||tracker.vireoflux.invalid/allowed^
 ||telemetry-beacon.vireoflux.invalid^$script,xmlhttprequest,ping,third-party
 @@||telemetry-beacon.vireoflux.invalid/healthcheck.json$xmlhttprequest
 ||redirect-hop.vireoflux.invalid^
+cosmetic.vireoflux.invalid##.vireoflux-ad-slot
+cosmetic.vireoflux.invalid##.vireoflux-exempted-slot
+cosmetic.vireoflux.invalid#@#.vireoflux-exempted-slot
