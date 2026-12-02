@@ -5,6 +5,7 @@ import {
   type VireoFluxSettings,
 } from '../configuration/configuration-store.js';
 import type { DisposeFn } from '../events/typed-event-bus.js';
+import { FluxPlaybackQueue, type QueuedVideoItem } from '../lifecycle/flux-queue.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine } from '../lifecycle/playback-state-machine.js';
 import { BridgeGuard, redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
@@ -54,6 +55,7 @@ export interface VireoFluxRuntimeOptions {
   readonly appVersion?: string;
   readonly abi?: SupportedAbi;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
+  readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => void;
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
   readonly onDiagnosticError?: (message: string) => void;
 }
@@ -74,6 +76,7 @@ export class VireoFluxRuntime {
   public readonly bridge: FluxBridgeClient;
   public readonly commands: FluxCommandDispatcher;
   public readonly playback: PlaybackStateMachine;
+  public readonly queue: FluxPlaybackQueue;
   public readonly player: MediaSessionBinding;
   public readonly registry: ModuleRegistry;
   public readonly smartSpeed: SmartSpeedModule;
@@ -106,6 +109,10 @@ export class VireoFluxRuntime {
     });
     this.commands = new FluxCommandDispatcher();
     this.playback = new PlaybackStateMachine();
+    this.queue = new FluxPlaybackQueue(
+      this.playback,
+      options?.onOpenQueuedVideo ?? (() => undefined),
+    );
     this.registry = new ModuleRegistry({
       onModuleError: (moduleId, op, err) => {
         const msg = err instanceof Error ? err.message : String(err);
@@ -262,6 +269,44 @@ export class VireoFluxRuntime {
         return true;
       },
     });
+
+    this.commands.register<undefined, boolean>({
+      id: 'playback.next',
+      description: 'Advance to next item in playback queue',
+      execute: () => this.queue.next(),
+    });
+
+    this.commands.register<undefined, boolean>({
+      id: 'playback.previous',
+      description: 'Return to previous item in playback queue',
+      execute: () => this.queue.previous(),
+    });
+
+    this.commands.register<number, boolean>({
+      id: 'display.setFrameRate',
+      description: 'Apply video frame-rate hint via FluxDisplay',
+      validateArgs: (args): args is number => typeof args === 'number' && Number.isFinite(args),
+      execute: (fps) => this.display.applyVideoFrameRate(fps),
+    });
+
+    this.commands.register<boolean, boolean>({
+      id: 'shield.setEnabled',
+      description: 'Enable or disable FluxShield content filtering',
+      validateArgs: (args): args is boolean => typeof args === 'boolean',
+      execute: async (enabled) => {
+        await this.config.update((curr) => ({
+          ...curr,
+          contentFilter: { ...curr.contentFilter, enabled },
+        }));
+        return enabled;
+      },
+    });
+
+    this.commands.register<undefined, string>({
+      id: 'update.check',
+      description: 'Check official VireoFlux TV releases for updates',
+      execute: async () => (await this.update.checkForUpdate()).status,
+    });
   }
 
   private async initialize(): Promise<void> {
@@ -292,6 +337,7 @@ export class VireoFluxRuntime {
     try {
       await this.registry.disposeAll();
     } finally {
+      this.queue.dispose();
       this.commands.dispose();
       this.playback.dispose();
       this.config.dispose();
