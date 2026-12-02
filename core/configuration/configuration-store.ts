@@ -1,7 +1,7 @@
 import { TypedEventBus, type DisposeFn } from '../events/typed-event-bus.js';
 
 export const SETTINGS_STORAGE_KEY = 'vireoflux.settings';
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 2;
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 3;
 
 export type SkipPolicy = 'auto' | 'manual' | 'off';
 
@@ -44,12 +44,56 @@ export interface ContentFilterSettings {
   readonly cosmeticFiltering: boolean;
 }
 
+export interface FluxDisplaySettings {
+  readonly enabled: boolean;
+  readonly autoFrameRate: boolean;
+  readonly seamlessOnly: boolean;
+  readonly restoreOnExit: boolean;
+}
+
+export type CaptionEdgeStyle = 'none' | 'drop-shadow' | 'raised' | 'depressed' | 'uniform';
+
+export interface FluxCaptionsSettings {
+  readonly enabled: boolean;
+  readonly preferredLanguage: string;
+  readonly fontSizePercent: number;
+  readonly textColor: string;
+  readonly backgroundColor: string;
+  readonly edgeStyle: CaptionEdgeStyle;
+}
+
+export interface FluxUISettings {
+  readonly enabled: boolean;
+  readonly theme: 'amoled';
+  readonly showClock: boolean;
+  readonly clock24Hour: boolean;
+  readonly reduceMotion: boolean;
+  readonly locale: string;
+}
+
+export interface FluxConnectSettings {
+  readonly enabled: boolean;
+  readonly dialEnabled: boolean;
+  readonly tvCodeLinkingEnabled: boolean;
+}
+
+export interface FluxUpdateSettings {
+  readonly enabled: boolean;
+  readonly autoCheck: boolean;
+  readonly notifyOnStable: boolean;
+}
+
 export interface VireoFluxSettings {
   readonly schemaVersion: typeof CURRENT_SETTINGS_SCHEMA_VERSION;
   readonly smartSpeed: SmartSpeedSettings;
   readonly smartSkip: SmartSkipSettings;
   readonly clearView: ClearViewSettings;
   readonly contentFilter: ContentFilterSettings;
+  readonly display: FluxDisplaySettings;
+  readonly captions: FluxCaptionsSettings;
+  readonly ui: FluxUISettings;
+  readonly connect: FluxConnectSettings;
+  readonly update: FluxUpdateSettings;
 }
 
 export interface StorageAdapter {
@@ -105,6 +149,38 @@ export const DEFAULT_SETTINGS: VireoFluxSettings = {
   contentFilter: {
     enabled: false,
     cosmeticFiltering: false,
+  },
+  display: {
+    enabled: false,
+    autoFrameRate: false,
+    seamlessOnly: true,
+    restoreOnExit: true,
+  },
+  captions: {
+    enabled: false,
+    preferredLanguage: 'en',
+    fontSizePercent: 100,
+    textColor: '#FFFFFF',
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    edgeStyle: 'drop-shadow',
+  },
+  ui: {
+    enabled: true,
+    theme: 'amoled',
+    showClock: true,
+    clock24Hour: false,
+    reduceMotion: false,
+    locale: 'en',
+  },
+  connect: {
+    enabled: false,
+    dialEnabled: false,
+    tvCodeLinkingEnabled: true,
+  },
+  update: {
+    enabled: true,
+    autoCheck: true,
+    notifyOnStable: true,
   },
 };
 
@@ -236,6 +312,11 @@ export function migrateSettings(raw: unknown): {
   const contentFilterRaw = isObjectRecord(working['contentFilter'])
     ? working['contentFilter']
     : {};
+  const displayRaw = isObjectRecord(working['display']) ? working['display'] : {};
+  const captionsRaw = isObjectRecord(working['captions']) ? working['captions'] : {};
+  const uiRaw = isObjectRecord(working['ui']) ? working['ui'] : {};
+  const connectRaw = isObjectRecord(working['connect']) ? working['connect'] : {};
+  const updateRaw = isObjectRecord(working['update']) ? working['update'] : {};
 
   const settings: VireoFluxSettings = {
     schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
@@ -288,6 +369,71 @@ export function migrateSettings(raw: unknown): {
       cosmeticFiltering: readBoolean(
         contentFilterRaw['cosmeticFiltering'],
         DEFAULT_SETTINGS.contentFilter.cosmeticFiltering,
+      ),
+    },
+    display: {
+      enabled: readBoolean(displayRaw['enabled'], DEFAULT_SETTINGS.display.enabled),
+      autoFrameRate: readBoolean(
+        displayRaw['autoFrameRate'],
+        DEFAULT_SETTINGS.display.autoFrameRate,
+      ),
+      seamlessOnly: readBoolean(
+        displayRaw['seamlessOnly'],
+        DEFAULT_SETTINGS.display.seamlessOnly,
+      ),
+      restoreOnExit: readBoolean(
+        displayRaw['restoreOnExit'],
+        DEFAULT_SETTINGS.display.restoreOnExit,
+      ),
+    },
+    captions: {
+      enabled: readBoolean(captionsRaw['enabled'], DEFAULT_SETTINGS.captions.enabled),
+      preferredLanguage: sanitizeShortToken(
+        captionsRaw['preferredLanguage'],
+        16,
+        DEFAULT_SETTINGS.captions.preferredLanguage,
+      ),
+      fontSizePercent: clampInt(
+        captionsRaw['fontSizePercent'],
+        50,
+        300,
+        DEFAULT_SETTINGS.captions.fontSizePercent,
+      ),
+      textColor: sanitizeColorToken(
+        captionsRaw['textColor'],
+        DEFAULT_SETTINGS.captions.textColor,
+      ),
+      backgroundColor: sanitizeColorToken(
+        captionsRaw['backgroundColor'],
+        DEFAULT_SETTINGS.captions.backgroundColor,
+      ),
+      edgeStyle: sanitizeEdgeStyle(
+        captionsRaw['edgeStyle'],
+        DEFAULT_SETTINGS.captions.edgeStyle,
+      ),
+    },
+    ui: {
+      enabled: readBoolean(uiRaw['enabled'], DEFAULT_SETTINGS.ui.enabled),
+      theme: 'amoled',
+      showClock: readBoolean(uiRaw['showClock'], DEFAULT_SETTINGS.ui.showClock),
+      clock24Hour: readBoolean(uiRaw['clock24Hour'], DEFAULT_SETTINGS.ui.clock24Hour),
+      reduceMotion: readBoolean(uiRaw['reduceMotion'], DEFAULT_SETTINGS.ui.reduceMotion),
+      locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
+    },
+    connect: {
+      enabled: readBoolean(connectRaw['enabled'], DEFAULT_SETTINGS.connect.enabled),
+      dialEnabled: readBoolean(connectRaw['dialEnabled'], DEFAULT_SETTINGS.connect.dialEnabled),
+      tvCodeLinkingEnabled: readBoolean(
+        connectRaw['tvCodeLinkingEnabled'],
+        DEFAULT_SETTINGS.connect.tvCodeLinkingEnabled,
+      ),
+    },
+    update: {
+      enabled: readBoolean(updateRaw['enabled'], DEFAULT_SETTINGS.update.enabled),
+      autoCheck: readBoolean(updateRaw['autoCheck'], DEFAULT_SETTINGS.update.autoCheck),
+      notifyOnStable: readBoolean(
+        updateRaw['notifyOnStable'],
+        DEFAULT_SETTINGS.update.notifyOnStable,
       ),
     },
   };
@@ -414,4 +560,42 @@ function sanitizeIdList(value: unknown): readonly string[] {
     }
   }
   return result;
+}
+
+function sanitizeShortToken(value: unknown, maxLen: number, fallback: string): string {
+  if (typeof value !== 'string') {
+    return fallback;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > maxLen || !/^[A-Za-z0-9_-]+$/.test(trimmed)) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+function sanitizeColorToken(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') {
+    return fallback;
+  }
+  const trimmed = value.trim();
+  if (
+    /^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/.test(trimmed) ||
+    /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+function sanitizeEdgeStyle(value: unknown, fallback: CaptionEdgeStyle): CaptionEdgeStyle {
+  if (
+    value === 'none' ||
+    value === 'drop-shadow' ||
+    value === 'raised' ||
+    value === 'depressed' ||
+    value === 'uniform'
+  ) {
+    return value;
+  }
+  return fallback;
 }

@@ -17,3 +17,10 @@
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
 # Removal condition: Upstream supports adding embedder assets to cobalt_apk directly.
 0003-package-local-modules.patch
+
+# Purpose: Restrict JavascriptInjector to https://www.youtube.com, disable inspection in release builds,
+#          verify SHA-256 and inject the local module bundle into authorized top-level TV documents,
+#          and expose least-privilege VireoFluxNativeBridge settings methods.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Upstream removes wildcard "*" originAllowlist and provides embedder bundle injection.
+0004-vireoflux-runtime-bridge.patch
