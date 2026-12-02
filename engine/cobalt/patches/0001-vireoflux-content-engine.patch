@@ -268,7 +268,7 @@ index 90a4e2d..1f096fa 100644
    LogStabilityMetricsCapacity("PreMainMessageLoopRun");
  
 diff --git a/cobalt/browser/cobalt_content_browser_client.cc b/cobalt/browser/cobalt_content_browser_client.cc
-index d102cfc..31bd75c 100644
+index d102cfc..9fb1554 100644
 --- a/cobalt/browser/cobalt_content_browser_client.cc
 +++ b/cobalt/browser/cobalt_content_browser_client.cc
 @@ -55,6 +55,9 @@
@@ -304,7 +304,7 @@ index d102cfc..31bd75c 100644
 +  std::string url_str = base::android::ConvertJavaStringToUTF8(env, j_url);
 +  std::string selectors =
 +      vireoflux::ContentEngineService::GetInstance()
-+          ->GetCosmeticSelectorsDelimited(GURL(url_str));
++          ->GetCosmeticSelectorsJson(GURL(url_str));
 +  return base::android::ConvertUTF8ToJavaString(env, selectors);
 +}
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -452,10 +452,10 @@ index 0000000..3297839
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..bd5120f
+index 0000000..98b448f
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,279 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -466,6 +466,9 @@ index 0000000..bd5120f
 +#include "base/files/file_path.h"
 +#include "base/files/file_util.h"
 +#include "base/files/memory_mapped_file.h"
++#include "base/json/json_writer.h"
++#include "base/strings/string_split.h"
++#include "base/values.h"
 +#include "base/functional/bind.h"
 +#include "base/logging.h"
 +#include "base/memory/ref_counted.h"
@@ -673,30 +676,51 @@ index 0000000..bd5120f
 +      method.empty() ? "GET" : method.c_str());
 +}
 +
-+std::string ContentEngineService::GetCosmeticSelectorsDelimited(
++std::string ContentEngineService::GetCosmeticSelectorsJson(
 +    const GURL& document_url) const {
++  auto make_payload = [](const char* status_str, uint64_t generation,
++                         base::Value::List selectors) {
++    base::Value::Dict dict;
++    dict.Set("status", status_str);
++    dict.Set("generation", static_cast<double>(generation));
++    dict.Set("selectors", std::move(selectors));
++    return base::WriteJson(dict).value_or(
++        "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}");
++  };
++
 +  if (!enabled_.load(std::memory_order_acquire) || !document_url.is_valid() ||
 +      !document_url.SchemeIsHTTPOrHTTPS()) {
-+    return {};
++    return make_payload("empty", 0, base::Value::List());
 +  }
 +  scoped_refptr<RefCountedFilterHandle> handle;
++  uint64_t generation = 0;
 +  {
 +    base::AutoLock auto_lock(lock_);
 +    handle = active_handle_;
++    generation = active_generation_;
 +  }
 +  if (!handle) {
-+    return {};
++    return make_payload("empty", generation, base::Value::List());
 +  }
++
 +  std::string buffer(16 * 1024, '\0');
 +  size_t out_len = 0;
 +  VireofluxCosmeticStatus status = vireoflux_content_filter_cosmetic_selectors(
 +      handle->get(), document_url.spec().c_str(), buffer.data(), buffer.size(),
 +      &out_len);
++  if (status == VIREOFLUX_COSMETIC_EMPTY) {
++    return make_payload("empty", generation, base::Value::List());
++  }
 +  if (status != VIREOFLUX_COSMETIC_OK || out_len == 0) {
-+    return {};
++    return make_payload("error", generation, base::Value::List());
 +  }
 +  buffer.resize(out_len);
-+  return buffer;
++  base::Value::List list;
++  for (std::string_view sel : base::SplitStringPiece(
++           buffer, "\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
++    list.Append(sel);
++  }
++  return make_payload("ok", generation, std::move(list));
 +}
 +
 +void ContentEngineService::ResetForTesting() {
@@ -713,7 +737,7 @@ index 0000000..bd5120f
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..050d0d8
+index 0000000..66603bb
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 @@ -0,0 +1,80 @@
@@ -775,7 +799,7 @@ index 0000000..050d0d8
 +
 +  // Returns newline-delimited CSS hide selectors from adblock-rust for `url`,
 +  // or empty string when disabled, uninitialized, or no selectors match.
-+  std::string GetCosmeticSelectorsDelimited(const GURL& document_url) const;
++  std::string GetCosmeticSelectorsJson(const GURL& document_url) const;
 +
 +  void ResetForTesting();
 +
