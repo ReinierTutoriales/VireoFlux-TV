@@ -134,6 +134,16 @@ export class FluxBridgeClient {
     });
   }
 
+  public getCosmeticSelectors(
+    context: BridgeCallContext,
+    url: string,
+  ): Promise<BridgeInvokeResult<readonly string[]>> {
+    return this.invoke<readonly string[]>(context, {
+      operation: 'content.getCosmeticSelectors',
+      payload: { url },
+    });
+  }
+
   public recordDiagnosticEvent(
     context: BridgeCallContext,
     eventName: string,
@@ -154,6 +164,8 @@ export class FluxBridgeClient {
         return DEFAULT_CAPABILITIES;
       case 'settings.read':
         return {};
+      case 'content.getCosmeticSelectors':
+        return [];
       case 'settings.write':
       case 'display.setFrameRateHint':
       case 'display.restoreFrameRate':

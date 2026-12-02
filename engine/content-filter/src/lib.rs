@@ -186,64 +186,114 @@ pub unsafe extern "C" fn vireoflux_content_filter_blocks(
     .unwrap_or(false)
 }
 
-/// Writes comma-separated CSS hide selectors for `url` into `out_buf`.
+const MAX_COSMETIC_SELECTORS: usize = 256;
+const MAX_COSMETIC_SELECTOR_BYTES: usize = 256;
+const MAX_COSMETIC_TOTAL_BYTES: usize = 16 * 1024;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VireofluxCosmeticStatus {
+    Ok = 0,
+    Empty = 1,
+    BufferTooSmall = 2,
+    InvalidInput = 3,
+    InternalError = 4,
+}
+
+/// Writes newline-delimited CSS hide selectors for `url` into `out_buf`.
 ///
 /// # Safety
 /// A non-null `filter` must be a live handle, `url` a NUL-terminated UTF-8 string,
-/// and `out_buf` writable for `out_cap` bytes when `out_cap > 0`.
+/// `out_len` a valid writable pointer, and `out_buf` writable for `out_cap` bytes when `out_cap > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vireoflux_content_filter_cosmetic_selectors(
     filter: *const VireofluxContentFilter,
     url: *const c_char,
     out_buf: *mut c_char,
     out_cap: usize,
-) -> usize {
-    if filter.is_null() || url.is_null() || out_buf.is_null() || out_cap == 0 {
-        return 0;
+    out_len: *mut usize,
+) -> VireofluxCosmeticStatus {
+    if !out_len.is_null() {
+        // SAFETY: Caller provides writable out_len when non-null.
+        unsafe { *out_len = 0 };
     }
-    // SAFETY: Caller guarantees live handle, NUL-terminated url, and out_cap writable bytes.
-    let (filter, url_res, out_slice) = unsafe {
-        (
-            &*filter,
-            CStr::from_ptr(url).to_str(),
-            slice::from_raw_parts_mut(out_buf.cast::<u8>(), out_cap),
-        )
-    };
+    if filter.is_null() || url.is_null() || out_len.is_null() {
+        return VireofluxCosmeticStatus::InvalidInput;
+    }
+    if out_cap > 0 && out_buf.is_null() {
+        return VireofluxCosmeticStatus::InvalidInput;
+    }
+
+    // SAFETY: Caller guarantees live handle and NUL-terminated url.
+    let (filter, url_res) = unsafe { (&*filter, CStr::from_ptr(url).to_str()) };
     let Ok(url_str) = url_res else {
-        out_slice[0] = 0;
-        return 0;
+        return VireofluxCosmeticStatus::InvalidInput;
     };
 
     catch_unwind(AssertUnwindSafe(|| {
         let Ok(active) = filter.active.read() else {
-            out_slice[0] = 0;
-            return 0;
+            return VireofluxCosmeticStatus::InternalError;
         };
         let resources = active.engine.url_cosmetic_resources(url_str);
-        if resources.hide_selectors.is_empty() {
-            out_slice[0] = 0;
-            return 0;
-        }
         let mut selectors: Vec<&str> = resources
             .hide_selectors
             .iter()
             .map(String::as_str)
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= MAX_COSMETIC_SELECTOR_BYTES
+                    && !s.contains('\n')
+                    && !s.contains('\r')
+                    && !s.contains('\0')
+                    && !s.contains('{')
+                    && !s.contains('}')
+            })
+            .take(MAX_COSMETIC_SELECTORS)
             .collect();
-        selectors.sort_unstable();
-        let joined = selectors.join(",");
-        let bytes = joined.as_bytes();
-        if bytes.len() >= out_cap {
-            out_slice[0] = 0;
-            return 0;
+        if selectors.is_empty() {
+            return VireofluxCosmeticStatus::Empty;
         }
-        out_slice[..bytes.len()].copy_from_slice(bytes);
-        out_slice[bytes.len()] = 0;
-        bytes.len()
+        selectors.sort_unstable();
+
+        let mut total_bytes = 0usize;
+        let mut accepted_count = 0usize;
+        for sel in &selectors {
+            let sep = usize::from(accepted_count > 0);
+            let next = total_bytes + sep + sel.len();
+            if next >= MAX_COSMETIC_TOTAL_BYTES {
+                break;
+            }
+            total_bytes = next;
+            accepted_count += 1;
+        }
+        if accepted_count == 0 {
+            return VireofluxCosmeticStatus::Empty;
+        }
+
+        if total_bytes >= out_cap {
+            // SAFETY: out_len is non-null and writable.
+            unsafe { *out_len = total_bytes + 1 };
+            return VireofluxCosmeticStatus::BufferTooSmall;
+        }
+
+        // SAFETY: out_cap > total_bytes >= 1 and out_buf is non-null and writable for out_cap bytes.
+        let out_slice = unsafe { slice::from_raw_parts_mut(out_buf.cast::<u8>(), out_cap) };
+        let mut cursor = 0usize;
+        for (idx, sel) in selectors.iter().take(accepted_count).enumerate() {
+            if idx > 0 {
+                out_slice[cursor] = b'\n';
+                cursor += 1;
+            }
+            let sb = sel.as_bytes();
+            out_slice[cursor..cursor + sb.len()].copy_from_slice(sb);
+            cursor += sb.len();
+        }
+        out_slice[cursor] = 0;
+        // SAFETY: out_len is non-null and writable.
+        unsafe { *out_len = cursor };
+        VireofluxCosmeticStatus::Ok
     }))
-    .unwrap_or_else(|_| {
-        out_slice[0] = 0;
-        0
-    })
+    .unwrap_or(VireofluxCosmeticStatus::InternalError)
 }
 
 /// Releases the compiled snapshot.
@@ -364,19 +414,82 @@ mod tests {
 
         let tv_url = CString::new("https://www.youtube.com/tv").unwrap();
         let mut css_buf = vec![0 as std::ffi::c_char; 1024];
-        let written = unsafe {
+        let mut out_len = 0usize;
+        let status = unsafe {
             vireoflux_content_filter_cosmetic_selectors(
                 handle,
                 tv_url.as_ptr(),
                 css_buf.as_mut_ptr(),
                 css_buf.len(),
+                &mut out_len,
             )
         };
-        assert!(written > 0);
+        assert_eq!(status, super::VireofluxCosmeticStatus::Ok);
+        assert!(out_len > 0);
         let css_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
             .to_str()
             .unwrap();
         assert!(css_str.contains("ytlr-ad-slot-renderer"));
+        assert!(!css_str.contains("ytlr-feed-nudge-renderer"));
+
+        // Verify cosmetic exception (#@#) excludes `.vireoflux-exempted-slot`.
+        let cosmetic_url = CString::new("https://cosmetic.vireoflux.invalid/watch").unwrap();
+        let status_ex = unsafe {
+            vireoflux_content_filter_cosmetic_selectors(
+                handle,
+                cosmetic_url.as_ptr(),
+                css_buf.as_mut_ptr(),
+                css_buf.len(),
+                &mut out_len,
+            )
+        };
+        assert_eq!(status_ex, super::VireofluxCosmeticStatus::Ok);
+        let ex_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
+            .to_str()
+            .unwrap();
+        assert!(ex_str.contains(".vireoflux-ad-slot"));
+        assert!(!ex_str.contains(".vireoflux-exempted-slot"));
+
+        // Verify Empty on unmatched domain, BufferTooSmall on tiny buffer, InvalidInput on null.
+        let other_url = CString::new("https://example.org/").unwrap();
+        assert_eq!(
+            unsafe {
+                vireoflux_content_filter_cosmetic_selectors(
+                    handle,
+                    other_url.as_ptr(),
+                    css_buf.as_mut_ptr(),
+                    css_buf.len(),
+                    &mut out_len,
+                )
+            },
+            super::VireofluxCosmeticStatus::Empty
+        );
+        let mut tiny = [0 as std::ffi::c_char; 4];
+        assert_eq!(
+            unsafe {
+                vireoflux_content_filter_cosmetic_selectors(
+                    handle,
+                    tv_url.as_ptr(),
+                    tiny.as_mut_ptr(),
+                    tiny.len(),
+                    &mut out_len,
+                )
+            },
+            super::VireofluxCosmeticStatus::BufferTooSmall
+        );
+        assert!(out_len > tiny.len());
+        assert_eq!(
+            unsafe {
+                vireoflux_content_filter_cosmetic_selectors(
+                    std::ptr::null(),
+                    tv_url.as_ptr(),
+                    css_buf.as_mut_ptr(),
+                    css_buf.len(),
+                    &mut out_len,
+                )
+            },
+            super::VireofluxCosmeticStatus::InvalidInput
+        );
 
         unsafe { vireoflux_content_filter_destroy(handle) };
     }

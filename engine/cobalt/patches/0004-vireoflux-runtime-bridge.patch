@@ -1,5 +1,5 @@
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 5f04631..7193c95 100644
+index 5f04631..2c3e3ee 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -16,7 +16,10 @@ package dev.cobalt.coat;
@@ -85,7 +85,7 @@ index 5f04631..7193c95 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +592,316 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +592,324 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -403,10 +403,18 @@ index 5f04631..7193c95 100644
 +      }
 +      return mActivity.restoreDefaultFrameRate();
 +    }
++
++    @CobaltJavaScriptInterface
++    public String getCosmeticSelectors(String url) {
++      if (!isCallerAuthorized() || url == null || url.isEmpty() || url.length() > 2048) {
++        return "";
++      }
++      return CobaltContentBrowserClient.getCosmeticSelectors(url);
++    }
    }
  
    /**
-@@ -641,6 +978,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +986,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -415,7 +423,7 @@ index 5f04631..7193c95 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1036,13 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1044,13 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
