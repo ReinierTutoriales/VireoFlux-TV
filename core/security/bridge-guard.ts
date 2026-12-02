@@ -5,6 +5,7 @@ export type AllowedBridgeOperation =
   | 'display.setFrameRateHint'
   | 'display.restoreFrameRate'
   | 'content.getCosmeticSelectors'
+  | 'content.getGenericCosmeticSelectors'
   | 'diagnostics.recordEvent';
 
 const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>([
@@ -14,6 +15,7 @@ const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>(
   'display.setFrameRateHint',
   'display.restoreFrameRate',
   'content.getCosmeticSelectors',
+  'content.getGenericCosmeticSelectors',
   'diagnostics.recordEvent',
 ]);
 
@@ -151,6 +153,7 @@ export class BridgeGuard {
     if (
       (envelope.operation === 'settings.write' ||
         envelope.operation === 'display.setFrameRateHint' ||
+        envelope.operation === 'content.getGenericCosmeticSelectors' ||
         envelope.operation === 'diagnostics.recordEvent') &&
       envelope.payload === undefined
     ) {
@@ -195,6 +198,16 @@ export class BridgeGuard {
           ok: false,
           code: 'INVALID_PAYLOAD',
           reason: 'Invalid or unallowlisted settings.write payload',
+        };
+      }
+      if (
+        envelope.operation === 'content.getGenericCosmeticSelectors' &&
+        !isValidGenericCosmeticPayload(envelope.payload)
+      ) {
+        return {
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          reason: 'Invalid generic cosmetic token payload',
         };
       }
     }
@@ -316,5 +329,20 @@ function isValidSettingsWritePayload(payload: Readonly<Record<string, unknown>>)
   }
   return keys.every(
     (key) => ALLOWED_NATIVE_SETTING_KEYS.has(key) && typeof payload[key] === 'boolean',
+  );
+}
+
+function isValidGenericCosmeticPayload(payload: Readonly<Record<string, unknown>>): boolean {
+  const keys = Object.keys(payload);
+  if (keys.length !== 2) {
+    return false;
+  }
+  const classes = payload['classes'];
+  const ids = payload['ids'];
+  return (
+    typeof classes === 'string' &&
+    typeof ids === 'string' &&
+    classes.length <= 8192 &&
+    ids.length <= 8192
   );
 }

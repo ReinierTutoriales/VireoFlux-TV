@@ -5,8 +5,6 @@ import { DocumentCommandAdapter } from '../commands/document-command-adapter.js'
 import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
 import { VireoFluxRuntime } from './vireoflux-runtime.js';
 
-export * from './vireoflux-runtime.js';
-
 function watchId(url: URL): string | null {
   const route = url.hash.startsWith('#/')
     ? new URL(url.hash.slice(1), url.origin)
@@ -23,15 +21,26 @@ interface WindowWithNativeBridge extends Window {
     getDeviceCapabilitiesJson?: () => string;
     isContentEngineEnabled?: () => boolean;
     setContentEngineEnabled?: (enabled: boolean) => boolean;
+    getContentEngineGeneration?: () => number;
     setFrameRateHint?: (fps: number, seamlessOnly: boolean) => string;
     restoreFrameRate?: () => string;
     getCosmeticSelectors?: () => string;
+    getGenericCosmeticSelectors?: (classes: string, ids: string) => string;
   };
 }
 
 interface PlayerStatsElement extends Element {
   getStatsForNerds?: () => { resolution?: string } | undefined;
+  setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
 }
+
+const QUALITY_API_MAP: Readonly<Record<string, string>> = {
+  '2160p': 'hd2160',
+  '1440p': 'hd1440',
+  '1080p': 'hd1080',
+  '720p': 'hd720',
+  '480p': 'large',
+};
 
 /** Start only inside the service's top-level TV surface. */
 export function activateTvDocument(view: Window): void {
@@ -94,6 +103,7 @@ export function activateTvDocument(view: Window): void {
               if (operation === 'settings.read') {
                 return {
                   contentEngineEnabled: nativeBridge.isContentEngineEnabled?.() ?? false,
+                  contentEngineGeneration: nativeBridge.getContentEngineGeneration?.() ?? 0,
                 };
               }
               if (operation === 'settings.write') {
@@ -120,6 +130,16 @@ export function activateTvDocument(view: Window): void {
                 }
                 return JSON.parse(raw) as Record<string, unknown>;
               }
+              if (operation === 'content.getGenericCosmeticSelectors') {
+                const parsed = JSON.parse(payloadJson) as { classes?: unknown; ids?: unknown };
+                const classes = typeof parsed.classes === 'string' ? parsed.classes : '';
+                const ids = typeof parsed.ids === 'string' ? parsed.ids : '';
+                const raw = nativeBridge.getGenericCosmeticSelectors?.(classes, ids) ?? '';
+                if (!raw) {
+                  return { status: 'empty', generation: 0, selectors: [] };
+                }
+                return JSON.parse(raw) as Record<string, unknown>;
+              }
               return false;
             },
           },
@@ -130,7 +150,30 @@ export function activateTvDocument(view: Window): void {
   const lifetime = new AbortController();
   const { signal } = lifetime;
 
+  cosmeticShield.setGenericResolver(async (classes, ids) => {
+    if (signal.aborted) return [];
+    const res = await runtime.bridge.getGenericCosmeticSelectors(bridgeContext(), classes, ids);
+    if (!res.ok || res.data.status !== 'ok') {
+      return [];
+    }
+    return res.data.selectors;
+  });
+
+  const applyPreferredVideoQuality = (): void => {
+    const pref = runtime.config.get().smartSpeed.preferredQuality ?? 'auto';
+    if (pref === 'auto' || typeof doc.querySelector !== 'function') {
+      return;
+    }
+    const apiQuality = QUALITY_API_MAP[pref];
+    if (!apiQuality) {
+      return;
+    }
+    const playerEl = doc.querySelector<PlayerStatsElement>('#movie_player, .html5-video-player');
+    playerEl?.setPlaybackQualityRange?.(apiQuality, apiQuality);
+  };
+
   const readPlayerStatsFps = (): number | null => {
+    if (typeof doc.querySelector !== 'function') return null;
     const playerEl = doc.querySelector<PlayerStatsElement>('#movie_player, .html5-video-player');
     const resolutionStr = playerEl?.getStatsForNerds?.()?.resolution;
     const match = resolutionStr?.match(/@([\d.]+)/);
@@ -225,13 +268,18 @@ export function activateTvDocument(view: Window): void {
     const videos = doc.getElementsByTagName('video');
     const video = videos.length === 1 ? videos.item(0) : null;
     if (id && video && video.readyState > 0) {
+      const prevSession = runtime.playback.getSnapshot().sessionId;
       runtime.player.bind(video, { videoId: id });
+      const nextSession = runtime.playback.getSnapshot().sessionId;
+      if (nextSession !== prevSession) {
+        applyPreferredVideoQuality();
+      }
       const tracks = Array.from(video.textTracks ?? []) as unknown as CaptionTrackInfo[];
       runtime.captions.attachTarget({
         tracks,
         ...(video.textTracks ? { trackListEvents: video.textTracks as unknown as EventTarget } : {}),
       });
-      probeVideoFps(video, runtime.playback.getSnapshot().sessionId);
+      probeVideoFps(video, nextSession);
     } else {
       fpsProbeController?.abort();
       fpsProbeController = null;
@@ -240,6 +288,7 @@ export function activateTvDocument(view: Window): void {
       runtime.captions.attachTarget(null);
       runtime.ui.clearSkipPrompt();
     }
+    runtime.syncPlayerHud();
   };
 
   const syncClearViewObserver = (): void => {
@@ -262,8 +311,22 @@ export function activateTvDocument(view: Window): void {
     }
 
     const currentUrl = view.location.href;
-    if (lastCosmeticUrl === currentUrl && lastCosmeticGeneration !== null) {
+    const liveNativeGen = nativeBridge?.getContentEngineGeneration?.();
+    const generationStillValid =
+      lastCosmeticGeneration !== null &&
+      (liveNativeGen === undefined ||
+        (liveNativeGen > 0 && liveNativeGen === lastCosmeticGeneration));
+
+    if (lastCosmeticUrl === currentUrl && generationStillValid) {
       return;
+    }
+
+    const generationChangedWithoutNav =
+      lastCosmeticUrl === currentUrl &&
+      lastCosmeticGeneration !== null &&
+      !generationStillValid;
+    if (generationChangedWithoutNav) {
+      cosmeticShield.resetDynamicState();
     }
 
     const gen = ++cosmeticGeneration;
@@ -283,9 +346,14 @@ export function activateTvDocument(view: Window): void {
         cosmeticShield.setEnabled(false);
         return;
       }
+      const genShifted =
+        lastCosmeticGeneration !== null && lastCosmeticGeneration !== res.data.generation;
       lastCosmeticUrl = currentUrl;
       lastCosmeticGeneration = res.data.generation;
       cosmeticShield.setSelectors(res.data.selectors);
+      if (genShifted && !generationChangedWithoutNav) {
+        cosmeticShield.resetDynamicState();
+      }
       cosmeticShield.setEnabled(true);
     });
   };
@@ -321,10 +389,22 @@ export function activateTvDocument(view: Window): void {
     runtime.commands.resolveAdapter(doc, 'document', (d) => new DocumentCommandAdapter(d as Document, runtime.commands));
     tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) => new TvCommandAdapter(d as Document, runtime.commands));
     syncClearViewObserver();
-    runtime.config.onChange(() => syncClearViewObserver());
+    runtime.config.onChange(() => {
+      syncClearViewObserver();
+      applyPreferredVideoQuality();
+    });
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
     }
+    doc.addEventListener(
+      'visibilitychange',
+      () => {
+        if (doc.visibilityState === 'visible') {
+          syncClearViewObserver();
+        }
+      },
+      { signal },
+    );
     const onRouteChange = (): void => {
       sync();
       syncClearViewObserver();

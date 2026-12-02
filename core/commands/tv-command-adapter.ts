@@ -10,10 +10,12 @@ interface TvWindowShape extends Window {
 
 const MAX_ATTACH_RETRIES = 5;
 const ATTACH_RETRY_MS = 100;
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 /**
  * Isolated per-document compatibility adapter connecting FluxCommandDispatcher to the active
- * TV surface's command dispatcher with bounded startup retry and idempotent menu injection.
+ * TV surface's command dispatcher with bounded startup retry, subcommand inspection,
+ * playback-settings injection, and media-card context menu queue actions.
  */
 export class TvCommandAdapter implements CompatibilityAdapter {
   public readonly id = 'tv-command-adapter';
@@ -67,7 +69,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
   }
 
   public dispatchWatchVideo(videoId: string): boolean {
-    if (!this.originalResolve || !this.target || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+    if (!this.originalResolve || !this.target || !VIDEO_ID_RE.test(videoId)) {
       return false;
     }
     this.originalResolve.call(this.target, {
@@ -132,6 +134,22 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     const dispatcher = this.dispatcher;
     let inDispatch = false;
 
+    const handleSingleCommand = (candidate: Record<string, unknown>): boolean => {
+      const customActionName = extractCustomActionName(candidate);
+      if (customActionName && dispatcher.hasCommand(customActionName)) {
+        void dispatcher.execute(customActionName, extractCustomActionArgs(candidate), {
+          source: 'ui',
+        });
+        return true;
+      }
+      if (isPlaybackSettingsPopup(candidate)) {
+        injectFluxPlaybackMenuEntries(candidate);
+      } else {
+        injectFluxCardContextEntries(candidate);
+      }
+      return false;
+    };
+
     const wrapped = function (
       this: unknown,
       cmd: Record<string, unknown>,
@@ -143,16 +161,27 @@ export class TvCommandAdapter implements CompatibilityAdapter {
 
       inDispatch = true;
       try {
-        const customActionName = extractCustomActionName(cmd);
-        if (customActionName && dispatcher.hasCommand(customActionName)) {
-          void dispatcher.execute(customActionName, extractCustomActionArgs(cmd), {
-            source: 'ui',
-          });
+        if (handleSingleCommand(cmd)) {
           return true;
         }
 
-        if (isPlaybackSettingsPopup(cmd)) {
-          injectFluxMenuEntries(cmd);
+        const executor = cmd['commandExecutorCommand'];
+        if (isRecord(executor) && Array.isArray(executor['commands'])) {
+          const remaining: unknown[] = [];
+          let interceptedAny = false;
+          for (const sub of executor['commands']) {
+            if (isRecord(sub) && handleSingleCommand(sub)) {
+              interceptedAny = true;
+            } else {
+              remaining.push(sub);
+            }
+          }
+          if (interceptedAny && remaining.length === 0) {
+            return true;
+          }
+          if (interceptedAny) {
+            executor['commands'] = remaining;
+          }
         }
 
         return orig.call(this, cmd, context);
@@ -198,78 +227,119 @@ function isPlaybackSettingsPopup(cmd: Record<string, unknown>): boolean {
   return isRecord(openPopup) && openPopup['uniqueId'] === 'playback-settings';
 }
 
-function injectFluxMenuEntries(cmd: Record<string, unknown>): void {
+function getPopupMenuItems(cmd: Record<string, unknown>): unknown[] | null {
   const openPopup = cmd['openPopupAction'];
-  if (!isRecord(openPopup)) return;
+  if (!isRecord(openPopup)) return null;
   const popup = openPopup['popup'];
-  if (!isRecord(popup)) return;
-  const menu = popup['overlayToastRenderer'] ?? popup['menuRenderer'] ?? popup['multiPageMenuRenderer'];
-  if (!isRecord(menu)) return;
-
+  if (!isRecord(popup)) return null;
+  const menu =
+    popup['overlayToastRenderer'] ?? popup['menuRenderer'] ?? popup['multiPageMenuRenderer'];
+  if (!isRecord(menu)) return null;
   const items = menu['items'];
-  if (!Array.isArray(items)) return;
+  return Array.isArray(items) ? items : null;
+}
 
+function collectExistingFluxIds(items: readonly unknown[]): Set<string> {
   const existingIds = new Set<string>();
   for (const item of items) {
     if (isRecord(item) && typeof item['vireofluxId'] === 'string') {
       existingIds.add(item['vireofluxId']);
     }
   }
+  return existingIds;
+}
 
-  if (!existingIds.has('vireoflux.speed.step')) {
-    items.push({
-      vireofluxId: 'vireoflux.speed.step',
-      menuNavigationItemRenderer: {
-        text: { simpleText: 'Playback Speed (Flux)' },
-        navigationEndpoint: {
-          signalAction: {
-            customAction: { action: 'flux.speed.stepUp' },
+function makeMenuActionItem(
+  vireofluxId: string,
+  label: string,
+  action: string,
+  parameters?: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    vireofluxId,
+    menuNavigationItemRenderer: {
+      text: { simpleText: label },
+      navigationEndpoint: {
+        signalAction: {
+          customAction: {
+            action,
+            ...(parameters !== undefined ? { parameters } : {}),
           },
         },
       },
-    });
+    },
+  };
+}
+
+function injectFluxPlaybackMenuEntries(cmd: Record<string, unknown>): void {
+  const items = getPopupMenuItems(cmd);
+  if (!items) return;
+  const existingIds = collectExistingFluxIds(items);
+
+  const entries: readonly [string, string, string][] = [
+    ['vireoflux.speed.step', 'Playback Speed (Flux)', 'flux.speed.stepUp'],
+    ['vireoflux.playback.next', 'Next in Flux Queue', 'flux.playback.next'],
+    ['vireoflux.skip.undo', 'Undo Last Skip', 'flux.skip.undo'],
+    ['vireoflux.settings.open', 'VireoFlux Settings', 'flux.ui.toggleSettings'],
+  ];
+
+  for (const [id, label, action] of entries) {
+    if (!existingIds.has(id)) {
+      items.push(makeMenuActionItem(id, label, action));
+    }
   }
+}
 
-  if (!existingIds.has('vireoflux.playback.next')) {
-    items.push({
-      vireofluxId: 'vireoflux.playback.next',
-      menuNavigationItemRenderer: {
-        text: { simpleText: 'Next in Flux Queue' },
-        navigationEndpoint: {
-          signalAction: {
-            customAction: { action: 'flux.playback.next' },
-          },
-        },
-      },
-    });
+function extractContextVideoId(items: readonly unknown[]): string | null {
+  for (const item of items) {
+    if (!isRecord(item)) continue;
+    for (const rendererKey of [
+      'menuNavigationItemRenderer',
+      'menuServiceItemRenderer',
+    ]) {
+      const renderer = item[rendererKey];
+      if (!isRecord(renderer)) continue;
+      for (const endpointKey of ['navigationEndpoint', 'serviceEndpoint', 'command']) {
+        const endpoint = renderer[endpointKey];
+        if (!isRecord(endpoint)) continue;
+        const watch = endpoint['watchEndpoint'];
+        if (isRecord(watch) && typeof watch['videoId'] === 'string' && VIDEO_ID_RE.test(watch['videoId'])) {
+          return watch['videoId'];
+        }
+        const playlistEdit = endpoint['playlistEditEndpoint'];
+        if (isRecord(playlistEdit) && Array.isArray(playlistEdit['actions'])) {
+          for (const act of playlistEdit['actions']) {
+            if (isRecord(act) && typeof act['addedVideoId'] === 'string' && VIDEO_ID_RE.test(act['addedVideoId'])) {
+              return act['addedVideoId'];
+            }
+          }
+        }
+      }
+    }
   }
+  return null;
+}
 
-  if (!existingIds.has('vireoflux.skip.undo')) {
-    items.push({
-      vireofluxId: 'vireoflux.skip.undo',
-      menuNavigationItemRenderer: {
-        text: { simpleText: 'Undo Last Skip' },
-        navigationEndpoint: {
-          signalAction: {
-            customAction: { action: 'flux.skip.undo' },
-          },
-        },
-      },
-    });
+function injectFluxCardContextEntries(cmd: Record<string, unknown>): void {
+  const items = getPopupMenuItems(cmd);
+  if (!items) return;
+  const videoId = extractContextVideoId(items);
+  if (!videoId) return;
+
+  const existingIds = collectExistingFluxIds(items);
+  if (!existingIds.has('vireoflux.queue.playNext')) {
+    items.push(
+      makeMenuActionItem('vireoflux.queue.playNext', 'Play Next in Flux Queue', 'flux.queue.playNext', {
+        videoId,
+      }),
+    );
   }
-
-  if (!existingIds.has('vireoflux.settings.open')) {
-    items.push({
-      vireofluxId: 'vireoflux.settings.open',
-      menuNavigationItemRenderer: {
-        text: { simpleText: 'VireoFlux Settings' },
-        navigationEndpoint: {
-          signalAction: {
-            customAction: { action: 'flux.ui.toggleSettings' },
-          },
-        },
-      },
-    });
+  if (!existingIds.has('vireoflux.queue.enqueue')) {
+    items.push(
+      makeMenuActionItem('vireoflux.queue.enqueue', 'Add to Flux Queue', 'flux.queue.enqueue', {
+        videoId,
+      }),
+    );
   }
 }
 
