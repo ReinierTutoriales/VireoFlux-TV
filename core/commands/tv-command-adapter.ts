@@ -25,6 +25,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private retriesRemaining = MAX_ATTACH_RETRIES;
+  private readonly attachController = new AbortController();
   private disposed = false;
 
   public constructor(
@@ -34,6 +35,29 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     const view = doc.defaultView as TvWindowShape | null;
     if (!view) {
       return;
+    }
+    if (this.attachOnce(view)) {
+      return;
+    }
+    const onSignal = (): void => {
+      if (!this.disposed && !this.isAttached()) {
+        this.attachOnce(view);
+      }
+    };
+    if (typeof doc.addEventListener === 'function') {
+      doc.addEventListener('DOMContentLoaded', onSignal, {
+        once: true,
+        signal: this.attachController.signal,
+      });
+    }
+    if (typeof view.addEventListener === 'function') {
+      view.addEventListener('load', onSignal, {
+        once: true,
+        signal: this.attachController.signal,
+      });
+      view.addEventListener('yt-navigate-finish', onSignal, {
+        signal: this.attachController.signal,
+      });
     }
     this.tryAttach(view);
   }
@@ -54,6 +78,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
 
   public dispose(): void {
     this.disposed = true;
+    this.attachController.abort();
     if (this.retryTimer !== null) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -71,6 +96,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
       return;
     }
     if (this.attachOnce(view)) {
+      this.attachController.abort();
       return;
     }
     if (this.retriesRemaining > 0) {
