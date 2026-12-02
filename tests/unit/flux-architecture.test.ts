@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FluxCommandDispatcher } from '../../core/commands/flux-command.js';
+import { TvCommandAdapter } from '../../core/commands/tv-command-adapter.js';
 import {
   ConfigurationStore,
   CURRENT_SETTINGS_SCHEMA_VERSION,
   InMemoryStorageAdapter,
   SETTINGS_STORAGE_KEY,
 } from '../../core/configuration/configuration-store.js';
+import { FluxPlaybackQueue } from '../../core/lifecycle/flux-queue.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
@@ -334,5 +336,88 @@ describe('FluxUpdateModule', () => {
     expect(runtime.commands.hasCommand('ui.toggleSettings')).toBe(true);
     await runtime.dispose();
     updater.dispose();
+  });
+});
+
+describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
+  it('injects VireoFlux Settings into playback-settings popup, preserves unknown commands, and restores resolveCommand on dispose', () => {
+    const dispatcher = new FluxCommandDispatcher();
+    const toggled = vi.fn(() => true);
+    dispatcher.register({
+      id: 'ui.toggleSettings',
+      description: 'toggle',
+      execute: toggled,
+    });
+
+    const forwarded: unknown[] = [];
+    const origResolve = (cmd: Record<string, unknown>): string => {
+      forwarded.push(cmd);
+      return 'orig-ok';
+    };
+    const instance = { resolveCommand: origResolve };
+    const fakeDoc = {
+      defaultView: {
+        _yttv: { main: { instance } },
+      },
+    } as unknown as Document;
+
+    const adapter = new TvCommandAdapter(fakeDoc, dispatcher);
+    expect(adapter.isAttached()).toBe(true);
+
+    const popupCmd = {
+      openPopupAction: {
+        uniqueId: 'playback-settings',
+        popup: { menuRenderer: { items: [{ existing: true }] } },
+      },
+    };
+    expect(instance.resolveCommand(popupCmd)).toBe('orig-ok');
+    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(2);
+
+    instance.resolveCommand({ signalAction: { customAction: { action: 'flux.ui.toggleSettings' } } });
+    expect(toggled).toHaveBeenCalledTimes(1);
+
+    expect(instance.resolveCommand({ browseEndpoint: { browseId: 'FEhome' } })).toBe('orig-ok');
+    expect(forwarded).toHaveLength(2);
+
+    adapter.dispose();
+    expect(instance.resolveCommand).toBe(origResolve);
+  });
+
+  it('advances FluxPlaybackQueue once on ended without double-triggering', () => {
+    const playback = new PlaybackStateMachine();
+    const opened: string[] = [];
+    const queue = new FluxPlaybackQueue(playback, (item) => opened.push(item.videoId));
+    queue.add({ videoId: 'vid_aaaaaaa' });
+    queue.add({ videoId: 'vid_bbbbbbb' });
+
+    const s1 = playback.startSession({ videoId: 'vid_0000000', durationSec: 100 });
+    playback.updateSession({ sessionId: s1.snapshot.sessionId, phase: 'ended' });
+    playback.updateSession({ sessionId: s1.snapshot.sessionId, phase: 'ended' });
+    expect(opened).toEqual(['vid_aaaaaaa']);
+
+    expect(queue.next()).toBe(true);
+    expect(opened).toEqual(['vid_aaaaaaa', 'vid_bbbbbbb']);
+    expect(queue.previous()).toBe(true);
+    expect(opened).toEqual(['vid_aaaaaaa', 'vid_bbbbbbb', 'vid_aaaaaaa']);
+    queue.dispose();
+  });
+
+  it('re-applies FluxCaptions when TextTrackList emits addtrack', async () => {
+    const store = new ConfigurationStore();
+    await store.update((s) => ({
+      ...s,
+      captions: { ...s.captions, enabled: true, preferredLanguage: 'es' },
+    }));
+    const playback = new PlaybackStateMachine();
+    const captions = new FluxCaptionsModule({ config: store, playback, document: null });
+    const tracks: CaptionTrackInfo[] = [];
+    const emitter = new EventTarget();
+    captions.attachTarget({ tracks, trackListEvents: emitter });
+    captions.enable();
+
+    tracks.push({ language: 'es', kind: 'subtitles', mode: 'disabled' });
+    emitter.dispatchEvent(new Event('addtrack'));
+    expect(tracks[0]?.mode).toBe('showing');
+    captions.dispose();
   });
 });

@@ -129,6 +129,8 @@ export class FluxUIModule implements FeatureModule {
   private overlayEl: HTMLElement | null = null;
   private triggerEl: HTMLButtonElement | null = null;
   private styleEl: HTMLStyleElement | null = null;
+  private toastEl: HTMLButtonElement | null = null;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private rowButtons: HTMLButtonElement[] = [];
   private overlayConfigSub: DisposeFn | null = null;
 
@@ -356,6 +358,34 @@ export class FluxUIModule implements FeatureModule {
     });
   }
 
+  public showSkipPrompt(label: string, onSelect: () => void, durationMs = 6000): void {
+    if (!this.enabled || !this.doc?.body) {
+      return;
+    }
+    this.clearSkipPrompt();
+    this.ensureStyles(this.doc);
+    const toast = this.doc.createElement('button');
+    toast.type = 'button';
+    toast.id = 'vireoflux-skip-toast';
+    toast.textContent = label;
+    toast.addEventListener('click', () => {
+      this.clearSkipPrompt();
+      onSelect();
+    });
+    this.doc.body.appendChild(toast);
+    this.toastEl = toast;
+    this.toastTimer = setTimeout(() => this.clearSkipPrompt(), durationMs);
+  }
+
+  public clearSkipPrompt(): void {
+    if (this.toastTimer !== null) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    this.toastEl?.remove();
+    this.toastEl = null;
+  }
+
   private ensureStyles(doc: Document): void {
     if (this.styleEl || !doc.head) {
       return;
@@ -363,17 +393,20 @@ export class FluxUIModule implements FeatureModule {
     const style = doc.createElement('style');
     style.id = STYLE_ID;
     style.textContent = [
-      `#${TRIGGER_ID}{position:fixed;top:16px;right:16px;z-index:2147483646;background:#000;color:#e5e7eb;border:2px solid #334155;border-radius:8px;padding:8px 14px;font:600 14px/1.2 sans-serif}`,
-      `#${TRIGGER_ID}:focus,#${OVERLAY_ID} .vireoflux-setting-row:focus{outline:3px solid #3b82f6;outline-offset:2px;background:#0f172a;color:#fff}`,
-      `#${OVERLAY_ID}{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.96);color:#f8fafc;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:32px;font-family:sans-serif}`,
+      `:root{--vf-bg:#000;--vf-surface:#09090b;--vf-border:#27272a;--vf-accent:#3b82f6;--vf-text:#f8fafc;--vf-muted:#e5e7eb}`,
+      `#${TRIGGER_ID}{position:fixed;top:16px;right:16px;z-index:2147483646;background:var(--vf-bg);color:var(--vf-muted);border:2px solid #334155;border-radius:8px;padding:8px 14px;font:600 14px/1.2 sans-serif}`,
+      `#${TRIGGER_ID}:focus,#${OVERLAY_ID} .vireoflux-setting-row:focus,#vireoflux-skip-toast:focus{outline:3px solid var(--vf-accent);outline-offset:2px;background:#0f172a;color:#fff}`,
+      `#${OVERLAY_ID}{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.96);color:var(--vf-text);display:flex;flex-direction:column;justify-content:center;align-items:center;padding:32px;font-family:sans-serif}`,
       `#${OVERLAY_ID} .vireoflux-settings-list{display:flex;flex-direction:column;gap:10px;width:min(640px,90vw)}`,
-      `#${OVERLAY_ID} .vireoflux-setting-row{text-align:left;background:#09090b;color:#e5e7eb;border:2px solid #27272a;border-radius:10px;padding:14px 18px;font:500 18px/1.3 sans-serif}`,
+      `#${OVERLAY_ID} .vireoflux-setting-row{text-align:left;background:var(--vf-surface);color:var(--vf-muted);border:2px solid var(--vf-border);border-radius:10px;padding:14px 18px;font:500 18px/1.3 sans-serif}`,
+      `#vireoflux-skip-toast{position:fixed;bottom:48px;right:48px;z-index:2147483646;background:var(--vf-surface);color:var(--vf-text);border:2px solid var(--vf-accent);border-radius:10px;padding:12px 20px;font:600 16px/1.3 sans-serif}`,
     ].join('');
     doc.head.appendChild(style);
     this.styleEl = style;
   }
 
   private unmountDom(): void {
+    this.clearSkipPrompt();
     this.triggerEl?.remove();
     this.triggerEl = null;
     this.overlayEl?.remove();
