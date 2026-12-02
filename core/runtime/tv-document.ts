@@ -117,20 +117,24 @@ export function activateTvDocument(view: Window): void {
   const lifetime = new AbortController();
   const { signal } = lifetime;
 
+  const readPlayerStatsFps = (): number | null => {
+    const playerEl = doc.querySelector<PlayerStatsElement>('#movie_player, .html5-video-player');
+    const resolutionStr = playerEl?.getStatsForNerds?.()?.resolution;
+    const match = resolutionStr?.match(/@([\d.]+)/);
+    if (!match?.[1]) return null;
+    const parsedFps = Number.parseFloat(match[1]);
+    return Number.isFinite(parsedFps) && parsedFps >= 23.9 && parsedFps <= 120 ? parsedFps : null;
+  };
+
   const probeVideoFps = (video: HTMLVideoElement, sessionId: number): void => {
     if (sessionId <= 0 || sessionId === lastFpsSessionId) return;
     lastFpsSessionId = sessionId;
     fpsProbeController?.abort();
 
-    const playerEl = doc.querySelector<PlayerStatsElement>('#movie_player, .html5-video-player');
-    const resolutionStr = playerEl?.getStatsForNerds?.()?.resolution;
-    const match = resolutionStr?.match(/@([\d.]+)/);
-    if (match?.[1]) {
-      const parsedFps = Number.parseFloat(match[1]);
-      if (Number.isFinite(parsedFps)) {
-        void runtime.display.applyVideoFrameRate(parsedFps);
-        return;
-      }
+    const statsFps = readPlayerStatsFps();
+    if (statsFps !== null) {
+      void runtime.display.applyVideoFrameRate(statsFps);
+      return;
     }
 
     if (typeof video.requestVideoFrameCallback !== 'function') {
@@ -138,7 +142,8 @@ export function activateTvDocument(view: Window): void {
     }
     const probe = new AbortController();
     fpsProbeController = probe;
-    let firstMediaTime: number | null = null;
+    const deltas: number[] = [];
+    let prevMediaTime: number | null = null;
     let handle = 0;
     probe.signal.addEventListener('abort', () => {
       if (handle !== 0) {
@@ -150,14 +155,27 @@ export function activateTvDocument(view: Window): void {
       if (probe.signal.aborted || runtime.playback.getSnapshot().sessionId !== sessionId) {
         return;
       }
-      if (firstMediaTime === null) {
-        firstMediaTime = meta.mediaTime;
+      if (video.seeking || video.paused || video.readyState < 3) {
+        prevMediaTime = null;
         handle = video.requestVideoFrameCallback(onFrame);
         return;
       }
-      const delta = meta.mediaTime - firstMediaTime;
-      if (delta > 0.005 && delta < 0.1) {
-        void runtime.display.applyVideoFrameRate(1 / delta);
+      if (prevMediaTime !== null) {
+        const rate = video.playbackRate > 0 ? video.playbackRate : 1;
+        const delta = (meta.mediaTime - prevMediaTime) / rate;
+        if (delta > 0.005 && delta < 0.1) {
+          deltas.push(delta);
+        }
+      }
+      prevMediaTime = meta.mediaTime;
+      if (deltas.length < 3) {
+        handle = video.requestVideoFrameCallback(onFrame);
+        return;
+      }
+      deltas.sort((a, b) => a - b);
+      const medianDelta = deltas[1];
+      if (medianDelta !== undefined && medianDelta > 0) {
+        void runtime.display.applyVideoFrameRate(1 / medianDelta);
       }
     };
     handle = video.requestVideoFrameCallback(onFrame);
