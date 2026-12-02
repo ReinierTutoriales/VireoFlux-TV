@@ -371,13 +371,15 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
       },
     };
     expect(instance.resolveCommand(popupCmd)).toBe('orig-ok');
-    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(2);
+    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(3);
+    expect(instance.resolveCommand(popupCmd)).toBe('orig-ok');
+    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(3);
 
     instance.resolveCommand({ signalAction: { customAction: { action: 'flux.ui.toggleSettings' } } });
     expect(toggled).toHaveBeenCalledTimes(1);
 
     expect(instance.resolveCommand({ browseEndpoint: { browseId: 'FEhome' } })).toBe('orig-ok');
-    expect(forwarded).toHaveLength(2);
+    expect(forwarded).toHaveLength(3);
 
     adapter.dispose();
     expect(instance.resolveCommand).toBe(origResolve);
