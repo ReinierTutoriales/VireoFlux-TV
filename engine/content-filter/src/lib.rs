@@ -1,19 +1,101 @@
+mod scoped;
+
 use adblock::Engine;
+use adblock::cosmetic_filter_cache::UrlSpecificResources;
 use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
 use adblock::request::Request;
+use scoped::{Scoped, extract_hostname};
 use sha2::{Digest, Sha256};
+use std::collections::{HashSet, VecDeque};
 use std::ffi::{CStr, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::slice;
-use std::sync::{Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 const MAX_RULES_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RULE_LINES: usize = 50_000;
+const MAX_CACHED_PAGES: usize = 16;
+
+struct PageHiding {
+    generichide: bool,
+    exceptions: HashSet<String>,
+}
 
 struct Snapshot {
     generation: u64,
     engine: Engine,
+    scoped: Option<Scoped>,
+    pages: Mutex<VecDeque<(String, Arc<PageHiding>)>>,
+}
+
+impl Snapshot {
+    fn new(generation: u64, engine: Engine, scoped: Option<Scoped>) -> Self {
+        Self {
+            generation,
+            engine,
+            scoped,
+            pages: Mutex::new(VecDeque::with_capacity(MAX_CACHED_PAGES)),
+        }
+    }
+
+    fn remember_page(&self, key: &str, resources: &UrlSpecificResources) -> Arc<PageHiding> {
+        let page = Arc::new(PageHiding {
+            generichide: resources.generichide,
+            exceptions: resources.exceptions.clone(),
+        });
+        let mut pages = self.pages.lock().unwrap_or_else(|e| e.into_inner());
+        pages.retain(|(known, _)| known != key);
+        pages.truncate(MAX_CACHED_PAGES - 1);
+        pages.push_front((key.to_owned(), Arc::clone(&page)));
+        page
+    }
+
+    fn page_hiding(&self, key: &str) -> Arc<PageHiding> {
+        {
+            let mut pages = self.pages.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(idx) = pages.iter().position(|(known, _)| known == key) {
+                let entry = pages.remove(idx).unwrap();
+                let page = Arc::clone(&entry.1);
+                pages.push_front(entry);
+                return page;
+            }
+        }
+        let resources = self.engine.url_cosmetic_resources(key);
+        self.remember_page(key, &resources)
+    }
+
+    fn check_request(&self, request: &Request, source_url: &str) -> bool {
+        let result = self.engine.check_network_request(request);
+        if result.should_block() {
+            return true;
+        }
+        let Some(scoped_res) = self
+            .scoped
+            .as_ref()
+            .and_then(|s| s.check(request, extract_hostname(source_url)))
+        else {
+            return false;
+        };
+        if !scoped_res.should_block() {
+            return false;
+        }
+        if !scoped_res.important
+            && (result.exception.is_some()
+                || self
+                    .engine
+                    .check_network_request_subset(request, true, false)
+                    .exception
+                    .is_some())
+        {
+            return false;
+        }
+        true
+    }
+}
+
+fn page_key(url: &str) -> &str {
+    url.split('#').next().unwrap_or(url)
 }
 
 pub struct VireofluxContentFilter {
@@ -21,7 +103,7 @@ pub struct VireofluxContentFilter {
     active: RwLock<Snapshot>,
 }
 
-/// Verifies a UTF-8 rule snapshot and builds its network matcher.
+/// Verifies a UTF-8 rule snapshot and builds its network and cosmetic matcher.
 ///
 /// # Safety
 /// Non-null `rules` and `expected_sha256` must reference `length` and 32 bytes
@@ -33,15 +115,13 @@ pub unsafe extern "C" fn vireoflux_content_filter_create(
     expected_sha256: *const u8,
 ) -> *mut VireofluxContentFilter {
     // SAFETY: Both buffers are provided by the caller for this call.
-    let Some(engine) = (unsafe { compile_snapshot(rules, length, expected_sha256) }) else {
+    let Some((engine, scoped)) = (unsafe { compile_snapshot(rules, length, expected_sha256) })
+    else {
         return ptr::null_mut();
     };
     Box::into_raw(Box::new(VireofluxContentFilter {
         update: Mutex::new(()),
-        active: RwLock::new(Snapshot {
-            generation: 1,
-            engine,
-        }),
+        active: RwLock::new(Snapshot::new(1, engine, scoped)),
     }))
 }
 
@@ -75,23 +155,38 @@ pub unsafe extern "C" fn vireoflux_content_filter_replace(
     drop(active);
 
     // SAFETY: Both buffers are provided by the caller for this call.
-    let Some(engine) = (unsafe { compile_snapshot(rules, length, expected_sha256) }) else {
+    let Some((engine, scoped)) = (unsafe { compile_snapshot(rules, length, expected_sha256) })
+    else {
         return false;
     };
     let Ok(mut active) = filter.active.write() else {
         return false;
     };
-    let previous = std::mem::replace(&mut *active, Snapshot { generation, engine });
+    let previous = std::mem::replace(&mut *active, Snapshot::new(generation, engine, scoped));
     drop(active);
     drop(previous);
     true
+}
+
+/// Returns the active verified rule generation, or `0` if `filter` is null.
+///
+/// # Safety
+/// When non-null, `filter` must be a live handle from `vireoflux_content_filter_create`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_content_filter_generation(
+    filter: *const VireofluxContentFilter,
+) -> u64 {
+    let Some(filter) = (unsafe { filter.as_ref() }) else {
+        return 0;
+    };
+    filter.active.read().map_or(0, |active| active.generation)
 }
 
 unsafe fn compile_snapshot(
     rules: *const u8,
     length: usize,
     expected_sha256: *const u8,
-) -> Option<Engine> {
+) -> Option<(Engine, Option<Scoped>)> {
     if rules.is_null() || expected_sha256.is_null() || length > MAX_RULES_BYTES {
         return None;
     }
@@ -123,15 +218,16 @@ unsafe fn compile_snapshot(
     }
 
     catch_unwind(|| {
+        let (main_rules, scoped) = scoped::partition(text);
         let mut filters = FilterSet::new(false);
         filters.add_filter_list(
-            text.to_owned(),
+            main_rules,
             ParseOptions {
                 rule_types: RuleTypes::All,
                 ..ParseOptions::default()
             },
         );
-        Engine::new_with_filter_set(filters)
+        (Engine::new_with_filter_set(filters), scoped)
     })
     .ok()
 }
@@ -181,7 +277,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_blocks(
         filter
             .active
             .read()
-            .is_ok_and(|active| active.engine.check_network_request(&request).should_block())
+            .is_ok_and(|active| active.check_request(&request, source_url))
     }))
     .unwrap_or(false)
 }
@@ -189,6 +285,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_blocks(
 const MAX_COSMETIC_SELECTORS: usize = 256;
 const MAX_COSMETIC_SELECTOR_BYTES: usize = 256;
 const MAX_COSMETIC_TOTAL_BYTES: usize = 16 * 1024;
+const MAX_TOKEN_INPUT_BYTES: usize = 16 * 1024;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,6 +295,72 @@ pub enum VireofluxCosmeticStatus {
     BufferTooSmall = 2,
     InvalidInput = 3,
     InternalError = 4,
+}
+
+unsafe fn write_validated_selectors<'a, I>(
+    raw_selectors: I,
+    out_buf: *mut c_char,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> VireofluxCosmeticStatus
+where
+    I: Iterator<Item = &'a str>,
+{
+    let mut selectors: Vec<&str> = raw_selectors
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= MAX_COSMETIC_SELECTOR_BYTES
+                && !s.contains('\n')
+                && !s.contains('\r')
+                && !s.contains('\0')
+                && !s.contains('{')
+                && !s.contains('}')
+        })
+        .take(MAX_COSMETIC_SELECTORS)
+        .collect();
+    if selectors.is_empty() {
+        return VireofluxCosmeticStatus::Empty;
+    }
+    selectors.sort_unstable();
+    selectors.dedup();
+
+    let mut total_bytes = 0usize;
+    let mut accepted_count = 0usize;
+    for sel in &selectors {
+        let sep = usize::from(accepted_count > 0);
+        let next = total_bytes + sep + sel.len();
+        if next >= MAX_COSMETIC_TOTAL_BYTES {
+            break;
+        }
+        total_bytes = next;
+        accepted_count += 1;
+    }
+    if accepted_count == 0 {
+        return VireofluxCosmeticStatus::Empty;
+    }
+
+    if total_bytes >= out_cap {
+        // SAFETY: out_len is non-null and writable.
+        unsafe { *out_len = total_bytes + 1 };
+        return VireofluxCosmeticStatus::BufferTooSmall;
+    }
+
+    // SAFETY: out_cap > total_bytes >= 1 and out_buf is non-null and writable for out_cap bytes.
+    let out_slice = unsafe { slice::from_raw_parts_mut(out_buf.cast::<u8>(), out_cap) };
+    let mut cursor = 0usize;
+    for (idx, sel) in selectors.iter().take(accepted_count).enumerate() {
+        if idx > 0 {
+            out_slice[cursor] = b'\n';
+            cursor += 1;
+        }
+        let sb = sel.as_bytes();
+        out_slice[cursor..cursor + sb.len()].copy_from_slice(sb);
+        cursor += sb.len();
+    }
+    out_slice[cursor] = 0;
+    // SAFETY: out_len is non-null and writable.
+    unsafe { *out_len = cursor };
+    VireofluxCosmeticStatus::Ok
 }
 
 /// Writes newline-delimited CSS hide selectors for `url` into `out_buf`.
@@ -234,64 +397,88 @@ pub unsafe extern "C" fn vireoflux_content_filter_cosmetic_selectors(
         let Ok(active) = filter.active.read() else {
             return VireofluxCosmeticStatus::InternalError;
         };
-        let resources = active.engine.url_cosmetic_resources(url_str);
-        let mut selectors: Vec<&str> = resources
-            .hide_selectors
-            .iter()
-            .map(String::as_str)
-            .filter(|s| {
-                !s.is_empty()
-                    && s.len() <= MAX_COSMETIC_SELECTOR_BYTES
-                    && !s.contains('\n')
-                    && !s.contains('\r')
-                    && !s.contains('\0')
-                    && !s.contains('{')
-                    && !s.contains('}')
-            })
-            .take(MAX_COSMETIC_SELECTORS)
-            .collect();
-        if selectors.is_empty() {
+        let key = page_key(url_str);
+        let resources = active.engine.url_cosmetic_resources(key);
+        active.remember_page(key, &resources);
+        // SAFETY: out_buf/out_cap/out_len were validated above.
+        unsafe {
+            write_validated_selectors(
+                resources.hide_selectors.iter().map(String::as_str),
+                out_buf,
+                out_cap,
+                out_len,
+            )
+        }
+    }))
+    .unwrap_or(VireofluxCosmeticStatus::InternalError)
+}
+
+/// Writes newline-delimited generic CSS hide selectors (`##.class`, `###id`) matching the
+/// space-separated `classes` and `ids` observed at `url`, honoring `$generichide` and `#@#`.
+///
+/// # Safety
+/// A non-null `filter` must be a live handle, `url`, `classes`, and `ids` NUL-terminated UTF-8
+/// strings, `out_len` writable, and `out_buf` writable for `out_cap` bytes when `out_cap > 0`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_content_filter_hidden_selectors(
+    filter: *const VireofluxContentFilter,
+    url: *const c_char,
+    classes: *const c_char,
+    ids: *const c_char,
+    out_buf: *mut c_char,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> VireofluxCosmeticStatus {
+    if !out_len.is_null() {
+        // SAFETY: Caller provides writable out_len when non-null.
+        unsafe { *out_len = 0 };
+    }
+    if filter.is_null() || url.is_null() || classes.is_null() || ids.is_null() || out_len.is_null()
+    {
+        return VireofluxCosmeticStatus::InvalidInput;
+    }
+    if out_cap > 0 && out_buf.is_null() {
+        return VireofluxCosmeticStatus::InvalidInput;
+    }
+
+    // SAFETY: Caller guarantees live handle and NUL-terminated C strings.
+    let (filter, url_res, classes_res, ids_res) = unsafe {
+        (
+            &*filter,
+            CStr::from_ptr(url).to_str(),
+            CStr::from_ptr(classes).to_str(),
+            CStr::from_ptr(ids).to_str(),
+        )
+    };
+    let (Ok(url_str), Ok(classes_str), Ok(ids_str)) = (url_res, classes_res, ids_res) else {
+        return VireofluxCosmeticStatus::InvalidInput;
+    };
+    if classes_str.len() > MAX_TOKEN_INPUT_BYTES || ids_str.len() > MAX_TOKEN_INPUT_BYTES {
+        return VireofluxCosmeticStatus::InvalidInput;
+    }
+
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(active) = filter.active.read() else {
+            return VireofluxCosmeticStatus::InternalError;
+        };
+        let page = active.page_hiding(page_key(url_str));
+        if page.generichide {
             return VireofluxCosmeticStatus::Empty;
         }
-        selectors.sort_unstable();
-
-        let mut total_bytes = 0usize;
-        let mut accepted_count = 0usize;
-        for sel in &selectors {
-            let sep = usize::from(accepted_count > 0);
-            let next = total_bytes + sep + sel.len();
-            if next >= MAX_COSMETIC_TOTAL_BYTES {
-                break;
-            }
-            total_bytes = next;
-            accepted_count += 1;
+        let matched = active.engine.hidden_class_id_selectors(
+            classes_str.split_ascii_whitespace(),
+            ids_str.split_ascii_whitespace(),
+            &page.exceptions,
+        );
+        // SAFETY: out_buf/out_cap/out_len were validated above.
+        unsafe {
+            write_validated_selectors(
+                matched.iter().map(String::as_str),
+                out_buf,
+                out_cap,
+                out_len,
+            )
         }
-        if accepted_count == 0 {
-            return VireofluxCosmeticStatus::Empty;
-        }
-
-        if total_bytes >= out_cap {
-            // SAFETY: out_len is non-null and writable.
-            unsafe { *out_len = total_bytes + 1 };
-            return VireofluxCosmeticStatus::BufferTooSmall;
-        }
-
-        // SAFETY: out_cap > total_bytes >= 1 and out_buf is non-null and writable for out_cap bytes.
-        let out_slice = unsafe { slice::from_raw_parts_mut(out_buf.cast::<u8>(), out_cap) };
-        let mut cursor = 0usize;
-        for (idx, sel) in selectors.iter().take(accepted_count).enumerate() {
-            if idx > 0 {
-                out_slice[cursor] = b'\n';
-                cursor += 1;
-            }
-            let sb = sel.as_bytes();
-            out_slice[cursor..cursor + sb.len()].copy_from_slice(sb);
-            cursor += sb.len();
-        }
-        out_slice[cursor] = 0;
-        // SAFETY: out_len is non-null and writable.
-        unsafe { *out_len = cursor };
-        VireofluxCosmeticStatus::Ok
     }))
     .unwrap_or(VireofluxCosmeticStatus::InternalError)
 }
@@ -314,8 +501,10 @@ mod tests {
     use super::{
         VireofluxContentFilter, vireoflux_content_filter_blocks,
         vireoflux_content_filter_cosmetic_selectors, vireoflux_content_filter_create,
-        vireoflux_content_filter_destroy, vireoflux_content_filter_replace,
+        vireoflux_content_filter_destroy, vireoflux_content_filter_generation,
+        vireoflux_content_filter_hidden_selectors, vireoflux_content_filter_replace,
     };
+    use sha2::{Digest, Sha256};
     use std::ffi::CString;
 
     #[test]
@@ -337,6 +526,7 @@ mod tests {
         let handle =
             unsafe { vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr()) };
         assert!(!handle.is_null(), "bundled default-rules.txt must pass SHA-256 verification");
+        assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
 
         let check = |url: &str, source: &str, kind: &str| -> bool {
             let c_url = CString::new(url).unwrap();
@@ -384,6 +574,11 @@ mod tests {
             "https://www.youtube.com/tv",
             "script",
         ));
+        assert!(check(
+            "https://www.youtube.com/api/stats/ads?ver=2",
+            "https://www.youtube.com/tv",
+            "xmlhttprequest",
+        ));
         assert!(!check(
             "https://rr1---sn-4g5e6nsz.googlevideo.com/videoplayback",
             "https://www.youtube.com/tv",
@@ -393,6 +588,18 @@ mod tests {
             "https://accounts.google.com/ServiceLogin",
             "https://www.youtube.com/tv",
             "document",
+        ));
+
+        // Scoped `$denyallow=` fixture: blocks third-party ad beacon except on allowed host.
+        assert!(check(
+            "https://scoped-ad.vireoflux.invalid/pixel.js",
+            "https://www.youtube.com/tv",
+            "script",
+        ));
+        assert!(!check(
+            "https://cdn-allowed.vireoflux.invalid/ad-sdk/pixel.js",
+            "https://www.youtube.com/tv",
+            "script",
         ));
 
         let mut bad_digest = digest;
@@ -406,14 +613,10 @@ mod tests {
                 bad_digest.as_ptr(),
             )
         });
-        assert!(check(
-            "https://tracker.vireoflux.invalid/collect.js",
-            "https://app.example.com/",
-            "script",
-        ));
+        assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
 
-        let tv_url = CString::new("https://www.youtube.com/tv").unwrap();
-        let mut css_buf = vec![0 as std::ffi::c_char; 1024];
+        let tv_url = CString::new("https://www.youtube.com/tv#/watch?v=dQw4w9WgXcQ").unwrap();
+        let mut css_buf = vec![0 as std::ffi::c_char; 2048];
         let mut out_len = 0usize;
         let status = unsafe {
             vireoflux_content_filter_cosmetic_selectors(
@@ -430,6 +633,7 @@ mod tests {
             .to_str()
             .unwrap();
         assert!(css_str.contains("ytlr-ad-slot-renderer"));
+        assert!(css_str.contains("ytlr-masthead-ad-renderer"));
         assert!(!css_str.contains("ytlr-feed-nudge-renderer"));
 
         // Verify cosmetic exception (#@#) excludes `.vireoflux-exempted-slot`.
@@ -449,6 +653,28 @@ mod tests {
             .unwrap();
         assert!(ex_str.contains(".vireoflux-ad-slot"));
         assert!(!ex_str.contains(".vireoflux-exempted-slot"));
+
+        // Verify generic `##.class` / `###id` hidden selectors and `#@#.class` page exception.
+        let classes = CString::new("vireoflux-generic-ad vireoflux-generic-exempt safe-card").unwrap();
+        let ids = CString::new("vireoflux-generic-banner-id").unwrap();
+        let status_gen = unsafe {
+            vireoflux_content_filter_hidden_selectors(
+                handle,
+                cosmetic_url.as_ptr(),
+                classes.as_ptr(),
+                ids.as_ptr(),
+                css_buf.as_mut_ptr(),
+                css_buf.len(),
+                &mut out_len,
+            )
+        };
+        assert_eq!(status_gen, super::VireofluxCosmeticStatus::Ok);
+        let gen_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
+            .to_str()
+            .unwrap();
+        assert!(gen_str.contains(".vireoflux-generic-ad"));
+        assert!(gen_str.contains("#vireoflux-generic-banner-id"));
+        assert!(!gen_str.contains(".vireoflux-generic-exempt"));
 
         // Verify Empty on unmatched domain, BufferTooSmall on tiny buffer, InvalidInput on null.
         let other_url = CString::new("https://example.org/").unwrap();
@@ -489,6 +715,81 @@ mod tests {
                 )
             },
             super::VireofluxCosmeticStatus::InvalidInput
+        );
+
+        unsafe { vireoflux_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn scoped_rules_and_generation_replacement_invalidate_page_hiding() {
+        let gen1 = b"##.gen1-ad\ncosmetic.test#@#.gen1-ad\n/ad-sdk/*$script,domain=tv.test,denyallow=cdn.tv.test\n@@||partner.tv.test/ad-sdk/allow.js$script\n";
+        let gen1_sha = Sha256::digest(gen1);
+        let handle = unsafe {
+            vireoflux_content_filter_create(gen1.as_ptr(), gen1.len(), gen1_sha.as_ptr())
+        };
+        assert!(!handle.is_null());
+        assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
+
+        let check = |url: &str, src: &str| -> bool {
+            let cu = CString::new(url).unwrap();
+            let cs = CString::new(src).unwrap();
+            let ck = CString::new("script").unwrap();
+            let cm = CString::new("GET").unwrap();
+            unsafe {
+                vireoflux_content_filter_blocks(
+                    handle,
+                    cu.as_ptr(),
+                    cs.as_ptr(),
+                    ck.as_ptr(),
+                    cm.as_ptr(),
+                )
+            }
+        };
+        assert!(check("https://ads.other.test/ad-sdk/init.js", "https://tv.test/watch"));
+        assert!(!check("https://cdn.tv.test/ad-sdk/init.js", "https://tv.test/watch"));
+        assert!(!check("https://partner.tv.test/ad-sdk/allow.js", "https://tv.test/watch"));
+
+        // On cosmetic.test, `.gen1-ad` is exempted in generation 1.
+        let url = CString::new("https://cosmetic.test/page").unwrap();
+        let cls = CString::new("gen1-ad").unwrap();
+        let ids = CString::new("").unwrap();
+        let mut buf = vec![0 as std::ffi::c_char; 256];
+        let mut len = 0usize;
+        assert_eq!(
+            unsafe {
+                vireoflux_content_filter_hidden_selectors(
+                    handle,
+                    url.as_ptr(),
+                    cls.as_ptr(),
+                    ids.as_ptr(),
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut len,
+                )
+            },
+            super::VireofluxCosmeticStatus::Empty
+        );
+
+        // Replace with generation 2 removing the exception without changing URL: cached PageHiding must drop!
+        let gen2 = b"##.gen1-ad\n";
+        let gen2_sha = Sha256::digest(gen2);
+        assert!(unsafe {
+            vireoflux_content_filter_replace(handle, 2, gen2.as_ptr(), gen2.len(), gen2_sha.as_ptr())
+        });
+        assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 2);
+        assert_eq!(
+            unsafe {
+                vireoflux_content_filter_hidden_selectors(
+                    handle,
+                    url.as_ptr(),
+                    cls.as_ptr(),
+                    ids.as_ptr(),
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut len,
+                )
+            },
+            super::VireofluxCosmeticStatus::Ok
         );
 
         unsafe { vireoflux_content_filter_destroy(handle) };

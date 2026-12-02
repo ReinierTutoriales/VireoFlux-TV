@@ -79,6 +79,14 @@ int main() {
                   "https://example.net/", "script"));
   require(blocks("https://other.example.org/pixel.js",
                  "https://example.net/", "script"));
+  require(vireoflux_content_filter_generation(filter) == 2);
+  require(vireoflux_content_filter_generation(nullptr) == 0);
+
+  char css_buf[128] = {};
+  size_t out_len = 0;
+  require(vireoflux_content_filter_hidden_selectors(
+              filter, "https://example.net/", "some-class", "some-id", css_buf,
+              sizeof(css_buf), &out_len) == VIREOFLUX_COSMETIC_EMPTY);
   vireoflux_content_filter_destroy(filter);
   vireoflux_content_filter_destroy(nullptr);
 }

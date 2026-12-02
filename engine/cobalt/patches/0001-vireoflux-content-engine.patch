@@ -206,7 +206,7 @@ diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltConte
 index 9e4cefe..89b5214 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-@@ -31,6 +31,12 @@ public class CobaltContentBrowserClient {
+@@ -31,6 +31,16 @@ public class CobaltContentBrowserClient {
      boolean isFreezeOnBackgroundEnabled();
  
      int getFreezeOnBackgroundDelayMs();
@@ -215,11 +215,15 @@ index 9e4cefe..89b5214 100644
 +
 +    void setContentEngineEnabled(boolean enabled);
 +
++    long getContentEngineGeneration();
++
 +    String getCosmeticSelectors(String url);
++
++    String getHiddenClassIdSelectors(String url, String classes, String ids);
    }
  
    public static void flushCookiesAndLocalStorage() {
-@@ -60,4 +66,16 @@ public class CobaltContentBrowserClient {
+@@ -60,4 +70,24 @@ public class CobaltContentBrowserClient {
    public static int getFreezeOnBackgroundDelayMs() {
      return CobaltContentBrowserClientJni.get().getFreezeOnBackgroundDelayMs();
    }
@@ -232,8 +236,16 @@ index 9e4cefe..89b5214 100644
 +    CobaltContentBrowserClientJni.get().setContentEngineEnabled(enabled);
 +  }
 +
++  public static long getContentEngineGeneration() {
++    return CobaltContentBrowserClientJni.get().getContentEngineGeneration();
++  }
++
 +  public static String getCosmeticSelectors(String url) {
 +    return CobaltContentBrowserClientJni.get().getCosmeticSelectors(url);
++  }
++
++  public static String getHiddenClassIdSelectors(String url, String classes, String ids) {
++    return CobaltContentBrowserClientJni.get().getHiddenClassIdSelectors(url, classes, ids);
 +  }
  }
 diff --git a/cobalt/browser/BUILD.gn b/cobalt/browser/BUILD.gn
@@ -282,7 +294,7 @@ index d102cfc..9fb1554 100644
  #include "cobalt/build/configs/buildflags.h"
  #include "cobalt/common/features/starboard_features_initialization.h"
  #include "cobalt/media/service/platform_window_provider_service.h"
-@@ -237,6 +240,28 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
+@@ -237,6 +240,50 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
      JNIEnv*) {
    return std::max(0, features::kCobaltFreezeOnBackgroundDelayMs.Get());
  }
@@ -298,6 +310,12 @@ index d102cfc..9fb1554 100644
 +      static_cast<bool>(enabled));
 +}
 +
++static jlong JNI_CobaltContentBrowserClient_GetContentEngineGeneration(
++    JNIEnv*) {
++  return static_cast<jlong>(
++      vireoflux::ContentEngineService::GetInstance()->ActiveGeneration());
++}
++
 +static base::android::ScopedJavaLocalRef<jstring>
 +JNI_CobaltContentBrowserClient_GetCosmeticSelectors(
 +    JNIEnv* env,
@@ -308,10 +326,26 @@ index d102cfc..9fb1554 100644
 +          ->GetCosmeticSelectorsJson(GURL(url_str));
 +  return base::android::ConvertUTF8ToJavaString(env, selectors);
 +}
++
++static base::android::ScopedJavaLocalRef<jstring>
++JNI_CobaltContentBrowserClient_GetHiddenClassIdSelectors(
++    JNIEnv* env,
++    const jni_zero::JavaParamRef<jstring>& j_url,
++    const jni_zero::JavaParamRef<jstring>& j_classes,
++    const jni_zero::JavaParamRef<jstring>& j_ids) {
++  std::string url_str = base::android::ConvertJavaStringToUTF8(env, j_url);
++  std::string classes_str =
++      base::android::ConvertJavaStringToUTF8(env, j_classes);
++  std::string ids_str = base::android::ConvertJavaStringToUTF8(env, j_ids);
++  std::string selectors =
++      vireoflux::ContentEngineService::GetInstance()
++          ->GetHiddenClassIdSelectorsJson(GURL(url_str), classes_str, ids_str);
++  return base::android::ConvertUTF8ToJavaString(env, selectors);
++}
  #endif  // BUILDFLAG(IS_ANDROID)
  
  std::string GetCobaltUserAgent() {
-@@ -755,6 +780,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
+@@ -755,6 +802,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
      bool* disable_secure_dns,
      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner) {
@@ -456,7 +490,7 @@ new file mode 100644
 index 0000000..98b448f
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,279 @@
+@@ -0,0 +1,329 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -724,6 +758,56 @@ index 0000000..98b448f
 +  return make_payload("ok", generation, std::move(list));
 +}
 +
++std::string ContentEngineService::GetHiddenClassIdSelectorsJson(
++    const GURL& document_url,
++    const std::string& classes,
++    const std::string& ids) const {
++  auto make_payload = [](const char* status_str, uint64_t generation,
++                         base::Value::List selectors) {
++    base::Value::Dict dict;
++    dict.Set("status", status_str);
++    dict.Set("generation", static_cast<double>(generation));
++    dict.Set("selectors", std::move(selectors));
++    return base::WriteJson(dict).value_or(
++        "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}");
++  };
++
++  if (!enabled_.load(std::memory_order_acquire) || !document_url.is_valid() ||
++      !document_url.SchemeIsHTTPOrHTTPS() ||
++      (classes.empty() && ids.empty())) {
++    return make_payload("empty", 0, base::Value::List());
++  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  uint64_t generation = 0;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++    generation = active_generation_;
++  }
++  if (!handle) {
++    return make_payload("empty", generation, base::Value::List());
++  }
++
++  std::string buffer(16 * 1024, '\0');
++  size_t out_len = 0;
++  VireofluxCosmeticStatus status = vireoflux_content_filter_hidden_selectors(
++      handle->get(), document_url.spec().c_str(), classes.c_str(), ids.c_str(),
++      buffer.data(), buffer.size(), &out_len);
++  if (status == VIREOFLUX_COSMETIC_EMPTY) {
++    return make_payload("empty", generation, base::Value::List());
++  }
++  if (status != VIREOFLUX_COSMETIC_OK || out_len == 0) {
++    return make_payload("error", generation, base::Value::List());
++  }
++  buffer.resize(out_len);
++  base::Value::List list;
++  for (std::string_view sel : base::SplitStringPiece(
++           buffer, "\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
++    list.Append(sel);
++  }
++  return make_payload("ok", generation, std::move(list));
++}
++
 +void ContentEngineService::ResetForTesting() {
 +  scoped_refptr<RefCountedFilterHandle> old_handle;
 +  {
@@ -741,7 +825,7 @@ new file mode 100644
 index 0000000..66603bb
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,85 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -798,9 +882,14 @@ index 0000000..66603bb
 +                   const std::string& resource_type,
 +                   const std::string& method) const;
 +
-+  // Returns newline-delimited CSS hide selectors from adblock-rust for `url`,
-+  // or empty string when disabled, uninitialized, or no selectors match.
++  // Returns structured JSON CSS hide selectors from adblock-rust for `url`.
 +  std::string GetCosmeticSelectorsJson(const GURL& document_url) const;
++
++  // Returns structured JSON generic CSS hide selectors (`##.class`, `###id`)
++  // matching observed `classes` and `ids` on `document_url`.
++  std::string GetHiddenClassIdSelectorsJson(const GURL& document_url,
++                                            const std::string& classes,
++                                            const std::string& ids) const;
 +
 +  void ResetForTesting();
 +

@@ -90,6 +90,7 @@ export class VireoFluxRuntime {
   public readonly update: FluxUpdateModule;
 
   private configSub: DisposeFn | null = null;
+  private hudSub: DisposeFn | null = null;
   private startup: Promise<void> | undefined;
   private shutdown: Promise<void> | undefined;
   private settingsQueue = Promise.resolve();
@@ -230,25 +231,46 @@ export class VireoFluxRuntime {
     this.commands.register<undefined, number>({
       id: 'speed.stepUp',
       description: 'Step playback speed up to next preset',
-      execute: () => this.smartSpeed.stepPreset(1),
+      execute: async () => {
+        const rate = await this.smartSpeed.stepPreset(1);
+        this.syncPlayerHud();
+        this.ui.showActionToast(`Speed: ${Number(rate.toFixed(2))}x`);
+        return rate;
+      },
     });
 
     this.commands.register<undefined, number>({
       id: 'speed.stepDown',
       description: 'Step playback speed down to previous preset',
-      execute: () => this.smartSpeed.stepPreset(-1),
+      execute: async () => {
+        const rate = await this.smartSpeed.stepPreset(-1);
+        this.syncPlayerHud();
+        this.ui.showActionToast(`Speed: ${Number(rate.toFixed(2))}x`);
+        return rate;
+      },
     });
 
     this.commands.register<undefined, number>({
       id: 'speed.reset',
       description: 'Reset playback speed to 1.0x',
-      execute: () => this.smartSpeed.setPlaybackRate(1),
+      execute: async () => {
+        const rate = await this.smartSpeed.setPlaybackRate(1);
+        this.syncPlayerHud();
+        this.ui.showActionToast('Speed: 1x');
+        return rate;
+      },
     });
 
     this.commands.register<undefined, boolean>({
       id: 'skip.undo',
       description: 'Undo last automatic segment skip',
-      execute: () => this.smartSkip.undoLastSkip(),
+      execute: () => {
+        const undone = this.smartSkip.undoLastSkip();
+        if (undone) {
+          this.ui.showActionToast('Restored skipped segment');
+        }
+        return undone;
+      },
     });
 
     this.commands.register<undefined, boolean>({
@@ -273,20 +295,87 @@ export class VireoFluxRuntime {
     this.commands.register<undefined, boolean>({
       id: 'playback.next',
       description: 'Advance to next item in playback queue',
-      execute: () => this.queue.next(),
+      execute: () => {
+        const advanced = this.queue.next();
+        this.syncPlayerHud();
+        return advanced;
+      },
     });
 
     this.commands.register<undefined, boolean>({
       id: 'playback.previous',
       description: 'Return to previous item in playback queue',
-      execute: () => this.queue.previous(),
+      execute: () => {
+        const moved = this.queue.previous();
+        this.syncPlayerHud();
+        return moved;
+      },
+    });
+
+    const isValidQueuePayload = (
+      args: unknown,
+    ): args is { readonly videoId: string; readonly title?: string } => {
+      if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+        return false;
+      }
+      const rec = args as Record<string, unknown>;
+      if (typeof rec['videoId'] !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(rec['videoId'])) {
+        return false;
+      }
+      if (rec['title'] !== undefined && (typeof rec['title'] !== 'string' || rec['title'].length > 200)) {
+        return false;
+      }
+      return true;
+    };
+
+    this.commands.register<{ readonly videoId: string; readonly title?: string }, boolean>({
+      id: 'queue.enqueue',
+      description: 'Append video to Flux playback queue',
+      validateArgs: isValidQueuePayload,
+      execute: (item) => {
+        const added = this.queue.add(item);
+        if (added) {
+          this.syncPlayerHud();
+          this.ui.showActionToast(`Added to Flux Queue (${this.queue.getItems().length})`);
+        }
+        return added;
+      },
+    });
+
+    this.commands.register<{ readonly videoId: string; readonly title?: string }, boolean>({
+      id: 'queue.playNext',
+      description: 'Insert video next in Flux playback queue',
+      validateArgs: isValidQueuePayload,
+      execute: (item) => {
+        const added = this.queue.insertNext(item);
+        if (added) {
+          this.syncPlayerHud();
+          this.ui.showActionToast('Playing next in Flux Queue');
+        }
+        return added;
+      },
+    });
+
+    this.commands.register<undefined, boolean>({
+      id: 'queue.clear',
+      description: 'Clear Flux playback queue',
+      execute: () => {
+        this.queue.clear();
+        this.syncPlayerHud();
+        this.ui.showActionToast('Cleared Flux Queue');
+        return true;
+      },
     });
 
     this.commands.register<number, boolean>({
       id: 'display.setFrameRate',
       description: 'Apply video frame-rate hint via FluxDisplay',
       validateArgs: (args): args is number => typeof args === 'number' && Number.isFinite(args),
-      execute: (fps) => this.display.applyVideoFrameRate(fps),
+      execute: async (fps) => {
+        const applied = await this.display.applyVideoFrameRate(fps);
+        this.syncPlayerHud();
+        return applied;
+      },
     });
 
     this.commands.register<boolean, boolean>({
@@ -305,7 +394,27 @@ export class VireoFluxRuntime {
     this.commands.register<undefined, string>({
       id: 'update.check',
       description: 'Check official VireoFlux TV releases for updates',
-      execute: async () => (await this.update.checkForUpdate()).status,
+      execute: async () => {
+        const res = await this.update.checkForUpdate();
+        if (res.status === 'update_available' && res.update?.version) {
+          this.ui.showActionToast(`VireoFlux TV ${res.update.version} available`);
+        }
+        return res.status;
+      },
+    });
+  }
+
+  public syncPlayerHud(): void {
+    const snap = this.playback.getSnapshot();
+    const queueItems = this.queue.getItems();
+    const prefQuality = this.config.get().smartSpeed.preferredQuality ?? 'auto';
+    this.ui.updatePlayerHud({
+      active: snap.sessionId > 0 && snap.phase !== 'idle' && snap.phase !== 'ended',
+      playbackRate: snap.playbackRate,
+      queueIndex: this.queue.getCurrentIndex(),
+      queueTotal: queueItems.length,
+      frameRateHz: this.display.getLastAppliedFps(),
+      qualityLabel: prefQuality !== 'auto' ? prefQuality : null,
     });
   }
 
@@ -319,10 +428,17 @@ export class VireoFluxRuntime {
       return;
     }
 
+    this.hudSub = this.playback.on('stateChanged', () => {
+      this.syncPlayerHud();
+    });
+
     this.configSub = this.config.onChange(({ previous, current }) => {
       const changed = featureKeys.filter((key) => previous[key].enabled !== current[key].enabled);
       if (changed.length > 0) {
         this.queueModuleEnablement(current, changed);
+      }
+      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) {
+        this.syncPlayerHud();
       }
     });
     await this.queueModuleEnablement(this.config.get());
@@ -330,6 +446,8 @@ export class VireoFluxRuntime {
 
   private async releaseResources(): Promise<void> {
     this.player.unbind();
+    this.hudSub?.();
+    this.hudSub = null;
     this.configSub?.();
     this.configSub = null;
     await this.startup?.catch(() => undefined);
