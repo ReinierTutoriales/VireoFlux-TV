@@ -20,6 +20,7 @@ const MAX_PENDING_CARDS = 24;
  */
 export class ClearViewDomObserver {
   private readonly originals = new WeakMap<Element, StoredCardState>();
+  private readonly modifiedElements = new Set<Element>();
   private readonly pending = new Map<Element, OriginalCardMetadata>();
   private readonly intersection: IntersectionObserver | null = null;
   private readonly mutations: MutationObserver | null = null;
@@ -70,6 +71,21 @@ export class ClearViewDomObserver {
     this.intersection?.disconnect();
     this.mutations?.disconnect();
     this.pending.clear();
+    this.restoreAll();
+  }
+
+  public restoreAll(): void {
+    for (const el of this.modifiedElements) {
+      const stored = this.originals.get(el);
+      if (!stored) continue;
+      if (extractVideoIdFromElement(el) === stored.videoId) {
+        stored.titleEl.textContent = stored.originalTitle;
+        if (stored.imgEl && stored.originalSrc) {
+          stored.imgEl.src = stored.originalSrc;
+        }
+      }
+    }
+    this.modifiedElements.clear();
   }
 
   private observeCandidateSubtree(root: Element): void {
@@ -154,9 +170,11 @@ export class ClearViewDomObserver {
       }
       if (stored.titleEl.textContent !== resolved.title) {
         stored.titleEl.textContent = resolved.title;
+        this.modifiedElements.add(el);
       }
       if (stored.imgEl && resolved.thumbnailUrl && stored.imgEl.src !== resolved.thumbnailUrl) {
         stored.imgEl.src = resolved.thumbnailUrl;
+        this.modifiedElements.add(el);
       }
     });
   }

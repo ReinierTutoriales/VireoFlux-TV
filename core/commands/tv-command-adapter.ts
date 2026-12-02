@@ -8,9 +8,12 @@ interface TvWindowShape extends Window {
   _yttv?: Record<string, { instance?: TvResolveTarget } | undefined>;
 }
 
+const MAX_ATTACH_RETRIES = 5;
+const ATTACH_RETRY_MS = 100;
+
 /**
  * Isolated per-document compatibility adapter connecting FluxCommandDispatcher to the active
- * TV surface's command dispatcher without repeated global scans or breaking unknown commands.
+ * TV surface's command dispatcher with bounded startup retry and idempotent menu injection.
  */
 export class TvCommandAdapter implements CompatibilityAdapter {
   public readonly id = 'tv-command-adapter';
@@ -20,6 +23,9 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     null;
   private wrappedResolve: ((cmd: Record<string, unknown>, context?: unknown) => unknown) | null =
     null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retriesRemaining = MAX_ATTACH_RETRIES;
+  private disposed = false;
 
   public constructor(
     doc: Document,
@@ -29,7 +35,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     if (!view) {
       return;
     }
-    this.attachOnce(view);
+    this.tryAttach(view);
   }
 
   public isAttached(): boolean {
@@ -47,6 +53,11 @@ export class TvCommandAdapter implements CompatibilityAdapter {
   }
 
   public dispose(): void {
+    this.disposed = true;
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
     if (this.target && this.originalResolve && this.target.resolveCommand === this.wrappedResolve) {
       this.target.resolveCommand = this.originalResolve;
     }
@@ -55,10 +66,26 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     this.wrappedResolve = null;
   }
 
-  private attachOnce(view: TvWindowShape): void {
+  private tryAttach(view: TvWindowShape): void {
+    if (this.disposed) {
+      return;
+    }
+    if (this.attachOnce(view)) {
+      return;
+    }
+    if (this.retriesRemaining > 0) {
+      this.retriesRemaining -= 1;
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null;
+        this.tryAttach(view);
+      }, ATTACH_RETRY_MS);
+    }
+  }
+
+  private attachOnce(view: TvWindowShape): boolean {
     const registry = view._yttv;
     if (!registry || typeof registry !== 'object') {
-      return;
+      return false;
     }
 
     for (const key of Object.keys(registry)) {
@@ -72,7 +99,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     }
 
     if (!this.target || !this.originalResolve) {
-      return;
+      return false;
     }
 
     const orig = this.originalResolve;
@@ -110,6 +137,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
 
     this.wrappedResolve = wrapped;
     this.target.resolveCommand = wrapped;
+    return true;
   }
 }
 
@@ -155,22 +183,40 @@ function injectFluxMenuEntries(cmd: Record<string, unknown>): void {
   const items = menu['items'];
   if (!Array.isArray(items)) return;
 
-  const alreadyInjected = items.some(
-    (item) => isRecord(item) && item['vireofluxInjected'] === true,
-  );
-  if (alreadyInjected) return;
+  const existingIds = new Set<string>();
+  for (const item of items) {
+    if (isRecord(item) && typeof item['vireofluxId'] === 'string') {
+      existingIds.add(item['vireofluxId']);
+    }
+  }
 
-  items.push({
-    vireofluxInjected: true,
-    menuNavigationItemRenderer: {
-      text: { simpleText: 'VireoFlux Settings' },
-      navigationEndpoint: {
-        signalAction: {
-          customAction: { action: 'flux.ui.toggleSettings' },
+  if (!existingIds.has('vireoflux.speed.step')) {
+    items.push({
+      vireofluxId: 'vireoflux.speed.step',
+      menuNavigationItemRenderer: {
+        text: { simpleText: 'Playback Speed (Flux)' },
+        navigationEndpoint: {
+          signalAction: {
+            customAction: { action: 'flux.speed.stepUp' },
+          },
         },
       },
-    },
-  });
+    });
+  }
+
+  if (!existingIds.has('vireoflux.settings.open')) {
+    items.push({
+      vireofluxId: 'vireoflux.settings.open',
+      menuNavigationItemRenderer: {
+        text: { simpleText: 'VireoFlux Settings' },
+        navigationEndpoint: {
+          signalAction: {
+            customAction: { action: 'flux.ui.toggleSettings' },
+          },
+        },
+      },
+    });
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
