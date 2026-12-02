@@ -1,0 +1,70 @@
+# VireoFlux TV — Directiva maestra de ingeniería, desarrollo y optimización integral
+
+> **Estado:** Documento rector de arquitectura e ingeniería del producto. Para el estado verificado de implementación, compilación y pruebas físicas en dispositivos Android TV, consultar [ROADMAP.md](ROADMAP.md) y [VALIDATION.md](VALIDATION.md).
+
+## 1. Identidad y objetivo
+
+**Producto:** VireoFlux TV  
+**Repositorio:** https://github.com/ReinierTutoriales/VireoFlux-TV  
+**Plataforma:** Android TV y Google TV  
+**Licencia:** GPL-3.0-only
+
+Desarrollar un cliente multimedia independiente, moderno, altamente optimizado, seguro, modular y mantenible, construido sobre tecnologías oficiales de última generación.
+
+Todas las funcionalidades están integradas en una única aplicación, con identidad propia, arquitectura coherente y código optimizado desde su concepción.
+
+Prioridades fundamentales:
+- Máximo rendimiento y arranque rápido.
+- Mínimo consumo de recursos y reproducción fluida.
+- Estabilidad prolongada y compatibilidad amplia.
+- Interfaz moderna diseñada para televisión.
+- Privacidad, seguridad, facilidad de mantenimiento y actualización continua de tecnologías.
+
+## 2. Arquitectura tecnológica
+
+| Tecnología | Responsabilidad |
+|---|---|
+| Cobalt LTS | Motor principal |
+| Chromium | Infraestructura web y de red |
+| Blink | Renderizado |
+| V8 | Ejecución JavaScript |
+| Starboard | Infraestructura multimedia y plataforma |
+| Rust | Procesamiento de alto rendimiento |
+| Brave adblock-rust | Motor de filtrado |
+| C++ | Integración nativa |
+| Mojo IPC | Comunicación entre procesos |
+| JNI | Integración Android |
+| TypeScript estricto | Lógica funcional |
+| esbuild | Compilación y optimización |
+| DOM y CSS nativos | Interfaz integrada |
+| Android SDK/NDK | Integración con el sistema |
+| GN y Ninja | Compilación del motor |
+| Vitest | Pruebas funcionales |
+| ESLint | Calidad estática |
+
+Cobalt, Chromium, Blink, V8, Starboard y sus dependencias deben actualizarse coordinadamente, respetando los requisitos oficiales del motor y sin introducir frameworks o motores secundarios redundantes.
+
+## 3. Arquitectura funcional propia
+
+| Componente | Responsabilidad | Estado actual en código |
+|---|---|---|
+| FluxCore | Núcleo, ciclo de vida y activación por documento | Implementado en `core/runtime/` (`VireoFluxRuntime`, `activateTvDocument`) |
+| FluxCommand | Sistema tipado de comandos y adaptadores | Implementado en `core/commands/flux-command.ts` |
+| FluxSettings | Configuración tipada, versionada (v3) y migraciones | Implementado en `core/configuration/configuration-store.ts` |
+| FluxBridge | Frontera nativa validada (origen, frame, esquema) | Implementado en `core/security/` + parche `0004` |
+| FluxShield | Protección y filtrado nativo (`adblock-rust` + Cobalt) | Motor Rust + parche `0001`; corpus de producción pendiente |
+| FluxSkip | Gestión inteligente de segmentos multimedia | Implementado en `modules/playback/smart-skip.ts` (desactivado por defecto) |
+| FluxClarity | Optimización de títulos y miniaturas | Implementado en `modules/interface/clear-view.ts` (desactivado por defecto) |
+| FluxPlayback | Reproducción adaptativa, velocidad y sesión multimedia | Implementado en `core/lifecycle/` + `modules/playback/smart-speed.ts` |
+| FluxDisplay | Adaptación de frecuencia de pantalla y restauración | Implementado en `modules/display/flux-display.ts` |
+| FluxCaptions | Subtítulos, idioma y persistencia de estilos | Implementado en `modules/playback/flux-captions.ts` |
+| FluxConnect | Conectividad, estado de red y vinculación | Implementado en `modules/connect/flux-connect.ts` |
+| FluxUI | Interfaz AMOLED nativa para TV (D-pad, Select, Back) | Implementado en `modules/interface/flux-ui.ts` |
+| FluxUpdate | Verificación de publicaciones oficiales y SHA-256 | Implementado en `modules/update/flux-update.ts` |
+
+## 4. Criterios de seguridad, calidad y aceptación
+
+- **Frontera nativa (`FluxBridge`):** Validación estricta de origen (`https://www.youtube.com`), frame principal (`isTopFrame`), ciclo de vida del documento y argumentos tipados. Prohibida la ejecución arbitraria o la instalación de APK desde contenido web.
+- **Filtrado (`FluxShield`):** Motor Rust único (`adblock-rust`), verificación SHA-256 antes de compilar, sustitución atómica de generaciones, conservación de la última configuración válida y preservación de TLS, CSP y DRM.
+- **Interfaz (`FluxUI`):** Tema negro AMOLED, foco visible, restauración del foco al cerrar y navegación completa mediante D-pad, Select y Back.
+- **Validación física obligatoria:** Ninguna funcionalidad se declara completa en dispositivo hasta verificar compilación completa de `cobalt_apk`, firma, arranque frío/caliente, reproducción física, navegación con mando y estabilidad prolongada según [VALIDATION.md](VALIDATION.md).

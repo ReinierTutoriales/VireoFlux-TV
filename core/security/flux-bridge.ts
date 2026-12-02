@@ -1,0 +1,154 @@
+import {
+  BridgeGuard,
+  redactSensitiveText,
+  type AllowedBridgeOperation,
+  type BridgeCallContext,
+  type BridgeCommandEnvelope,
+  type BridgeGuardOptions,
+  type BridgeValidationResult,
+} from './bridge-guard.js';
+
+export interface NativeBridgeTransport {
+  invoke(
+    operation: AllowedBridgeOperation,
+    payloadJson: string,
+    sessionId?: number,
+  ): Promise<unknown> | unknown;
+}
+
+export interface NativeCapabilities {
+  readonly platform: string;
+  readonly supportsFrameRateHint: boolean;
+  readonly supportsSeamlessFrameRate: boolean;
+  readonly supportsHdr: boolean;
+  readonly contentEngineAvailable: boolean;
+}
+
+const DEFAULT_CAPABILITIES: NativeCapabilities = {
+  platform: 'portable',
+  supportsFrameRateHint: false,
+  supportsSeamlessFrameRate: false,
+  supportsHdr: false,
+  contentEngineAvailable: false,
+};
+
+export type BridgeInvokeResult<T = unknown> =
+  | { readonly ok: true; readonly data: T }
+  | {
+      readonly ok: false;
+      readonly code:
+        | Exclude<BridgeValidationResult, { readonly ok: true }>['code']
+        | 'TRANSPORT_ERROR';
+      readonly reason: string;
+    };
+
+/**
+ * FluxBridgeClient: enforces BridgeGuard origin/top-frame/lifecycle/schema checks
+ * before forwarding typed operations to the native Cobalt/Android boundary.
+ */
+export class FluxBridgeClient {
+  private readonly guard: BridgeGuard;
+  private readonly transport: NativeBridgeTransport | undefined;
+
+  public constructor(options?: BridgeGuardOptions & { readonly transport?: NativeBridgeTransport }) {
+    this.guard = new BridgeGuard(options);
+    this.transport = options?.transport;
+  }
+
+  public async invoke<T = unknown>(
+    context: BridgeCallContext,
+    envelope: BridgeCommandEnvelope,
+  ): Promise<BridgeInvokeResult<T>> {
+    const validation = this.guard.validate(context, envelope);
+    if (!validation.ok) {
+      return validation;
+    }
+
+    if (!this.transport) {
+      return {
+        ok: true,
+        data: this.localFallback(validation.operation) as T,
+      };
+    }
+
+    try {
+      const payloadJson = JSON.stringify(envelope.payload ?? {});
+      const data = await this.transport.invoke(
+        validation.operation,
+        payloadJson,
+        envelope.sessionId,
+      );
+      return { ok: true, data: data as T };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        ok: false,
+        code: 'TRANSPORT_ERROR',
+        reason: redactSensitiveText(message),
+      };
+    }
+  }
+
+  public queryCapabilities(context: BridgeCallContext): Promise<BridgeInvokeResult<NativeCapabilities>> {
+    return this.invoke<NativeCapabilities>(context, { operation: 'capabilities.query' });
+  }
+
+  public readSettings(
+    context: BridgeCallContext,
+  ): Promise<BridgeInvokeResult<Readonly<Record<string, unknown>>>> {
+    return this.invoke<Readonly<Record<string, unknown>>>(context, {
+      operation: 'settings.read',
+    });
+  }
+
+  public writeSettings(
+    context: BridgeCallContext,
+    settingsPatch: Readonly<Record<string, unknown>>,
+  ): Promise<BridgeInvokeResult<boolean>> {
+    return this.invoke<boolean>(context, {
+      operation: 'settings.write',
+      payload: settingsPatch,
+    });
+  }
+
+  public setFrameRateHint(
+    context: BridgeCallContext,
+    fps: number,
+    seamlessOnly: boolean,
+    sessionId?: number,
+  ): Promise<BridgeInvokeResult<boolean>> {
+    return this.invoke<boolean>(context, {
+      operation: 'display.setFrameRateHint',
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      payload: { fps, seamlessOnly },
+    });
+  }
+
+  public recordDiagnosticEvent(
+    context: BridgeCallContext,
+    eventName: string,
+    details: Readonly<Record<string, unknown>> = {},
+  ): Promise<BridgeInvokeResult<undefined>> {
+    return this.invoke<undefined>(context, {
+      operation: 'diagnostics.recordEvent',
+      payload: {
+        eventName: redactSensitiveText(eventName),
+        ...details,
+      },
+    });
+  }
+
+  private localFallback(operation: AllowedBridgeOperation): unknown {
+    switch (operation) {
+      case 'capabilities.query':
+        return DEFAULT_CAPABILITIES;
+      case 'settings.read':
+        return {};
+      case 'settings.write':
+      case 'display.setFrameRateHint':
+        return false;
+      case 'diagnostics.recordEvent':
+        return undefined;
+    }
+  }
+}
