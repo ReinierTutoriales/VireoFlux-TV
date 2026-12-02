@@ -51,6 +51,9 @@ export class ClearViewDomObserver {
       this.mutations = new MutationObserver((records) => {
         if (this.disposed) return;
         for (const record of records) {
+          if (record.removedNodes.length > 0) {
+            this.pruneDisconnected();
+          }
           for (const node of record.addedNodes) {
             if (node instanceof Element) {
               this.observeCandidateSubtree(node);
@@ -61,6 +64,10 @@ export class ClearViewDomObserver {
       this.mutations.observe(root, { childList: true, subtree: true });
       this.observeCandidateSubtree(root);
     }
+  }
+
+  public getTrackedCount(): number {
+    return this.modifiedElements.size;
   }
 
   public dispose(): void {
@@ -76,6 +83,7 @@ export class ClearViewDomObserver {
 
   public restoreAll(): void {
     for (const el of this.modifiedElements) {
+      if (!el.isConnected) continue;
       const stored = this.originals.get(el);
       if (!stored) continue;
       if (extractVideoIdFromElement(el) === stored.videoId) {
@@ -86,6 +94,14 @@ export class ClearViewDomObserver {
       }
     }
     this.modifiedElements.clear();
+  }
+
+  private pruneDisconnected(): void {
+    for (const el of this.modifiedElements) {
+      if (!el.isConnected) {
+        this.modifiedElements.delete(el);
+      }
+    }
   }
 
   private observeCandidateSubtree(root: Element): void {

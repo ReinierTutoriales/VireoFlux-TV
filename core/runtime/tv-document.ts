@@ -144,6 +144,8 @@ export function activateTvDocument(view: Window): void {
     fpsProbeController = probe;
     const deltas: number[] = [];
     let prevMediaTime: number | null = null;
+    let prevPresentedFrames: number | null = null;
+    let totalCallbacks = 0;
     let handle = 0;
     probe.signal.addEventListener('abort', () => {
       if (handle !== 0) {
@@ -151,29 +153,51 @@ export function activateTvDocument(view: Window): void {
       }
     }, { once: true });
 
-    const onFrame = (_now: number, meta: { mediaTime: number }): void => {
+    const onFrame = (
+      _now: number,
+      meta: { mediaTime: number; presentedFrames?: number },
+    ): void => {
       if (probe.signal.aborted || runtime.playback.getSnapshot().sessionId !== sessionId) {
+        return;
+      }
+      totalCallbacks += 1;
+      if (totalCallbacks > 16) {
         return;
       }
       if (video.seeking || video.paused || video.readyState < 3) {
         prevMediaTime = null;
+        prevPresentedFrames = null;
         handle = video.requestVideoFrameCallback(onFrame);
         return;
       }
-      if (prevMediaTime !== null) {
-        const rate = video.playbackRate > 0 ? video.playbackRate : 1;
-        const delta = (meta.mediaTime - prevMediaTime) / rate;
+      const frames = meta.presentedFrames;
+      const contiguous =
+        frames === undefined ||
+        prevPresentedFrames === null ||
+        frames === prevPresentedFrames + 1;
+      if (prevMediaTime !== null && contiguous) {
+        // mediaTime is already in media-timeline seconds (independent of playbackRate).
+        const delta = meta.mediaTime - prevMediaTime;
         if (delta > 0.005 && delta < 0.1) {
           deltas.push(delta);
         }
       }
       prevMediaTime = meta.mediaTime;
+      prevPresentedFrames = frames ?? null;
+
       if (deltas.length < 3) {
         handle = video.requestVideoFrameCallback(onFrame);
         return;
       }
-      deltas.sort((a, b) => a - b);
-      const medianDelta = deltas[1];
+      const sorted = [...deltas].sort((a, b) => a - b);
+      const minDelta = sorted[0];
+      const maxDelta = sorted[sorted.length - 1];
+      const spread = minDelta !== undefined && maxDelta !== undefined ? maxDelta - minDelta : 0;
+      if (spread > 0.004 && deltas.length < 6) {
+        handle = video.requestVideoFrameCallback(onFrame);
+        return;
+      }
+      const medianDelta = sorted[Math.floor(sorted.length / 2)];
       if (medianDelta !== undefined && medianDelta > 0) {
         void runtime.display.applyVideoFrameRate(1 / medianDelta);
       }
