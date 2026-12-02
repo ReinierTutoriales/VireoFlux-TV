@@ -4,9 +4,9 @@
 Read docs/FEATURES.md before functional module, content filtering or provider integration changes. Keep owned shared logic portable and platform adapters isolated.
 Read docs/ENGINEERING-GUIDE.md for implementation boundaries and staged acceptance before engine, playback, security or platform changes.
 1. Inspect current code, relevant history, and official upstream documentation before editing. Reproduce defects or identify a precise static invariant violation; label hypotheses separately.
-2. Design the smallest coherent change; prefer existing platform APIs, latest compatible stable dependencies, and upstream fixes. Pin exact verified revisions; never upgrade blindly.
+2. Design the smallest complete, end-to-end coherent change (at most 1–3 consolidated passes: audit, full implementation across native/bridge/TS/UI, and consolidated validation); never fragment one functional integration into multiple sequential fixup PRs. Prefer existing platform APIs, latest compatible stable dependencies, and upstream fixes. Pin exact verified revisions; never upgrade blindly.
 3. Implement with clear ownership, typed contracts, cancellation, lifecycle cleanup and bounded resources. Avoid duplicate engines, redundant polling, unnecessary observers, speculative abstractions and dead code. Prove reachability before deleting.
-4. Run affected tests and dependency-aware integration checks; use one consolidated validation pass where practical, with targeted retries only. Never skip required security or release gates to save time.
+4. Run affected tests, native/patch checks, and dependency-aware integration checks; use one consolidated validation pass where practical, with targeted retries only. Never skip required security or release gates to save time.
 5. Report commit, tests actually executed, results, remaining risks and blockers. Never claim unmeasured optimization or hardware support.
 
 ## Non-negotiable

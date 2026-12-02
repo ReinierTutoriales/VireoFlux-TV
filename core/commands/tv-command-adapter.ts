@@ -230,6 +230,34 @@ function injectFluxMenuEntries(cmd: Record<string, unknown>): void {
     });
   }
 
+  if (!existingIds.has('vireoflux.playback.next')) {
+    items.push({
+      vireofluxId: 'vireoflux.playback.next',
+      menuNavigationItemRenderer: {
+        text: { simpleText: 'Next in Flux Queue' },
+        navigationEndpoint: {
+          signalAction: {
+            customAction: { action: 'flux.playback.next' },
+          },
+        },
+      },
+    });
+  }
+
+  if (!existingIds.has('vireoflux.skip.undo')) {
+    items.push({
+      vireofluxId: 'vireoflux.skip.undo',
+      menuNavigationItemRenderer: {
+        text: { simpleText: 'Undo Last Skip' },
+        navigationEndpoint: {
+          signalAction: {
+            customAction: { action: 'flux.skip.undo' },
+          },
+        },
+      },
+    });
+  }
+
   if (!existingIds.has('vireoflux.settings.open')) {
     items.push({
       vireofluxId: 'vireoflux.settings.open',
