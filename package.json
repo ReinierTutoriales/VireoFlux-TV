@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "GPL-3.0-only",
-  "description": "VireoFlux TV core runtime contracts and local functional modules for Cobalt 27.LTS.20 Android TV",
+  "description": "VireoFlux TV core runtime contracts and local functional modules for Cobalt 27.LTS.21 Android TV",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
