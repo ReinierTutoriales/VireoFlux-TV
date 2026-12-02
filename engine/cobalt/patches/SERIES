@@ -1,4 +1,4 @@
-# Ordered patch series applied on top of Cobalt 27.lts.20 (2696eee848323a48fb4812923b61f63e7ed94409).
+# Ordered patch series applied on top of the release and commit pinned in engine/cobalt/upstream.lock.
 # Every entry records: patch filename, purpose, ADR reference, and upstream removal condition.
 
 # Purpose: Link Brave adblock-rust Content Engine static FFI in GN, intercept browser URLLoaderFactory
