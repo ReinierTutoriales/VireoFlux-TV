@@ -1,3 +1,4 @@
+import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
   type StorageAdapter,
@@ -6,12 +7,17 @@ import {
 import type { DisposeFn } from '../events/typed-event-bus.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine } from '../lifecycle/playback-state-machine.js';
-import { BridgeGuard, redactSensitiveText } from '../security/bridge-guard.js';
+import { BridgeGuard, redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
+import { FluxBridgeClient, type NativeBridgeTransport } from '../security/flux-bridge.js';
+import { FluxConnectModule } from '../../modules/connect/flux-connect.js';
 import {
   ContentFilterCoordinator,
   type FilterCompilerFactory,
 } from '../../modules/content/filter-coordinator.js';
+import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
+import { FluxUIModule } from '../../modules/interface/flux-ui.js';
+import { FluxCaptionsModule } from '../../modules/playback/flux-captions.js';
 import {
   SmartSkipModule,
   type FetchLike,
@@ -19,10 +25,21 @@ import {
   type Scheduler,
 } from '../../modules/playback/smart-skip.js';
 import { SmartSpeedModule } from '../../modules/playback/smart-speed.js';
+import { FluxUpdateModule, type SupportedAbi } from '../../modules/update/flux-update.js';
 
 import { MediaSessionBinding } from './media-session-binding.js';
 
-const featureKeys = ['smartSpeed', 'smartSkip', 'clearView', 'contentFilter'] as const;
+const featureKeys = [
+  'smartSpeed',
+  'smartSkip',
+  'clearView',
+  'contentFilter',
+  'display',
+  'captions',
+  'connect',
+  'ui',
+  'update',
+] as const;
 type FeatureKey = (typeof featureKeys)[number];
 
 export interface VireoFluxRuntimeOptions {
@@ -31,18 +48,31 @@ export interface VireoFluxRuntimeOptions {
   readonly fetchFn?: FetchLike;
   readonly scheduler?: Scheduler;
   readonly contentFilterCompiler?: FilterCompilerFactory;
+  readonly bridgeTransport?: NativeBridgeTransport;
+  readonly getBridgeContext?: () => BridgeCallContext;
+  readonly document?: Document | null;
+  readonly appVersion?: string;
+  readonly abi?: SupportedAbi;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
   readonly onDiagnosticError?: (message: string) => void;
 }
 
+const DEFAULT_BRIDGE_CONTEXT: BridgeCallContext = {
+  origin: 'https://www.youtube.com',
+  isTopFrame: true,
+  documentVisibilityState: 'visible',
+};
+
 /**
  * Cohesive VireoFlux TV local runtime wiring single-owner configuration, security guard,
- * playback session state machine, and lifecycle-managed functional modules.
+ * FluxBridge, FluxCommand, playback session state machine, and lifecycle-managed modules.
  */
 export class VireoFluxRuntime {
   public readonly config: ConfigurationStore;
   public readonly bridgeGuard: BridgeGuard;
+  public readonly bridge: FluxBridgeClient;
+  public readonly commands: FluxCommandDispatcher;
   public readonly playback: PlaybackStateMachine;
   public readonly player: MediaSessionBinding;
   public readonly registry: ModuleRegistry;
@@ -50,6 +80,11 @@ export class VireoFluxRuntime {
   public readonly smartSkip: SmartSkipModule;
   public readonly clearView: ClearViewModule;
   public readonly contentFilter: ContentFilterCoordinator;
+  public readonly display: FluxDisplayModule;
+  public readonly captions: FluxCaptionsModule;
+  public readonly connect: FluxConnectModule;
+  public readonly ui: FluxUIModule;
+  public readonly update: FluxUpdateModule;
 
   private configSub: DisposeFn | null = null;
   private startup: Promise<void> | undefined;
@@ -57,12 +92,19 @@ export class VireoFluxRuntime {
   private settingsQueue = Promise.resolve();
 
   public constructor(options?: VireoFluxRuntimeOptions) {
+    const getContext = options?.getBridgeContext ?? (() => DEFAULT_BRIDGE_CONTEXT);
+
     this.config = new ConfigurationStore(options?.storage);
     this.bridgeGuard = new BridgeGuard(
       options?.allowedOrigins !== undefined
         ? { allowedOrigins: options.allowedOrigins }
         : undefined,
     );
+    this.bridge = new FluxBridgeClient({
+      ...(options?.allowedOrigins !== undefined ? { allowedOrigins: options.allowedOrigins } : {}),
+      ...(options?.bridgeTransport !== undefined ? { transport: options.bridgeTransport } : {}),
+    });
+    this.commands = new FluxCommandDispatcher();
     this.playback = new PlaybackStateMachine();
     this.registry = new ModuleRegistry({
       onModuleError: (moduleId, op, err) => {
@@ -98,10 +140,36 @@ export class VireoFluxRuntime {
         ? { compileBackend: options.contentFilterCompiler }
         : {}),
     });
+    this.display = new FluxDisplayModule({
+      config: this.config,
+      playback: this.playback,
+      bridge: this.bridge,
+      getContext,
+    });
+    this.captions = new FluxCaptionsModule({
+      config: this.config,
+      playback: this.playback,
+    });
+    this.connect = new FluxConnectModule({
+      config: this.config,
+    });
+    this.ui = new FluxUIModule({
+      config: this.config,
+      bridge: this.bridge,
+      getContext,
+      ...(options?.document !== undefined ? { document: options.document } : {}),
+    });
+    this.update = new FluxUpdateModule({
+      config: this.config,
+      currentVersion: options?.appVersion ?? '0.1.0',
+      ...(options?.abi !== undefined ? { abi: options.abi } : {}),
+      ...(options?.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
+    });
 
     for (const key of featureKeys) {
       this.registry.register(this[key]);
     }
+    this.registerCoreCommands(options?.onSeekTo);
   }
 
   public async start(): Promise<void> {
@@ -120,6 +188,80 @@ export class VireoFluxRuntime {
   public dispose(): Promise<void> {
     this.shutdown ??= this.releaseResources();
     return this.shutdown;
+  }
+
+  private registerCoreCommands(
+    onSeekTo?: (targetTimeSec: number, sessionId: number) => void,
+  ): void {
+    const seekFn = onSeekTo ?? ((time, sessionId) => this.player.seek(time, sessionId));
+
+    this.commands.register<number, boolean>({
+      id: 'playback.seekTo',
+      description: 'Seek active playback session to timestamp in seconds',
+      validateArgs: (args): args is number => typeof args === 'number' && Number.isFinite(args) && args >= 0,
+      execute: (timeSec) => {
+        const snap = this.playback.getSnapshot();
+        if (snap.sessionId <= 0) return false;
+        seekFn(timeSec, snap.sessionId);
+        return true;
+      },
+    });
+
+    this.commands.register<number, boolean>({
+      id: 'playback.seekBy',
+      description: 'Seek active playback session by relative delta in seconds',
+      validateArgs: (args): args is number => typeof args === 'number' && Number.isFinite(args),
+      execute: (deltaSec) => {
+        const snap = this.playback.getSnapshot();
+        if (snap.sessionId <= 0) return false;
+        const target = Math.max(0, snap.currentTimeSec + deltaSec);
+        seekFn(target, snap.sessionId);
+        return true;
+      },
+    });
+
+    this.commands.register<undefined, number>({
+      id: 'speed.stepUp',
+      description: 'Step playback speed up to next preset',
+      execute: () => this.smartSpeed.stepPreset(1),
+    });
+
+    this.commands.register<undefined, number>({
+      id: 'speed.stepDown',
+      description: 'Step playback speed down to previous preset',
+      execute: () => this.smartSpeed.stepPreset(-1),
+    });
+
+    this.commands.register<undefined, number>({
+      id: 'speed.reset',
+      description: 'Reset playback speed to 1.0x',
+      execute: () => this.smartSpeed.setPlaybackRate(1),
+    });
+
+    this.commands.register<undefined, boolean>({
+      id: 'skip.undo',
+      description: 'Undo last automatic segment skip',
+      execute: () => this.smartSkip.undoLastSkip(),
+    });
+
+    this.commands.register<undefined, boolean>({
+      id: 'ui.toggleSettings',
+      description: 'Toggle VireoFlux TV settings overlay',
+      execute: () => {
+        this.ui.toggle();
+        return this.ui.isOpen();
+      },
+    });
+
+    this.commands.register<undefined, boolean>({
+      id: 'ui.back',
+      description: 'Close VireoFlux TV overlay if open',
+      execute: () => {
+        if (!this.ui.isOpen()) return false;
+        this.ui.close();
+        return true;
+      },
+    });
   }
 
   private async initialize(): Promise<void> {
@@ -150,6 +292,7 @@ export class VireoFluxRuntime {
     try {
       await this.registry.disposeAll();
     } finally {
+      this.commands.dispose();
       this.playback.dispose();
       this.config.dispose();
     }
@@ -177,6 +320,13 @@ export {
   ClearViewModule,
   ConfigurationStore,
   ContentFilterCoordinator,
+  FluxBridgeClient,
+  FluxCaptionsModule,
+  FluxCommandDispatcher,
+  FluxConnectModule,
+  FluxDisplayModule,
+  FluxUIModule,
+  FluxUpdateModule,
   ModuleRegistry,
   PlaybackStateMachine,
   SmartSkipModule,
