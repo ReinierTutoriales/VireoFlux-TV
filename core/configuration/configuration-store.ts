@@ -15,12 +15,15 @@ export type SponsorCategory =
   | 'music_offtopic'
   | 'filler';
 
+export type PreferredVideoQuality = 'auto' | '2160p' | '1440p' | '1080p' | '720p' | '480p';
+
 export interface SmartSpeedSettings {
   readonly enabled: boolean;
   readonly defaultRate: number;
   readonly preservesPitch: boolean;
   readonly presets: readonly number[];
   readonly channelRates: Readonly<Record<string, number>>;
+  readonly preferredQuality?: PreferredVideoQuality;
 }
 
 export interface SmartSkipSettings {
@@ -121,6 +124,7 @@ export const DEFAULT_SETTINGS: VireoFluxSettings = {
     preservesPitch: true,
     presets: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
     channelRates: {},
+    preferredQuality: 'auto',
   },
   // External community providers default to disabled (`enabled: false`) per ENGINEERING-GUIDE.md & FEATURES.md.
   smartSkip: {
@@ -329,6 +333,7 @@ export function migrateSettings(raw: unknown): {
       ),
       presets: sanitizePresets(smartSpeedRaw['presets'], DEFAULT_SETTINGS.smartSpeed.presets),
       channelRates: sanitizeChannelRates(smartSpeedRaw['channelRates']),
+      preferredQuality: sanitizePreferredQuality(smartSpeedRaw['preferredQuality']),
     },
     smartSkip: {
       enabled: readBoolean(smartSkipRaw['enabled'], DEFAULT_SETTINGS.smartSkip.enabled),
@@ -598,4 +603,18 @@ function sanitizeEdgeStyle(value: unknown, fallback: CaptionEdgeStyle): CaptionE
     return value;
   }
   return fallback;
+}
+
+function sanitizePreferredQuality(value: unknown): PreferredVideoQuality {
+  if (
+    value === 'auto' ||
+    value === '2160p' ||
+    value === '1440p' ||
+    value === '1080p' ||
+    value === '720p' ||
+    value === '480p'
+  ) {
+    return value;
+  }
+  return 'auto';
 }

@@ -2,7 +2,7 @@
   "schema": 1,
   "repository": "https://github.com/youtube/cobalt.git",
   "release": "27.lts.21",
-  "commit": "a71a19c62e537baf44ed606dc2d71d9865e05e9d",
+  "commit": "a71a19c62e537baf44ed606dc2d71d9865c05e9d",
   "release_date": "2026-12-01",
   "build_id": 1041483,
   "chromium": "138.0.7204.311",

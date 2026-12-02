@@ -46,12 +46,27 @@ typedef enum VireofluxCosmeticStatus {
   VIREOFLUX_COSMETIC_INTERNAL_ERROR = 4
 } VireofluxCosmeticStatus;
 
+// Returns the active verified rule generation, or 0 if `filter` is NULL.
+uint64_t vireoflux_content_filter_generation(const VireofluxContentFilter* filter);
+
 // Writes newline-delimited CSS hide selectors for `url` into `out_buf` (up to `out_cap` bytes,
 // NUL-terminated when `out_cap > 0`). Sets `*out_len` to the byte length written (or required
 // buffer capacity including NUL when returning VIREOFLUX_COSMETIC_BUFFER_TOO_SMALL).
 VireofluxCosmeticStatus vireoflux_content_filter_cosmetic_selectors(
     const VireofluxContentFilter* filter,
     const char* url,
+    char* out_buf,
+    size_t out_cap,
+    size_t* out_len);
+
+// Writes newline-delimited generic CSS hide selectors (`##.class`, `###id`) matching the
+// whitespace-separated `classes` and `ids` observed at `url`, honoring `$generichide` and `#@#`
+// exceptions cached per rule generation.
+VireofluxCosmeticStatus vireoflux_content_filter_hidden_selectors(
+    const VireofluxContentFilter* filter,
+    const char* url,
+    const char* classes,
+    const char* ids,
     char* out_buf,
     size_t out_cap,
     size_t* out_len);

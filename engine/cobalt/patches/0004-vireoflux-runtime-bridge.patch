@@ -85,7 +85,7 @@ index 5f04631..5e545fa 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +592,329 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +592,355 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -218,7 +218,7 @@ index 5f04631..5e545fa 100644
 +    byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
 +    StringBuilder sb = new StringBuilder(digest.length * 2);
 +    for (byte b : digest) {
-+      sb.append(String.format("%02x", b));
++      sb.append(String.format(Locale.ROOT, "%02x", b));
 +    }
 +    return sb.toString();
 +  }
@@ -405,6 +405,14 @@ index 5f04631..5e545fa 100644
 +    }
 +
 +    @CobaltJavaScriptInterface
++    public long getContentEngineGeneration() {
++      if (!isCallerAuthorized()) {
++        return 0L;
++      }
++      return CobaltContentBrowserClient.getContentEngineGeneration();
++    }
++
++    @CobaltJavaScriptInterface
 +    public String getCosmeticSelectors() {
 +      if (!isCallerAuthorized()) {
 +        return "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}";
@@ -416,10 +424,28 @@ index 5f04631..5e545fa 100644
 +      }
 +      return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
 +    }
++
++    @CobaltJavaScriptInterface
++    public String getGenericCosmeticSelectors(String classes, String ids) {
++      if (!isCallerAuthorized()
++          || classes == null
++          || ids == null
++          || classes.length() > VIREOFLUX_MAX_MANIFEST_BYTES
++          || ids.length() > VIREOFLUX_MAX_MANIFEST_BYTES) {
++        return "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}";
++      }
++      WebContents wc = mActivity.getActiveWebContents();
++      GURL committed = wc != null ? wc.getLastCommittedURL() : null;
++      if (!isAuthorizedTvUrl(committed)) {
++        return "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}";
++      }
++      return CobaltContentBrowserClient.getHiddenClassIdSelectors(
++          committed.getSpec(), classes, ids);
++    }
    }
  
    /**
-@@ -641,6 +991,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1017,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -428,7 +454,7 @@ index 5f04631..5e545fa 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1049,13 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1075,13 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
