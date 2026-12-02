@@ -151,7 +151,6 @@ export class BridgeGuard {
     if (
       (envelope.operation === 'settings.write' ||
         envelope.operation === 'display.setFrameRateHint' ||
-        envelope.operation === 'content.getCosmeticSelectors' ||
         envelope.operation === 'diagnostics.recordEvent') &&
       envelope.payload === undefined
     ) {
@@ -196,16 +195,6 @@ export class BridgeGuard {
           ok: false,
           code: 'INVALID_PAYLOAD',
           reason: 'Invalid or unallowlisted settings.write payload',
-        };
-      }
-      if (
-        envelope.operation === 'content.getCosmeticSelectors' &&
-        !isValidCosmeticUrlPayload(envelope.payload)
-      ) {
-        return {
-          ok: false,
-          code: 'INVALID_PAYLOAD',
-          reason: 'Invalid cosmetic selector URL payload',
         };
       }
     }
@@ -328,17 +317,4 @@ function isValidSettingsWritePayload(payload: Readonly<Record<string, unknown>>)
   return keys.every(
     (key) => ALLOWED_NATIVE_SETTING_KEYS.has(key) && typeof payload[key] === 'boolean',
   );
-}
-
-function isValidCosmeticUrlPayload(payload: Readonly<Record<string, unknown>>): boolean {
-  const raw = payload['url'];
-  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) {
-    return false;
-  }
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
 }

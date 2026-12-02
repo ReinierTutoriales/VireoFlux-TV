@@ -25,7 +25,7 @@ interface WindowWithNativeBridge extends Window {
     setContentEngineEnabled?: (enabled: boolean) => boolean;
     setFrameRateHint?: (fps: number, seamlessOnly: boolean) => string;
     restoreFrameRate?: () => string;
-    getCosmeticSelectors?: (url: string) => string;
+    getCosmeticSelectors?: () => string;
   };
 }
 
@@ -112,12 +112,11 @@ export function activateTvDocument(view: Window): void {
                 return nativeBridge.restoreFrameRate?.() === 'accepted';
               }
               if (operation === 'content.getCosmeticSelectors') {
-                const parsed = JSON.parse(payloadJson) as { url?: unknown };
-                if (typeof parsed.url === 'string') {
-                  const raw = nativeBridge.getCosmeticSelectors?.(parsed.url) ?? '';
-                  return raw.length > 0 ? raw.split('\n').filter(Boolean) : [];
+                const raw = nativeBridge.getCosmeticSelectors?.() ?? '';
+                if (!raw) {
+                  return { status: 'empty', generation: 0, selectors: [] };
                 }
-                return [];
+                return JSON.parse(raw) as Record<string, unknown>;
               }
               return false;
             },
@@ -257,14 +256,19 @@ export function activateTvDocument(view: Window): void {
       cosmeticShield.setEnabled(false);
       return;
     }
-    void runtime.bridge.getCosmeticSelectors(bridgeContext(), view.location.href).then((res) => {
+    void runtime.bridge.getCosmeticSelectors(bridgeContext()).then((res) => {
       if (signal.aborted || gen !== cosmeticGeneration) return;
       const latest = runtime.config.get().contentFilter;
       if (!latest.enabled || !latest.cosmeticFiltering) {
         cosmeticShield.setEnabled(false);
         return;
       }
-      cosmeticShield.setSelectors(res.ok ? res.data : []);
+      if (!res.ok || res.data.status !== 'ok') {
+        cosmeticShield.setSelectors([]);
+        cosmeticShield.setEnabled(false);
+        return;
+      }
+      cosmeticShield.setSelectors(res.data.selectors);
       cosmeticShield.setEnabled(true);
     });
   };
