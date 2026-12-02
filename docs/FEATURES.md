@@ -6,7 +6,7 @@ Status: design requirements, not implemented. Follow ENGINEERING-GUIDE.md and VA
 
 This section governs sequencing and scope; existing module descriptions below remain detailed contracts, not evidence of runtime readiness.
 
-- Pin the official stable Cobalt release, exact commit, DEPS and coupled toolchain. Upgrade together; never independently replace Chromium. Current lock is 27.lts.20; latest upstream status requires verification.
+- Pin the official stable Cobalt release, exact commit, DEPS and coupled toolchain. Upgrade together; never independently replace Chromium. The active release and commit are recorded in [upstream.lock](../engine/cobalt/upstream.lock).
 - One production Rust matcher sourced from VireoLumaTV-browser; local packaged code, no EasyList/EasyPrivacy, WebView, blocker JNI, second engine or remote executable code. Retain current direct C ABI provisionally; evaluate cxx only against measured safety/build benefits. Contain panics and fail open at the filtering boundary.
 - Network filtering first; evaluate narrowly scoped authorized response processing and packaged local scriptlets only after proving feasibility and preserving CSP, DRM, access controls and legitimate playback. No global JSON monkey-patching.
 - Independent signed rule data releases: Ed25519 trust anchor packaged in APK, signed manifest covering digest, schema, size and monotonic generation; bounded download/compile, atomic activation, last-known-good fallback, rollback protection and degraded operation. Choose signature implementation after upstream compatibility review.

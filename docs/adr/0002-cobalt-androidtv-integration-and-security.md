@@ -1,6 +1,6 @@
 # ADR 0002 — Cobalt 27.LTS.20 Android TV integration boundaries and security findings
 
-Status: accepted for P0/P1 implementation boundaries; verified against Cobalt `27.lts.20` (`2696eee848323a48fb4812923b61f63e7ed94409`).
+Status: accepted for P0/P1 implementation boundaries. The original review used Cobalt `27.lts.20` (`2696eee848323a48fb4812923b61f63e7ed94409`).
 
 ## Context
 Following ADR 0001, we inspected the exact pinned upstream Cobalt `27.lts.20` source tree (`cobalt/build/gn.py`, `.github/workflows/main.yaml`, `.github/actions/depot_tools/action.yaml`, `.github/actions/build/action.yaml`, `cobalt/android/BUILD.gn`, `cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2`, `cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java`, and `cobalt/browser/cobalt_content_browser_client.h`) to establish reproducible build requirements, security hardening patches, and module integration boundaries before modifying engine files.

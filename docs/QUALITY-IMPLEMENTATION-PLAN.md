@@ -57,7 +57,7 @@ Deliver an independently branded, secure, responsive Android TV app built on off
 
 ### Verified starting point
 
-- Cobalt `27.lts.20`, Rust `1.100.1`, adblock-rust `0.13.6`, NDK `r28` are declared pins; official Cobalt release `27.lts.21` was published 2026-12-01. New upstream pins require coordinated DEPS/toolchain and full patch validation, **not** a blind release-number edit.
+- The current Cobalt release, DEPS, and coupled toolchain are recorded in [upstream.lock](../engine/cobalt/upstream.lock). Rust `1.100.1`, adblock-rust `0.13.6`, and NDK `r28` are declared pins. Revalidate the patch series and integrated build for every upstream pin update.
 - Native Rust network filtering and isolated Cobalt URLLoaderFactory/redirect patch exist. The shipped `engine/content-filter/lists/default-rules.txt` contains **synthetic `.invalid` fixtures**, not demonstrated production coverage.
 - The locally bundled feature runtime is packaged and digest-checked; document-side event binding exists. The PR evidence explicitly leaves **native delivery into an authorized document and device playback unverified**.
 - `BridgeGuard` checks context values passed to it; origin/frame trust must be established and enforced by the **native** Cobalt boundary, not just caller-supplied JavaScript.
