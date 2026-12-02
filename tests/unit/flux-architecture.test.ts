@@ -9,12 +9,13 @@ import {
 } from '../../core/configuration/configuration-store.js';
 import { FluxPlaybackQueue } from '../../core/lifecycle/flux-queue.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
+import { activateTvDocument } from '../../core/runtime/tv-document.js';
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { FluxConnectModule } from '../../modules/connect/flux-connect.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
-import { FluxUIModule } from '../../modules/interface/flux-ui.js';
+import { FluxUIModule, formatClockText } from '../../modules/interface/flux-ui.js';
 import { FluxCaptionsModule, type CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
 import { compareSemver, FluxUpdateModule } from '../../modules/update/flux-update.js';
 
@@ -372,9 +373,9 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
       },
     };
     expect(instance.resolveCommand(popupCmd)).toBe('orig-ok');
-    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(3);
+    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(5);
     expect(instance.resolveCommand(popupCmd)).toBe('orig-ok');
-    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(3);
+    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(5);
 
     instance.resolveCommand({ signalAction: { customAction: { action: 'flux.ui.toggleSettings' } } });
     expect(toggled).toHaveBeenCalledTimes(1);
@@ -496,5 +497,307 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     shield.setEnabled(false);
     expect(appended[1]?.removed).toBe(true);
     shield.dispose();
+  });
+
+  it('renders categorized AMOLED settings, formats 12h/24h clock, and cleans up clock timers on disable', async () => {
+    expect(formatClockText(new Date(2026, 0, 1, 0, 5), true)).toBe('00:05');
+    expect(formatClockText(new Date(2026, 0, 1, 13, 7), false)).toBe('1:07 PM');
+
+    const store = new ConfigurationStore(new InMemoryStorageAdapter());
+    await store.load();
+
+    type FakeEl = {
+      id: string;
+      tagName: string;
+      className: string;
+      type: string;
+      textContent: string;
+      dataset: Record<string, string>;
+      attrs: Record<string, string>;
+      children: FakeEl[];
+      removed: boolean;
+      focused: boolean;
+      listeners: Record<string, Array<(...args: unknown[]) => void>>;
+      setAttribute: (k: string, v: string) => void;
+      getAttribute: (k: string) => string | null;
+      addEventListener: (ev: string, fn: (...args: unknown[]) => void) => void;
+      appendChild: (child: FakeEl) => void;
+      focus: () => void;
+      remove: () => void;
+    };
+
+    const makeEl = (tag: string): FakeEl => {
+      const el: FakeEl = {
+        id: '',
+        tagName: tag.toUpperCase(),
+        className: '',
+        type: '',
+        textContent: '',
+        dataset: {},
+        attrs: {},
+        children: [],
+        removed: false,
+        focused: false,
+        listeners: {},
+        setAttribute(k, v) {
+          el.attrs[k] = v;
+        },
+        getAttribute(k) {
+          return el.attrs[k] ?? null;
+        },
+        addEventListener(ev, fn) {
+          (el.listeners[ev] ??= []).push(fn);
+        },
+        appendChild(child) {
+          el.children.push(child);
+        },
+        focus() {
+          el.focused = true;
+        },
+        remove() {
+          el.removed = true;
+        },
+      };
+      return el;
+    };
+
+    const head = makeEl('head');
+    const body = makeEl('body');
+    const fakeDoc = {
+      head,
+      body,
+      activeElement: null,
+      createElement: (tag: string) => makeEl(tag),
+    } as unknown as Document;
+
+    const ui = new FluxUIModule({ config: store, document: fakeDoc });
+    ui.enable();
+    ui.open();
+
+    const overlay = body.children.find((c) => c.id === 'vireoflux-tv-settings-overlay');
+    expect(overlay).toBeDefined();
+    const list = overlay?.children[1];
+    const headings = list?.children.filter((c) => c.className === 'vireoflux-category-heading').map((c) => c.textContent);
+    expect(headings).toEqual([
+      'Protection',
+      'Playback',
+      'Skip',
+      'Display',
+      'Captions',
+      'Interface',
+      'Updates',
+    ]);
+
+    // Toggle cosmeticFiltering (index 1) via D-pad ArrowDown + Enter.
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('Enter');
+    expect(store.get().contentFilter.cosmeticFiltering).toBe(true);
+
+    // TV Overlay Clock (index 9) defaults to true; toggling off removes it, toggling on mounts it, disable cleans it up.
+    const initialClock = body.children.find((c) => c.id === 'vireoflux-tv-clock');
+    expect(initialClock).toBeDefined();
+    expect(initialClock?.removed).toBe(false);
+    expect(initialClock?.textContent.length).toBeGreaterThan(0);
+
+    await ui.activateRow(9);
+    expect(initialClock?.removed).toBe(true);
+
+    await ui.activateRow(9);
+    const remountedClock = body.children.filter((c) => c.id === 'vireoflux-tv-clock').at(-1);
+    expect(remountedClock).toBeDefined();
+    expect(remountedClock?.removed).toBe(false);
+
+    ui.disable();
+    expect(remountedClock?.removed).toBe(true);
+  });
+
+  it('injects extended contextual menu entries idempotently in TvCommandAdapter', () => {
+    const dispatcher = new FluxCommandDispatcher();
+    const calls: string[] = [];
+    dispatcher.register({
+      id: 'playback.next',
+      description: 'Next',
+      execute: () => {
+        calls.push('playback.next');
+        return true;
+      },
+    });
+    dispatcher.register({
+      id: 'skip.undo',
+      description: 'Undo',
+      execute: () => {
+        calls.push('skip.undo');
+        return true;
+      },
+    });
+
+    const resolveCommand = vi.fn(() => 'ok');
+    const fakeWindow = {
+      _yttv: { main: { instance: { resolveCommand } } },
+    } as unknown as Window & {
+      _yttv: { main: { instance: { resolveCommand: (cmd: Record<string, unknown>) => unknown } } };
+    };
+    const fakeDoc = { defaultView: fakeWindow } as unknown as Document;
+
+    const adapter = new TvCommandAdapter(fakeDoc, dispatcher);
+    const popupCmd = {
+      openPopupAction: {
+        uniqueId: 'playback-settings',
+        popup: {
+          menuRenderer: {
+            items: [] as Array<Record<string, unknown>>,
+          },
+        },
+      },
+    };
+    fakeWindow._yttv.main.instance.resolveCommand(popupCmd);
+    fakeWindow._yttv.main.instance.resolveCommand(popupCmd);
+
+    const ids = popupCmd.openPopupAction.popup.menuRenderer.items.map((i) => i['vireofluxId']);
+    expect(ids).toEqual([
+      'vireoflux.speed.step',
+      'vireoflux.playback.next',
+      'vireoflux.skip.undo',
+      'vireoflux.settings.open',
+    ]);
+
+    fakeWindow._yttv.main.instance.resolveCommand({
+      signalAction: { customAction: { action: 'flux.playback.next' } },
+    });
+    fakeWindow._yttv.main.instance.resolveCommand({
+      signalAction: { customAction: { action: 'flux.skip.undo' } },
+    });
+    expect(calls).toEqual(['playback.next', 'skip.undo']);
+    adapter.dispose();
+  });
+
+  it('caches cosmetic selectors by (url, generation) and refreshes on hashchange navigation', async () => {
+    let cosmeticCalls = 0;
+    const listeners = new Map<string, Array<() => void>>();
+    const appendedStyles: Array<{ id: string; textContent: string; removed: boolean }> = [];
+    type SimpleEl = {
+      id: string;
+      tagName: string;
+      className: string;
+      type: string;
+      textContent: string;
+      dataset: Record<string, string>;
+      children: SimpleEl[];
+      removed: boolean;
+      listeners: Record<string, Array<() => void>>;
+      remove: () => void;
+      setAttribute: () => void;
+      focus: () => void;
+      addEventListener: (ev: string, fn: () => void) => void;
+      appendChild: (child: SimpleEl) => void;
+    };
+    const created: SimpleEl[] = [];
+    const bodyChildren: SimpleEl[] = [];
+    const makeSimpleEl = (tag: string): SimpleEl => {
+      const node: SimpleEl = {
+        id: '',
+        tagName: tag.toUpperCase(),
+        className: '',
+        type: '',
+        textContent: '',
+        dataset: {},
+        children: [],
+        removed: false,
+        listeners: {},
+        remove() {
+          node.removed = true;
+        },
+        setAttribute: () => undefined,
+        focus: () => undefined,
+        addEventListener(ev: string, fn: () => void) {
+          (node.listeners[ev] ??= []).push(fn);
+        },
+        appendChild(child: SimpleEl) {
+          node.children.push(child);
+        },
+      };
+      created.push(node);
+      return node;
+    };
+    const fakeDoc = {
+      visibilityState: 'visible' as const,
+      activeElement: null,
+      head: {
+        appendChild: (el: { id: string; textContent: string; removed: boolean }) => {
+          appendedStyles.push(el);
+        },
+      },
+      body: {
+        appendChild: (el: SimpleEl) => {
+          bodyChildren.push(el);
+        },
+      },
+      getElementById: (id: string) =>
+        appendedStyles.find((el) => !el.removed && el.id === id) ?? null,
+      getElementsByTagName: () => ({ length: 0, item: () => null }),
+      createElement: (tag: string) => makeSimpleEl(tag),
+      addEventListener: () => undefined,
+    } as unknown as Document;
+
+    const location = {
+      href: 'https://www.youtube.com/tv#/watch?v=dQw4w9WgXcQ',
+      origin: 'https://www.youtube.com',
+      pathname: '/tv',
+      hash: '#/watch?v=dQw4w9WgXcQ',
+    };
+
+    const fakeWindow = {
+      location,
+      document: fakeDoc,
+      VireoFluxNativeBridge: {
+        isContentEngineEnabled: () => true,
+        setContentEngineEnabled: () => true,
+        getCosmeticSelectors: () => {
+          cosmeticCalls += 1;
+          return JSON.stringify({
+            status: 'ok',
+            generation: cosmeticCalls,
+            selectors: ['ytlr-ad-slot-renderer'],
+          });
+        },
+      },
+      addEventListener: (ev: string, fn: () => void) => {
+        (listeners.get(ev) ?? listeners.set(ev, []).get(ev))?.push(fn);
+      },
+    } as unknown as Window;
+    (fakeWindow as unknown as { top: Window }).top = fakeWindow;
+    (fakeDoc as unknown as { defaultView: Window }).defaultView = fakeWindow;
+
+    activateTvDocument(fakeWindow);
+    await new Promise((r) => setTimeout(r, 25));
+    expect(cosmeticCalls).toBe(0);
+
+    // Enable cosmeticFiltering via FluxUI trigger + row 1 click.
+    const trigger = bodyChildren.find((el) => el.id === 'vireoflux-tv-settings-trigger');
+    expect(trigger).toBeDefined();
+    for (const fn of trigger?.listeners['click'] ?? []) fn();
+    const cosmeticRow = created.find(
+      (el) => el.className === 'vireoflux-setting-row' && el.dataset['index'] === '1',
+    );
+    expect(cosmeticRow).toBeDefined();
+    for (const fn of cosmeticRow?.listeners['click'] ?? []) fn();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(cosmeticCalls).toBe(1);
+
+    // Repeating hashchange on the exact same URL must hit (url, generation) cache.
+    for (const fn of listeners.get('hashchange') ?? []) fn();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(cosmeticCalls).toBe(1);
+
+    // Navigating to a new URL must invalidate the cache and re-fetch selectors.
+    location.href = 'https://www.youtube.com/tv#/watch?v=abcdefghijk';
+    location.hash = '#/watch?v=abcdefghijk';
+    for (const fn of listeners.get('hashchange') ?? []) fn();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(cosmeticCalls).toBe(2);
+
+    for (const fn of listeners.get('pagehide') ?? []) {
+      (fn as (ev: { persisted: boolean }) => void)({ persisted: false });
+    }
   });
 });

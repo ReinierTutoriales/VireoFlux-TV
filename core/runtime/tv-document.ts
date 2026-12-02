@@ -58,6 +58,8 @@ export function activateTvDocument(view: Window): void {
   let clearViewObserver: ClearViewDomObserver | null = null;
   const cosmeticShield = new CosmeticShield(doc);
   let cosmeticGeneration = 0;
+  let lastCosmeticUrl: string | null = null;
+  let lastCosmeticGeneration: number | null = null;
   let fpsProbeController: AbortController | null = null;
   let lastFpsSessionId = 0;
 
@@ -249,25 +251,40 @@ export function activateTvDocument(view: Window): void {
       clearViewObserver = null;
     }
 
-    const gen = ++cosmeticGeneration;
     const cosmeticActive =
       settings.contentFilter.enabled && settings.contentFilter.cosmeticFiltering;
     if (!cosmeticActive) {
+      cosmeticGeneration += 1;
+      lastCosmeticUrl = null;
+      lastCosmeticGeneration = null;
       cosmeticShield.setEnabled(false);
       return;
     }
+
+    const currentUrl = view.location.href;
+    if (lastCosmeticUrl === currentUrl && lastCosmeticGeneration !== null) {
+      return;
+    }
+
+    const gen = ++cosmeticGeneration;
     void runtime.bridge.getCosmeticSelectors(bridgeContext()).then((res) => {
       if (signal.aborted || gen !== cosmeticGeneration) return;
       const latest = runtime.config.get().contentFilter;
       if (!latest.enabled || !latest.cosmeticFiltering) {
+        lastCosmeticUrl = null;
+        lastCosmeticGeneration = null;
         cosmeticShield.setEnabled(false);
         return;
       }
       if (!res.ok || res.data.status !== 'ok') {
+        lastCosmeticUrl = null;
+        lastCosmeticGeneration = null;
         cosmeticShield.setSelectors([]);
         cosmeticShield.setEnabled(false);
         return;
       }
+      lastCosmeticUrl = currentUrl;
+      lastCosmeticGeneration = res.data.generation;
       cosmeticShield.setSelectors(res.data.selectors);
       cosmeticShield.setEnabled(true);
     });
@@ -308,8 +325,12 @@ export function activateTvDocument(view: Window): void {
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
     }
-    view.addEventListener('hashchange', sync, { signal });
-    view.addEventListener('popstate', sync, { signal });
+    const onRouteChange = (): void => {
+      sync();
+      syncClearViewObserver();
+    };
+    view.addEventListener('hashchange', onRouteChange, { signal });
+    view.addEventListener('popstate', onRouteChange, { signal });
     view.addEventListener('online', () => runtime.connect.handleNetworkChange(true), { signal });
     view.addEventListener('offline', () => runtime.connect.handleNetworkChange(false), { signal });
     sync();
