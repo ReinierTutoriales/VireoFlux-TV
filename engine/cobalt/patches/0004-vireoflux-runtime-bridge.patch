@@ -1,5 +1,5 @@
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 5f04631..9a8ac4d 100644
+index 5f04631..7193c95 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -16,7 +16,10 @@ package dev.cobalt.coat;
@@ -34,7 +34,7 @@ index 5f04631..9a8ac4d 100644
  import java.util.ArrayList;
  import java.util.Arrays;
  import java.util.Collections;
-@@ -70,11 +80,17 @@ import org.chromium.base.metrics.RecordHistogram;
+@@ -70,11 +80,18 @@ import org.chromium.base.metrics.RecordHistogram;
  import org.chromium.content.browser.input.ImeAdapterImpl;
  import org.chromium.content_public.browser.BrowserStartupController;
  import org.chromium.content_public.browser.DeviceUtils;
@@ -47,12 +47,13 @@ index 5f04631..9a8ac4d 100644
  import org.chromium.ui.base.ActivityWindowAndroid;
  import org.chromium.ui.base.IntentRequestTracker;
 +import org.chromium.url.GURL;
++import org.json.JSONArray;
 +import org.json.JSONException;
 +import org.json.JSONObject;
  
  /* Abstract activity used by AndroidTV. Extends the base with the Chromium content-shell wiring. */
  public abstract class CobaltActivity extends BaseCobaltActivity {
-@@ -83,6 +99,14 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -83,6 +100,21 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
    private static final String YOUTUBE_URL = "https://www.youtube.com/tv";
    private static final String COBALT_USING_ANDROID_OVERLAY = "cobalt-using-android-overlay";
  
@@ -61,19 +62,20 @@ index 5f04631..9a8ac4d 100644
 +  private static final String VIREOFLUX_MANIFEST_ASSET = "vireoflux/modules/manifest.json";
 +  private static final String VIREOFLUX_PREFS_NAME = "vireoflux_settings";
 +  private static final String VIREOFLUX_PREF_CONTENT_ENGINE = "content_engine_enabled";
++  private static final int VIREOFLUX_MAX_MANIFEST_BYTES = 16 * 1024;
++  private static final int VIREOFLUX_MAX_BUNDLE_BYTES = 1024 * 1024;
++  private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
 +  @Nullable private WebContentsObserver mVireoFluxObserver;
-+  @Nullable private String mVerifiedVireoFluxBundle;
++  @Nullable private WebContents mVireoFluxObservedWebContents;
++  @Nullable private Page mVireoFluxLastInjectedPage;
++  @Nullable private volatile String mVerifiedVireoFluxBundle;
++  private volatile boolean mVireoFluxBundleLoadStarted = false;
++  @Nullable private String mCachedCapabilitiesJson;
 +
    // How many seconds before the app exits if it fails to land YouTube home page.
    private static final int DEFAULT_HANG_APP_CRASH_TIMEOUT_SECONDS = 120;
  
-@@ -545,12 +569,14 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
-     // 1. Gather all Java objects that need to be exposed to JavaScript.
-     // TODO(b/379701165): consider to refine the way to add JavaScript interfaces.
-     mJavaScriptAndroidObjectList.add(new HTMLMediaElementExtension(this));
-+    mJavaScriptAndroidObjectList.add(new VireoFluxBridgeObject(this));
- 
-     // 2. Use JavascriptInjector to inject Java objects into the WebContents.
+@@ -550,7 +582,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      //    This makes the annotated methods in these objects accessible from JavaScript.
      JavascriptInjector javascriptInjector = JavascriptInjector.fromWebContents(webContents);
  
@@ -83,7 +85,7 @@ index 5f04631..9a8ac4d 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,11 +585,173 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +592,316 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -91,12 +93,25 @@ index 5f04631..9a8ac4d 100644
 -          // injected Java object. "*" restores the pre-M138 behaviour of allowing all
 -          // origins.
 -          // TODO(b/543808733): consider a stricter allowlist than "*".
--          /* originAllowlist= */ List.of("*"));
-+          /* originAllowlist= */ List.of(VIREOFLUX_ALLOWED_ORIGIN));
-+    }
++          // Preserve upstream origin allowlist for official Cobalt bridge objects.
+           /* originAllowlist= */ List.of("*"));
+     }
 +
-+    mVerifiedVireoFluxBundle = loadVerifiedVireoFluxBundle();
-+    if (mVerifiedVireoFluxBundle != null && mVireoFluxObserver == null) {
++    VireoFluxBridgeObject vireoFluxBridge = new VireoFluxBridgeObject(this);
++    javascriptInjector.addPossiblyUnsafeInterface(
++        vireoFluxBridge,
++        vireoFluxBridge.getJavaScriptInterfaceName(),
++        CobaltJavaScriptInterface.class,
++        /* originAllowlist= */ List.of(VIREOFLUX_ALLOWED_ORIGIN));
++
++    ensureVireoFluxBundleLoadedAsync();
++    if (mVireoFluxObservedWebContents != webContents) {
++      if (mVireoFluxObserver != null) {
++        mVireoFluxObserver.observe(null);
++        mVireoFluxObserver = null;
++      }
++      mVireoFluxObservedWebContents = webContents;
++      mVireoFluxLastInjectedPage = null;
 +      mVireoFluxObserver =
 +          new WebContentsObserver(webContents) {
 +            @Override
@@ -106,24 +121,63 @@ index 5f04631..9a8ac4d 100644
 +                GURL url,
 +                boolean isKnownValid,
 +                int rfhLifecycleState) {
-+              if (!isKnownValid || url == null || mVerifiedVireoFluxBundle == null) {
++              if (!isKnownValid || !isAuthorizedTvUrl(url) || page == mVireoFluxLastInjectedPage) {
 +                return;
 +              }
-+              if ("https".equals(url.getScheme())
-+                  && "www.youtube.com".equals(url.getHost())
-+                  && (url.getPath().equals("/tv") || url.getPath().startsWith("/tv/"))) {
-+                webContents.evaluateJavaScript(mVerifiedVireoFluxBundle, null);
++              String bundle = mVerifiedVireoFluxBundle;
++              if (bundle == null || isFinishing() || isDestroyed()) {
++                return;
 +              }
++              mVireoFluxLastInjectedPage = page;
++              webContents.evaluateJavaScript(bundle, null);
 +            }
 +          };
 +    }
 +  }
 +
++  static boolean isAuthorizedTvUrl(@Nullable GURL url) {
++    if (url == null || !url.isValid()) {
++      return false;
++    }
++    if (!"https".equals(url.getScheme()) || !"www.youtube.com".equals(url.getHost())) {
++      return false;
++    }
++    String port = url.getPort();
++    if (port != null && !port.isEmpty() && !"443".equals(port)) {
++      return false;
++    }
++    String path = url.getPath();
++    return "/tv".equals(path) || (path != null && path.startsWith("/tv/"));
++  }
++
++  private void ensureVireoFluxBundleLoadedAsync() {
++    if (mVireoFluxBundleLoadStarted || mVerifiedVireoFluxBundle != null) {
++      return;
++    }
++    mVireoFluxBundleLoadStarted = true;
++    Thread loader =
++        new Thread(
++            () -> {
++              String verified = loadVerifiedVireoFluxBundle();
++              if (verified != null) {
++                mVerifiedVireoFluxBundle = verified;
++              }
++            },
++            "VireoFluxBundleLoader");
++    loader.setDaemon(true);
++    loader.start();
++  }
++
 +  @Nullable
 +  private String loadVerifiedVireoFluxBundle() {
 +    try {
-+      byte[] manifestBytes = readAssetBytes(VIREOFLUX_MANIFEST_ASSET);
-+      byte[] bundleBytes = readAssetBytes(VIREOFLUX_MODULES_ASSET);
++      byte[] manifestBytes =
++          readAssetBytesBounded(VIREOFLUX_MANIFEST_ASSET, VIREOFLUX_MAX_MANIFEST_BYTES);
++      byte[] bundleBytes =
++          readAssetBytesBounded(VIREOFLUX_MODULES_ASSET, VIREOFLUX_MAX_BUNDLE_BYTES);
++      if (manifestBytes == null || bundleBytes == null) {
++        return null;
++      }
 +      JSONObject manifest = new JSONObject(new String(manifestBytes, StandardCharsets.UTF_8));
 +      String expectedSha256 = manifest.optString("bundleSha256", "");
 +      if (expectedSha256.length() != 64) {
@@ -141,12 +195,19 @@ index 5f04631..9a8ac4d 100644
 +    }
 +  }
 +
-+  private byte[] readAssetBytes(String assetPath) throws IOException {
++  @Nullable
++  private byte[] readAssetBytesBounded(String assetPath, int maxBytes) throws IOException {
 +    try (InputStream is = getAssets().open(assetPath);
 +        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
 +      byte[] buf = new byte[8192];
++      int total = 0;
 +      int read;
 +      while ((read = is.read(buf)) != -1) {
++        total += read;
++        if (total > maxBytes) {
++          Log.e(TAG, "VireoFlux asset exceeds byte limit: " + assetPath);
++          return null;
++        }
 +        out.write(buf, 0, read);
 +      }
 +      return out.toByteArray();
@@ -162,47 +223,119 @@ index 5f04631..9a8ac4d 100644
 +    return sb.toString();
 +  }
 +
-+  boolean applyFrameRateHint(float fps, boolean seamlessOnly) {
-+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || mVideoSurfaceView == null) {
-+      return false;
++  String applyFrameRateHint(float fps, boolean seamlessOnly) {
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R
++        || isFinishing()
++        || isDestroyed()
++        || mVideoSurfaceView == null) {
++      return "rejected";
 +    }
-+    Surface surface = mVideoSurfaceView.getHolder().getSurface();
-+    if (surface == null || !surface.isValid()) {
-+      return false;
-+    }
-+    final int strategy;
-+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !seamlessOnly) {
-+      strategy = Surface.CHANGE_FRAME_RATE_ALWAYS;
-+    } else {
-+      strategy = Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS;
-+    }
++    final int generation = mVireoFluxDisplayGeneration.incrementAndGet();
 +    runOnUiThread(
 +        () -> {
-+          if (surface.isValid()) {
++          if (generation != mVireoFluxDisplayGeneration.get()
++              || isFinishing()
++              || isDestroyed()
++              || mVideoSurfaceView == null) {
++            return;
++          }
++          Surface surface = mVideoSurfaceView.getHolder().getSurface();
++          if (surface == null || !surface.isValid()) {
++            return;
++          }
++          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
++            int strategy =
++                seamlessOnly
++                    ? Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
++                    : Surface.CHANGE_FRAME_RATE_ALWAYS;
 +            surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, strategy);
++          } else {
++            surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
 +          }
 +        });
-+    return true;
++    return "accepted";
 +  }
 +
-+  boolean restoreDefaultFrameRate() {
-+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || mVideoSurfaceView == null) {
-+      return false;
++  String restoreDefaultFrameRate() {
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R
++        || isFinishing()
++        || isDestroyed()
++        || mVideoSurfaceView == null) {
++      return "rejected";
 +    }
-+    Surface surface = mVideoSurfaceView.getHolder().getSurface();
-+    if (surface == null || !surface.isValid()) {
-+      return false;
-+    }
++    final int generation = mVireoFluxDisplayGeneration.incrementAndGet();
 +    runOnUiThread(
 +        () -> {
-+          if (surface.isValid()) {
++          if (generation != mVireoFluxDisplayGeneration.get()
++              || isFinishing()
++              || isDestroyed()
++              || mVideoSurfaceView == null) {
++            return;
++          }
++          Surface surface = mVideoSurfaceView.getHolder().getSurface();
++          if (surface == null || !surface.isValid()) {
++            return;
++          }
++          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 +            surface.setFrameRate(
 +                0f,
 +                Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
 +                Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
++          } else {
++            surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
 +          }
 +        });
-+    return true;
++    return "accepted";
++  }
++
++  String queryHardwareCapabilitiesJson() {
++    if (mCachedCapabilitiesJson != null) {
++      return mCachedCapabilitiesJson;
++    }
++    JSONObject caps = new JSONObject();
++    try {
++      caps.put("platform", "android-tv");
++      caps.put("sdkInt", Build.VERSION.SDK_INT);
++      caps.put("abi", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "unknown");
++
++      Display display = DisplayUtil.getDefaultDisplay();
++      if (display == null) {
++        DisplayUtil.cacheDefaultDisplay(this);
++        display = DisplayUtil.getDefaultDisplay();
++      }
++      Display.Mode[] modes = display != null ? display.getSupportedModes() : null;
++      Display.HdrCapabilities hdrCaps = display != null ? display.getHdrCapabilities() : null;
++      int[] hdrTypes = hdrCaps != null ? hdrCaps.getSupportedHdrTypes() : null;
++
++      boolean supportsFrameRateHint =
++          Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && modes != null && modes.length > 0;
++      boolean supportsSeamlessFrameRate =
++          Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && modes != null && modes.length > 1;
++      boolean supportsHdr = hdrTypes != null && hdrTypes.length > 0;
++
++      JSONArray rates = new JSONArray();
++      if (modes != null) {
++        for (Display.Mode mode : modes) {
++          rates.put(mode.getRefreshRate());
++        }
++      }
++
++      boolean contentEngineAvailable = false;
++      try {
++        CobaltContentBrowserClient.isContentEngineEnabled();
++        contentEngineAvailable = true;
++      } catch (UnsatisfiedLinkError ignored) {
++      }
++
++      caps.put("supportsFrameRateHint", supportsFrameRateHint);
++      caps.put("supportsSeamlessFrameRate", supportsSeamlessFrameRate);
++      caps.put("supportsHdr", supportsHdr);
++      caps.put("supportedRefreshRates", rates);
++      caps.put("contentEngineAvailable", contentEngineAvailable);
++    } catch (JSONException ignored) {
++    }
++    mCachedCapabilitiesJson = caps.toString();
++    return mCachedCapabilitiesJson;
 +  }
 +
 +  private static final class VireoFluxBridgeObject implements CobaltJavaScriptAndroidObject {
@@ -214,6 +347,14 @@ index 5f04631..9a8ac4d 100644
 +      mContext = activity.getApplicationContext();
 +    }
 +
++    private boolean isCallerAuthorized() {
++      if (mActivity.isFinishing() || mActivity.isDestroyed()) {
++        return false;
++      }
++      WebContents wc = mActivity.getActiveWebContents();
++      return wc != null && isAuthorizedTvUrl(wc.getLastCommittedURL());
++    }
++
 +    @Override
 +    public String getJavaScriptInterfaceName() {
 +      return "VireoFluxNativeBridge";
@@ -221,44 +362,70 @@ index 5f04631..9a8ac4d 100644
 +
 +    @CobaltJavaScriptInterface
 +    public String getDeviceCapabilitiesJson() {
-+      JSONObject caps = new JSONObject();
-+      try {
-+        caps.put("platform", "android-tv");
-+        caps.put("sdkInt", Build.VERSION.SDK_INT);
-+        caps.put("abi", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "unknown");
-+        caps.put("supportsFrameRateHint", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R);
-+        caps.put("supportsSeamlessFrameRate", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S);
-+        caps.put("supportsHdr", Build.VERSION.SDK_INT >= Build.VERSION_CODES.N);
-+        caps.put("contentEngineAvailable", true);
-+      } catch (JSONException ignored) {
++      if (!isCallerAuthorized()) {
++        return "{}";
 +      }
-+      return caps.toString();
++      return mActivity.queryHardwareCapabilitiesJson();
 +    }
 +
 +    @CobaltJavaScriptInterface
 +    public boolean isContentEngineEnabled() {
++      if (!isCallerAuthorized()) {
++        return false;
++      }
 +      return CobaltContentBrowserClient.isContentEngineEnabled();
 +    }
 +
 +    @CobaltJavaScriptInterface
-+    public void setContentEngineEnabled(boolean enabled) {
++    public boolean setContentEngineEnabled(boolean enabled) {
++      if (!isCallerAuthorized()) {
++        return false;
++      }
 +      SharedPreferences prefs =
 +          mContext.getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE);
 +      prefs.edit().putBoolean(VIREOFLUX_PREF_CONTENT_ENGINE, enabled).apply();
 +      CobaltContentBrowserClient.setContentEngineEnabled(enabled);
++      return true;
 +    }
 +
 +    @CobaltJavaScriptInterface
-+    public boolean setFrameRateHint(double fps, boolean seamlessOnly) {
-+      if (!Double.isFinite(fps) || fps < 23.9 || fps > 120.0) {
-+        return false;
++    public String setFrameRateHint(double fps, boolean seamlessOnly) {
++      if (!isCallerAuthorized() || !Double.isFinite(fps) || fps < 23.9 || fps > 120.0) {
++        return "rejected";
 +      }
 +      return mActivity.applyFrameRateHint((float) fps, seamlessOnly);
 +    }
 +
 +    @CobaltJavaScriptInterface
-+    public boolean restoreFrameRate() {
++    public String restoreFrameRate() {
++      if (!isCallerAuthorized()) {
++        return "rejected";
++      }
 +      return mActivity.restoreDefaultFrameRate();
-     }
++    }
    }
  
+   /**
+@@ -641,6 +978,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+     if (isNvidiaShield()) {
+       unregisterDisplayListener();
+     }
++    mVireoFluxDisplayGeneration.incrementAndGet();
++    mCachedCapabilitiesJson = null;
+     DisplayUtil.removeDisplayListener(this);
+     AudioOutputManager.removeAudioDeviceListener(this);
+     super.onStop();
+@@ -697,6 +1036,13 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+     if (isNvidiaShield()) {
+       unregisterDisplayListener();
+     }
++    mVireoFluxDisplayGeneration.incrementAndGet();
++    if (mVireoFluxObserver != null) {
++      mVireoFluxObserver.observe(null);
++      mVireoFluxObserver = null;
++    }
++    mVireoFluxObservedWebContents = null;
++    mVireoFluxLastInjectedPage = null;
+     cancelPendingFreeze();
+     if (mShellManager != null) {
+       mShellManager.destroy();
