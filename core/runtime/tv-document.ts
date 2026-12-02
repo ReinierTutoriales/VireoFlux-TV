@@ -19,9 +19,9 @@ interface WindowWithNativeBridge extends Window {
   readonly VireoFluxNativeBridge?: {
     getDeviceCapabilitiesJson?: () => string;
     isContentEngineEnabled?: () => boolean;
-    setContentEngineEnabled?: (enabled: boolean) => void;
-    setFrameRateHint?: (fps: number, seamlessOnly: boolean) => boolean;
-    restoreFrameRate?: () => boolean;
+    setContentEngineEnabled?: (enabled: boolean) => boolean;
+    setFrameRateHint?: (fps: number, seamlessOnly: boolean) => string;
+    restoreFrameRate?: () => string;
   };
 }
 
@@ -74,20 +74,19 @@ export function activateTvDocument(view: Window): void {
               if (operation === 'settings.write') {
                 const parsed = JSON.parse(payloadJson) as { contentEngineEnabled?: unknown };
                 if (typeof parsed.contentEngineEnabled === 'boolean') {
-                  nativeBridge.setContentEngineEnabled?.(parsed.contentEngineEnabled);
-                  return true;
+                  return nativeBridge.setContentEngineEnabled?.(parsed.contentEngineEnabled) ?? false;
                 }
                 return false;
               }
               if (operation === 'display.setFrameRateHint') {
                 const parsed = JSON.parse(payloadJson) as { fps?: unknown; seamlessOnly?: unknown };
                 if (typeof parsed.fps === 'number') {
-                  return nativeBridge.setFrameRateHint?.(parsed.fps, parsed.seamlessOnly !== false) ?? false;
+                  return nativeBridge.setFrameRateHint?.(parsed.fps, parsed.seamlessOnly !== false) === 'accepted';
                 }
                 return false;
               }
               if (operation === 'display.restoreFrameRate') {
-                return nativeBridge.restoreFrameRate?.() ?? false;
+                return nativeBridge.restoreFrameRate?.() === 'accepted';
               }
               return false;
             },
