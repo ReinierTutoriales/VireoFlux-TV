@@ -159,17 +159,32 @@ export function activateTvDocument(view: Window): void {
     return res.data.selectors;
   });
 
-  const applyPreferredVideoQuality = (): void => {
+  const qualityByPlayer = new WeakMap<PlayerStatsElement, {
+    setter: NonNullable<PlayerStatsElement['setPlaybackQualityRange']>;
+    sessionId: number;
+    quality: string;
+    hasFixedQuality: boolean;
+  }>();
+
+  const applyPreferredVideoQuality = (video: HTMLVideoElement, sessionId: number): void => {
+    const player = video.closest?.<PlayerStatsElement>('#movie_player, .html5-video-player');
+    const setter = player?.setPlaybackQualityRange;
+    if (!player || typeof setter !== 'function') return;
+
     const pref = runtime.config.get().smartSpeed.preferredQuality ?? 'auto';
-    if (pref === 'auto' || typeof doc.querySelector !== 'function') {
-      return;
+    const quality = QUALITY_API_MAP[pref] ?? 'auto';
+    const previous = qualityByPlayer.get(player);
+    if (quality === 'auto' && !previous?.hasFixedQuality) return;
+    if (previous?.sessionId === sessionId && previous.quality === quality && previous.setter === setter) return;
+
+    const attempt = { setter, sessionId, quality, hasFixedQuality: previous?.hasFixedQuality ?? false };
+    qualityByPlayer.set(player, attempt);
+    try {
+      setter.call(player, quality, quality);
+      attempt.hasFixedQuality = quality !== 'auto';
+    } catch {
+      // A rejected optional quality hint must not interrupt playback synchronization.
     }
-    const apiQuality = QUALITY_API_MAP[pref];
-    if (!apiQuality) {
-      return;
-    }
-    const playerEl = doc.querySelector<PlayerStatsElement>('#movie_player, .html5-video-player');
-    playerEl?.setPlaybackQualityRange?.(apiQuality, apiQuality);
   };
 
   const readPlayerStatsFps = (): number | null => {
@@ -268,12 +283,9 @@ export function activateTvDocument(view: Window): void {
     const videos = doc.getElementsByTagName('video');
     const video = videos.length === 1 ? videos.item(0) : null;
     if (id && video && video.readyState > 0) {
-      const prevSession = runtime.playback.getSnapshot().sessionId;
       runtime.player.bind(video, { videoId: id });
       const nextSession = runtime.playback.getSnapshot().sessionId;
-      if (nextSession !== prevSession) {
-        applyPreferredVideoQuality();
-      }
+      applyPreferredVideoQuality(video, nextSession);
       const tracks = Array.from(video.textTracks ?? []) as unknown as CaptionTrackInfo[];
       runtime.captions.attachTarget({
         tracks,
@@ -389,9 +401,9 @@ export function activateTvDocument(view: Window): void {
     runtime.commands.resolveAdapter(doc, 'document', (d) => new DocumentCommandAdapter(d as Document, runtime.commands));
     tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) => new TvCommandAdapter(d as Document, runtime.commands));
     syncClearViewObserver();
-    runtime.config.onChange(() => {
+    runtime.config.onChange(({ previous, current }) => {
       syncClearViewObserver();
-      applyPreferredVideoQuality();
+      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) sync();
     });
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
