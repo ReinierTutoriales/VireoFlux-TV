@@ -3,6 +3,7 @@ export type AllowedBridgeOperation =
   | 'settings.read'
   | 'settings.write'
   | 'display.setFrameRateHint'
+  | 'display.restoreFrameRate'
   | 'diagnostics.recordEvent';
 
 const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>([
@@ -10,6 +11,7 @@ const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>(
   'settings.read',
   'settings.write',
   'display.setFrameRateHint',
+  'display.restoreFrameRate',
   'diagnostics.recordEvent',
 ]);
 
@@ -144,6 +146,19 @@ export class BridgeGuard {
       };
     }
 
+    if (
+      (envelope.operation === 'settings.write' ||
+        envelope.operation === 'display.setFrameRateHint' ||
+        envelope.operation === 'diagnostics.recordEvent') &&
+      envelope.payload === undefined
+    ) {
+      return {
+        ok: false,
+        code: 'INVALID_PAYLOAD',
+        reason: `Operation ${envelope.operation} requires a payload`,
+      };
+    }
+
     if (envelope.payload !== undefined) {
       if (!isPlainObject(envelope.payload) || !hasOnlySafeJsonValues(envelope.payload, 0)) {
         return {
@@ -168,6 +183,16 @@ export class BridgeGuard {
           ok: false,
           code: 'INVALID_PAYLOAD',
           reason: 'Invalid frame-rate hint payload',
+        };
+      }
+      if (
+        envelope.operation === 'settings.write' &&
+        !isValidSettingsWritePayload(envelope.payload)
+      ) {
+        return {
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          reason: 'Invalid or unallowlisted settings.write payload',
         };
       }
     }
@@ -270,5 +295,24 @@ function hasOnlySafeJsonValues(value: unknown, depth: number): boolean {
 
 function isValidFrameRatePayload(payload: Readonly<Record<string, unknown>>): boolean {
   const fps = payload['fps'];
+  const seamlessOnly = payload['seamlessOnly'];
+  if (seamlessOnly !== undefined && typeof seamlessOnly !== 'boolean') {
+    return false;
+  }
   return typeof fps === 'number' && Number.isFinite(fps) && fps >= 23.9 && fps <= 120;
+}
+
+const ALLOWED_NATIVE_SETTING_KEYS: ReadonlySet<string> = new Set([
+  'contentEngineEnabled',
+  'autoFrameRateEnabled',
+]);
+
+function isValidSettingsWritePayload(payload: Readonly<Record<string, unknown>>): boolean {
+  const keys = Object.keys(payload);
+  if (keys.length === 0 || keys.length > ALLOWED_NATIVE_SETTING_KEYS.size) {
+    return false;
+  }
+  return keys.every(
+    (key) => ALLOWED_NATIVE_SETTING_KEYS.has(key) && typeof payload[key] === 'boolean',
+  );
 }

@@ -5,7 +5,6 @@ import type { PlaybackStateMachine } from '../../core/lifecycle/playback-state-m
 import type { BridgeCallContext } from '../../core/security/bridge-guard.js';
 import type { FluxBridgeClient, NativeCapabilities } from '../../core/security/flux-bridge.js';
 
-const DEFAULT_RESTORE_FPS = 60;
 const MIN_VALID_FPS = 23.9;
 const MAX_VALID_FPS = 120;
 
@@ -133,20 +132,15 @@ export class FluxDisplayModule implements FeatureModule {
       return;
     }
     const settings = this.config.get().display;
-    const prev = this.lastAppliedFps;
     this.lastAppliedFps = null;
-    if (!settings.restoreOnExit || Math.abs(prev - DEFAULT_RESTORE_FPS) < 0.05) {
+    if (!settings.restoreOnExit) {
       return;
     }
     const caps = this.capabilities;
     if (!caps?.supportsFrameRateHint) {
       return;
     }
-    await this.bridge.setFrameRateHint(
-      this.getContext(),
-      DEFAULT_RESTORE_FPS,
-      settings.seamlessOnly,
-    );
+    await this.bridge.restoreFrameRate(this.getContext());
   }
 }
 

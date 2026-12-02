@@ -1,4 +1,5 @@
 import type { CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
+import { DocumentCommandAdapter } from '../commands/document-command-adapter.js';
 import { VireoFluxRuntime } from './vireoflux-runtime.js';
 
 export * from './vireoflux-runtime.js';
@@ -16,8 +17,11 @@ const activeDocuments = new WeakSet<Document>();
 
 interface WindowWithNativeBridge extends Window {
   readonly VireoFluxNativeBridge?: {
+    getDeviceCapabilitiesJson?: () => string;
     isContentEngineEnabled?: () => boolean;
     setContentEngineEnabled?: (enabled: boolean) => void;
+    setFrameRateHint?: (fps: number, seamlessOnly: boolean) => boolean;
+    restoreFrameRate?: () => boolean;
   };
 }
 
@@ -32,17 +36,36 @@ export function activateTvDocument(view: Window): void {
   activeDocuments.add(doc);
 
   const nativeBridge = (view as WindowWithNativeBridge).VireoFluxNativeBridge;
+  const bridgeContext = (): {
+    readonly origin: string;
+    readonly isTopFrame: boolean;
+    readonly documentVisibilityState: DocumentVisibilityState;
+  } => ({
+    origin: view.location.origin,
+    isTopFrame: view === view.top,
+    documentVisibilityState: doc.visibilityState,
+  });
+
   const runtime = new VireoFluxRuntime({
     document: doc,
-    getBridgeContext: () => ({
-      origin: view.location.origin,
-      isTopFrame: view === view.top,
-      documentVisibilityState: doc.visibilityState,
-    }),
+    getBridgeContext: bridgeContext,
     ...(nativeBridge
       ? {
           bridgeTransport: {
             invoke: (operation, payloadJson) => {
+              if (operation === 'capabilities.query') {
+                const raw = nativeBridge.getDeviceCapabilitiesJson?.();
+                if (raw) {
+                  return JSON.parse(raw) as Record<string, unknown>;
+                }
+                return {
+                  platform: 'android-tv',
+                  supportsFrameRateHint: false,
+                  supportsSeamlessFrameRate: false,
+                  supportsHdr: false,
+                  contentEngineAvailable: typeof nativeBridge.isContentEngineEnabled === 'function',
+                };
+              }
               if (operation === 'settings.read') {
                 return {
                   contentEngineEnabled: nativeBridge.isContentEngineEnabled?.() ?? false,
@@ -56,14 +79,15 @@ export function activateTvDocument(view: Window): void {
                 }
                 return false;
               }
-              if (operation === 'capabilities.query') {
-                return {
-                  platform: 'android-tv',
-                  supportsFrameRateHint: false,
-                  supportsSeamlessFrameRate: false,
-                  supportsHdr: false,
-                  contentEngineAvailable: typeof nativeBridge.isContentEngineEnabled === 'function',
-                };
+              if (operation === 'display.setFrameRateHint') {
+                const parsed = JSON.parse(payloadJson) as { fps?: unknown; seamlessOnly?: unknown };
+                if (typeof parsed.fps === 'number') {
+                  return nativeBridge.setFrameRateHint?.(parsed.fps, parsed.seamlessOnly !== false) ?? false;
+                }
+                return false;
+              }
+              if (operation === 'display.restoreFrameRate') {
+                return nativeBridge.restoreFrameRate?.() ?? false;
               }
               return false;
             },
@@ -99,8 +123,22 @@ export function activateTvDocument(view: Window): void {
     void runtime.dispose();
   }, { once: true });
 
-  void runtime.start().then(() => {
+  void runtime.start().then(async () => {
     if (signal.aborted) return;
+    if (nativeBridge) {
+      const nativeSettings = await runtime.bridge.readSettings(bridgeContext());
+      if (!signal.aborted && nativeSettings.ok && typeof nativeSettings.data['contentEngineEnabled'] === 'boolean') {
+        const nativeEnabled = nativeSettings.data['contentEngineEnabled'];
+        if (runtime.config.get().contentFilter.enabled !== nativeEnabled) {
+          await runtime.config.update((curr) => ({
+            ...curr,
+            contentFilter: { ...curr.contentFilter, enabled: nativeEnabled },
+          }));
+        }
+      }
+    }
+    if (signal.aborted) return;
+    runtime.commands.resolveAdapter(doc, 'document', (d) => new DocumentCommandAdapter(d as Document, runtime.commands));
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
     }
