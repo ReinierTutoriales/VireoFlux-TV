@@ -42,6 +42,12 @@ export type BridgeInvokeResult<T = unknown> =
       readonly reason: string;
     };
 
+export interface CosmeticSelectorsPayload {
+  readonly status: 'ok' | 'empty' | 'error';
+  readonly generation: number;
+  readonly selectors: readonly string[];
+}
+
 /**
  * FluxBridgeClient: enforces BridgeGuard origin/top-frame/lifecycle/schema checks
  * before forwarding typed operations to the native Cobalt/Android boundary.
@@ -136,11 +142,9 @@ export class FluxBridgeClient {
 
   public getCosmeticSelectors(
     context: BridgeCallContext,
-    url: string,
-  ): Promise<BridgeInvokeResult<readonly string[]>> {
-    return this.invoke<readonly string[]>(context, {
+  ): Promise<BridgeInvokeResult<CosmeticSelectorsPayload>> {
+    return this.invoke<CosmeticSelectorsPayload>(context, {
       operation: 'content.getCosmeticSelectors',
-      payload: { url },
     });
   }
 
@@ -165,7 +169,7 @@ export class FluxBridgeClient {
       case 'settings.read':
         return {};
       case 'content.getCosmeticSelectors':
-        return [];
+        return { status: 'empty', generation: 0, selectors: [] };
       case 'settings.write':
       case 'display.setFrameRateHint':
       case 'display.restoreFrameRate':
