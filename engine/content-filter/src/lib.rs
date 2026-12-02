@@ -258,6 +258,21 @@ mod tests {
             "https://app.example.com/",
             "subdocument",
         ));
+        assert!(check(
+            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            "https://www.youtube.com/tv",
+            "script",
+        ));
+        assert!(!check(
+            "https://rr1---sn-4g5e6nsz.googlevideo.com/videoplayback",
+            "https://www.youtube.com/tv",
+            "media",
+        ));
+        assert!(!check(
+            "https://accounts.google.com/ServiceLogin",
+            "https://www.youtube.com/tv",
+            "document",
+        ));
 
         let mut bad_digest = digest;
         bad_digest[0] ^= 0xff;

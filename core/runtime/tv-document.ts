@@ -1,5 +1,7 @@
+import { ClearViewDomObserver } from '../../modules/interface/clear-view-observer.js';
 import type { CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
 import { DocumentCommandAdapter } from '../commands/document-command-adapter.js';
+import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
 import { VireoFluxRuntime } from './vireoflux-runtime.js';
 
 export * from './vireoflux-runtime.js';
@@ -25,6 +27,10 @@ interface WindowWithNativeBridge extends Window {
   };
 }
 
+interface PlayerStatsElement extends Element {
+  getStatsForNerds?: () => { resolution?: string } | undefined;
+}
+
 /** Start only inside the service's top-level TV surface. */
 export function activateTvDocument(view: Window): void {
   const url = new URL(view.location.href);
@@ -46,9 +52,22 @@ export function activateTvDocument(view: Window): void {
     documentVisibilityState: doc.visibilityState,
   });
 
+  let tvAdapter: TvCommandAdapter | null = null;
+  let clearViewObserver: ClearViewDomObserver | null = null;
+  let fpsProbeController: AbortController | null = null;
+  let lastFpsSessionId = 0;
+
   const runtime = new VireoFluxRuntime({
     document: doc,
     getBridgeContext: bridgeContext,
+    onOpenQueuedVideo: (item) => {
+      tvAdapter?.dispatchWatchVideo(item.videoId);
+    },
+    onManualSkipPrompt: (prompt) => {
+      runtime.ui.showSkipPrompt(`Skip ${prompt.segment.category}`, () => {
+        runtime.player.seek(prompt.segment.endSec, prompt.sessionId);
+      });
+    },
     ...(nativeBridge
       ? {
           bridgeTransport: {
@@ -94,8 +113,55 @@ export function activateTvDocument(view: Window): void {
         }
       : {}),
   });
+
   const lifetime = new AbortController();
   const { signal } = lifetime;
+
+  const probeVideoFps = (video: HTMLVideoElement, sessionId: number): void => {
+    if (sessionId <= 0 || sessionId === lastFpsSessionId) return;
+    lastFpsSessionId = sessionId;
+    fpsProbeController?.abort();
+
+    const playerEl = doc.querySelector<PlayerStatsElement>('#movie_player, .html5-video-player');
+    const resolutionStr = playerEl?.getStatsForNerds?.()?.resolution;
+    const match = resolutionStr?.match(/@([\d.]+)/);
+    if (match?.[1]) {
+      const parsedFps = Number.parseFloat(match[1]);
+      if (Number.isFinite(parsedFps)) {
+        void runtime.display.applyVideoFrameRate(parsedFps);
+        return;
+      }
+    }
+
+    if (typeof video.requestVideoFrameCallback !== 'function') {
+      return;
+    }
+    const probe = new AbortController();
+    fpsProbeController = probe;
+    let firstMediaTime: number | null = null;
+    let handle = 0;
+    probe.signal.addEventListener('abort', () => {
+      if (handle !== 0) {
+        video.cancelVideoFrameCallback(handle);
+      }
+    }, { once: true });
+
+    const onFrame = (_now: number, meta: { mediaTime: number }): void => {
+      if (probe.signal.aborted || runtime.playback.getSnapshot().sessionId !== sessionId) {
+        return;
+      }
+      if (firstMediaTime === null) {
+        firstMediaTime = meta.mediaTime;
+        handle = video.requestVideoFrameCallback(onFrame);
+        return;
+      }
+      const delta = meta.mediaTime - firstMediaTime;
+      if (delta > 0.005 && delta < 0.1) {
+        void runtime.display.applyVideoFrameRate(1 / delta);
+      }
+    };
+    handle = video.requestVideoFrameCallback(onFrame);
+  };
 
   const sync = (): void => {
     const current = new URL(view.location.href);
@@ -106,10 +172,28 @@ export function activateTvDocument(view: Window): void {
     if (id && video && video.readyState > 0) {
       runtime.player.bind(video, { videoId: id });
       const tracks = Array.from(video.textTracks ?? []) as unknown as CaptionTrackInfo[];
-      runtime.captions.attachTarget({ tracks });
+      runtime.captions.attachTarget({
+        tracks,
+        ...(video.textTracks ? { trackListEvents: video.textTracks as unknown as EventTarget } : {}),
+      });
+      probeVideoFps(video, runtime.playback.getSnapshot().sessionId);
     } else {
+      fpsProbeController?.abort();
+      fpsProbeController = null;
+      lastFpsSessionId = 0;
       runtime.player.unbind();
       runtime.captions.attachTarget(null);
+      runtime.ui.clearSkipPrompt();
+    }
+  };
+
+  const syncClearViewObserver = (): void => {
+    const enabled = runtime.config.get().clearView.enabled;
+    if (enabled && !clearViewObserver) {
+      clearViewObserver = new ClearViewDomObserver(doc, runtime.clearView);
+    } else if (!enabled && clearViewObserver) {
+      clearViewObserver.dispose();
+      clearViewObserver = null;
     }
   };
 
@@ -118,6 +202,9 @@ export function activateTvDocument(view: Window): void {
     if (event.persisted) {
       view.addEventListener('pageshow', () => activateTvDocument(view), { once: true });
     }
+    fpsProbeController?.abort();
+    clearViewObserver?.dispose();
+    clearViewObserver = null;
     lifetime.abort();
     void runtime.dispose();
   }, { once: true });
@@ -138,6 +225,9 @@ export function activateTvDocument(view: Window): void {
     }
     if (signal.aborted) return;
     runtime.commands.resolveAdapter(doc, 'document', (d) => new DocumentCommandAdapter(d as Document, runtime.commands));
+    tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) => new TvCommandAdapter(d as Document, runtime.commands));
+    syncClearViewObserver();
+    runtime.config.onChange(() => syncClearViewObserver());
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
     }
@@ -147,6 +237,9 @@ export function activateTvDocument(view: Window): void {
     view.addEventListener('offline', () => runtime.connect.handleNetworkChange(false), { signal });
     sync();
   }).catch(() => {
+    fpsProbeController?.abort();
+    clearViewObserver?.dispose();
+    clearViewObserver = null;
     lifetime.abort();
     void runtime.dispose();
   });

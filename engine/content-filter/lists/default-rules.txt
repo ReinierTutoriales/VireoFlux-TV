@@ -5,7 +5,18 @@
 ! Description: Offline network-only rule snapshot verified by SHA-256 before compilation.
 ! Executable scriptlets and cosmetic rules are excluded at validation and engine parse boundaries.
 
-! Bundled blocking rules and explicit exception rules for deterministic verification
+! Authorized network ad/telemetry rules preserving playback, auth, and CDN infrastructure
+||doubleclick.net^$third-party
+||googlesyndication.com^$third-party
+||googleadservices.com^$third-party
+||adservice.google.com^$third-party
+||s0.2mdn.net^$third-party
+@@||googlevideo.com^
+@@||accounts.google.com^
+@@||ytimg.com^
+@@||youtubei.googleapis.com^
+
+! Deterministic verification fixtures
 ||tracker.vireoflux.invalid^
 @@||tracker.vireoflux.invalid/allowed^
 ||telemetry-beacon.vireoflux.invalid^$script,xmlhttprequest,ping,third-party
