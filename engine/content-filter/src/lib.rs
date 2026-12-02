@@ -112,12 +112,22 @@ unsafe fn compile_snapshot(
         return None;
     }
 
+    if text.lines().any(|line| {
+        let trimmed = line.trim();
+        !trimmed.starts_with('!')
+            && (trimmed.contains("+js(")
+                || trimmed.contains("#%#")
+                || trimmed.contains("scriptlet"))
+    }) {
+        return None;
+    }
+
     catch_unwind(|| {
         let mut filters = FilterSet::new(false);
         filters.add_filter_list(
             text.to_owned(),
             ParseOptions {
-                rule_types: RuleTypes::NetworkOnly,
+                rule_types: RuleTypes::All,
                 ..ParseOptions::default()
             },
         );
@@ -176,6 +186,66 @@ pub unsafe extern "C" fn vireoflux_content_filter_blocks(
     .unwrap_or(false)
 }
 
+/// Writes comma-separated CSS hide selectors for `url` into `out_buf`.
+///
+/// # Safety
+/// A non-null `filter` must be a live handle, `url` a NUL-terminated UTF-8 string,
+/// and `out_buf` writable for `out_cap` bytes when `out_cap > 0`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_content_filter_cosmetic_selectors(
+    filter: *const VireofluxContentFilter,
+    url: *const c_char,
+    out_buf: *mut c_char,
+    out_cap: usize,
+) -> usize {
+    if filter.is_null() || url.is_null() || out_buf.is_null() || out_cap == 0 {
+        return 0;
+    }
+    // SAFETY: Caller guarantees live handle, NUL-terminated url, and out_cap writable bytes.
+    let (filter, url_res, out_slice) = unsafe {
+        (
+            &*filter,
+            CStr::from_ptr(url).to_str(),
+            slice::from_raw_parts_mut(out_buf.cast::<u8>(), out_cap),
+        )
+    };
+    let Ok(url_str) = url_res else {
+        out_slice[0] = 0;
+        return 0;
+    };
+
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(active) = filter.active.read() else {
+            out_slice[0] = 0;
+            return 0;
+        };
+        let resources = active.engine.url_cosmetic_resources(url_str);
+        if resources.hide_selectors.is_empty() {
+            out_slice[0] = 0;
+            return 0;
+        }
+        let mut selectors: Vec<&str> = resources
+            .hide_selectors
+            .iter()
+            .map(String::as_str)
+            .collect();
+        selectors.sort_unstable();
+        let joined = selectors.join(",");
+        let bytes = joined.as_bytes();
+        if bytes.len() >= out_cap {
+            out_slice[0] = 0;
+            return 0;
+        }
+        out_slice[..bytes.len()].copy_from_slice(bytes);
+        out_slice[bytes.len()] = 0;
+        bytes.len()
+    }))
+    .unwrap_or_else(|_| {
+        out_slice[0] = 0;
+        0
+    })
+}
+
 /// Releases the compiled snapshot.
 ///
 /// # Safety
@@ -192,7 +262,8 @@ pub unsafe extern "C" fn vireoflux_content_filter_destroy(filter: *mut Vireoflux
 #[cfg(test)]
 mod tests {
     use super::{
-        VireofluxContentFilter, vireoflux_content_filter_blocks, vireoflux_content_filter_create,
+        VireofluxContentFilter, vireoflux_content_filter_blocks,
+        vireoflux_content_filter_cosmetic_selectors, vireoflux_content_filter_create,
         vireoflux_content_filter_destroy, vireoflux_content_filter_replace,
     };
     use std::ffi::CString;
@@ -290,6 +361,22 @@ mod tests {
             "https://app.example.com/",
             "script",
         ));
+
+        let tv_url = CString::new("https://www.youtube.com/tv").unwrap();
+        let mut css_buf = vec![0 as std::ffi::c_char; 1024];
+        let written = unsafe {
+            vireoflux_content_filter_cosmetic_selectors(
+                handle,
+                tv_url.as_ptr(),
+                css_buf.as_mut_ptr(),
+                css_buf.len(),
+            )
+        };
+        assert!(written > 0);
+        let css_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
+            .to_str()
+            .unwrap();
+        assert!(css_str.contains("ytlr-ad-slot-renderer"));
 
         unsafe { vireoflux_content_filter_destroy(handle) };
     }

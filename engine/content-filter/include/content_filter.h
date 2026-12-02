@@ -38,6 +38,13 @@ bool vireoflux_content_filter_blocks(const VireofluxContentFilter* filter,
                                      const char* resource_type,
                                      const char* method);
 
+// Writes comma-separated CSS hide selectors for `url` into `out_buf` (up to `out_cap` bytes,
+// NUL-terminated when `out_cap > 0`). Returns the byte length written (excluding NUL), or 0.
+size_t vireoflux_content_filter_cosmetic_selectors(const VireofluxContentFilter* filter,
+                                                   const char* url,
+                                                   char* out_buf,
+                                                   size_t out_cap);
+
 // The caller must wait for readers and updates before destruction. NULL is valid.
 void vireoflux_content_filter_destroy(VireofluxContentFilter* filter);
 
