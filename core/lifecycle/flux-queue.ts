@@ -37,6 +37,19 @@ export class FluxPlaybackQueue {
     return true;
   }
 
+  public insertNext(item: QueuedVideoItem): boolean {
+    if (!item.videoId || this.items.length >= MAX_QUEUE_ITEMS) {
+      return false;
+    }
+    const insertPos = Math.max(0, this.currentIndex + 1);
+    this.items.splice(insertPos, 0, item);
+    return true;
+  }
+
+  public getCurrentIndex(): number {
+    return this.currentIndex;
+  }
+
   public remove(index: number): boolean {
     if (index < 0 || index >= this.items.length) {
       return false;
