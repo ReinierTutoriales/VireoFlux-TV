@@ -1,9 +1,9 @@
 [Adblock Plus 2.0]
-! Title: VireoFlux TV Local Baseline Network Rules
+! Title: VireoFlux TV Local Baseline Network & Cosmetic Rules
 ! License: Apache-2.0
 ! Homepage: https://github.com/ReinierTutoriales/VireoFlux-TV
-! Description: Offline network-only rule snapshot verified by SHA-256 before compilation.
-! Executable scriptlets and cosmetic rules are excluded at validation and engine parse boundaries.
+! Description: Offline network and pure-CSS cosmetic rule snapshot verified by SHA-256 before compilation.
+! Executable scriptlets are rejected at validation and engine parse boundaries.
 
 ! Authorized network ad/telemetry rules preserving playback, auth, and CDN infrastructure
 ||doubleclick.net^$third-party
@@ -15,6 +15,12 @@
 @@||accounts.google.com^
 @@||ytimg.com^
 @@||youtubei.googleapis.com^
+
+! Pure-CSS cosmetic hiding rules for TV ad slots (no executable scriptlets)
+www.youtube.com##ytlr-ad-slot-renderer
+www.youtube.com##ytlr-promoted-sparkles-web-renderer
+www.youtube.com##ytlr-companion-slot-renderer
+www.youtube.com##ytlr-feed-nudge-renderer
 
 ! Deterministic verification fixtures
 ||tracker.vireoflux.invalid^

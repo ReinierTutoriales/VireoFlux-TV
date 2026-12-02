@@ -1,3 +1,4 @@
+import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { ClearViewDomObserver } from '../../modules/interface/clear-view-observer.js';
 import type { CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
 import { DocumentCommandAdapter } from '../commands/document-command-adapter.js';
@@ -54,6 +55,7 @@ export function activateTvDocument(view: Window): void {
 
   let tvAdapter: TvCommandAdapter | null = null;
   let clearViewObserver: ClearViewDomObserver | null = null;
+  const cosmeticShield = new CosmeticShield(doc);
   let fpsProbeController: AbortController | null = null;
   let lastFpsSessionId = 0;
 
@@ -230,13 +232,16 @@ export function activateTvDocument(view: Window): void {
   };
 
   const syncClearViewObserver = (): void => {
-    const enabled = runtime.config.get().clearView.enabled;
-    if (enabled && !clearViewObserver) {
+    const settings = runtime.config.get();
+    if (settings.clearView.enabled && !clearViewObserver) {
       clearViewObserver = new ClearViewDomObserver(doc, runtime.clearView);
-    } else if (!enabled && clearViewObserver) {
+    } else if (!settings.clearView.enabled && clearViewObserver) {
       clearViewObserver.dispose();
       clearViewObserver = null;
     }
+    cosmeticShield.setEnabled(
+      settings.contentFilter.enabled && settings.contentFilter.cosmeticFiltering,
+    );
   };
 
   view.addEventListener('pagehide', (event) => {
@@ -247,6 +252,7 @@ export function activateTvDocument(view: Window): void {
     fpsProbeController?.abort();
     clearViewObserver?.dispose();
     clearViewObserver = null;
+    cosmeticShield.dispose();
     lifetime.abort();
     void runtime.dispose();
   }, { once: true });
@@ -282,6 +288,7 @@ export function activateTvDocument(view: Window): void {
     fpsProbeController?.abort();
     clearViewObserver?.dispose();
     clearViewObserver = null;
+    cosmeticShield.dispose();
     lifetime.abort();
     void runtime.dispose();
   });
