@@ -1,5 +1,5 @@
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 5f04631..2c3e3ee 100644
+index 5f04631..5e545fa 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -16,7 +16,10 @@ package dev.cobalt.coat;
@@ -85,7 +85,7 @@ index 5f04631..2c3e3ee 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +592,324 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +592,329 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -405,16 +405,21 @@ index 5f04631..2c3e3ee 100644
 +    }
 +
 +    @CobaltJavaScriptInterface
-+    public String getCosmeticSelectors(String url) {
-+      if (!isCallerAuthorized() || url == null || url.isEmpty() || url.length() > 2048) {
-+        return "";
++    public String getCosmeticSelectors() {
++      if (!isCallerAuthorized()) {
++        return "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}";
 +      }
-+      return CobaltContentBrowserClient.getCosmeticSelectors(url);
++      WebContents wc = mActivity.getActiveWebContents();
++      GURL committed = wc != null ? wc.getLastCommittedURL() : null;
++      if (!isAuthorizedTvUrl(committed)) {
++        return "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}";
++      }
++      return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
 +    }
    }
  
    /**
-@@ -641,6 +986,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +991,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -423,7 +428,7 @@ index 5f04631..2c3e3ee 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1044,13 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1049,13 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }

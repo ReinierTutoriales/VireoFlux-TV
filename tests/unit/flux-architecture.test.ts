@@ -426,16 +426,17 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
 });
 
 describe('FluxBridge -> CosmeticShield end-to-end', () => {
-  it('applies Rust selectors via FluxBridge, respects empty/excepted results without static fallback, and filters invalid selectors', async () => {
+  it('applies Rust selectors via FluxBridge, respects empty/error status without static fallback, and filters invalid selectors', async () => {
+    let currentResponse = {
+      status: 'ok' as const,
+      generation: 1,
+      selectors: ['ytlr-ad-slot-renderer', 'bad{selector}', '.valid-ad'],
+    };
     const bridge = new FluxBridgeClient({
       transport: {
-        invoke: (op, payloadJson) => {
+        invoke: (op) => {
           if (op === 'content.getCosmeticSelectors') {
-            const parsed = JSON.parse(payloadJson) as { url: string };
-            if (parsed.url === 'https://www.youtube.com/tv') {
-              return ['ytlr-ad-slot-renderer', 'bad{selector}', '.valid-ad'];
-            }
-            return [];
+            return currentResponse;
           }
           return false;
         },
@@ -465,10 +466,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     } as unknown as Document;
 
     const shield = new CosmeticShield(fakeDoc);
-    const res = await bridge.getCosmeticSelectors(TRUSTED_CTX, 'https://www.youtube.com/tv');
+    const res = await bridge.getCosmeticSelectors(TRUSTED_CTX);
     expect(res.ok).toBe(true);
-    if (res.ok) {
-      shield.setSelectors(res.data);
+    if (res.ok && res.data.status === 'ok') {
+      shield.setSelectors(res.data.selectors);
       shield.setEnabled(true);
     }
 
@@ -477,10 +478,14 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(shield.getActiveSelectors()).toEqual(['ytlr-ad-slot-renderer', '.valid-ad']);
 
     // Empty result (e.g. cosmetic exception) must remove stylesheet rather than invent static fallback.
-    const emptyRes = await bridge.getCosmeticSelectors(TRUSTED_CTX, 'https://www.youtube.com/exempt');
-    expect(emptyRes).toEqual({ ok: true, data: [] });
+    currentResponse = { status: 'empty' as unknown as 'ok', generation: 2, selectors: [] };
+    const emptyRes = await bridge.getCosmeticSelectors(TRUSTED_CTX);
+    expect(emptyRes).toEqual({
+      ok: true,
+      data: { status: 'empty', generation: 2, selectors: [] },
+    });
     if (emptyRes.ok) {
-      shield.setSelectors(emptyRes.data);
+      shield.setSelectors(emptyRes.data.selectors);
     }
     expect(appended[0]?.removed).toBe(true);
     expect(shield.getActiveSelectors()).toEqual([]);
