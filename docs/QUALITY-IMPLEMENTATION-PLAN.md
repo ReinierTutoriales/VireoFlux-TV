@@ -27,6 +27,30 @@ Keep existing working implementations until their replacements pass equivalent b
 
 First vertical slice: inspect the actual reference command dispatcher, bootstrap and settings integration, inventory every action and preference, map to existing VireoFlux consumers, implement a single typed adapter with feature detection and safe fallback, then exercise real remote navigation and playback. Preserve functional parity before deleting old paths. Private page interfaces are compatibility adapters, not stable platform APIs. Review official Cobalt, Chromium Mojo and Android TV documentation for each affected boundary. Measure bundle size, initialization, event dispatch and memory before claiming improvement. Preserve GPL attribution and third-party notices wherever code is reused.
 
+## Component efficiency contracts
+
+These are implementation requirements, not measured results. Reuse existing modules and platform APIs before adding libraries.
+
+| Owner | Hot-path design | Regression and measurement |
+|---|---|---|
+| FluxCore | One bootstrap per document; defer optional initialization; AbortController-owned lifecycle; no idle polling | Repeated navigation, teardown, startup p95, retained heap |
+| FluxCommand | Typed dispatch table; resolve private UI adapter once per valid document, invalidate on replacement; preserve original command fallback | Unknown commands, changed page shape, D-pad latency |
+| FluxSettings | One validated versioned snapshot; notify only changed keys; coalesce persistence off hot path; migrate old keys | Restart, corrupt storage, no-op writes, disabled features |
+| FluxBridge | Mojo document lifetime, native origin/frame verification, per-operation schema; coarse JNI calls; no synchronous disk/network on UI thread | Rejected malformed calls, document destruction, IPC latency |
+| FluxShield | One compiled Rust snapshot; reuse existing engine, exception precedence, atomic generation replacement; compile off request path; bounded inputs; evaluate serialization and release LTO only with evidence | Corpus accuracy, p95/p99 match latency, compile peak memory, Android ABI/BTI |
+| FluxSkip | One session scheduler; recompute on seek/rate/pause; bounded category-aware cache, deduplicated requests, cancellation; Web Crypto where supported | Segment boundaries, stale results, no traffic disabled |
+| FluxClarity | Prioritize visible/focused cards, bounded concurrency and LRU/TTL, deduplicate requests, preserve original metadata | Rapid scrolling, provider outage, request count and memory |
+| FluxPlayback | One media session; existing Cobalt/Starboard decoding and adaptive streaming; event-driven state; no extra player; capability-based quality/codec selection | Seek, audio focus, resume, dropped frames and first frame |
+| FluxDisplay | Native surface frame-rate hints only on meaningful changes; capability check and restore on exit | Mode switches, unsupported devices, black-screen duration |
+| FluxCaptions | Native text-track APIs where supported; persist validated preferences; update on track/style changes only | Language switch, video replacement, subtitle timing |
+| FluxConnect | Reuse authorized discovery/pairing mechanisms; bounded sockets, lifecycle ownership and no needless polling | Pairing, network change, background/foreground, idle CPU |
+| FluxUI | Reuse TV navigation and menus via isolated adapter; native DOM/CSS, batched changes, focus preservation; no extra UI framework by default | Remote-only interaction, focus traps, input-to-frame latency |
+| FluxUpdate | Conditional release requests, backoff, cached metadata, owner signature and digest verification; no periodic hot-path work | Offline, tampered metadata/artifact, downgrade rejection |
+
+### Dependency and build discipline
+
+Use official stable release metadata and compatibility constraints, not the newest version number in isolation. Cobalt/Chromium/V8/Starboard/DEPS are one coordinated upgrade; Rust and adblock-rust require regenerated Cargo.lock, host tests and Android ABI validation. TypeScript, esbuild, ESLint and Vitest are build-time dependencies only; regenerate package-lock.json with strict peer resolution and verify the local bundle. Set JS output target from actual pinned Cobalt capabilities; inspect bundle size and tree shaking. Use release compiler settings supported by upstream; evaluate LTO, stripping and regex feature choices against binary size, startup, matching correctness and memory, never disable hardening to gain speed. Do not add a framework, cache, worker, custom allocator or new dependency without demonstrated need. Official references: https://github.com/youtube/cobalt/releases ; https://chromium.googlesource.com/chromium/src/+/main/mojo/README.md ; https://doc.rust-lang.org/cargo/reference/profiles.html ; https://esbuild.github.io/api/ ; https://developer.android.com/topic/performance ; https://developer.android.com/docs/quality-guidelines/tv-app-quality .
+
 ## Outcome and sequencing
 
 Deliver an independently branded, secure, responsive Android TV app built on official pinned Cobalt/Chromium/Starboard. Prioritize a **working signed APK and physical playback** ahead of cosmetic, provider and display enhancements. Compare products only with matching devices, network, video, feature settings and repeatable measurements. A feature contract, passing portable tests or asset in an APK is not proof of runtime activation.
