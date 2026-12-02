@@ -25,8 +25,9 @@ await build({
   platform: 'browser',
   sourcemap: false,
   minifySyntax: true,
-  minifyWhitespace: false,
-  minifyIdentifiers: false,
+  minifyWhitespace: true,
+  minifyIdentifiers: true,
+  treeShaking: true,
   legalComments: 'none',
 });
 

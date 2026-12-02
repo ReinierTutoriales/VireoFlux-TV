@@ -124,6 +124,16 @@ export class FluxBridgeClient {
     });
   }
 
+  public restoreFrameRate(
+    context: BridgeCallContext,
+    sessionId?: number,
+  ): Promise<BridgeInvokeResult<boolean>> {
+    return this.invoke<boolean>(context, {
+      operation: 'display.restoreFrameRate',
+      ...(sessionId !== undefined ? { sessionId } : {}),
+    });
+  }
+
   public recordDiagnosticEvent(
     context: BridgeCallContext,
     eventName: string,
@@ -146,6 +156,7 @@ export class FluxBridgeClient {
         return {};
       case 'settings.write':
       case 'display.setFrameRateHint':
+      case 'display.restoreFrameRate':
         return false;
       case 'diagnostics.recordEvent':
         return undefined;

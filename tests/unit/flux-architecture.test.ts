@@ -113,25 +113,37 @@ describe('FluxSettings v3 migration', () => {
 });
 
 describe('FluxBridgeClient', () => {
-  it('blocks untrusted calls before reaching native transport and forwards valid calls', async () => {
+  it('blocks untrusted calls, missing payloads, and unallowlisted settings before reaching native transport', async () => {
     const invokeSpy = vi.fn().mockResolvedValue(true);
     const bridge = new FluxBridgeClient({ transport: { invoke: invokeSpy } });
 
-    const denied = await bridge.writeSettings(
+    const deniedFrame = await bridge.writeSettings(
       { ...TRUSTED_CTX, isTopFrame: false },
       { contentEngineEnabled: true },
     );
-    expect(denied.ok).toBe(false);
+    expect(deniedFrame.ok).toBe(false);
+
+    const deniedMissingPayload = await bridge.invoke(TRUSTED_CTX, {
+      operation: 'settings.write',
+    });
+    expect(deniedMissingPayload).toMatchObject({ ok: false, code: 'INVALID_PAYLOAD' });
+
+    const deniedUnknownKey = await bridge.writeSettings(TRUSTED_CTX, {
+      arbitraryKey: 'bad',
+    });
+    expect(deniedUnknownKey).toMatchObject({ ok: false, code: 'INVALID_PAYLOAD' });
     expect(invokeSpy).not.toHaveBeenCalled();
 
     const allowed = await bridge.setFrameRateHint(TRUSTED_CTX, 23.976, true, 5);
     expect(allowed).toEqual({ ok: true, data: true });
-    expect(invokeSpy).toHaveBeenCalledTimes(1);
+    const restored = await bridge.restoreFrameRate(TRUSTED_CTX, 5);
+    expect(restored).toEqual({ ok: true, data: true });
+    expect(invokeSpy).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('FluxDisplayModule', () => {
-  it('deduplicates frame-rate hints and restores 60Hz on session end', async () => {
+  it('deduplicates frame-rate hints and calls display.restoreFrameRate on session end', async () => {
     const store = new ConfigurationStore();
     await store.update((s) => ({
       ...s,
@@ -173,7 +185,7 @@ describe('FluxDisplayModule', () => {
     playback.resetToIdle();
     await Promise.resolve();
     expect(display.getLastAppliedFps()).toBeNull();
-    expect(calls.filter((c) => c.op === 'display.setFrameRateHint')).toHaveLength(2);
+    expect(calls.filter((c) => c.op === 'display.restoreFrameRate')).toHaveLength(1);
     display.dispose();
   });
 });
