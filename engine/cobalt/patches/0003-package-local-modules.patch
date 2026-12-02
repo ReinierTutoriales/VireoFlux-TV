@@ -10,7 +10,7 @@ diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
 +}
 +
 +if (vireoflux_package_modules) {
-+  android_assets("vireoflux_modules") {
++  android_assets("vireoflux_modules_assets") {
 +    sources = []
 +    renaming_sources = [
 +      "vireoflux_modules/vireoflux-modules.js",
@@ -32,7 +32,7 @@ diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
    ]
 +
 +  if (vireoflux_package_modules) {
-+    deps += [ ":vireoflux_modules" ]
++    deps += [ ":vireoflux_modules_assets" ]
 +  }
  
    # This is the packaging strategy used by Chrome on Android L through M. In a
