@@ -18,7 +18,7 @@ diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
 index 440ccc8..8619c55 100644
 --- a/cobalt/android/BUILD.gn
 +++ b/cobalt/android/BUILD.gn
-@@ -330,9 +330,11 @@ android_library("cobalt_apk_java") {
+@@ -330,9 +330,12 @@ android_library("cobalt_apk_java") {
    resources_package = "dev.cobalt.coat"
  
    deps = [
@@ -26,6 +26,7 @@ index 440ccc8..8619c55 100644
      ":cobalt_main_java",
      ":cobalt_pip_java",
      "//base:base_java",
++    "//cobalt/shell/android:cobalt_shell_java_resources",
 +    "//third_party/androidx:androidx_annotation_annotation_java",
    ]
  
@@ -83,7 +84,7 @@ index cfc24f8..415194d 100644
  import dev.cobalt.coat.ArtworkDownloaderDefault;
  import dev.cobalt.coat.CobaltActivity;
  import dev.cobalt.coat.CobaltService;
-+import dev.cobalt.coat.R;
++import dev.cobalt.shell.R;
  import dev.cobalt.coat.StarboardBridge;
  import dev.cobalt.libraries.services.clientloginfo.ClientLogInfoModule;
  import dev.cobalt.util.Holder;
