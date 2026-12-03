@@ -294,6 +294,13 @@ export function activateTvDocument(view: Window): void {
           break;
         }
       }
+      if (!video) {
+        const playerVideos = doc.querySelectorAll?.<HTMLVideoElement>(
+          '#movie_player video, .html5-video-player video',
+        );
+        // Without an existing binding, only a unique player-scoped match is safe.
+        if (playerVideos?.length === 1) video = playerVideos.item(0);
+      }
     }
     if (id && video && video.readyState > 0) {
       runtime.player.bind(video, { videoId: id });
