@@ -324,6 +324,8 @@ if [[ "$content_engine_tests" == true ]]; then
   }
   (
     cd "$src_dir"
+    # Validate Java's direct classpath before scheduling the native test build.
+    autoninja -C "$out_rel" cobalt/android:cobalt_apk_java__validate
     autoninja -C "$out_rel" \
       cobalt/browser/vireoflux_content_engine:stage_default_rules \
       cobalt/browser/vireoflux_content_engine:vireoflux_content_filter_arm64_smoke \
