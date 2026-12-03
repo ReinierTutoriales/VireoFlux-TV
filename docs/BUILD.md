@@ -10,8 +10,8 @@ Release signing keys remain owner-controlled; verify signature and hashes, seman
 
 Official sources: https://github.com/youtube/cobalt ; https://developers.google.com/youtube/cobalt/docs/overview ; https://developer.android.com/tv ; https://developer.android.com/topic/modularization ; https://developer.android.com/studio/build/optimize-your-build ; https://developer.android.com/reference/android/media/MediaCodec ; https://perfetto.dev/
 
-## Pinned Cobalt 27.LTS.20 environment and scripts
-Official Android TV source build, Cobalt `27.lts.20` (`2696eee848323a48fb4812923b61f63e7ed94409`), governed by [upstream.lock](../engine/cobalt/upstream.lock), [ADR 0001](adr/0001-runtime-selection.md), and [ADR 0002](adr/0002-cobalt-androidtv-integration-and-security.md):
+## Pinned Cobalt environment and scripts
+The official Android TV source build uses the release and commit in [upstream.lock](../engine/cobalt/upstream.lock), [ADR 0001](adr/0001-runtime-selection.md), and [ADR 0002](adr/0002-cobalt-androidtv-integration-and-security.md):
 - `bash tooling/fetch-cobalt.sh` — fetches and verifies all pinned upstream Cobalt blob hashes in `.work/cobalt/src`.
 - `bash tooling/sync-cobalt.sh --bootstrap-only` — fetches pinned Chromium `depot_tools` (`4a978d8f1f3567d5bd729aec018bfc345a14e1cd`), bootstraps bundled Python 3, writes `.work/cobalt/.gclient` (`target_os = ["android"]`), and runs `gclient validate`.
 - `bash tooling/sync-cobalt.sh` — runs shallow `gclient sync` + `gclient runhooks` at the exact Cobalt revision after verifying >= 55 GiB free disk.
@@ -20,7 +20,7 @@ Official Android TV source build, Cobalt `27.lts.20` (`2696eee848323a48fb4812923
 
 ## Owned local module toolchain and CI workflows
 - Node.js `>=22`, `typescript@6.0.3` (latest stable within `typescript-eslint@8.74.0` `<6.1.0` peer range), `eslint@10.16.0`, `vitest@5.1.2`, and `esbuild@0.28.2` (`target: chrome138` matching Cobalt 27's Chromium `138.0.7204.311` / V8 `13.8.258.54`).
-- Full native and container APK builds require Node.js >=22 and npm on the Linux host. The build compiles the locked local modules once and packages the bundle and digest manifest under `assets/vireoflux/modules/`. The final artifact verifier checks both assets. Runtime activation on the authorized top-level TV document remains pending.
+- Full native and container APK builds require Node.js >=22 and npm on the Linux host. The build compiles the locked local modules once and packages the bundle and digest manifest under `assets/vireoflux/modules/`. The final artifact verifier checks both assets. The runtime bridge patch verifies the packaged bundle before activating it in the authorized top-level TV document. Validate activation with the integrated APK.
 - Run `npm run check` to execute `verify-docs-and-locks.mjs`, `tsc --noEmit`, `eslint`, `vitest run`, and deterministic local module bundling (`dist/modules/vireoflux-modules.js` + `manifest.json`).
 - `.github/workflows/ci.yml` routes documentation/lock checks, shell checks, Cobalt CLI guardrails, and TypeScript lint/test/bundle checks with SHA-pinned Actions and a required `ci-gate` aggregate status check.
 - `.github/workflows/cobalt-engine.yml` provides manual (`workflow_dispatch`) Cobalt Android TV bootstrap, GN configuration, and `sccache`-backed `cobalt_apk` builds for high-disk runners.
@@ -31,7 +31,7 @@ Official Android TV source build, Cobalt `27.lts.20` (`2696eee848323a48fb4812923
 
 To reproduce the standalone Android NDK r28 link check on Linux x86-64, run `bash tooling/check-content-filter-android.sh /path/to/android-ndk-r28` (`28.0.13004108`), which produces `engine/content-filter/target/aarch64-linux-android/release/network_smoke`.
 
-End-to-end Cobalt `27.lts.20` browser integration is maintained in the isolated [0001-vireoflux-content-engine.patch](../engine/cobalt/patches/0001-vireoflux-content-engine.patch) listed in [SERIES](../engine/cobalt/patches/SERIES):
+Browser integration against the pinned Cobalt release is maintained in the isolated [0001-vireoflux-content-engine.patch](../engine/cobalt/patches/0001-vireoflux-content-engine.patch) listed in [SERIES](../engine/cobalt/patches/SERIES):
 - `cobalt/browser/vireoflux_content_engine` links `libvireoflux_content_filter.a` via GN for the active target ABI (`aarch64-linux-android` on `android-arm64`, `x86_64-unknown-linux-gnu` on host unit tests), stages [default-rules.txt](../engine/content-filter/lists/default-rules.txt) after verifying [default-rules.sha256](../engine/content-filter/lists/default-rules.sha256), and packages `assets/vireoflux/default-rules.txt` uncompressed in `coat_assets`.
 - `CobaltContentBrowserClient::WillCreateURLLoaderFactory` interposes `FilteringURLLoaderFactory` via `URLLoaderFactoryBuilder::Append()` without modifying `CobaltTrustedURLLoaderHeaderClient`, CSP, CORS, TLS, or Starboard/Widevine DRM. Both initial requests and every HTTP redirect hop (`OnReceiveRedirect` / `FollowRedirect`) are evaluated; blocked loads complete with `net::ERR_BLOCKED_BY_CLIENT` before `FollowRedirect` is issued, and failed snapshot updates preserve the active generation.
 - `MainActivity` exposes an Android TV Settings dialog (`KEYCODE_MENU` / `KEYCODE_SETTINGS` on `ACTION_UP`) backed by `SharedPreferences` and `CobaltContentBrowserClient` JNI (`isContentEngineEnabled` / `setContentEngineEnabled`).
