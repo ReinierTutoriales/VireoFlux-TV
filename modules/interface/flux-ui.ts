@@ -439,14 +439,14 @@ export class FluxUIModule implements FeatureModule {
     }
     this.categoryButtons = [];
     this.rowButtons = [];
-    if (
-      this.previousFocus &&
-      'focus' in this.previousFocus &&
-      typeof (this.previousFocus as HTMLElement).focus === 'function'
-    ) {
-      (this.previousFocus as HTMLElement).focus();
-    }
+    const previousFocus = this.previousFocus as HTMLElement | null;
     this.previousFocus = null;
+    if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') {
+      previousFocus.focus();
+    }
+    if (this.enabled && (!previousFocus || this.doc?.activeElement !== previousFocus) && this.triggerEl?.isConnected) {
+      this.triggerEl.focus();
+    }
   }
 
   public toggle(): void {

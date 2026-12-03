@@ -516,6 +516,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       attrs: Record<string, string>;
       children: FakeEl[];
       removed: boolean;
+      readonly isConnected: boolean;
       focused: boolean;
       listeners: Record<string, Array<(...args: unknown[]) => void>>;
       setAttribute: (k: string, v: string) => void;
@@ -526,6 +527,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       remove: () => void;
     };
 
+    let activeElement: FakeEl | null = null;
     const makeEl = (tag: string): FakeEl => {
       const el: FakeEl = {
         id: '',
@@ -537,6 +539,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
         attrs: {},
         children: [],
         removed: false,
+        get isConnected() { return !el.removed; },
         focused: false,
         listeners: {},
         setAttribute(k, v) {
@@ -552,7 +555,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
           el.children.push(child);
         },
         focus() {
-          el.focused = true;
+          if (el.isConnected) {
+            el.focused = true;
+            activeElement = el;
+          }
         },
         remove() {
           el.removed = true;
@@ -568,7 +574,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       documentElement: rootEl,
       head,
       body,
-      activeElement: null,
+      get activeElement() { return activeElement; },
       createElement: (tag: string) => makeEl(tag),
     } as unknown as Document;
 
@@ -576,6 +582,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     ui.enable();
     expect(rootEl.getAttribute('data-vireoflux-theme')).toBe('amoled');
     expect(rootEl.getAttribute('data-vireoflux-reduce-motion')).toBe('false');
+    const card = makeEl('button');
+    body.appendChild(card);
+    card.focus();
     ui.open();
 
     const overlay = body.children.find((c) => c.id === 'vireoflux-tv-settings-overlay');
@@ -660,6 +669,13 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     // Toggle reduceMotion and verify root attribute updates immediately.
     await ui.activateRow(ui.getItemIndex('ui.reduceMotion'));
     expect(rootEl.getAttribute('data-vireoflux-reduce-motion')).toBe('true');
+
+    await ui.handleKeyDown('Escape');
+    expect(activeElement).toBe(card);
+    ui.open();
+    card.remove();
+    await ui.handleKeyDown('Escape');
+    expect(fakeDoc.activeElement?.id).toBe('vireoflux-tv-settings-trigger');
 
     ui.disable();
     expect(remountedClock?.removed).toBe(true);
