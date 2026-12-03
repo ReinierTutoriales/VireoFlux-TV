@@ -352,7 +352,7 @@ index 5f04631..5e545fa 100644
 +        return false;
 +      }
 +      WebContents wc = mActivity.getActiveWebContents();
-+      return wc != null && isAuthorizedTvUrl(wc.getLastCommittedURL());
++      return wc != null && isAuthorizedTvUrl(wc.getLastCommittedUrl());
 +    }
 +
 +    @Override
@@ -418,7 +418,7 @@ index 5f04631..5e545fa 100644
 +        return "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}";
 +      }
 +      WebContents wc = mActivity.getActiveWebContents();
-+      GURL committed = wc != null ? wc.getLastCommittedURL() : null;
++      GURL committed = wc != null ? wc.getLastCommittedUrl() : null;
 +      if (!isAuthorizedTvUrl(committed)) {
 +        return "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}";
 +      }
@@ -435,7 +435,7 @@ index 5f04631..5e545fa 100644
 +        return "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}";
 +      }
 +      WebContents wc = mActivity.getActiveWebContents();
-+      GURL committed = wc != null ? wc.getLastCommittedURL() : null;
++      GURL committed = wc != null ? wc.getLastCommittedUrl() : null;
 +      if (!isAuthorizedTvUrl(committed)) {
 +        return "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}";
 +      }

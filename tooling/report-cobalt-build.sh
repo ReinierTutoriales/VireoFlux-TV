@@ -17,11 +17,38 @@ if (( statuses[0] != 0 )); then
     printf '::error title=Cobalt build::%s\n' "$diagnostic"
     rendered=1
   done < <(awk '
-    /^FAILED:/ && !target++ { print substr($0, 1, 1000) }
+    /^FAILED:/ {
+      if (target) exit
+      print substr($0, 1, 1000)
+      target = 1
+      next
+    }
     /(^|[[:space:]])([Ff]atal )?[Ee]rror:|^ERROR[[:space:]]|^\[  FAILED  \]|No space left on device/ && !reason++ {
       print substr($0, 1, 1000)
+      recorded_reason = 1
     }
-    target && reason { exit }
+    /^=+ Dependency Checks Failed =+$/ {
+      print substr($0, 1, 1000)
+      dependency_check = 1
+      next
+    }
+    dependency_check {
+      if (!/^(Target: |Direct classpath is incomplete| [*] |     [*][*] )/) exit
+      print substr($0, 1, 1000)
+      if (++dependency_lines == 10) exit
+      next
+    }
+    target && /^ninja: build stopped/ { exit }
+    target && !recorded_reason && NF && length($0) <= 500 {
+      context[(++context_count - 1) % 12] = $0
+    }
+    target && recorded_reason { exit }
+    END {
+      if (!recorded_reason && !dependency_check) {
+        start = context_count > 12 ? context_count - 12 : 0
+        for (i = start; i < context_count; i++) print context[i % 12]
+      }
+    }
   ' "$log")
   if (( rendered == 0 )); then
     printf '::error title=Cobalt build::Build command exited with code %s without a recognized diagnostic.\n' "${statuses[0]}"
