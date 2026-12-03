@@ -2,6 +2,16 @@
 
 Host-level automated verification is active for lock/documentation integrity, bundled rule SHA-256 verification, Cobalt sync/build tooling guards, `BridgeGuard` security invariants, `PlaybackStateMachine` session cancellation, `ConfigurationStore` schema migration, functional acceptance of `SmartSpeed`, `SmartSkip`, `ClearView`, and `ContentFilterCoordinator` (`npm run check`), standalone Rust/NDK r28 ARM64 linkage (`tooling/check-content-filter-android.sh`), and Cobalt GN/Mojo + `adblock-rust` end-to-end request/redirect/toggle/snapshot C++ GTests (`vireoflux_content_engine_unittests`). Physical Android TV playback tests and performance benchmarks have **not** been executed yet. Proposed relative targets against a reproducible hardware baseline: cold startup -20%, PSS RAM -15%, idle CPU -30%; first frame no slower; smaller APK if compatible; zero own unverified remote executable modules, zero redundant permanent polling. Targets require baseline and may be revised with documented rationale.
 
+## Integrated build validation
+
+The current lock pins Cobalt `27.lts.21` at `a71a19c62e537baf44ed606dc2d71d9865c05e9d`. The two native jobs on `6d087651` ended in failure in the [Content Engine test stage](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/46975989093) and the [full APK build stage](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/46975994665). [PR #62](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/62) subsequently corrected the GN assets target name and updated the series baseline comment. The earlier jobs predate those changes.
+
+The native ARM64 Content Engine build and Linux Mojo/adblock-rust tests passed on `a1c74a3` in [Cobalt CI](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47025045982). [PR #66](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/66) integrated the Crashpad RandBytes and host Rust link fixes. The combined product revision also includes the preferred-quality and D-pad focus fixes. Full APK packaging and Android TV hardware verification remain pending.
+
+1. Build the native Content Engine and run the host Mojo suite on the revision under test. Record the run URL and exact SHA.
+2. Build `cobalt_apk` from the product revision intended for device testing and record its exact SHA. Verify the application identity, bundled modules and digest, and retain the artifact SHA-256 with the run.
+3. On Android TV, verify activation in the authorized TV document, D-pad focus and restoration, playback and resume, and filter toggling during playback. Record the APK artifact, device and OS alongside the results. Use the measurement protocol below before reporting performance gains.
+
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
 
