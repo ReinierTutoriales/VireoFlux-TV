@@ -107,3 +107,19 @@ describe('FluxShield row (regression: UI state diverged from native result)', ()
     ).toBe(false);
   });
 });
+
+describe('key activation (regression: handled decision was only known after an async turn)', () => {
+  it('decides Enter synchronously and applies the toggle once tracked work settles', async () => {
+    const store = new ConfigurationStore();
+    await store.load();
+    const ui = new FluxUIModule({ config: store, document: null });
+    ui.enable();
+    ui.open();
+
+    // The DOM listener calls preventDefault() from this synchronous return value.
+    expect(ui.routeKey('Enter')).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.get().contentFilter.enabled).toBe(true);
+    ui.dispose();
+  });
+});

@@ -305,6 +305,7 @@ export class FluxUIModule implements FeatureModule {
   private readonly doc: Document | null;
   private readonly items: readonly FluxUISettingItem[];
   private readonly cleanups: DisposeFn[] = [];
+  private readonly inflightWork = new Set<Promise<void>>();
 
   private enabled = false;
   private isOpenState = false;
@@ -457,10 +458,21 @@ export class FluxUIModule implements FeatureModule {
     }
   }
 
+  /** Awaits the key's side effects; the handled decision itself is synchronous (see routeKey). */
   public async handleKeyDown(
     key: string,
     options?: { readonly repeat?: boolean },
   ): Promise<boolean> {
+    const handled = this.routeKey(key, options);
+    await this.settleTrackedWork();
+    return handled;
+  }
+
+  /**
+   * Decides synchronously whether the overlay consumes a key, so the DOM listener can call
+   * preventDefault() before the event finishes dispatching. Side effects run as tracked work.
+   */
+  public routeKey(key: string, options?: { readonly repeat?: boolean }): boolean {
     if (!this.enabled || !this.isOpenState) {
       return false;
     }
@@ -511,13 +523,13 @@ export class FluxUIModule implements FeatureModule {
         return true;
       case 'ArrowRight':
         if (currentItem?.step) {
-          await this.stepRow(this.focusedIndex, 1);
+          this.trackWork(this.stepRow(this.focusedIndex, 1));
           return true;
         }
         return false;
       case 'ArrowLeft':
         if (currentItem?.step) {
-          await this.stepRow(this.focusedIndex, -1);
+          this.trackWork(this.stepRow(this.focusedIndex, -1));
           return true;
         }
         if (this.categories.length > 0) {
@@ -529,7 +541,7 @@ export class FluxUIModule implements FeatureModule {
       case 'Enter':
       case ' ':
       case 'Select':
-        await this.activateRow(this.focusedIndex);
+        this.trackWork(this.activateRow(this.focusedIndex));
         return true;
       case 'Escape':
       case 'Backspace':
@@ -538,6 +550,26 @@ export class FluxUIModule implements FeatureModule {
         return true;
       default:
         return false;
+    }
+  }
+
+  private trackWork(work: Promise<unknown>): void {
+    // Rejections are contained here so a failed settings write never becomes an unhandled rejection;
+    // the config store keeps its last-known-good state in that case.
+    const tracked: Promise<void> = work
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        this.inflightWork.delete(tracked);
+      });
+    this.inflightWork.add(tracked);
+  }
+
+  private async settleTrackedWork(): Promise<void> {
+    while (this.inflightWork.size > 0) {
+      await Promise.all([...this.inflightWork]);
     }
   }
 
@@ -790,12 +822,10 @@ export class FluxUIModule implements FeatureModule {
     });
 
     overlay.addEventListener('keydown', (event: KeyboardEvent) => {
-      void this.handleKeyDown(event.key, { repeat: Boolean(event.repeat) }).then((handled) => {
-        if (handled) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      });
+      if (this.routeKey(event.key, { repeat: Boolean(event.repeat) })) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     });
 
     doc.body.appendChild(overlay);
