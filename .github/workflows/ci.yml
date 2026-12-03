@@ -193,10 +193,10 @@ jobs:
             target/release/libvireoflux_content_filter.a -ldl -pthread -lm -o target/network_smoke
           target/network_smoke
 
-      - name: Link the Content Engine smoke test for Android ARM64
+      - name: Link the Content Engine smoke test for Android ARM64 and ARMv7
         run: |
           set -euo pipefail
-          rustup target add aarch64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi
           ndk_workspace="$(mktemp -d "$RUNNER_TEMP/vireoflux-ndk.XXXXXXXX")"
           trap 'rm -rf -- "$ndk_workspace"' EXIT
           archive="$ndk_workspace/android-ndk-r28-linux.zip"
@@ -206,7 +206,8 @@ jobs:
           # Google publishes this archive checksum in Android SDK repository metadata.
           printf '%s  %s\n' 894f469c5192a116d21f412de27966140a530ebc "$archive" | sha1sum --check
           unzip -q "$archive" -d "$ndk_workspace"
-          bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28"
+          bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28" arm64-v8a
+          bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28" armeabi-v7a
 
   ci-gate:
     name: ci-gate
