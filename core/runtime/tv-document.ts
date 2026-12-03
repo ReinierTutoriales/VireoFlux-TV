@@ -283,7 +283,18 @@ export function activateTvDocument(view: Window): void {
     const id = current.pathname === '/tv' || current.pathname.startsWith('/tv/')
       ? watchId(current) : null;
     const videos = doc.getElementsByTagName('video');
-    const video = videos.length === 1 ? videos.item(0) : null;
+    let video = videos.length === 1 ? videos.item(0) : null;
+    if (id && videos.length > 1) {
+      const boundVideo = runtime.player.getBoundVideo(id);
+      // A preview can coexist with the active player. Keep that player only
+      // while it remains in this document and belongs to the current route.
+      for (let index = 0; boundVideo && index < videos.length; index += 1) {
+        if (videos.item(index) === boundVideo) {
+          video = boundVideo;
+          break;
+        }
+      }
+    }
     if (id && video && video.readyState > 0) {
       runtime.player.bind(video, { videoId: id });
       const nextSession = runtime.playback.getSnapshot().sessionId;

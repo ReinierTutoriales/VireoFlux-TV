@@ -58,6 +58,10 @@ export class MediaSessionBinding {
     update(mediaPhase());
   }
 
+  public getBoundVideo(videoId: string): HTMLVideoElement | null {
+    return this.playback.getSnapshot().videoId === videoId ? this.video : null;
+  }
+
   public seek(time: number, sessionId: number): void {
     if (this.video && this.sessionId === sessionId && Number.isFinite(time) && time >= 0) {
       this.video.currentTime = time;
