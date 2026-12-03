@@ -348,10 +348,20 @@ fi
 
 (
   cd "$src_dir"
+  # Keep the Java preflight and APK compilation inside one timeout budget.
+  # The child shell expands these positional arguments.
+  # shellcheck disable=SC2016
+  build_command=(bash -ec '
+    out_dir="$1"
+    shift
+    echo "=== Validate APK Java direct dependencies ==="
+    autoninja -C "$out_dir" cobalt/android:cobalt_apk_java__validate
+    exec autoninja -C "$out_dir" "$@"
+  ' -- "$out_rel" "${targets[@]}")
   if [[ -n "$max_build_minutes" ]]; then
-    timeout --signal=INT --kill-after=120s "${max_build_minutes}m" autoninja -C "$out_rel" "${targets[@]}"
+    timeout --signal=INT --kill-after=120s "${max_build_minutes}m" "${build_command[@]}"
   else
-    autoninja -C "$out_rel" "${targets[@]}"
+    "${build_command[@]}"
   fi
 )
 
