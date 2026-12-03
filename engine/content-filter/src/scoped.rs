@@ -1,6 +1,6 @@
 // Copyright (C) 2026 ReinierTutoriales
 // SPDX-License-Identifier: GPL-3.0-only
-// Adapted from portable VireoLumaTV-browser Rust network scoping (rev 1de71ba9d1fe4866a67cc158e3e1f976e5e995a7).
+// Portable Rust network destination scoping for VireoFlux TV (ReinierTutoriales/VireoFlux-TV).
 // Preserves uBlock Origin `$to=` and `$denyallow=` semantics with main-list exception precedence.
 
 use adblock::Engine;

@@ -169,6 +169,87 @@ if (fs.existsSync(workflowsDir)) {
   }
 }
 
+// 5. Validate canonical project identity and reject non-conforming identities
+const canonicalIdentityDocs = [
+  path.join(root, 'AGENTS.md'),
+  path.join(root, 'docs/DIRECTIVE.md'),
+  path.join(root, 'docs/ARCHITECTURE.md'),
+];
+for (const docFile of canonicalIdentityDocs) {
+  if (!fs.existsSync(docFile)) continue;
+  const text = fs.readFileSync(docFile, 'utf8');
+  const rel = path.relative(root, docFile);
+  assert(text.includes('ReinierTutoriales'), `${rel} must declare owner ReinierTutoriales`);
+  assert(text.includes('VireoFlux TV'), `${rel} must declare product VireoFlux TV`);
+  assert(
+    text.includes('com.reiniertutoriales.vireofluxtv'),
+    `${rel} must declare Android package com.reiniertutoriales.vireofluxtv`,
+  );
+  assert(
+    text.includes('ReinierTutoriales/VireoFlux-TV'),
+    `${rel} must declare official repository ReinierTutoriales/VireoFlux-TV`,
+  );
+}
+
+const ignoredScanDirs = new Set(['.git', '.work', 'dist', 'node_modules', 'coverage', 'target']);
+const ignoredScanFiles = new Set([
+  'LICENSE',
+  'package-lock.json',
+  'engine/content-filter/Cargo.lock',
+  'tooling/verify-docs-and-locks.mjs',
+]);
+
+function collectScannableFiles(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ignoredScanDirs.has(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    const rel = path.relative(root, full).split(path.sep).join('/');
+    if (entry.isDirectory()) {
+      out.push(...collectScannableFiles(full));
+    } else if (entry.isFile() && !ignoredScanFiles.has(rel)) {
+      out.push({ full, rel });
+    }
+  }
+  return out;
+}
+
+const ownerRepoRegex = /github\.com\/ReinierTutoriales\/([A-Za-z0-9_.-]+)/g;
+const ownerPkgRegex = /\bcom\.reiniertutoriales\.([a-z0-9_]+)/g;
+const inferredPersonalNameRegex = /\bReinier\s+[A-Z][a-z]+/;
+const nonCanonicalVireoRegex = /\bVireo(?!Flux)[A-Z][A-Za-z0-9_]*/;
+const personalMailRegex = /[A-Za-z0-9._%+-]+@(?:gmail|hotmail|outlook|yahoo|icloud|protonmail|proton)\.[A-Za-z]{2,}/i;
+const aiIdentityRegex = /\b(?:Anthropic|ChatGPT|OpenAI|Antigravity|Copilot)\b|noreply@anthropic\.com/i;
+
+for (const { full, rel } of collectScannableFiles(root)) {
+  const content = fs.readFileSync(full, 'utf8');
+  for (const match of content.matchAll(ownerRepoRegex)) {
+    const repoName = match[1].replace(/\.git$/, '');
+    assert(
+      repoName === 'VireoFlux-TV',
+      `Non-canonical owner repository reference in ${rel}: ReinierTutoriales/${match[1]}`,
+    );
+  }
+  for (const match of content.matchAll(ownerPkgRegex)) {
+    assert(
+      match[1] === 'vireofluxtv',
+      `Non-canonical Android package identifier in ${rel}: com.reiniertutoriales.${match[1]}`,
+    );
+  }
+  assert(
+    !inferredPersonalNameRegex.test(content),
+    `Inferred personal name instead of ReinierTutoriales in ${rel}`,
+  );
+  assert(
+    !nonCanonicalVireoRegex.test(content),
+    `Non-canonical sibling product identifier in ${rel}`,
+  );
+  assert(!personalMailRegex.test(content), `Personal email address found in ${rel}`);
+  if (!rel.startsWith('.agents/skills/no-ai-slop/')) {
+    assert(!aiIdentityRegex.test(content), `AI/tool attribution identity found in ${rel}`);
+  }
+}
+
 if (errors.length > 0) {
   for (const err of errors) {
     console.error(`ERROR: ${err}`);
@@ -177,5 +258,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Verified upstream.lock, patch series, ${mdFiles.length} Markdown files, and workflow SHA pins.`,
+  `Verified canonical identity, upstream.lock, patch series, ${mdFiles.length} Markdown files, and workflow SHA pins.`,
 );
