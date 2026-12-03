@@ -59,7 +59,7 @@ jobs:
                 ;;
             esac
             case "$file" in
-              package.json|package-lock.json|tsconfig.json|eslint.config.mjs|vitest.config.ts|core/*|modules/*|tests/*|tooling/bundle-modules.mjs|.github/workflows/ci.yml)
+              package.json|package-lock.json|tsconfig.json|.oxlintrc.json|vitest.config.ts|core/*|modules/*|tests/*|tooling/bundle-modules.mjs|.github/workflows/ci.yml)
                 ts_or_modules=true
                 ;;
             esac
