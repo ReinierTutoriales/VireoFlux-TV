@@ -1,5 +1,12 @@
 # Mandatory engineering rules
 
+## Canonical identity
+- GitHub owner account: `ReinierTutoriales`. Always use `ReinierTutoriales` when referring to the owner account; never infer a personal name or personal identity from the username.
+- Product name: `VireoFlux TV`.
+- Android package / application identifier: `com.reiniertutoriales.vireofluxtv`.
+- Official repository: [ReinierTutoriales/VireoFlux-TV](https://github.com/ReinierTutoriales/VireoFlux-TV).
+- Do not introduce any other owner, personal, sibling-product, competitor, or AI/tool identity in code, documentation, branches, commit metadata, or pull requests, except legally required third-party copyright and license notices documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Workflow
 Read docs/FEATURES.md before functional module, content filtering or provider integration changes. Keep owned shared logic portable and platform adapters isolated.
 Read docs/ENGINEERING-GUIDE.md for implementation boundaries and staged acceptance before engine, playback, security or platform changes.
@@ -20,11 +27,11 @@ Read docs/ENGINEERING-GUIDE.md for implementation boundaries and staged acceptan
 - PR-based changes, no force pushes; protect main with required checks and signed commits where configured. Do not claim repository settings have been applied without verification.
 - Maintain docs/ROADMAP.md, docs/VALIDATION.md and architecture decision records as evidence changes.
 
-## Owner workflow imported from VireoLumaTV
-Source: https://github.com/ReinierTutoriales/VireoLumaTV-browser/tree/6e139e5df1831190d05f381a62d3130e5805d50c. Read only applicable skills in .agents/skills before planning: agent-governance before Git mutations; precise-coding for implementation; code-quality for review; source-migration for provenance; testing-discipline for checks; tv-ui for focus; runtime-evidence-optimization for engine/media. no-ai-slop is third-party MIT prose-only and never overrides evidence or technical accuracy.
+## Owner workflow
+Governed by `ReinierTutoriales` for [ReinierTutoriales/VireoFlux-TV](https://github.com/ReinierTutoriales/VireoFlux-TV) (see [docs/WORKFLOW-PROVENANCE.md](docs/WORKFLOW-PROVENANCE.md)). Read only applicable skills in .agents/skills before planning: agent-governance before Git mutations; precise-coding for implementation; code-quality for review; source-migration for provenance; testing-discipline for checks; tv-ui for focus; runtime-evidence-optimization for engine/media. no-ai-slop is third-party MIT prose-only and never overrides evidence or technical accuracy.
 Mandatory stable updates: adopt latest official stable existing components without routine approval, including major migrations when required; verify release notes, compatibility, locks and exact SHA. No alpha/beta/RC/nightly substitutes; report demonstrated blockers. Official engine selection and integration constraints are governed by ADR 0001.
 Use official Android skills catalog and applicable Cobalt upstream references before planning. Work in minimum coherent passes (normally 1–3, more only with concrete evidence). No redundant builds, tests or repeated CI polling. Never skip necessary gates. After verified failures, fix/test cause and update one relevant reusable skill; remove contradictory guidance.
-Owner-neutral branches; no AI attribution or fabricated owner identity/signature. Merge, release, branch deletion, closing PRs and unrelated product behavior require explicit owner authorization. Report remote SHA, PR, actual tests, blockers and next action; no waiting for remote CI. Keep app name VireoFlux TV and repository VireoFlux-TV. Do not inherit browser-specific WebView/Rust modules, commands, API floors, license choices or toolbar contracts. See docs/VALIDATION.md for product contracts and docs/BUILD.md for CI routing.
+Owner-neutral branches; no AI attribution or fabricated owner identity/signature. Merge, release, branch deletion, closing PRs and unrelated product behavior require explicit owner authorization. Report remote SHA, PR, actual tests, blockers and next action; no waiting for remote CI. Keep app name `VireoFlux TV`, Android package `com.reiniertutoriales.vireofluxtv`, and repository `ReinierTutoriales/VireoFlux-TV`. Do not inherit browser-specific WebView/Rust modules, commands, API floors, license choices or toolbar contracts. See docs/VALIDATION.md for product contracts and docs/BUILD.md for CI routing.
 
 
 ## Product documentation
