@@ -6,8 +6,10 @@ Host-level automated verification is active for lock/documentation integrity, bu
 
 The current lock pins Cobalt `27.lts.21` at `a71a19c62e537baf44ed606dc2d71d9865c05e9d`. The two native jobs on `6d087651` ended in failure in the [Content Engine test stage](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/46975989093) and the [full APK build stage](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/46975994665). [PR #62](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/62) subsequently corrected the GN assets target name and updated the series baseline comment. The earlier jobs predate those changes.
 
+The native ARM64 Content Engine build and Linux Mojo/adblock-rust tests passed on `a1c74a3` in [Cobalt CI](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47025045982). [PR #66](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/66) integrated the Crashpad RandBytes and host Rust link fixes. The combined product revision also includes the preferred-quality and D-pad focus fixes. Full APK packaging and Android TV hardware verification remain pending.
+
 1. Build the native Content Engine and run the host Mojo suite on the revision under test. Record the run URL and exact SHA.
-2. Build `cobalt_apk` on the same revision. Verify the application identity, bundled modules and digest, and retain the artifact SHA-256 with the run.
+2. Build `cobalt_apk` from the product revision intended for device testing and record its exact SHA. Verify the application identity, bundled modules and digest, and retain the artifact SHA-256 with the run.
 3. On Android TV, verify activation in the authorized TV document, D-pad focus and restoration, playback and resume, and filter toggling during playback. Record the APK artifact, device and OS alongside the results. Use the measurement protocol below before reporting performance gains.
 
 ## Measurement protocol
