@@ -234,6 +234,14 @@ if [[ "$has_content_engine_gn" == true && "$configure_only" != true ]]; then
     cargo build --locked --release --target "$rust_target" --target-dir "$content_filter_dir/target"
     if [[ "$content_engine_tests" == true ]]; then
       cargo build --locked --release --target x86_64-unknown-linux-gnu --target-dir "$content_filter_dir/target"
+      # Chromium also links Rust into the host GTests. Keep the filter's
+      # unwind personality and its references private to its archive.
+      host_archive="$content_filter_dir/target/x86_64-unknown-linux-gnu/release/libvireoflux_content_filter.a"
+      isolated_archive="$(mktemp "${host_archive%.a}-cobalt.XXXXXXXX")"
+      trap 'rm -f -- "$isolated_archive"' EXIT
+      objcopy --redefine-sym rust_eh_personality=vireoflux_rust_eh_personality \
+        "$host_archive" "$isolated_archive"
+      mv -f -- "$isolated_archive" "${host_archive%.a}-cobalt.a"
     fi
   )
 fi
