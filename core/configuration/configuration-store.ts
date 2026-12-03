@@ -116,6 +116,38 @@ export class InMemoryStorageAdapter implements StorageAdapter {
   }
 }
 
+/** Persists settings in a Web Storage area (localStorage on the TV origin). */
+export class WebStorageAdapter implements StorageAdapter {
+  public constructor(private readonly area: Pick<Storage, 'getItem' | 'setItem'>) {}
+
+  public read(key: string): string | null {
+    return this.area.getItem(key);
+  }
+
+  public writeAtomic(key: string, value: string): void {
+    this.area.setItem(key, value);
+  }
+}
+
+/**
+ * Returns a persistent adapter when Web Storage is usable; otherwise falls back to memory so the
+ * runtime still starts (for example when the WebView denies storage access).
+ */
+export function createSettingsStorage(view: { readonly localStorage?: Storage } | null): StorageAdapter {
+  try {
+    const area = view?.localStorage;
+    if (area) {
+      const probeKey = `${SETTINGS_STORAGE_KEY}.probe`;
+      area.setItem(probeKey, '1');
+      area.removeItem(probeKey);
+      return new WebStorageAdapter(area);
+    }
+  } catch {
+    // Storage access denied or quota exhausted: degrade to in-memory settings.
+  }
+  return new InMemoryStorageAdapter();
+}
+
 export const DEFAULT_SETTINGS: VireoFluxSettings = {
   schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
   smartSpeed: {
