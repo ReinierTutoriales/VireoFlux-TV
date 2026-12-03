@@ -1,6 +1,6 @@
 # Architecture — initial decision record
 
-Status: proposed, 2026-11-29. Product: VireoFlux TV; repository ReinierTutoriales/VireoFlux-TV; proposed Android application ID com.reiniertutoriales.vireofluxtv.
+Status: proposed, 2026-11-29. Owner: ReinierTutoriales; product: VireoFlux TV; repository: ReinierTutoriales/VireoFlux-TV; Android application ID: com.reiniertutoriales.vireofluxtv.
 
 ## Decision
 Official Cobalt selected by owner. The current release and exact commit are pinned in [upstream.lock](../engine/cobalt/upstream.lock). Official Android TV build configuration uses Starboard media (`use_starboard_media=true`) without Evergreen (`use_evergreen=false`). Source fetch, pinned `depot_tools` bootstrap, container definition, and GN/Ninja build tooling (`--no-rbe`) are implemented; full `cobalt_apk` C++ compilation and hardware playback validation remain pending. See [ADR 0001](adr/0001-runtime-selection.md) and [ADR 0002](adr/0002-cobalt-androidtv-integration-and-security.md).
