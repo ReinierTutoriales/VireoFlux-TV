@@ -546,11 +546,19 @@ export class FluxUIModule implements FeatureModule {
     if (!this.enabled || !item) {
       return false;
     }
+    const previous = this.config.get();
     const updated = await this.config.update((current) => item.toggle(current));
     if (item.id === 'contentFilter.enabled' && this.bridge && this.getContext) {
-      await this.bridge.writeSettings(this.getContext(), {
+      const native = await this.bridge.writeSettings(this.getContext(), {
         contentEngineEnabled: updated.contentFilter.enabled,
       });
+      // Native is authoritative for FluxShield: keep the UI in step with what was actually applied.
+      if (!native.ok || native.data !== true) {
+        await this.config.update((current) => ({
+          ...current,
+          contentFilter: { ...current.contentFilter, enabled: previous.contentFilter.enabled },
+        }));
+      }
     }
     this.renderRows();
     return true;

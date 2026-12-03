@@ -1,5 +1,6 @@
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { ClearViewDomObserver } from '../../modules/interface/clear-view-observer.js';
+import { createSettingsStorage } from '../configuration/configuration-store.js';
 import type { CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
 import { DocumentCommandAdapter } from '../commands/document-command-adapter.js';
 import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
@@ -74,6 +75,7 @@ export function activateTvDocument(view: Window): void {
 
   const runtime = new VireoFluxRuntime({
     document: doc,
+    storage: createSettingsStorage(view),
     getBridgeContext: bridgeContext,
     onOpenQueuedVideo: (item) => {
       tvAdapter?.dispatchWatchVideo(item.videoId);
