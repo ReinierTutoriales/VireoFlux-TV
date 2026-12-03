@@ -58,3 +58,69 @@ it('binds a single video on a TV watch route and releases it on navigation', asy
   doc.dispatchEvent(new Event('playing'));
   expect(video.playbackRate).toBe(1.5);
 });
+
+it('applies quality to a late or replaced player and restores automatic selection', async () => {
+  const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const getConfig = ConfigurationStore.prototype.get;
+  let preferredQuality: '720p' | 'auto' = '720p';
+  const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
+    this: InstanceType<typeof ConfigurationStore>,
+  ) {
+    const current = getConfig.call(this);
+    return { ...current, smartSpeed: { ...current.smartSpeed, preferredQuality } };
+  });
+  const video = videoFixture();
+  const first = { setPlaybackQualityRange: vi.fn() };
+  const second = { setPlaybackQualityRange: vi.fn() };
+  let player: typeof first | null = null;
+  Object.assign(video, { closest: () => player });
+  const doc = Object.assign(new EventTarget(), {
+    getElementsByTagName: () => ({ length: 1, item: () => video }),
+    querySelector: () => player,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+  });
+  Object.assign(view, { top: view });
+  video.playbackRate = 1.5;
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(video.playbackRate).toBe(1));
+
+    player = first;
+    doc.dispatchEvent(new Event('playing'));
+    doc.dispatchEvent(new Event('playing'));
+    expect(first.setPlaybackQualityRange.mock.calls).toEqual([['hd720', 'hd720']]);
+
+    player = second;
+    doc.dispatchEvent(new Event('playing'));
+    expect(second.setPlaybackQualityRange.mock.calls).toEqual([['hd720', 'hd720']]);
+
+    preferredQuality = 'auto';
+    doc.dispatchEvent(new Event('playing'));
+    doc.dispatchEvent(new Event('playing'));
+    expect(second.setPlaybackQualityRange.mock.calls).toEqual([
+      ['hd720', 'hd720'],
+      ['auto', 'auto'],
+    ]);
+
+    preferredQuality = '720p';
+    doc.dispatchEvent(new Event('playing'));
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=xyzDEF12345';
+    view.dispatchEvent(new Event('hashchange'));
+    expect(second.setPlaybackQualityRange.mock.calls.slice(2)).toEqual([
+      ['hd720', 'hd720'],
+      ['hd720', 'hd720'],
+    ]);
+
+    view.location.href = 'https://www.youtube.com/tv#/home';
+    view.dispatchEvent(new Event('hashchange'));
+    preferredQuality = 'auto';
+    doc.dispatchEvent(new Event('playing'));
+    expect(second.setPlaybackQualityRange).toHaveBeenCalledTimes(4);
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    config.mockRestore();
+  }
+});
