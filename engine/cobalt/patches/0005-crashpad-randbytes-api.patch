@@ -1,0 +1,15 @@
+diff --git a/third_party/crashpad/crashpad/util/misc/uuid.cc b/third_party/crashpad/crashpad/util/misc/uuid.cc
+--- a/third_party/crashpad/crashpad/util/misc/uuid.cc
++++ b/third_party/crashpad/crashpad/util/misc/uuid.cc
+@@ -130,11 +130,7 @@
+   // from libuuid is not available everywhere.
+   // On Windows, do not use UuidCreate() to avoid a dependency on rpcrt4, so
+   // that this function is usable early in DllMain().
+-#if !BUILDFLAG(IS_COBALT) || defined(SB_IS_DEFAULT_TC)
+   base::RandBytes(base::byte_span_from_ref(*this));
+-#else
+-  base::RandBytes(this, sizeof(*this));
+-#endif
+
+   // Set six bits per RFC 4122 §4.4 to identify this as a pseudo-random UUID.
+   data_3 = (4 << 12) | (data_3 & 0x0fff);  // §4.1.3
