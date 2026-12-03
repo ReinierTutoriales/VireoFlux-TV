@@ -130,11 +130,11 @@ jobs:
             echo "COBALT_CACHE_ROOT=$CACHE_ROOT/$key" >> "$GITHUB_ENV"
           fi
 
-      - name: Bootstrap Cobalt 27.LTS.20 and depot_tools
+      - name: Bootstrap pinned Cobalt and depot_tools
         if: inputs.environment != 'container' && (inputs.stage == 'bootstrap-only')
         run: bash tooling/sync-cobalt.sh --bootstrap-only
 
-      - name: Synchronize full Cobalt 27.LTS.20 Android TV dependencies
+      - name: Synchronize pinned Cobalt Android TV dependencies
         if: inputs.environment != 'container' && (inputs.stage != 'bootstrap-only')
         run: |
           set -euo pipefail
@@ -159,7 +159,7 @@ jobs:
           BUILD_TYPE: ${{ inputs.build_type }}
         run: |
           set -euo pipefail
-          bash tooling/build-cobalt.sh \
+          bash tooling/report-cobalt-build.sh bash tooling/build-cobalt.sh \
             --platform "$PLATFORM" \
             --build-type "$BUILD_TYPE" \
             --symbol-level 0 \
@@ -183,7 +183,7 @@ jobs:
             exit 1
           fi
           echo "Ninja budget: $build_minutes minutes after $elapsed_minutes minutes of setup"
-          bash tooling/build-cobalt.sh \
+          bash tooling/report-cobalt-build.sh bash tooling/build-cobalt.sh \
             --platform "$PLATFORM" \
             --build-type "$BUILD_TYPE" \
             --symbol-level 0 \
