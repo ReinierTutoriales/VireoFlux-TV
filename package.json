@@ -6,23 +6,22 @@
   "description": "VireoFlux TV core runtime contracts and local functional modules for Cobalt 27.LTS.21 Android TV",
   "type": "module",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "eslint core modules tests tooling/*.mjs eslint.config.mjs vitest.config.ts",
+    "lint": "oxlint --type-aware core modules tests tooling/*.mjs vitest.config.ts",
     "test": "vitest run",
     "build:modules": "node tooling/bundle-modules.mjs",
     "verify:docs": "node tooling/verify-docs-and-locks.mjs",
     "check": "npm run verify:docs && npm run typecheck && npm run lint && npm test && npm run build:modules"
   },
   "devDependencies": {
-    "@eslint/js": "10.0.1",
     "@types/node": "22.20.7",
     "esbuild": "0.28.2",
-    "eslint": "10.16.0",
-    "typescript": "6.0.3",
-    "typescript-eslint": "8.74.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "7.0.2",
     "vitest": "5.1.2"
   }
 }
