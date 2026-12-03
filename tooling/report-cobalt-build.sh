@@ -21,6 +21,17 @@ if (( statuses[0] != 0 )); then
     /(^|[[:space:]])([Ff]atal )?[Ee]rror:|^ERROR[[:space:]]|^\[  FAILED  \]|No space left on device/ && !reason++ {
       print substr($0, 1, 1000)
     }
+    /^=+ Dependency Checks Failed =+$/ {
+      print substr($0, 1, 1000)
+      dependency_check = 1
+      next
+    }
+    dependency_check {
+      if (!/^(Target: |Direct classpath is incomplete| [*] |     [*][*] )/) exit
+      print substr($0, 1, 1000)
+      if (++dependency_lines == 10) exit
+      next
+    }
     target && reason { exit }
   ' "$log")
   if (( rendered == 0 )); then
