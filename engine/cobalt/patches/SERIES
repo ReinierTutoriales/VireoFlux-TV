@@ -24,3 +24,9 @@
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
 # Removal condition: Upstream removes wildcard "*" originAllowlist and provides embedder bundle injection.
 0004-vireoflux-runtime-bridge.patch
+
+# Purpose: Use the span-based Chromium RandBytes API for Crashpad UUID generation.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: The pinned upstream release compiles Crashpad UUID generation
+#                    against the span-only RandBytes API in the Cobalt toolchain.
+0005-crashpad-randbytes-api.patch
