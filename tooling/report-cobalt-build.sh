@@ -39,13 +39,14 @@ if (( statuses[0] != 0 )); then
       next
     }
     target && /^ninja: build stopped/ { exit }
-    target && !recorded_reason && NF && length($0) <= 500 && context_count < 10 {
-      context[++context_count] = $0
+    target && !recorded_reason && NF && length($0) <= 500 {
+      context[(++context_count - 1) % 12] = $0
     }
     target && recorded_reason { exit }
     END {
       if (!recorded_reason && !dependency_check) {
-        for (i = 1; i <= context_count; i++) print context[i]
+        start = context_count > 12 ? context_count - 12 : 0
+        for (i = start; i < context_count; i++) print context[i % 12]
       }
     }
   ' "$log")
