@@ -124,3 +124,33 @@ it('applies quality to a late or replaced player and restores automatic selectio
     config.mockRestore();
   }
 });
+
+it('keeps the bound video when a preview appears and releases it when it disappears', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { MediaSessionBinding } = await import('../../core/runtime/media-session-binding.js');
+  const unbind = vi.spyOn(MediaSessionBinding.prototype, 'unbind');
+  const video = videoFixture();
+  const preview = videoFixture();
+  const videos = [video];
+  const doc = Object.assign(new EventTarget(), {
+    getElementsByTagName: () => ({ length: videos.length, item: (index: number) => videos[index] }),
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+  });
+  Object.assign(view, { top: view });
+  video.playbackRate = 1.5;
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(video.playbackRate).toBe(1));
+    videos.push(preview);
+    doc.dispatchEvent(new Event('playing'));
+    expect(unbind).not.toHaveBeenCalled();
+    videos.splice(0, 1, videoFixture());
+    doc.dispatchEvent(new Event('playing'));
+    expect(unbind).toHaveBeenCalledOnce();
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    unbind.mockRestore();
+  }
+});
