@@ -28,7 +28,7 @@ Same device/firmware, network, account/content and video quality; separate cold/
 | AFR | verify actual display mode or report unsupported |
 | Fonts | multilingual glyph coverage and no clipping |
 | Offline/CDN failure | own modules available locally; graceful service error |
-| Settings | independent keys and migration tests |
+| Settings | independent keys and migration tests; host: `tests/regression/settings-persistence-and-shield.test.ts` covers persistence across store instances, in-memory fallback when Web Storage is denied, and FluxShield rollback when native does not confirm. Device persistence across relaunch is pending. |
 | Lifecycle | suspend/resume, audio routes, memory pressure, rapid video transitions |
 | Security | reject untrusted origin/frame/arguments; no install API; no secret logs |
 
