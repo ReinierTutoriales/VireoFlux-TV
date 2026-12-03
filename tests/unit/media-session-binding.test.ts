@@ -154,3 +154,28 @@ it('keeps the bound video when a preview appears and releases it when it disappe
     unbind.mockRestore();
   }
 });
+
+it('binds the video inside the player when a preview is already playing', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const video = videoFixture();
+  const preview = videoFixture();
+  video.playbackRate = 1.5;
+  preview.playbackRate = 1.75;
+  const videos = [preview, video];
+  const playerVideos = [video];
+  const doc = Object.assign(new EventTarget(), {
+    getElementsByTagName: () => ({ length: videos.length, item: (index: number) => videos[index] }),
+    querySelectorAll: () => ({ length: playerVideos.length, item: (index: number) => playerVideos[index] }),
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+  });
+  Object.assign(view, { top: view });
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(video.playbackRate).toBe(1));
+    expect(preview.playbackRate).toBe(1.75);
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+  }
+});
