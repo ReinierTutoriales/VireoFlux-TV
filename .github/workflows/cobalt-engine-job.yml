@@ -70,7 +70,7 @@ jobs:
 
       - name: Set up Node.js for packaged modules
         if: inputs.stage == 'full-apk'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
@@ -102,6 +102,9 @@ jobs:
       - name: Enable sccache backed by GitHub Actions Cache
         if: inputs.environment != 'container' && (inputs.stage == 'full-apk' || inputs.stage == 'content-engine-tests')
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          # Pin the compiler cache binary; the action installs the latest release otherwise.
+          version: v0.20.1
 
       - name: Configure optional persistent dependency cache
         env:
