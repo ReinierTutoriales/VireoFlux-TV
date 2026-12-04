@@ -1,3 +1,4 @@
+mod response;
 mod scoped;
 
 use adblock::Engine;
@@ -496,16 +497,94 @@ pub unsafe extern "C" fn vireoflux_content_filter_destroy(filter: *mut Vireoflux
     }
 }
 
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VireofluxResponseStatus {
+    Pruned = 0,
+    Unchanged = 1,
+    BufferTooSmall = 2,
+    InvalidInput = 3,
+    InternalError = 4,
+}
+
+/// Removes ad-scheduling members from an authorized player response body.
+///
+/// On `Pruned`, `out_buf` holds the rewritten body and `*out_len` its length. The result is
+/// never longer than `length`, so `out_cap >= length` always suffices. Every other status
+/// means the caller must deliver the original body unchanged.
+///
+/// # Safety
+/// `url` must be a NUL-terminated UTF-8 string, `body` readable for `length` bytes,
+/// `out_len` writable, and `out_buf` writable for `out_cap` bytes when `out_cap > 0`.
+/// `body` and `out_buf` must not overlap.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_response_prune(
+    url: *const c_char,
+    body: *const u8,
+    length: usize,
+    out_buf: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> VireofluxResponseStatus {
+    if !out_len.is_null() {
+        // SAFETY: Caller provides writable out_len when non-null.
+        unsafe { *out_len = 0 };
+    }
+    if url.is_null() || out_len.is_null() || (length > 0 && body.is_null()) {
+        return VireofluxResponseStatus::InvalidInput;
+    }
+    if out_cap > 0 && out_buf.is_null() {
+        return VireofluxResponseStatus::InvalidInput;
+    }
+    if length > response::MAX_RESPONSE_BYTES {
+        return VireofluxResponseStatus::Unchanged;
+    }
+    // SAFETY: Caller guarantees a NUL-terminated url.
+    let Ok(url_str) = (unsafe { CStr::from_ptr(url) }).to_str() else {
+        return VireofluxResponseStatus::InvalidInput;
+    };
+    let input: &[u8] = if length == 0 {
+        &[]
+    } else {
+        // SAFETY: body is non-null and readable for length bytes.
+        unsafe { slice::from_raw_parts(body, length) }
+    };
+
+    catch_unwind(AssertUnwindSafe(|| {
+        match response::prune_response(url_str, input) {
+            response::PruneOutcome::Unchanged => VireofluxResponseStatus::Unchanged,
+            response::PruneOutcome::Pruned(rewritten) => {
+                // SAFETY: out_len is non-null and writable.
+                unsafe { *out_len = rewritten.len() };
+                if rewritten.len() > out_cap {
+                    return VireofluxResponseStatus::BufferTooSmall;
+                }
+                // SAFETY: out_buf is writable for out_cap >= rewritten.len() bytes and does not
+                // overlap the rewritten buffer, which this function owns.
+                if !rewritten.is_empty() {
+                    unsafe {
+                        ptr::copy_nonoverlapping(rewritten.as_ptr(), out_buf, rewritten.len())
+                    };
+                }
+                VireofluxResponseStatus::Pruned
+            }
+        }
+    }))
+    .unwrap_or(VireofluxResponseStatus::InternalError)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        VireofluxContentFilter, vireoflux_content_filter_blocks,
+        VireofluxContentFilter, VireofluxResponseStatus, vireoflux_content_filter_blocks,
         vireoflux_content_filter_cosmetic_selectors, vireoflux_content_filter_create,
         vireoflux_content_filter_destroy, vireoflux_content_filter_generation,
         vireoflux_content_filter_hidden_selectors, vireoflux_content_filter_replace,
+        vireoflux_response_prune,
     };
     use sha2::{Digest, Sha256};
     use std::ffi::CString;
+    use std::ptr;
 
     #[test]
     fn native_handle_can_be_shared_between_threads() {
@@ -523,9 +602,13 @@ mod tests {
             *slot = u8::from_str_radix(&sha_hex[idx * 2..idx * 2 + 2], 16).expect("valid hex");
         }
 
-        let handle =
-            unsafe { vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr()) };
-        assert!(!handle.is_null(), "bundled default-rules.txt must pass SHA-256 verification");
+        let handle = unsafe {
+            vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
+        };
+        assert!(
+            !handle.is_null(),
+            "bundled default-rules.txt must pass SHA-256 verification"
+        );
         assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
 
         let check = |url: &str, source: &str, kind: &str| -> bool {
@@ -589,6 +672,43 @@ mod tests {
             "https://www.youtube.com/tv",
             "document",
         ));
+        // Ad-serving SDK and tag hosts are blocked as third-party requests.
+        assert!(check(
+            "https://imasdk.googleapis.com/js/sdkloader/ima3.js",
+            "https://www.youtube.com/tv",
+            "script",
+        ));
+        assert!(check(
+            "https://www.googletagservices.com/tag/js/gpt.js",
+            "https://www.youtube.com/tv",
+            "script",
+        ));
+        // False-positive guards: the TV surface's own player, API, artwork and media stay allowed.
+        for (url, kind) in [
+            (
+                "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                "xmlhttprequest",
+            ),
+            ("https://www.youtube.com/youtubei/v1/next", "xmlhttprequest"),
+            (
+                "https://youtubei.googleapis.com/youtubei/v1/browse",
+                "xmlhttprequest",
+            ),
+            (
+                "https://www.youtube.com/s/player/0123abcd/tv-player-ias.vflset/base.js",
+                "script",
+            ),
+            ("https://i.ytimg.com/vi/abcDEF12345/hqdefault.jpg", "image"),
+            (
+                "https://rr3---sn-a5mekn6r.googlevideo.com/videoplayback?itag=399",
+                "xmlhttprequest",
+            ),
+        ] {
+            assert!(
+                !check(url, "https://www.youtube.com/tv", kind),
+                "false positive: {url}"
+            );
+        }
 
         // Scoped `$denyallow=` fixture: blocks third-party ad beacon except on allowed host.
         assert!(check(
@@ -655,7 +775,8 @@ mod tests {
         assert!(!ex_str.contains(".vireoflux-exempted-slot"));
 
         // Verify generic `##.class` / `###id` hidden selectors and `#@#.class` page exception.
-        let classes = CString::new("vireoflux-generic-ad vireoflux-generic-exempt safe-card").unwrap();
+        let classes =
+            CString::new("vireoflux-generic-ad vireoflux-generic-exempt safe-card").unwrap();
         let ids = CString::new("vireoflux-generic-banner-id").unwrap();
         let status_gen = unsafe {
             vireoflux_content_filter_hidden_selectors(
@@ -745,9 +866,18 @@ mod tests {
                 )
             }
         };
-        assert!(check("https://ads.other.test/ad-sdk/init.js", "https://tv.test/watch"));
-        assert!(!check("https://cdn.tv.test/ad-sdk/init.js", "https://tv.test/watch"));
-        assert!(!check("https://partner.tv.test/ad-sdk/allow.js", "https://tv.test/watch"));
+        assert!(check(
+            "https://ads.other.test/ad-sdk/init.js",
+            "https://tv.test/watch"
+        ));
+        assert!(!check(
+            "https://cdn.tv.test/ad-sdk/init.js",
+            "https://tv.test/watch"
+        ));
+        assert!(!check(
+            "https://partner.tv.test/ad-sdk/allow.js",
+            "https://tv.test/watch"
+        ));
 
         // On cosmetic.test, `.gen1-ad` is exempted in generation 1.
         let url = CString::new("https://cosmetic.test/page").unwrap();
@@ -774,7 +904,13 @@ mod tests {
         let gen2 = b"##.gen1-ad\n";
         let gen2_sha = Sha256::digest(gen2);
         assert!(unsafe {
-            vireoflux_content_filter_replace(handle, 2, gen2.as_ptr(), gen2.len(), gen2_sha.as_ptr())
+            vireoflux_content_filter_replace(
+                handle,
+                2,
+                gen2.as_ptr(),
+                gen2.len(),
+                gen2_sha.as_ptr(),
+            )
         });
         assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 2);
         assert_eq!(
@@ -793,5 +929,69 @@ mod tests {
         );
 
         unsafe { vireoflux_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn response_prune_ffi_reports_status_and_fails_open() {
+        let url = std::ffi::CString::new("https://www.youtube.com/youtubei/v1/player?x=1").unwrap();
+        let body = br#"{"playerAds":[1],"videoDetails":{"videoId":"abc"}}"#;
+        let mut out = vec![0u8; body.len()];
+        let mut out_len = usize::MAX;
+        // SAFETY: valid pointers and capacities for the call.
+        let status = unsafe {
+            vireoflux_response_prune(
+                url.as_ptr(),
+                body.as_ptr(),
+                body.len(),
+                out.as_mut_ptr(),
+                out.len(),
+                &mut out_len,
+            )
+        };
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(&out[..out_len], br#"{"videoDetails":{"videoId":"abc"}}"#);
+
+        let mut small = [0u8; 4];
+        // SAFETY: valid pointers and capacities for the call.
+        let status = unsafe {
+            vireoflux_response_prune(
+                url.as_ptr(),
+                body.as_ptr(),
+                body.len(),
+                small.as_mut_ptr(),
+                small.len(),
+                &mut out_len,
+            )
+        };
+        assert_eq!(status, VireofluxResponseStatus::BufferTooSmall);
+        assert!(out_len > small.len());
+
+        let other = std::ffi::CString::new("https://www.youtube.com/youtubei/v1/browse").unwrap();
+        // SAFETY: valid pointers and capacities for the call.
+        let status = unsafe {
+            vireoflux_response_prune(
+                other.as_ptr(),
+                body.as_ptr(),
+                body.len(),
+                out.as_mut_ptr(),
+                out.len(),
+                &mut out_len,
+            )
+        };
+        assert_eq!(status, VireofluxResponseStatus::Unchanged);
+        assert_eq!(out_len, 0);
+
+        // SAFETY: null url is rejected before any dereference.
+        let status = unsafe {
+            vireoflux_response_prune(
+                ptr::null(),
+                body.as_ptr(),
+                body.len(),
+                out.as_mut_ptr(),
+                out.len(),
+                &mut out_len,
+            )
+        };
+        assert_eq!(status, VireofluxResponseStatus::InvalidInput);
     }
 }

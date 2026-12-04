@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <thread>
 
 namespace {
@@ -87,6 +88,28 @@ int main() {
   require(vireoflux_content_filter_hidden_selectors(
               filter, "https://example.net/", "some-class", "some-id", css_buf,
               sizeof(css_buf), &out_len) == VIREOFLUX_COSMETIC_EMPTY);
+  constexpr char player_url[] =
+      "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+  constexpr char player_body[] =
+      "{\"playerAds\":[{\"a\":1}],\"videoDetails\":{\"videoId\":\"abc\"}}";
+  constexpr char pruned_body[] = "{\"videoDetails\":{\"videoId\":\"abc\"}}";
+  const auto* body_bytes = reinterpret_cast<const uint8_t*>(player_body);
+  uint8_t pruned[sizeof(player_body)] = {};
+  size_t pruned_len = 0;
+  require(vireoflux_response_prune(player_url, body_bytes,
+                                   sizeof(player_body) - 1, pruned,
+                                   sizeof(pruned), &pruned_len) ==
+          VIREOFLUX_RESPONSE_PRUNED);
+  require(pruned_len == sizeof(pruned_body) - 1);
+  require(std::memcmp(pruned, pruned_body, pruned_len) == 0);
+  require(vireoflux_response_prune("https://www.youtube.com/youtubei/v1/browse",
+                                   body_bytes, sizeof(player_body) - 1, pruned,
+                                   sizeof(pruned), &pruned_len) ==
+          VIREOFLUX_RESPONSE_UNCHANGED);
+  require(vireoflux_response_prune(nullptr, body_bytes, sizeof(player_body) - 1,
+                                   pruned, sizeof(pruned), &pruned_len) ==
+          VIREOFLUX_RESPONSE_INVALID_INPUT);
+
   vireoflux_content_filter_destroy(filter);
   vireoflux_content_filter_destroy(nullptr);
 }
