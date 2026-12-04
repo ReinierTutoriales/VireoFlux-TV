@@ -1,7 +1,7 @@
 name: cobalt-engine-job
 
 # One Cobalt engine job. The full APK does not fit in one 6 hour hosted job, so
-# cobalt-engine.yml chains up to three segments; each continues from the out/
+# cobalt-engine.yml chains up to four segments; each continues from the out/
 # state the previous segment saved when its build budget ran out.
 on:
   workflow_call:

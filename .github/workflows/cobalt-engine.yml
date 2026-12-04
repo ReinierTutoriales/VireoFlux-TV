@@ -61,7 +61,7 @@ jobs:
       environment: ${{ inputs.environment }}
       runner_label: ${{ inputs.runner_label }}
       segment: 1
-      last_segment: 3
+      last_segment: 4
 
   segment-2:
     needs: segment-1
@@ -74,7 +74,7 @@ jobs:
       environment: ${{ inputs.environment }}
       runner_label: ${{ inputs.runner_label }}
       segment: 2
-      last_segment: 3
+      last_segment: 4
 
   segment-3:
     needs: segment-2
@@ -87,4 +87,17 @@ jobs:
       environment: ${{ inputs.environment }}
       runner_label: ${{ inputs.runner_label }}
       segment: 3
-      last_segment: 3
+      last_segment: 4
+
+  segment-4:
+    needs: segment-3
+    if: needs.segment-3.outputs.resume == 'true'
+    uses: ./.github/workflows/cobalt-engine-job.yml
+    with:
+      platform: ${{ inputs.platform }}
+      build_type: ${{ inputs.build_type }}
+      stage: ${{ inputs.stage }}
+      environment: ${{ inputs.environment }}
+      runner_label: ${{ inputs.runner_label }}
+      segment: 4
+      last_segment: 4
