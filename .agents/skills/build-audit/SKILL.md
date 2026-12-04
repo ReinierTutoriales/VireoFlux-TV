@@ -24,7 +24,7 @@ Record baseline SHA, official source and revision, confirmed defect, changed fil
 
 For budgeted Cobalt builds, the build tool must get enough SIGINT grace to write its state; a SIGKILL (exit 137) leaves no trustworthy resume point. Resuming a saved `out/` after a fresh sync requires pinned source timestamps and identical inputs: pinned timestamps hide content changes, so verify commit and lock digest before restoring, and archive `out/` in a format that keeps nanosecond mtimes.
 
-When rewriting objects or archives for a foreign architecture, use the pinned LLVM binutils and verify the result with `llvm-nm`. GNU `objcopy` on an x86-64 host skips ARM64 members it cannot parse and still exits 0. A Rust staticlib linked beside Chromium's Rust std must keep `rust_eh_personality` private to its archive.
+Do not link a Rust staticlib into a binary that already carries Chromium's Rust std: both define `rust_eh_personality`. Link it into its own shared library with a version script that exports only its C ABI (ADR 0003), and verify the dynamic exports. If an archive must ever be rewritten for a foreign architecture, use the pinned LLVM binutils and verify the result with `llvm-nm`: GNU `objcopy` on an x86-64 host skips ARM64 members it cannot parse and still exits 0.
 
 For assets opened through OpenApkAsset, test the final APK entry path, storage method and digest against the runtime contract. When updating `engine/cobalt/upstream.lock` or `engine/cobalt/patches/*`, always verify the dereferenced tag commit SHA (`git ls-remote` / `FETCH_HEAD^{commit}`) and run sequential `git apply --cached` across every entry in `SERIES` against `git read-tree <commit>` before dispatching CI.
 

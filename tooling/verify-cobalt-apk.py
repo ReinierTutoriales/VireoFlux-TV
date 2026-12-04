@@ -19,6 +19,12 @@ def verify(out: Path) -> None:
         names = archive.namelist()
         if "AndroidManifest.xml" not in names or not any(n.startswith(f"lib/{abi}/") and n.endswith(".so") for n in names):
             raise ValueError("APK manifest or expected native ABI missing")
+        content_filter = f"lib/{abi}/libvireoflux_content_filter.so"
+        if names.count(content_filter) != 1:
+            raise ValueError("Content filter module missing or duplicated")
+        with archive.open(content_filter) as stream:
+            if stream.read(4) != b"\x7fELF":
+                raise ValueError("Content filter module is not an ELF shared object")
         rules_path = "assets/vireoflux/default-rules.txt"
         if names.count(rules_path) != 1:
             raise ValueError("Bundled rules missing or duplicated")
@@ -43,7 +49,7 @@ def verify(out: Path) -> None:
                 raise ValueError("Module bundle SHA-256 mismatch")
         if archive.testzip() is not None:
             raise ValueError("APK ZIP integrity check failed")
-    print(f"Verified APK integrity and native ABI: {abi}")
+    print(f"Verified APK integrity, native ABI {abi} and content filter module")
 
 if __name__ == "__main__":
     verify(Path(sys.argv[1]))

@@ -184,14 +184,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Test Brave matcher through its C ABI
+      - name: Test Brave matcher through its shared module C ABI
         run: |
           set -euo pipefail
           cargo test --locked --release
           cargo build --locked --release
-          c++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/network_smoke.cc \
-            target/release/libvireoflux_content_filter.a -ldl -pthread -lm -o target/network_smoke
-          target/network_smoke
+          bash ../../tooling/check-content-filter-module.sh c++ nm \
+            target/release/libvireoflux_content_filter.a target/module 1 -pthread
 
       - name: Link the Content Engine smoke test for Android ARM64 and ARMv7
         run: |

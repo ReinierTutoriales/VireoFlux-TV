@@ -25,6 +25,8 @@ class BundledRulesTest(unittest.TestCase):
             ("missing", None, zipfile.ZIP_STORED, "missing"),
             ("compressed", rules, zipfile.ZIP_DEFLATED, "uncompressed"),
             ("modified", rules + b"!", zipfile.ZIP_STORED, "SHA-256"),
+            ("missing module", rules, zipfile.ZIP_STORED, "Content filter module missing"),
+            ("non-ELF module", rules, zipfile.ZIP_STORED, "not an ELF"),
         ):
             with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
                 out = Path(temp)
@@ -33,6 +35,9 @@ class BundledRulesTest(unittest.TestCase):
                 with zipfile.ZipFile(apk, "w") as archive:
                     archive.writestr("AndroidManifest.xml", b"fixture")
                     archive.writestr("lib/arm64-v8a/libfixture.so", b"fixture")
+                    if label != "missing module":
+                        archive.writestr("lib/arm64-v8a/libvireoflux_content_filter.so",
+                                         b"fixture" if label == "non-ELF module" else b"\x7fELF fixture")
                     archive.writestr("assets/vireoflux/modules/manifest.json",
                                      metadata + b" " if label == "changed metadata" else metadata)
                     if label != "missing bundle":

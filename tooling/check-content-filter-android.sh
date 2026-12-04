@@ -41,7 +41,6 @@ fi
 cd "$crate"
 cargo build --locked --release --target "$target" --target-dir "$crate/target"
 output="$crate/target/$target/release"
-"$compiler" -std=c++17 -Wall -Wextra -Werror -static-libstdc++ \
-  -Iinclude tests/network_smoke.cc "$output/libvireoflux_content_filter.a" \
-  -Wl,--no-undefined -ldl -lm -o "$output/network_smoke"
-echo "Linked Android $abi API $api smoke executable: $output/network_smoke"
+bash "$root/tooling/check-content-filter-module.sh" "$compiler" "$toolchain/llvm-nm" \
+  "$output/libvireoflux_content_filter.a" "$output/module" 0 -static-libstdc++
+echo "Linked Android $abi API $api module and smoke executable: $output/module"
