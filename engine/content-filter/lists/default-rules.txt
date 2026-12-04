@@ -11,6 +11,8 @@
 ||googleadservices.com^$third-party
 ||adservice.google.com^$third-party
 ||s0.2mdn.net^$third-party
+||imasdk.googleapis.com^$third-party
+||googletagservices.com^$third-party
 ||youtube.com/api/stats/ads^$xmlhttprequest,ping
 ||youtube.com/pagead/^$script,xmlhttprequest,image,subdocument
 ||youtube.com/ptracking^$xmlhttprequest,ping,image

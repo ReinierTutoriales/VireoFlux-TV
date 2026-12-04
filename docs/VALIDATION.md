@@ -12,6 +12,16 @@ The native ARM64 Content Engine build and Linux Mojo/adblock-rust tests passed o
 2. Build `cobalt_apk` from the product revision intended for device testing and record its exact SHA. Verify the application identity, bundled modules and digest, and retain the artifact SHA-256 with the run.
 3. On Android TV, verify activation in the authorized TV document, D-pad focus and restoration, playback and resume, and filter toggling during playback. Record the APK artifact, device and OS alongside the results. Use the measurement protocol below before reporting performance gains.
 
+## FluxShield response pruning
+
+Status: host-verified component; **not yet connected** to the Cobalt response path and not validated on Android TV hardware.
+
+`vireoflux_response_prune` (`engine/content-filter/src/response.rs`, declared in `include/content_filter.h`) removes the `adPlacements`, `adSlots` and `playerAds` members from `https://www.youtube.com/youtubei/v1/player` and `/next` response bodies. Kept members are copied byte for byte; output is never longer than input. Malformed JSON, nesting beyond 256 levels, bodies over 8 MiB and any other URL leave the body unchanged (fail open). The member names are based on observed player payloads and must be confirmed against captured device responses before the engine hook is enabled.
+
+Host evidence: `cargo test --locked` (pruning positions, nested arrays, byte preservation of large numbers and escapes, malformed and oversize input, exact key matching, endpoint scoping, FFI status codes), `cargo clippy --all-targets -- -D warnings`, and `tests/network_smoke.cc` compiled with `-Wall -Wextra -Werror` and run against the release static library. Android cross-compilation (`tooling/check-content-filter-android.sh`) was not run locally because the NDK is not installed.
+
+Remaining gates: a reviewed Cobalt patch that applies the function only to authorized top-level TV responses while the FluxShield setting is enabled; streaming and decompression semantics; byte and time budgets; and device comparison of playback with pruning on and off.
+
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
 

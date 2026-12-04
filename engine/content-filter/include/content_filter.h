@@ -71,6 +71,27 @@ VireofluxCosmeticStatus vireoflux_content_filter_hidden_selectors(
     size_t out_cap,
     size_t* out_len);
 
+typedef enum VireofluxResponseStatus {
+  VIREOFLUX_RESPONSE_PRUNED = 0,
+  VIREOFLUX_RESPONSE_UNCHANGED = 1,
+  VIREOFLUX_RESPONSE_BUFFER_TOO_SMALL = 2,
+  VIREOFLUX_RESPONSE_INVALID_INPUT = 3,
+  VIREOFLUX_RESPONSE_INTERNAL_ERROR = 4
+} VireofluxResponseStatus;
+
+// Removes ad-scheduling members from an authorized TV player response body
+// (https://www.youtube.com/youtubei/v1/player and /next only). Stateless and safe to call
+// concurrently. On VIREOFLUX_RESPONSE_PRUNED, `out_buf` holds the rewritten body and
+// `*out_len` its length; the result is never longer than `length`, so `out_cap >= length`
+// suffices. Any other status means the caller must deliver the original body unchanged.
+// `body` and `out_buf` must not overlap.
+VireofluxResponseStatus vireoflux_response_prune(const char* url,
+                                                 const uint8_t* body,
+                                                 size_t length,
+                                                 uint8_t* out_buf,
+                                                 size_t out_cap,
+                                                 size_t* out_len);
+
 // The caller must wait for readers and updates before destruction. NULL is valid.
 void vireoflux_content_filter_destroy(VireofluxContentFilter* filter);
 
