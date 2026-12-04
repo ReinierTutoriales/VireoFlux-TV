@@ -184,6 +184,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Check Rust formatting and lints
+        run: |
+          set -euo pipefail
+          cargo fmt --check
+          cargo clippy --locked --release --all-targets -- -D warnings
+
       - name: Test Brave matcher through its C ABI
         run: |
           set -euo pipefail
