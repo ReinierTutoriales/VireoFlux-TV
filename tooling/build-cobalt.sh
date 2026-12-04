@@ -13,6 +13,11 @@ smoke_targets=false
 content_engine_tests=false
 use_sccache=false
 run_junit=false
+resumable=false
+# Fixed source timestamp for resumable builds (2000-01-01T00:00:00Z).
+readonly source_epoch=946684800
+# Exit status that tells the caller the build budget ran out with resumable state.
+readonly exit_budget_exhausted=75
 
 usage() {
   cat <<'EOF'
@@ -28,6 +33,8 @@ Options:
                                  (default: devel; debug is broken upstream)
   --symbol-level 0|1|2           Optional GN symbol_level override (0 reduces disk/RAM on CI)
   --max-build-minutes MINUTES    Optional graceful timeout budget for autoninja
+  --resumable                    Pin source timestamps so a restored out/ directory stays
+                                 up to date, and exit 75 when --max-build-minutes runs out
   --configure-only               Run GN generation and print Ninja build plan without compiling
   --smoke-targets                Build Android TV manifest, build_info, and JNI headers to verify
                                  toolchain execution without compiling all ~40k Chromium objects
@@ -73,6 +80,10 @@ while [[ $# -gt 0 ]]; do
       use_sccache=true
       shift
       ;;
+    --resumable)
+      resumable=true
+      shift
+      ;;
     --with-junit)
       run_junit=true
       shift
@@ -100,6 +111,11 @@ fi
 
 if [[ -n "$max_build_minutes" ]] && [[ ! "$max_build_minutes" =~ ^[1-9][0-9]*$ ]]; then
   echo "Invalid --max-build-minutes '$max_build_minutes'" >&2
+  exit 1
+fi
+
+if [[ "$resumable" == true ]] && [[ -z "$max_build_minutes" ]]; then
+  echo "--resumable requires --max-build-minutes" >&2
   exit 1
 fi
 
@@ -257,6 +273,28 @@ if [[ "$configure_only" == false && "$smoke_targets" == false && "$content_engin
   install -m 644 "$root/dist/modules/"{vireoflux-modules.js,manifest.json} "$module_assets/"
 fi
 
+if [[ "$resumable" == true ]]; then
+  # A fresh sync gives every source a new mtime, which would make a restored out/
+  # directory look stale. Every input is identical for the same pinned revision,
+  # patch series and module bundle, so pin source timestamps to one fixed value
+  # before GN runs. Restored outputs then stay newer than their inputs, while
+  # changed commands are still rebuilt through the recorded command hashes.
+  # Pinned timestamps also hide content changes: only restore out/ state that was
+  # built from the same commit and Cobalt pin (the workflow verifies this).
+  started=$SECONDS
+  find "$src_dir" \( -path "$src_dir/out" -o -name .git \) -prune -o \
+    -exec touch -h -c -d "@$source_epoch" -- {} +
+  if [[ "$has_content_engine_gn" == true ]]; then
+    # GN also reads Content Engine inputs from this checkout: headers, rule lists,
+    # test sources and the locked, reproducible Rust archives cargo rebuilt above.
+    find "$content_filter_dir" -path "$content_filter_dir/target" -prune -o \
+      -exec touch -h -c -d "@$source_epoch" -- {} +
+    find "$content_filter_dir/target" -name 'libvireoflux_content_filter*.a' \
+      -exec touch -h -c -d "@$source_epoch" -- {} +
+  fi
+  echo "Pinned source timestamps in $((SECONDS - started)) s"
+fi
+
 out_rel="out/${platform}_${build_type}"
 gn_flags=(-p "$platform" -C "$build_type" --no-rbe)
 if [[ "$use_sccache" == true ]]; then
@@ -358,11 +396,22 @@ fi
     autoninja -C "$out_dir" cobalt/android:cobalt_apk_java__validate
     exec autoninja -C "$out_dir" "$@"
   ' -- "$out_rel" "${targets[@]}")
-  if [[ -n "$max_build_minutes" ]]; then
-    timeout --signal=INT --kill-after=120s "${max_build_minutes}m" "${build_command[@]}"
-  else
-    "${build_command[@]}"
+  if [[ -z "$max_build_minutes" ]]; then
+    exec "${build_command[@]}"
   fi
+  # SIGINT lets the build tool stop scheduling, finish in-flight steps and
+  # write its state files. The grace period covers the slowest compile or
+  # link in flight; SIGKILL only follows if the tool does not exit.
+  status=0
+  timeout --signal=INT --kill-after=300s "${max_build_minutes}m" "${build_command[@]}" || status=$?
+  if (( status == 124 || status == 137 )) && [[ "$resumable" == true ]]; then
+    if (( status == 137 )); then
+      echo "Build tool did not stop within the grace period; its state may be partial." >&2
+    fi
+    echo "Build budget of ${max_build_minutes} minutes exhausted; out/ can be resumed." >&2
+    exit "$exit_budget_exhausted"
+  fi
+  exit "$status"
 )
 
 apk_path="$src_dir/$out_rel/apks/Cobalt.apk"

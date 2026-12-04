@@ -64,7 +64,7 @@ jobs:
                 ;;
             esac
             case "$file" in
-              engine/cobalt/*|engine/content-filter/*|tooling/*.sh|tooling/*verify-cobalt-apk.py|.github/workflows/cobalt-engine.yml|.github/workflows/ci.yml)
+              engine/cobalt/*|engine/content-filter/*|tooling/*.sh|tooling/*verify-cobalt-apk.py|.github/workflows/cobalt-engine.yml|.github/workflows/cobalt-engine-job.yml|.github/workflows/ci.yml)
                 cobalt_tooling=true
                 docs_or_locks=true
                 ;;

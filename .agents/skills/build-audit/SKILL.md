@@ -22,6 +22,8 @@ description: Audit and optimize Cobalt, CI, container, dependency cache and APK 
 ## Evidence ledger
 Record baseline SHA, official source and revision, confirmed defect, changed files, executed checks and outcomes, unexecuted checks with reason, remote SHA and PR. Reuse evidence for unchanged code; rerun affected gates only. Update this skill when a verified failure exposes a missing invariant.
 
+For budgeted Cobalt builds, the build tool must get enough SIGINT grace to write its state; a SIGKILL (exit 137) leaves no trustworthy resume point. Resuming a saved `out/` after a fresh sync requires pinned source timestamps and identical inputs: pinned timestamps hide content changes, so verify commit and lock digest before restoring, and archive `out/` in a format that keeps nanosecond mtimes.
+
 For assets opened through OpenApkAsset, test the final APK entry path, storage method and digest against the runtime contract. When updating `engine/cobalt/upstream.lock` or `engine/cobalt/patches/*`, always verify the dereferenced tag commit SHA (`git ls-remote` / `FETCH_HEAD^{commit}`) and run sequential `git apply --cached` across every entry in `SERIES` against `git read-tree <commit>` before dispatching CI.
 
 For Android Java changes, compile the owning Java target and run the APK Java direct-dependency validator. Javac can resolve classes from the transitive classpath that the APK validator requires as direct dependencies. Preserve the missing class and GN dependency suggestion in the failure annotations.

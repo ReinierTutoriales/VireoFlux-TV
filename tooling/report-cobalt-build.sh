@@ -9,6 +9,12 @@ set +e
 statuses=("${PIPESTATUS[@]}")
 set -e
 
+# 75 means the build budget ran out with resumable state; it is not a failure.
+if (( statuses[0] == 75 )); then
+  printf '::notice title=Cobalt build::Build budget exhausted; the next segment resumes from saved state.\n'
+  exit 75
+fi
+
 if (( statuses[0] != 0 )); then
   rendered=0
   while IFS= read -r diagnostic; do

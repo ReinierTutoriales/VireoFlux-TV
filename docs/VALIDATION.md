@@ -8,6 +8,11 @@ The current lock pins Cobalt `27.lts.21` at `a71a19c62e537baf44ed606dc2d71d9865c
 
 The native ARM64 Content Engine build and Linux Mojo/adblock-rust tests passed on `a1c74a3` in [Cobalt CI](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47025045982). [PR #66](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/66) integrated the Crashpad RandBytes and host Rust link fixes. The combined product revision also includes the preferred-quality and D-pad focus fixes. Full APK packaging and Android TV hardware verification remain pending.
 
+The full APK stage on `3f5a5b3` ([run 47153578909](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47153578909)) compiled 28,072 of 37,686 steps with no failed step before the 6 hour hosted job limit. The hosted runner had 4 cores and 15 GiB RAM. Setup took 16 minutes. sccache served 30% of compilations from the 10 GB Actions cache, with 10 write errors. Siso did not stop within the 120 second grace period after SIGINT and was killed (exit 137). The workflow now chains up to three resumable segments (`cobalt-engine-job.yml`):
+- Each segment pins source timestamps before GN (`build-cobalt.sh --resumable`) and stops the build tool with SIGINT and a 300 second grace period.
+- When the budget runs out, the segment saves `out/` as a POSIX tar archive with nanosecond mtimes and exits 75. The next segment restores the archive only for the same commit and `upstream.lock` digest.
+- A local Ninja reproduction of interrupt, fresh sync, pin and restore planned only the 2 unfinished of 4 steps. Without pinning it replanned all 4. Siso's resumption on the hosted runner is not yet measured. Record the planned step count of the next segment as evidence.
+
 1. Build the native Content Engine and run the host Mojo suite on the revision under test. Record the run URL and exact SHA.
 2. Build `cobalt_apk` from the product revision intended for device testing and record its exact SHA. Verify the application identity, bundled modules and digest, and retain the artifact SHA-256 with the run.
 3. On Android TV, verify activation in the authorized TV document, D-pad focus and restoration, playback and resume, and filter toggling during playback. Record the APK artifact, device and OS alongside the results. Use the measurement protocol below before reporting performance gains.

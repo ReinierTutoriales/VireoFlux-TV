@@ -23,7 +23,7 @@ The official Android TV source build uses the release and commit in [upstream.lo
 - Full native and container APK builds require Node.js >=22.12.0 and npm on the Linux host. The build compiles the locked local modules once and packages the bundle and digest manifest under `assets/vireoflux/modules/`. The final artifact verifier checks both assets. The runtime bridge patch verifies the packaged bundle before activating it in the authorized top-level TV document. Validate activation with the integrated APK.
 - Run `npm run check` to execute `verify-docs-and-locks.mjs`, `tsc --noEmit`, `oxlint --type-aware`, `vitest run`, and deterministic local module bundling (`dist/modules/vireoflux-modules.js` + `manifest.json`).
 - `.github/workflows/ci.yml` routes documentation/lock checks, shell checks, Cobalt CLI guardrails, and TypeScript lint/test/bundle checks with SHA-pinned Actions and a required `ci-gate` aggregate status check.
-- `.github/workflows/cobalt-engine.yml` provides manual (`workflow_dispatch`) Cobalt Android TV bootstrap, GN configuration, and `sccache`-backed `cobalt_apk` builds for high-disk runners.
+- `.github/workflows/cobalt-engine.yml` provides manual (`workflow_dispatch`) Cobalt Android TV bootstrap, GN configuration, and `sccache`-backed `cobalt_apk` builds. It calls `.github/workflows/cobalt-engine-job.yml` once per segment. A `full-apk` build that exhausts its budget saves `out/` and continues in up to three chained 6 hour segments on hosted runners. The saved state is valid only for the same commit and `upstream.lock` digest. See [integrated build validation](VALIDATION.md#integrated-build-validation).
 
 ## Native Content Engine library and Cobalt GN integration
 
