@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Link the FluxShield Rust archive into libvireoflux_content_filter.so with the
 # same boundary the Cobalt GN module uses, prove its dynamic ABI is exactly the
-# C ABI in content_filter.h, and link the C++ smoke test against the module.
+# C ABI in content_filter.h, check its ELF hardening, and link the C++ smoke
+# test against the module.
 set -euo pipefail
 
-if (($# < 5)); then
-  echo "Usage: $0 CXX NM ARCHIVE OUTPUT_DIR RUN(0|1) [EXTRA_LINK_FLAGS...]" >&2
+if (($# < 6)); then
+  echo "Usage: $0 CXX NM ARCHIVE OUTPUT_DIR ABI RUN(0|1) [EXTRA_LINK_FLAGS...]" >&2
   exit 2
 fi
-cxx="$1" nm_tool="$2" archive="$3" output="$4" run_smoke="$5"
-shift 5
+cxx="$1" nm_tool="$2" archive="$3" output="$4" abi_name="$5" run_smoke="$6"
+shift 6
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 crate="$root/engine/content-filter"
@@ -37,7 +38,10 @@ for symbol in "${abi[@]}"; do
 done
 "$cxx" -shared -Wl,-soname,libvireoflux_content_filter.so \
   -Wl,--version-script="$exports" "${undefined[@]}" -Wl,--no-undefined \
+  -Wl,--gc-sections -Wl,-z,relro,-z,now,-z,noexecstack \
   "$archive" "$@" -ldl -lm -o "$module"
+# Same contract the APK verifier applies to the packaged module.
+python3 "$root/tooling/verify-cobalt-apk.py" --module "$module" "$abi_name"
 
 mapfile -t exported < <("$nm_tool" -D --defined-only "$module" |
   awk '$2 ~ /^[TtWw]$/ { print $3 }' | sed 's/@.*//' | sort -u)

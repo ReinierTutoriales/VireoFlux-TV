@@ -30,13 +30,30 @@ GN target `content_filter` in [0001-vireoflux-content-engine.patch](../../engine
 - the module's dynamic exports differ from that set;
 - `tests/network_smoke.cc` does not compile against the module, or (on the host) does not run.
 
-CI runs it on the host. `check-content-filter-android.sh` runs it with NDK r28 for ARM64 and ARMv7. `verify-cobalt-apk.py` rejects an APK without exactly one ELF `lib/<abi>/libvireoflux_content_filter.so`.
+The same script links with Chromium's non-component hardening flags: `--gc-sections`, `-z relro`, `-z now` and `-z noexecstack`. It then applies the APK verifier's ELF check to the module.
+
+CI runs it on the host. `check-content-filter-android.sh` runs it with NDK r28 for ARM64 and ARMv7. `verify-cobalt-apk.py` requires exactly one `lib/<abi>/libvireoflux_content_filter.so` in the APK. It rejects the module if any of these fail:
+- it is a little-endian ELF shared object for the APK's ABI;
+- it has a non-executable `PT_GNU_STACK` and a `PT_GNU_RELRO`;
+- it has immediate binding;
+- it has no text relocations.
 
 Local evidence (x86-64 host, Rust 1.100.1):
 - The module exports exactly the 10 functions in `content_filter.h`, and `network_smoke` passes against it.
 - Exporting `*` instead would expose 3,293 symbols, including the Rust standard library.
 - A second Rust static library linked beside the module ran correctly (`other_rust_sum(100)=5050`).
 - Both guards fail as intended on a widened version script and on a changed GN export list.
+
+## Optimization
+The crate's release profile uses `lto = "fat"` and `codegen-units = 1`. It keeps `panic = "unwind"`, because the C ABI catches panics to fail open. Three profiles were measured under identical conditions on an x86-64 host, with the module linked as above and stripped:
+
+| Profile | Stripped module | Rust allocation at create |
+|---|---|---|
+| default | 3,621,344 bytes | 2,664 KB |
+| thin LTO, 1 unit | 3,300,200 bytes | 2,412 KB |
+| fat LTO, 1 unit | 3,195,720 bytes (-11.8%) | 2,360–2,488 KB |
+
+Over three interleaved rounds, `blocks()` latency and 1 MB pruning throughput varied more between rounds than between profiles. No speed gain is claimed. A clean crate build takes 43 s instead of 31 s. ARM64 size and device memory are not measured yet.
 
 ## Consequences
 - FluxShield can be changed and tested on its own, through one C ABI, with no Cobalt build. A change to the module's code relinks only the module. Dependents relink only when the exported ABI (the `.TOC`) changes.

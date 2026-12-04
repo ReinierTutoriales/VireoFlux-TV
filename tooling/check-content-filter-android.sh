@@ -42,5 +42,5 @@ cd "$crate"
 cargo build --locked --release --target "$target" --target-dir "$crate/target"
 output="$crate/target/$target/release"
 bash "$root/tooling/check-content-filter-module.sh" "$compiler" "$toolchain/llvm-nm" \
-  "$output/libvireoflux_content_filter.a" "$output/module" 0 -static-libstdc++
+  "$output/libvireoflux_content_filter.a" "$output/module" "$abi" 0 -static-libstdc++
 echo "Linked Android $abi API $api module and smoke executable: $output/module"

@@ -11,3 +11,11 @@ crate-type = ["staticlib"]
 [dependencies]
 adblock = { version = "=0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 sha2 = "=0.11.3"
+
+# One optimization unit across the crate graph: the stripped module is 11.8%
+# smaller on x86-64 (3,621,344 -> 3,195,720 bytes) for +12 s per clean build;
+# speed differences were within host noise. panic stays "unwind" because the
+# C ABI uses catch_unwind to fail open.
+[profile.release]
+lto = "fat"
+codegen-units = 1

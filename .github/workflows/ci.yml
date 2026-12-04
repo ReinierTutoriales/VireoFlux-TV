@@ -190,7 +190,7 @@ jobs:
           cargo test --locked --release
           cargo build --locked --release
           bash ../../tooling/check-content-filter-module.sh c++ nm \
-            target/release/libvireoflux_content_filter.a target/module 1 -pthread
+            target/release/libvireoflux_content_filter.a target/module x86_64 1 -pthread
 
       - name: Link the Content Engine smoke test for Android ARM64 and ARMv7
         run: |
