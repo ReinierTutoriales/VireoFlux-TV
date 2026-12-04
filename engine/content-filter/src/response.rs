@@ -1,8 +1,9 @@
-//! FluxShield response pruning for authorized TV player responses.
+//! FluxShield response pruning for authorized TV responses.
 //!
-//! Removes ad-scheduling members from the JSON returned by the TV surface's player
-//! endpoints before the page parses it. The scanner works on raw bytes: members that are
-//! kept are copied verbatim, so numbers, escapes and key order are never re-encoded.
+//! Removes ad-scheduling members and ad or promotional feed tiles from the JSON returned
+//! by the TV surface's player, watch-next and browse endpoints before the page parses it.
+//! The scanner works on raw bytes: members and elements that are kept are copied verbatim,
+//! so numbers, escapes and key order are never re-encoded.
 //! Any uncertainty (malformed JSON, excessive depth or size, unexpected URL) leaves the
 //! response unchanged: pruning fails open and never blocks playback.
 
@@ -15,11 +16,16 @@ const MAX_DEPTH: usize = 256;
 /// unescaped keys. Their values are removed together with the key.
 const PRUNED_KEYS: &[&[u8]] = &[b"adPlacements", b"adSlots", b"playerAds"];
 
+/// Renderer keys that mark an array element as an ad or promotional feed tile. An array
+/// element is removed as a whole when its object has one of these as a direct member.
+const PRUNED_ELEMENT_KEYS: &[&[u8]] = &[b"adSlotRenderer", b"feedNudgeRenderer"];
+
 /// Exact URL prefixes whose responses may be pruned. Each must be followed by the end of
 /// the URL, `?` or `#`, so sibling paths are never matched.
 const PRUNABLE_ENDPOINTS: &[&str] = &[
     "https://www.youtube.com/youtubei/v1/player",
     "https://www.youtube.com/youtubei/v1/next",
+    "https://www.youtube.com/youtubei/v1/browse",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -30,7 +36,7 @@ pub(crate) enum PruneOutcome {
     Unchanged,
 }
 
-/// Returns true when `url` is one of the authorized player endpoints.
+/// Returns true when `url` is one of the authorized TV endpoints.
 pub(crate) fn is_prunable_endpoint(url: &str) -> bool {
     PRUNABLE_ENDPOINTS.iter().any(|prefix| {
         url.strip_prefix(prefix)
@@ -38,7 +44,7 @@ pub(crate) fn is_prunable_endpoint(url: &str) -> bool {
     })
 }
 
-/// Prunes ad-scheduling members from `body` when `url` is an authorized endpoint.
+/// Prunes ad-scheduling members and ad tiles from `body` when `url` is authorized.
 pub(crate) fn prune_response(url: &str, body: &[u8]) -> PruneOutcome {
     if !is_prunable_endpoint(url) || body.len() > MAX_RESPONSE_BYTES {
         return PruneOutcome::Unchanged;
@@ -72,9 +78,10 @@ struct Scanner<'a> {
     removals: Vec<(usize, usize)>,
 }
 
-struct Member {
-    key_start: usize,
-    value_end: usize,
+/// A member (key through value) or an array element, with whether it is removed.
+struct Span {
+    start: usize,
+    end: usize,
     pruned: bool,
 }
 
@@ -100,43 +107,47 @@ impl Scanner<'_> {
         (self.peek()? == byte).then(|| self.pos += 1)
     }
 
-    /// Scans one value. `record` is false inside a value that is already being removed, so
-    /// nested matches never produce overlapping ranges.
-    fn value(&mut self, depth: usize, record: bool) -> Option<()> {
+    /// Scans one value and reports whether it is an object marked as an ad tile. `record`
+    /// is false inside a value that is already being removed, so nested matches never
+    /// produce overlapping ranges.
+    fn value(&mut self, depth: usize, record: bool) -> Option<bool> {
         if depth > MAX_DEPTH {
             return None;
         }
         match self.peek()? {
             b'{' => self.object(depth + 1, record),
-            b'[' => self.array(depth + 1, record),
-            b'"' => self.string().map(|_| ()),
-            b't' => self.literal(b"true"),
-            b'f' => self.literal(b"false"),
-            b'n' => self.literal(b"null"),
-            b'-' | b'0'..=b'9' => self.number(),
+            b'[' => self.array(depth + 1, record).map(|()| false),
+            b'"' => self.string().map(|_| false),
+            b't' => self.literal(b"true").map(|()| false),
+            b'f' => self.literal(b"false").map(|()| false),
+            b'n' => self.literal(b"null").map(|()| false),
+            b'-' | b'0'..=b'9' => self.number().map(|()| false),
             _ => None,
         }
     }
 
-    fn object(&mut self, depth: usize, record: bool) -> Option<()> {
+    /// Returns whether one of the object's direct keys marks it as an ad tile.
+    fn object(&mut self, depth: usize, record: bool) -> Option<bool> {
         self.expect(b'{')?;
         self.skip_ws();
         if self.peek()? == b'}' {
             self.pos += 1;
-            return Some(());
+            return Some(false);
         }
-        let mut members: Vec<Member> = Vec::new();
+        let mut members: Vec<Span> = Vec::new();
+        let mut is_ad_tile = false;
         loop {
             let key_start = self.pos;
             let key = self.string()?;
+            is_ad_tile |= PRUNED_ELEMENT_KEYS.contains(&key);
             let pruned = record && PRUNED_KEYS.contains(&key);
             self.skip_ws();
             self.expect(b':')?;
             self.skip_ws();
             self.value(depth, record && !pruned)?;
-            members.push(Member {
-                key_start,
-                value_end: self.pos,
+            members.push(Span {
+                start: key_start,
+                end: self.pos,
                 pruned,
             });
             self.skip_ws();
@@ -153,31 +164,33 @@ impl Scanner<'_> {
             }
         }
         if record {
-            self.record_member_removals(&members);
+            self.record_span_removals(&members);
         }
-        Some(())
+        Some(is_ad_tile)
     }
 
-    /// Converts pruned members into deletions that keep the object valid: an inner member
-    /// is removed up to the next member's key (dropping its trailing comma); a trailing run
-    /// is removed from the end of the last kept member (dropping the leading comma).
-    fn record_member_removals(&mut self, members: &[Member]) {
-        let Some(last_kept) = members.iter().rposition(|m| !m.pruned) else {
-            // Every member is pruned: remove the whole interior.
-            if let (Some(first), Some(last)) = (members.first(), members.last()) {
-                self.removals.push((first.key_start, last.value_end));
+    /// Converts pruned spans (members or elements) into deletions that keep the container
+    /// valid: an inner span is removed up to the next span's start (dropping its trailing
+    /// comma); a trailing run is removed from the end of the last kept span (dropping the
+    /// leading comma).
+    fn record_span_removals(&mut self, spans: &[Span]) {
+        if !spans.iter().any(|span| span.pruned) {
+            return;
+        }
+        let Some(last_kept) = spans.iter().rposition(|span| !span.pruned) else {
+            // Every span is pruned: remove the whole interior.
+            if let (Some(first), Some(last)) = (spans.first(), spans.last()) {
+                self.removals.push((first.start, last.end));
             }
             return;
         };
-        for (index, member) in members.iter().enumerate().take(last_kept) {
-            if member.pruned {
-                self.removals
-                    .push((member.key_start, members[index + 1].key_start));
+        for (index, span) in spans.iter().enumerate().take(last_kept) {
+            if span.pruned {
+                self.removals.push((span.start, spans[index + 1].start));
             }
         }
-        if let Some(last) = members.last().filter(|_| last_kept + 1 < members.len()) {
-            self.removals
-                .push((members[last_kept].value_end, last.value_end));
+        if let Some(last) = spans.last().filter(|_| last_kept + 1 < spans.len()) {
+            self.removals.push((spans[last_kept].end, last.end));
         }
     }
 
@@ -188,8 +201,21 @@ impl Scanner<'_> {
             self.pos += 1;
             return Some(());
         }
+        let mut elements: Vec<Span> = Vec::new();
         loop {
-            self.value(depth, record)?;
+            let start = self.pos;
+            let nested_removals = self.removals.len();
+            let is_ad_tile = self.value(depth, record)?;
+            let pruned = record && is_ad_tile;
+            if pruned {
+                // The whole element goes; ranges recorded inside it would overlap.
+                self.removals.truncate(nested_removals);
+            }
+            elements.push(Span {
+                start,
+                end: self.pos,
+                pruned,
+            });
             self.skip_ws();
             match self.peek()? {
                 b',' => {
@@ -198,11 +224,15 @@ impl Scanner<'_> {
                 }
                 b']' => {
                     self.pos += 1;
-                    return Some(());
+                    break;
                 }
                 _ => return None,
             }
         }
+        if record {
+            self.record_span_removals(&elements);
+        }
+        Some(())
     }
 
     /// Scans a string and returns its raw contents. Keys containing escapes never equal a
@@ -410,12 +440,13 @@ mod tests {
     }
 
     #[test]
-    fn scopes_pruning_to_authorized_player_endpoints() {
+    fn scopes_pruning_to_authorized_tv_endpoints() {
         let body = br#"{"adPlacements":[1],"a":1}"#;
         for url in [
             "https://www.youtube.com/youtubei/v1/player",
             "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
             "https://www.youtube.com/youtubei/v1/next#x",
+            "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false",
         ] {
             assert!(
                 matches!(prune_response(url, body), PruneOutcome::Pruned(_)),
@@ -425,12 +456,62 @@ mod tests {
         for url in [
             "http://www.youtube.com/youtubei/v1/player",
             "https://www.youtube.com/youtubei/v1/players",
-            "https://www.youtube.com/youtubei/v1/browse",
+            "https://www.youtube.com/youtubei/v1/search",
+            "https://www.youtube.com/youtubei/v1/browse/edit_playlist",
             "https://evil.example/youtubei/v1/player",
             "https://www.youtube.com.evil.example/youtubei/v1/player",
             "",
         ] {
             assert_eq!(prune_response(url, body), PruneOutcome::Unchanged, "{url}");
         }
+    }
+
+    #[test]
+    fn removes_ad_and_promotional_feed_tiles_in_any_position() {
+        let cases = [
+            (
+                r#"{"contents":[{"adSlotRenderer":{"x":1}},{"tileRenderer":{"id":"a"}}]}"#,
+                r#"{"contents":[{"tileRenderer":{"id":"a"}}]}"#,
+            ),
+            (
+                r#"{"contents":[{"tileRenderer":1},{"feedNudgeRenderer":{}},{"tileRenderer":2}]}"#,
+                r#"{"contents":[{"tileRenderer":1},{"tileRenderer":2}]}"#,
+            ),
+            (
+                r#"{"contents":[{"tileRenderer":1},{"adSlotRenderer":{}},{"feedNudgeRenderer":{}}]}"#,
+                r#"{"contents":[{"tileRenderer":1}]}"#,
+            ),
+            (
+                r#"{"contents":[ {"adSlotRenderer":{}} , {"adSlotRenderer":[1]} ]}"#,
+                r#"{"contents":[  ]}"#,
+            ),
+        ];
+        for (input, expected) in cases {
+            let output = pruned(input);
+            assert_eq!(output, expected, "input: {input}");
+            assert_valid(&output);
+        }
+    }
+
+    #[test]
+    fn drops_nested_ranges_inside_a_removed_tile_and_keeps_other_containers() {
+        // A tile that itself holds pruned members is removed whole, without overlap.
+        let input = r#"[{"adSlotRenderer":{"playerAds":[1],"k":[{"adSlotRenderer":1}]}},{"a":1}]"#;
+        let output = pruned(input);
+        assert_eq!(output, r#"[{"a":1}]"#);
+        assert_valid(&output);
+
+        // The marker key only counts as a direct member of an array element.
+        let nested = r#"{"contents":[{"wrapper":{"adSlotRenderer":1}}]}"#;
+        assert_eq!(
+            prune_response(PLAYER, nested.as_bytes()),
+            PruneOutcome::Unchanged
+        );
+        // An object member that merely holds a tile object is not an array element.
+        let member = r#"{"slot":{"adSlotRenderer":1},"a":1}"#;
+        assert_eq!(
+            prune_response(PLAYER, member.as_bytes()),
+            PruneOutcome::Unchanged
+        );
     }
 }

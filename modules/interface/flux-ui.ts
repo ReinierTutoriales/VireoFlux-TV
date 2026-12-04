@@ -23,11 +23,54 @@ export interface FluxUISettingItem {
   readonly category?: FluxUISettingCategory | string;
   readonly label: string;
   readonly description: string;
-  readonly kind?: 'switch' | 'stepper';
+  readonly kind?: 'switch' | 'stepper' | 'action';
   readonly getValue: (settings: VireoFluxSettings) => boolean;
   readonly getDisplayValue?: (settings: VireoFluxSettings) => string;
   readonly toggle: (current: VireoFluxSettings) => VireoFluxSettings;
   readonly step?: (current: VireoFluxSettings, direction: 1 | -1) => VireoFluxSettings;
+  /**
+   * For `action` rows: runs once per activation and returns optional feedback. The overlay
+   * closes first so the action applies to the content underneath.
+   */
+  readonly run?: () => Promise<string | null>;
+}
+
+/** Builds a one-shot action row that never changes settings. */
+export function actionItem(
+  id: string,
+  category: FluxUISettingCategory,
+  label: string,
+  description: string,
+  run: () => Promise<string | null>,
+): FluxUISettingItem {
+  return {
+    id,
+    category,
+    kind: 'action',
+    label,
+    description,
+    getValue: () => false,
+    toggle: (s) => s,
+    run,
+  };
+}
+
+/** Inserts each extra row after the last row of its category so groups stay contiguous. */
+function mergeItems(
+  base: readonly FluxUISettingItem[],
+  extra: readonly FluxUISettingItem[],
+): readonly FluxUISettingItem[] {
+  const merged = [...base];
+  for (const item of extra) {
+    const category = item.category ?? 'General';
+    let insertAt = -1;
+    merged.forEach((existing, index) => {
+      if ((existing.category ?? 'General') === category) insertAt = index;
+    });
+    if (insertAt < 0) merged.push(item);
+    else merged.splice(insertAt + 1, 0, item);
+  }
+  return merged;
 }
 
 export interface FluxPlayerHudState {
@@ -97,7 +140,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'contentFilter.enabled',
     'Protection',
     'FluxShield Protection',
-    'Native Rust network request filtering',
+    'Blocks ad requests and removes video and home-feed ads natively',
     (s) => s.contentFilter.enabled,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, enabled: !s.contentFilter.enabled } }),
   ),
@@ -337,6 +380,7 @@ export class FluxUIModule implements FeatureModule {
     readonly getContext?: () => BridgeCallContext;
     readonly document?: Document | null;
     readonly items?: readonly FluxUISettingItem[];
+    readonly extraItems?: readonly FluxUISettingItem[];
   }) {
     this.config = deps.config;
     this.bridge = deps.bridge;
@@ -347,7 +391,7 @@ export class FluxUIModule implements FeatureModule {
         : typeof document !== 'undefined'
           ? document
           : null;
-    this.items = deps.items ?? DEFAULT_SETTINGS_ITEMS;
+    this.items = mergeItems(deps.items ?? DEFAULT_SETTINGS_ITEMS, deps.extraItems ?? []);
     this.rebuildCategoryIndex();
   }
 
@@ -577,6 +621,13 @@ export class FluxUIModule implements FeatureModule {
     const item = this.items[index];
     if (!this.enabled || !item) {
       return false;
+    }
+    if (item.kind === 'action') {
+      if (!item.run) return false;
+      this.close();
+      const feedback = await item.run();
+      if (feedback) this.showActionToast(feedback);
+      return true;
     }
     const previous = this.config.get();
     const updated = await this.config.update((current) => item.toggle(current));
@@ -810,7 +861,10 @@ export class FluxUIModule implements FeatureModule {
       row.dataset['index'] = String(index);
       row.dataset['id'] = item.id;
       row.dataset['category'] = category;
-      row.setAttribute('role', item.kind === 'stepper' ? 'spinbutton' : 'switch');
+      row.setAttribute(
+        'role',
+        item.kind === 'stepper' ? 'spinbutton' : item.kind === 'action' ? 'button' : 'switch',
+      );
       row.setAttribute('aria-label', `${item.label} — ${item.description}`);
       row.addEventListener('click', () => {
         this.paneFocus = 'items';
@@ -838,7 +892,9 @@ export class FluxUIModule implements FeatureModule {
       const btn = this.rowButtons[index];
       if (!btn) return;
       const checked = item.getValue(settings);
-      if (item.kind === 'stepper' && item.getDisplayValue) {
+      if (item.kind === 'action') {
+        btn.textContent = item.label;
+      } else if (item.kind === 'stepper' && item.getDisplayValue) {
         const displayVal = item.getDisplayValue(settings);
         btn.setAttribute('aria-valuetext', displayVal);
         btn.textContent = `${item.label}: ◀ ${displayVal} ▶`;

@@ -58,6 +58,11 @@ export class MediaSessionBinding {
     update(mediaPhase());
   }
 
+  /** The video element of the active playback session, if any. */
+  public getActiveVideo(): HTMLVideoElement | null {
+    return this.video;
+  }
+
   public getBoundVideo(videoId: string): HTMLVideoElement | null {
     return this.playback.getSnapshot().videoId === videoId ? this.video : null;
   }
