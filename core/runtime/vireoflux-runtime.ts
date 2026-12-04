@@ -16,8 +16,13 @@ import {
   type FilterCompilerFactory,
 } from '../../modules/content/filter-coordinator.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
+import {
+  FluxPictureInPicture,
+  describePictureInPictureResult,
+  type PictureInPictureResult,
+} from '../../modules/display/flux-picture-in-picture.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
-import { FluxUIModule } from '../../modules/interface/flux-ui.js';
+import { FluxUIModule, actionItem } from '../../modules/interface/flux-ui.js';
 import { FluxCaptionsModule } from '../../modules/playback/flux-captions.js';
 import {
   SmartSkipModule,
@@ -84,6 +89,7 @@ export class VireoFluxRuntime {
   public readonly clearView: ClearViewModule;
   public readonly contentFilter: ContentFilterCoordinator;
   public readonly display: FluxDisplayModule;
+  public readonly pictureInPicture: FluxPictureInPicture;
   public readonly captions: FluxCaptionsModule;
   public readonly connect: FluxConnectModule;
   public readonly ui: FluxUIModule;
@@ -161,11 +167,29 @@ export class VireoFluxRuntime {
     this.connect = new FluxConnectModule({
       config: this.config,
     });
+    this.pictureInPicture = new FluxPictureInPicture({
+      document:
+        options?.document !== undefined
+          ? options.document
+          : typeof document !== 'undefined'
+            ? document
+            : null,
+      getVideo: () => this.player.getActiveVideo(),
+    });
     this.ui = new FluxUIModule({
       config: this.config,
       bridge: this.bridge,
       getContext,
       ...(options?.document !== undefined ? { document: options.document } : {}),
+      extraItems: [
+        actionItem(
+          'display.pictureInPicture',
+          'Display',
+          'Picture-in-Picture',
+          'Keep the current video in a small window while you use the TV',
+          async () => describePictureInPictureResult(await this.pictureInPicture.toggle()),
+        ),
+      ],
     });
     this.update = new FluxUpdateModule({
       config: this.config,
@@ -202,6 +226,16 @@ export class VireoFluxRuntime {
     onSeekTo?: (targetTimeSec: number, sessionId: number) => void,
   ): void {
     const seekFn = onSeekTo ?? ((time, sessionId) => this.player.seek(time, sessionId));
+
+    this.commands.register<undefined, PictureInPictureResult>({
+      id: 'display.togglePictureInPicture',
+      description: 'Enter or leave picture-in-picture for the active video',
+      execute: async () => {
+        const result = await this.pictureInPicture.toggle();
+        this.ui.showActionToast(describePictureInPictureResult(result));
+        return result;
+      },
+    });
 
     this.commands.register<number, boolean>({
       id: 'playback.seekTo',
@@ -489,6 +523,7 @@ export {
   FluxCommandDispatcher,
   FluxConnectModule,
   FluxDisplayModule,
+  FluxPictureInPicture,
   FluxUIModule,
   FluxUpdateModule,
   ModuleRegistry,

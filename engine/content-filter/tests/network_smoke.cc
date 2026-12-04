@@ -102,10 +102,14 @@ int main() {
           VIREOFLUX_RESPONSE_PRUNED);
   require(pruned_len == sizeof(pruned_body) - 1);
   require(std::memcmp(pruned, pruned_body, pruned_len) == 0);
-  require(vireoflux_response_prune("https://www.youtube.com/youtubei/v1/browse",
+  require(vireoflux_response_prune("https://www.youtube.com/youtubei/v1/search",
                                    body_bytes, sizeof(player_body) - 1, pruned,
                                    sizeof(pruned), &pruned_len) ==
           VIREOFLUX_RESPONSE_UNCHANGED);
+  require(vireoflux_response_is_prunable_endpoint(
+      "https://www.youtube.com/youtubei/v1/browse"));
+  require(!vireoflux_response_is_prunable_endpoint(
+      "https://www.youtube.com/youtubei/v1/search"));
   require(vireoflux_response_prune(nullptr, body_bytes, sizeof(player_body) - 1,
                                    pruned, sizeof(pruned), &pruned_len) ==
           VIREOFLUX_RESPONSE_INVALID_INPUT);

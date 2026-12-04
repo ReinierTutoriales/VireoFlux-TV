@@ -530,7 +530,7 @@ pub extern "C" fn vireoflux_response_max_bytes() -> usize {
     response::MAX_RESPONSE_BYTES
 }
 
-/// Removes ad-scheduling members from an authorized player response body.
+/// Removes ad-scheduling members and ad feed tiles from an authorized TV response body.
 ///
 /// On `Pruned`, `out_buf` holds the rewritten body and `*out_len` its length. The result is
 /// never longer than `length`, so `out_cap >= length` always suffices. Every other status
@@ -967,7 +967,8 @@ mod tests {
                 "https://www.youtube.com/youtubei/v1/player/heartbeat",
                 false,
             ),
-            ("https://www.youtube.com/youtubei/v1/browse", false),
+            ("https://www.youtube.com/youtubei/v1/browse", true),
+            ("https://www.youtube.com/youtubei/v1/search", false),
             ("https://youtubei.googleapis.com/youtubei/v1/player", false),
         ];
         for (url, expected) in cases {
@@ -1016,7 +1017,7 @@ mod tests {
         assert_eq!(status, VireofluxResponseStatus::BufferTooSmall);
         assert!(out_len > small.len());
 
-        let other = std::ffi::CString::new("https://www.youtube.com/youtubei/v1/browse").unwrap();
+        let other = std::ffi::CString::new("https://www.youtube.com/youtubei/v1/search").unwrap();
         // SAFETY: valid pointers and capacities for the call.
         let status = unsafe {
             vireoflux_response_prune(

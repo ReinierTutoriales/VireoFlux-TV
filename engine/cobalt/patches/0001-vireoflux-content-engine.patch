@@ -920,10 +920,10 @@ index 0000000..66603bb
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..6d2f7c2
+index 0000000..52ae864
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,501 @@
+@@ -0,0 +1,517 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1281,7 +1281,7 @@ index 0000000..6d2f7c2
 +  {
 +    FakeTerminalURLLoaderFactory terminal;
 +    EXPECT_EQ(FetchJson(&terminal,
-+                        GURL("https://www.youtube.com/youtubei/v1/browse"),
++                        GURL("https://www.youtube.com/youtubei/v1/search"),
 +                        kTvOrigin, original),
 +              original);
 +  }
@@ -1292,6 +1292,22 @@ index 0000000..6d2f7c2
 +              original);
 +    ContentEngineService::GetInstance()->SetEnabled(true);
 +  }
++}
++
++TEST_F(ContentEngineEndToEndTest, PrunesAdTilesFromAuthorizedBrowseResponse) {
++  FakeTerminalURLLoaderFactory terminal;
++  const std::string original =
++      R"({"contents":[{"tileRenderer":{"id":"a"}},{"adSlotRenderer":{}},)"
++      R"({"feedNudgeRenderer":{}},{"tileRenderer":{"id":"b"}}]})";
++  const std::string expected =
++      R"({"contents":[{"tileRenderer":{"id":"a"}},)"
++      R"({"tileRenderer":{"id":"b"}}]})";
++  int error = net::ERR_IO_PENDING;
++  EXPECT_EQ(FetchJson(&terminal,
++                      GURL("https://www.youtube.com/youtubei/v1/browse"),
++                      kTvOrigin, original, &error),
++            expected);
++  EXPECT_EQ(error, net::OK);
 +}
 +
 +TEST_F(ContentEngineEndToEndTest, DeliversMalformedPlayerResponseUnchanged) {
@@ -1427,7 +1443,7 @@ index 0000000..6d2f7c2
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000..26be8af
+index 0000000..fabeaa2
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 @@ -0,0 +1,677 @@
@@ -1536,16 +1552,16 @@ index 0000000..26be8af
 +  rewritten.resize(rewritten_length);
 +  DVLOG(1) << "VireoFlux ContentEngine: pruned "
 +           << (body.size() - rewritten_length)
-+           << " bytes of ad scheduling from a player response";
++           << " bytes of ads from a TV response";
 +  return rewritten;
 +}
 +
 +// Self-owned per-request proxy instantiated only when Content Engine is enabled
 +// and an HTTP(S) request passed the initial load check, so redirect hops are
-+// re-evaluated before FollowRedirect can proceed. Authorized TV player
-+// responses are buffered up to vireoflux_response_max_bytes(), pruned off the
-+// calling sequence and re-served through a new data pipe; every other response
-+// keeps its original pipe.
++// re-evaluated before FollowRedirect can proceed. Authorized TV player,
++// watch-next and browse responses are buffered up to
++// vireoflux_response_max_bytes(), pruned off the calling sequence and re-served
++// through a new data pipe; every other response keeps its original pipe.
 +class RedirectFilteringURLLoader final
 +    : public network::mojom::URLLoader,
 +      public network::mojom::URLLoaderClient,
