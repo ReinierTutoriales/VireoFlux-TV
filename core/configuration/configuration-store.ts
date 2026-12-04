@@ -37,6 +37,8 @@ export interface SmartSkipSettings {
 export interface ClearViewSettings {
   readonly enabled: boolean;
   readonly apiBaseUrl: string;
+  /** Origin of the thumbnail rendering service, separate from the branding API. */
+  readonly thumbnailBaseUrl: string;
   readonly replaceTitles: boolean;
   readonly replaceThumbnails: boolean;
   readonly minVotesThreshold: number;
@@ -178,6 +180,7 @@ export const DEFAULT_SETTINGS: VireoFluxSettings = {
   clearView: {
     enabled: false,
     apiBaseUrl: 'https://sponsor.ajay.app',
+    thumbnailBaseUrl: 'https://dearrow-thumb.ajay.app',
     replaceTitles: true,
     replaceThumbnails: false,
     minVotesThreshold: 0,
@@ -385,6 +388,10 @@ export function migrateSettings(raw: unknown): {
       apiBaseUrl: sanitizeHttpsOriginUrl(
         clearViewRaw['apiBaseUrl'],
         DEFAULT_SETTINGS.clearView.apiBaseUrl,
+      ),
+      thumbnailBaseUrl: sanitizeHttpsOriginUrl(
+        clearViewRaw['thumbnailBaseUrl'],
+        DEFAULT_SETTINGS.clearView.thumbnailBaseUrl,
       ),
       replaceTitles: readBoolean(
         clearViewRaw['replaceTitles'],

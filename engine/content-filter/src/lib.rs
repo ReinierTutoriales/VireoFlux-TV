@@ -507,6 +507,29 @@ pub enum VireofluxResponseStatus {
     InternalError = 4,
 }
 
+/// Reports whether `url` is a player endpoint whose response body may be pruned, so engine
+/// adapters share one endpoint definition with [`vireoflux_response_prune`].
+///
+/// # Safety
+/// `url` must be NULL or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_response_is_prunable_endpoint(url: *const c_char) -> bool {
+    if url.is_null() {
+        return false;
+    }
+    // SAFETY: Caller guarantees a NUL-terminated url.
+    match (unsafe { CStr::from_ptr(url) }).to_str() {
+        Ok(url_str) => catch_unwind(|| response::is_prunable_endpoint(url_str)).unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
+/// Maximum body length, in bytes, that [`vireoflux_response_prune`] rewrites.
+#[unsafe(no_mangle)]
+pub extern "C" fn vireoflux_response_max_bytes() -> usize {
+    response::MAX_RESPONSE_BYTES
+}
+
 /// Removes ad-scheduling members from an authorized player response body.
 ///
 /// On `Pruned`, `out_buf` holds the rewritten body and `*out_len` its length. The result is
@@ -580,6 +603,7 @@ mod tests {
         vireoflux_content_filter_cosmetic_selectors, vireoflux_content_filter_create,
         vireoflux_content_filter_destroy, vireoflux_content_filter_generation,
         vireoflux_content_filter_hidden_selectors, vireoflux_content_filter_replace,
+        vireoflux_response_is_prunable_endpoint, vireoflux_response_max_bytes,
         vireoflux_response_prune,
     };
     use sha2::{Digest, Sha256};
@@ -929,6 +953,32 @@ mod tests {
         );
 
         unsafe { vireoflux_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn response_endpoint_ffi_matches_pruner_scope() {
+        let cases = [
+            ("https://www.youtube.com/youtubei/v1/player", true),
+            (
+                "https://www.youtube.com/youtubei/v1/next?prettyPrint=false",
+                true,
+            ),
+            (
+                "https://www.youtube.com/youtubei/v1/player/heartbeat",
+                false,
+            ),
+            ("https://www.youtube.com/youtubei/v1/browse", false),
+            ("https://youtubei.googleapis.com/youtubei/v1/player", false),
+        ];
+        for (url, expected) in cases {
+            let c_url = std::ffi::CString::new(url).unwrap();
+            // SAFETY: c_url is NUL-terminated.
+            let got = unsafe { vireoflux_response_is_prunable_endpoint(c_url.as_ptr()) };
+            assert_eq!(got, expected, "{url}");
+        }
+        // SAFETY: NULL is accepted.
+        assert!(!unsafe { vireoflux_response_is_prunable_endpoint(ptr::null()) });
+        assert_eq!(vireoflux_response_max_bytes(), 8 * 1024 * 1024);
     }
 
     #[test]

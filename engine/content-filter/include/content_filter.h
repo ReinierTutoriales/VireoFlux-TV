@@ -79,6 +79,13 @@ typedef enum VireofluxResponseStatus {
   VIREOFLUX_RESPONSE_INTERNAL_ERROR = 4
 } VireofluxResponseStatus;
 
+// Returns true only for the player endpoints whose bodies vireoflux_response_prune rewrites.
+// NULL and non-UTF-8 input return false.
+bool vireoflux_response_is_prunable_endpoint(const char* url);
+
+// Maximum body length, in bytes, that vireoflux_response_prune rewrites.
+size_t vireoflux_response_max_bytes(void);
+
 // Removes ad-scheduling members from an authorized TV player response body
 // (https://www.youtube.com/youtubei/v1/player and /next only). Stateless and safe to call
 // concurrently. On VIREOFLUX_RESPONSE_PRUNED, `out_buf` holds the rewritten body and
