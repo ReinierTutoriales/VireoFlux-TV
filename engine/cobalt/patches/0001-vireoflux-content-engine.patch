@@ -358,10 +358,10 @@ index d102cfc..9fb1554 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..8600018
+index 0000000..06492f7
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,129 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -387,10 +387,9 @@ index 0000000..8600018
 +      "Unsupported VireoFlux Content Engine toolchain: $current_os/$current_cpu")
 +}
 +
-+_vireoflux_archive_name = "libvireoflux_content_filter.a"
-+if (current_os == "linux" && current_cpu == "x64") {
-+  _vireoflux_archive_name = "libvireoflux_content_filter-cobalt.a"
-+}
++# build-cobalt.sh isolates the Rust std unwind personality in every archive
++# it links into Cobalt, which carries its own Rust std.
++_vireoflux_archive_name = "libvireoflux_content_filter-cobalt.a"
 +_vireoflux_static_lib = "$vireoflux_content_filter_dir/target/$_vireoflux_rust_target/release/$_vireoflux_archive_name"
 +
 +config("content_filter_ffi_config") {
