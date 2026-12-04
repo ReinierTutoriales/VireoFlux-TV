@@ -358,10 +358,10 @@ index d102cfc..9fb1554 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..3297839
+index 0000000..8600018
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,130 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -450,6 +450,7 @@ index 0000000..3297839
 +  public_deps = [
 +    "//base",
 +    "//mojo/public/cpp/bindings",
++    "//mojo/public/cpp/system",
 +    "//net",
 +    "//services/network/public/cpp",
 +    "//services/network/public/mojom",
@@ -480,6 +481,7 @@ index 0000000..3297839
 +    testonly = true
 +    sources = [ "content_engine_unittest.cc" ]
 +    deps = [
++      ":content_filter_ffi",
 +      ":stage_default_rules",
 +      ":vireoflux_content_engine",
 +      "//base/test:test_support",
@@ -918,12 +920,14 @@ index 0000000..66603bb
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..997915c
+index 0000000..6d2f7c2
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,333 @@
+@@ -0,0 +1,501 @@
++#include <algorithm>
 +#include <array>
 +#include <cstdint>
++#include <memory>
 +#include <optional>
 +#include <string>
 +#include <utility>
@@ -935,6 +939,7 @@ index 0000000..997915c
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +#include "cobalt/browser/vireoflux_content_engine/default_rules_digest.h"
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
++#include "content_filter.h"
 +#include "mojo/public/cpp/base/big_buffer.h"
 +#include "mojo/public/cpp/bindings/pending_receiver.h"
 +#include "mojo/public/cpp/bindings/pending_remote.h"
@@ -942,8 +947,10 @@ index 0000000..997915c
 +#include "mojo/public/cpp/bindings/receiver_set.h"
 +#include "mojo/public/cpp/bindings/remote.h"
 +#include "mojo/public/cpp/system/data_pipe.h"
++#include "mojo/public/cpp/system/data_pipe_drainer.h"
 +#include "net/base/net_errors.h"
 +#include "net/http/http_request_headers.h"
++#include "net/http/http_response_headers.h"
 +#include "net/traffic_annotation/network_traffic_annotation_test_helper.h"
 +#include "net/url_request/redirect_info.h"
 +#include "services/network/public/cpp/resource_request.h"
@@ -962,12 +969,55 @@ index 0000000..997915c
 +namespace cobalt::vireoflux {
 +namespace {
 +
++constexpr char kPlayerUrl[] =
++    "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
++constexpr char kTvOrigin[] = "https://www.youtube.com";
++
++struct FakeResponse {
++  std::string mime_type;
++  std::string body;
++};
++
++// Sends a 200 response whose body is written to a real data pipe.
++void SendFakeResponse(network::mojom::URLLoaderClient* client,
++                      const std::optional<FakeResponse>& response) {
++  if (!response.has_value()) {
++    client->OnReceiveResponse(network::mojom::URLResponseHead::New(),
++                              mojo::ScopedDataPipeConsumerHandle(),
++                              std::nullopt);
++    client->OnComplete(network::URLLoaderCompletionStatus(net::OK));
++    return;
++  }
++  auto head = network::mojom::URLResponseHead::New();
++  head->headers = net::HttpResponseHeaders::TryToCreate(
++      "HTTP/1.1 200 OK\r\nContent-Type: " + response->mime_type +
++      "\r\n\r\n");
++  head->mime_type = response->mime_type;
++  mojo::ScopedDataPipeProducerHandle producer;
++  mojo::ScopedDataPipeConsumerHandle consumer;
++  const uint32_t capacity =
++      static_cast<uint32_t>(std::max<size_t>(response->body.size(), 1));
++  ASSERT_EQ(mojo::CreateDataPipe(capacity, producer, consumer),
++            MOJO_RESULT_OK);
++  if (!response->body.empty()) {
++    ASSERT_EQ(producer->WriteAllData(base::as_byte_span(response->body)),
++              MOJO_RESULT_OK);
++  }
++  producer.reset();
++  client->OnReceiveResponse(std::move(head), std::move(consumer),
++                            std::nullopt);
++  network::URLLoaderCompletionStatus status(net::OK);
++  status.decoded_body_length = static_cast<int64_t>(response->body.size());
++  client->OnComplete(status);
++}
++
 +class FakeTerminalURLLoader final : public network::mojom::URLLoader {
 + public:
 +  FakeTerminalURLLoader(
 +      mojo::PendingReceiver<network::mojom::URLLoader> receiver,
 +      mojo::PendingRemote<network::mojom::URLLoaderClient> client,
 +      std::optional<GURL> redirect_target,
++      std::optional<FakeResponse> response,
 +      int* follow_redirect_count)
 +      : receiver_(this, std::move(receiver)),
 +        client_(std::move(client)),
@@ -980,10 +1030,7 @@ index 0000000..997915c
 +      info.new_url = *redirect_target_;
 +      client_->OnReceiveRedirect(info, network::mojom::URLResponseHead::New());
 +    } else {
-+      client_->OnReceiveResponse(network::mojom::URLResponseHead::New(),
-+                                 mojo::ScopedDataPipeConsumerHandle(),
-+                                 std::nullopt);
-+      client_->OnComplete(network::URLLoaderCompletionStatus(net::OK));
++      SendFakeResponse(client_.get(), response);
 +    }
 +  }
 +
@@ -1021,6 +1068,10 @@ index 0000000..997915c
 +    redirect_target_ = std::move(target);
 +  }
 +
++  void SetResponse(std::string mime_type, std::string body) {
++    response_ = FakeResponse{std::move(mime_type), std::move(body)};
++  }
++
 +  int terminal_requests() const { return terminal_requests_; }
 +  int follow_redirect_count() const { return follow_redirect_count_; }
 +
@@ -1033,7 +1084,7 @@ index 0000000..997915c
 +      const net::MutableNetworkTrafficAnnotationTag&) override {
 +    ++terminal_requests_;
 +    loaders_.push_back(std::make_unique<FakeTerminalURLLoader>(
-+        std::move(loader), std::move(client), redirect_target_,
++        std::move(loader), std::move(client), redirect_target_, response_,
 +        &follow_redirect_count_));
 +  }
 +
@@ -1046,11 +1097,13 @@ index 0000000..997915c
 +  mojo::ReceiverSet<network::mojom::URLLoaderFactory> receivers_;
 +  std::vector<std::unique_ptr<FakeTerminalURLLoader>> loaders_;
 +  std::optional<GURL> redirect_target_;
++  std::optional<FakeResponse> response_;
 +  int terminal_requests_ = 0;
 +  int follow_redirect_count_ = 0;
 +};
 +
-+class TestURLLoaderClient final : public network::mojom::URLLoaderClient {
++class TestURLLoaderClient final : public network::mojom::URLLoaderClient,
++                                  public mojo::DataPipeDrainer::Client {
 + public:
 +  explicit TestURLLoaderClient(bool auto_follow_redirects = true)
 +      : auto_follow_redirects_(auto_follow_redirects) {}
@@ -1065,15 +1118,37 @@ index 0000000..997915c
 +
 +  int RunUntilComplete() {
 +    run_loop_.Run();
++    if (body_drainer_ && !body_complete_) {
++      body_run_loop_.Run();
++    }
 +    return completion_status_.error_code;
 +  }
 +
 +  bool saw_redirect() const { return saw_redirect_; }
++  const std::string& body() const { return body_; }
++  int64_t content_length() const { return content_length_; }
++  const network::URLLoaderCompletionStatus& completion_status() const {
++    return completion_status_;
++  }
 +
 +  void OnReceiveEarlyHints(network::mojom::EarlyHintsPtr) override {}
-+  void OnReceiveResponse(network::mojom::URLResponseHeadPtr,
-+                         mojo::ScopedDataPipeConsumerHandle,
-+                         std::optional<mojo_base::BigBuffer>) override {}
++  void OnReceiveResponse(network::mojom::URLResponseHeadPtr head,
++                         mojo::ScopedDataPipeConsumerHandle body,
++                         std::optional<mojo_base::BigBuffer>) override {
++    content_length_ = head->content_length;
++    if (body.is_valid()) {
++      // Drain concurrently, as a renderer does, so bounded pipes make progress.
++      body_drainer_ =
++          std::make_unique<mojo::DataPipeDrainer>(this, std::move(body));
++    }
++  }
++  void OnDataAvailable(base::span<const uint8_t> data) override {
++    body_.append(reinterpret_cast<const char*>(data.data()), data.size());
++  }
++  void OnDataComplete() override {
++    body_complete_ = true;
++    body_run_loop_.Quit();
++  }
 +  void OnReceiveRedirect(const net::RedirectInfo&,
 +                         network::mojom::URLResponseHeadPtr) override {
 +    saw_redirect_ = true;
@@ -1098,6 +1173,11 @@ index 0000000..997915c
 +  bool saw_redirect_ = false;
 +  network::URLLoaderCompletionStatus completion_status_{net::ERR_IO_PENDING};
 +  base::RunLoop run_loop_;
++  base::RunLoop body_run_loop_;
++  std::unique_ptr<mojo::DataPipeDrainer> body_drainer_;
++  std::string body_;
++  bool body_complete_ = false;
++  int64_t content_length_ = -1;
 +  mojo::Receiver<network::mojom::URLLoaderClient> receiver_{this};
 +  mojo::Remote<network::mojom::URLLoader> loader_;
 +};
@@ -1127,16 +1207,17 @@ index 0000000..997915c
 +  int ExecuteRequest(network::SharedURLLoaderFactory* factory,
 +                     const GURL& url,
 +                     network::mojom::RequestDestination destination,
-+                     TestURLLoaderClient* out_client = nullptr) {
++                     TestURLLoaderClient* out_client = nullptr,
++                     const char* initiator = "https://app.example.com",
++                     const char* method = "GET") {
 +    TestURLLoaderClient local_client;
 +    TestURLLoaderClient* client = out_client ? out_client : &local_client;
 +
 +    network::ResourceRequest request;
 +    request.url = url;
-+    request.method = "GET";
++    request.method = method;
 +    request.destination = destination;
-+    request.request_initiator =
-+        url::Origin::Create(GURL("https://app.example.com"));
++    request.request_initiator = url::Origin::Create(GURL(initiator));
 +
 +    factory->CreateLoaderAndStart(
 +        client->BindLoaderReceiver(), /*request_id=*/1, /*options=*/0, request,
@@ -1145,8 +1226,97 @@ index 0000000..997915c
 +    return client->RunUntilComplete();
 +  }
 +
++  // Issues a player-style fetch from |initiator|; returns the delivered body.
++  std::string FetchJson(FakeTerminalURLLoaderFactory* terminal,
++                        const GURL& url,
++                        const char* initiator,
++                        const std::string& body,
++                        int* out_error = nullptr,
++                        int64_t* out_content_length = nullptr) {
++    terminal->SetResponse("application/json", body);
++    auto factory = BuildInterceptedFactory(terminal);
++    TestURLLoaderClient client;
++    int error = ExecuteRequest(factory.get(), url,
++                               network::mojom::RequestDestination::kEmpty,
++                               &client, initiator, "POST");
++    if (out_error) {
++      *out_error = error;
++    }
++    if (out_content_length) {
++      *out_content_length = client.content_length();
++    }
++    EXPECT_EQ(client.completion_status().decoded_body_length,
++              static_cast<int64_t>(client.body().size()));
++    return client.body();
++  }
++
 +  base::test::TaskEnvironment task_environment_;
 +};
++
++TEST_F(ContentEngineEndToEndTest,
++       PrunesAdSchedulingFromAuthorizedPlayerResponse) {
++  FakeTerminalURLLoaderFactory terminal;
++  const std::string original =
++      R"({"responseContext":{},"playerAds":[{"x":1}],"adPlacements":[],)"
++      R"("videoDetails":{"videoId":"abc"}})";
++  const std::string expected =
++      R"({"responseContext":{},"videoDetails":{"videoId":"abc"}})";
++  int error = net::ERR_IO_PENDING;
++  int64_t content_length = -1;
++  EXPECT_EQ(FetchJson(&terminal, GURL(kPlayerUrl), kTvOrigin, original, &error,
++                      &content_length),
++            expected);
++  EXPECT_EQ(error, net::OK);
++  EXPECT_EQ(content_length, static_cast<int64_t>(expected.size()));
++}
++
++TEST_F(ContentEngineEndToEndTest, LeavesResponsesOutsidePrunerScopeUnchanged) {
++  const std::string original = R"({"playerAds":[1],"videoDetails":{}})";
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    EXPECT_EQ(FetchJson(&terminal, GURL(kPlayerUrl), "https://app.example.com",
++                        original),
++              original);
++  }
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    EXPECT_EQ(FetchJson(&terminal,
++                        GURL("https://www.youtube.com/youtubei/v1/browse"),
++                        kTvOrigin, original),
++              original);
++  }
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    ContentEngineService::GetInstance()->SetEnabled(false);
++    EXPECT_EQ(FetchJson(&terminal, GURL(kPlayerUrl), kTvOrigin, original),
++              original);
++    ContentEngineService::GetInstance()->SetEnabled(true);
++  }
++}
++
++TEST_F(ContentEngineEndToEndTest, DeliversMalformedPlayerResponseUnchanged) {
++  FakeTerminalURLLoaderFactory terminal;
++  const std::string malformed = R"({"playerAds":[1],"videoDetails":)";
++  int error = net::ERR_IO_PENDING;
++  EXPECT_EQ(
++      FetchJson(&terminal, GURL(kPlayerUrl), kTvOrigin, malformed, &error),
++      malformed);
++  EXPECT_EQ(error, net::OK);
++}
++
++TEST_F(ContentEngineEndToEndTest,
++       StreamsOverBudgetPlayerResponseThroughUnchanged) {
++  FakeTerminalURLLoaderFactory terminal;
++  std::string oversized = R"({"playerAds":[1],"pad":")";
++  oversized.append(vireoflux_response_max_bytes(), 'a');
++  oversized.append(R"("})");
++  int error = net::ERR_IO_PENDING;
++  const std::string delivered =
++      FetchJson(&terminal, GURL(kPlayerUrl), kTvOrigin, oversized, &error);
++  EXPECT_EQ(error, net::OK);
++  EXPECT_EQ(delivered.size(), oversized.size());
++  EXPECT_TRUE(delivered == oversized);
++}
 +
 +TEST_F(ContentEngineEndToEndTest,
 +       BlocksMatchingRuleAndAllowsExceptionRuleFromBundledSnapshot) {
@@ -1257,20 +1427,31 @@ index 0000000..997915c
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000..b947780
+index 0000000..26be8af
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,677 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <cstdint>
++#include <memory>
 +#include <optional>
 +#include <string>
 +#include <tuple>
 +#include <utility>
 +#include <vector>
 +
++#include "base/containers/circular_deque.h"
++#include "base/containers/span.h"
++#include "base/functional/bind.h"
++#include "base/location.h"
++#include "base/logging.h"
++#include "base/memory/weak_ptr.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/task/task_traits.h"
++#include "base/task/thread_pool.h"
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
++#include "content_filter.h"
 +#include "mojo/public/cpp/base/big_buffer.h"
 +#include "mojo/public/cpp/bindings/pending_receiver.h"
 +#include "mojo/public/cpp/bindings/pending_remote.h"
@@ -1278,9 +1459,13 @@ index 0000000..b947780
 +#include "mojo/public/cpp/bindings/receiver_set.h"
 +#include "mojo/public/cpp/bindings/remote.h"
 +#include "mojo/public/cpp/system/data_pipe.h"
++#include "mojo/public/cpp/system/data_pipe_drainer.h"
++#include "mojo/public/cpp/system/data_pipe_producer.h"
++#include "mojo/public/cpp/system/string_data_source.h"
 +#include "net/base/net_errors.h"
 +#include "net/base/request_priority.h"
 +#include "net/http/http_request_headers.h"
++#include "net/http/http_response_headers.h"
 +#include "net/traffic_annotation/network_traffic_annotation.h"
 +#include "net/url_request/redirect_info.h"
 +#include "services/network/public/cpp/resource_request.h"
@@ -1290,6 +1475,7 @@ index 0000000..b947780
 +#include "services/network/public/mojom/url_loader_factory.mojom.h"
 +#include "services/network/public/mojom/url_response_head.mojom.h"
 +#include "url/gurl.h"
++#include "url/url_constants.h"
 +
 +namespace cobalt::vireoflux {
 +
@@ -1317,11 +1503,53 @@ index 0000000..b947780
 +  return std::string();
 +}
 +
++// Downstream pipe for rewritten or re-streamed player responses.
++constexpr uint32_t kDownstreamPipeCapacityBytes = 256 * 1024;
++
++// Upper bound on body bytes queued for the downstream pipe while streaming an
++// over-budget response through unchanged: the buffered budget plus the chunk
++// that overflowed it. Exceeding it fails the request instead of growing
++// without limit.
++constexpr size_t kMaxQueuedDownstreamBytes = 16 * 1024 * 1024;
++
++// Response pruning applies only to fetches issued by the authorized TV
++// document origin.
++bool IsAuthorizedTvInitiator(const std::string& source_url) {
++  GURL source(source_url);
++  return source.is_valid() && source.SchemeIs(url::kHttpsScheme) &&
++         source.host_piece() == "www.youtube.com" &&
++         source.EffectiveIntPort() == 443;
++}
++
++// Runs on the thread pool. Returns the rewritten body, or |body| unchanged when
++// pruning does not apply or fails (fail open).
++std::string PruneResponseBody(const std::string& url_spec, std::string body) {
++  std::string rewritten(body.size(), '\0');
++  size_t rewritten_length = 0;
++  VireofluxResponseStatus status = vireoflux_response_prune(
++      url_spec.c_str(), reinterpret_cast<const uint8_t*>(body.data()),
++      body.size(), reinterpret_cast<uint8_t*>(rewritten.data()),
++      rewritten.size(), &rewritten_length);
++  if (status != VIREOFLUX_RESPONSE_PRUNED || rewritten_length > body.size()) {
++    return body;
++  }
++  rewritten.resize(rewritten_length);
++  DVLOG(1) << "VireoFlux ContentEngine: pruned "
++           << (body.size() - rewritten_length)
++           << " bytes of ad scheduling from a player response";
++  return rewritten;
++}
++
 +// Self-owned per-request proxy instantiated only when Content Engine is enabled
 +// and an HTTP(S) request passed the initial load check, so redirect hops are
-+// re-evaluated before FollowRedirect can proceed.
-+class RedirectFilteringURLLoader final : public network::mojom::URLLoader,
-+                                         public network::mojom::URLLoaderClient {
++// re-evaluated before FollowRedirect can proceed. Authorized TV player
++// responses are buffered up to vireoflux_response_max_bytes(), pruned off the
++// calling sequence and re-served through a new data pipe; every other response
++// keeps its original pipe.
++class RedirectFilteringURLLoader final
++    : public network::mojom::URLLoader,
++      public network::mojom::URLLoaderClient,
++      public mojo::DataPipeDrainer::Client {
 + public:
 +  static void Start(
 +      mojo::PendingReceiver<network::mojom::URLLoader> downstream_loader,
@@ -1356,6 +1584,7 @@ index 0000000..b947780
 +      std::string resource_type)
 +      : source_url_(std::move(source_url)),
 +        resource_type_(std::move(resource_type)),
++        current_url_(request.url),
 +        current_method_(request.method),
 +        downstream_client_(std::move(downstream_client)) {
 +    downstream_client_.set_disconnect_handler(base::BindOnce(
@@ -1392,6 +1621,9 @@ index 0000000..b947780
 +      BlockAndDestroy();
 +      return;
 +    }
++    if (new_url.has_value()) {
++      current_url_ = *new_url;
++    }
 +    if (target_loader_.is_bound()) {
 +      target_loader_->FollowRedirect(removed_headers, modified_headers,
 +                                     modified_cors_exempt_headers, new_url);
@@ -1416,10 +1648,19 @@ index 0000000..b947780
 +      network::mojom::URLResponseHeadPtr head,
 +      mojo::ScopedDataPipeConsumerHandle body,
 +      std::optional<mojo_base::BigBuffer> cached_metadata) override {
-+    if (downstream_client_.is_bound()) {
++    if (!downstream_client_.is_bound()) {
++      return;
++    }
++    if (!ShouldPruneResponse(*head, body)) {
 +      downstream_client_->OnReceiveResponse(std::move(head), std::move(body),
 +                                            std::move(cached_metadata));
++      return;
 +    }
++    body_mode_ = BodyMode::kBuffering;
++    pending_head_ = std::move(head);
++    pending_cached_metadata_ = std::move(cached_metadata);
++    body_drainer_ =
++        std::make_unique<mojo::DataPipeDrainer>(this, std::move(body));
 +  }
 +
 +  void OnReceiveRedirect(const net::RedirectInfo& redirect_info,
@@ -1433,6 +1674,7 @@ index 0000000..b947780
 +      return;
 +    }
 +    current_method_ = next_method;
++    current_url_ = redirect_info.new_url;
 +    if (downstream_client_.is_bound()) {
 +      downstream_client_->OnReceiveRedirect(redirect_info, std::move(head));
 +    }
@@ -1454,7 +1696,204 @@ index 0000000..b947780
 +  }
 +
 +  void OnComplete(const network::URLLoaderCompletionStatus& status) override {
++    if (body_mode_ == BodyMode::kPassthrough) {
++      CompleteAndDestroy(status);
++      return;
++    }
++    if (status.error_code != net::OK) {
++      CompleteAndDestroy(status);
++      return;
++    }
++    // The body pipe and this message are independent; finish once both the
++    // body and the status have arrived.
++    upstream_status_ = status;
++    MaybeFinishBody();
++  }
++
++  // mojo::DataPipeDrainer::Client. The drainer touches its own state after
++  // these return, so they never destroy |this| synchronously.
++  void OnDataAvailable(base::span<const uint8_t> data) override {
++    if (body_mode_ == BodyMode::kBuffering) {
++      if (buffered_body_.size() + data.size() <=
++          vireoflux_response_max_bytes()) {
++        buffered_body_.append(reinterpret_cast<const char*>(data.data()),
++                              data.size());
++        return;
++      }
++      // Over budget: deliver the original bytes unchanged.
++      if (!StartDownstreamBody()) {
++        PostFail(net::ERR_INSUFFICIENT_RESOURCES);
++        return;
++      }
++      body_mode_ = BodyMode::kStreaming;
++      std::string buffered = std::move(buffered_body_);
++      buffered_body_.clear();
++      if (!EnqueueDownstream(std::move(buffered))) {
++        PostFail(net::ERR_INSUFFICIENT_RESOURCES);
++        return;
++      }
++    }
++    if (body_mode_ != BodyMode::kStreaming) {
++      return;
++    }
++    if (!EnqueueDownstream(
++            std::string(reinterpret_cast<const char*>(data.data()),
++                        data.size()))) {
++      PostFail(net::ERR_INSUFFICIENT_RESOURCES);
++    }
++  }
++
++  void OnDataComplete() override {
++    body_complete_ = true;
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&RedirectFilteringURLLoader::MaybeFinishBody,
++                                  weak_factory_.GetWeakPtr()));
++  }
++
++  bool ShouldPruneResponse(
++      const network::mojom::URLResponseHead& head,
++      const mojo::ScopedDataPipeConsumerHandle& body) const {
++    if (!body.is_valid() || resource_type_ != "xmlhttprequest" ||
++        !head.headers || head.headers->response_code() != 200 ||
++        head.mime_type != "application/json" ||
++        head.content_length >
++            static_cast<int64_t>(vireoflux_response_max_bytes()) ||
++        !IsAuthorizedTvInitiator(source_url_) ||
++        !vireoflux_response_is_prunable_endpoint(current_url_.spec().c_str())) {
++      return false;
++    }
++    return ContentEngineService::GetInstance()->IsEnabled();
++  }
++
++  void MaybeFinishBody() {
++    if (!body_complete_ || !upstream_status_.has_value()) {
++      return;
++    }
++    if (body_mode_ == BodyMode::kBuffering) {
++      body_mode_ = BodyMode::kPruning;
++      body_drainer_.reset();
++      base::ThreadPool::PostTaskAndReplyWithResult(
++          FROM_HERE,
++          {base::TaskPriority::USER_BLOCKING,
++           base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++          base::BindOnce(&PruneResponseBody, current_url_.spec(),
++                         std::exchange(buffered_body_, std::string())),
++          base::BindOnce(&RedirectFilteringURLLoader::OnBodyPruned,
++                         weak_factory_.GetWeakPtr()));
++      return;
++    }
++    MaybeCompleteDownstream();
++  }
++
++  void OnBodyPruned(std::string body) {
++    if (!downstream_client_.is_bound()) {
++      DestroySelf();
++      return;
++    }
++    pending_head_->content_length = static_cast<int64_t>(body.size());
++    if (!StartDownstreamBody()) {
++      Fail(net::ERR_INSUFFICIENT_RESOURCES);
++      return;
++    }
++    body_mode_ = BodyMode::kStreaming;
++    if (!EnqueueDownstream(std::move(body))) {
++      Fail(net::ERR_INSUFFICIENT_RESOURCES);
++      return;
++    }
++    MaybeCompleteDownstream();
++  }
++
++  // Sends the held response head with a new pipe that this loader produces.
++  bool StartDownstreamBody() {
++    mojo::ScopedDataPipeProducerHandle producer;
++    mojo::ScopedDataPipeConsumerHandle consumer;
++    if (mojo::CreateDataPipe(kDownstreamPipeCapacityBytes, producer,
++                             consumer) != MOJO_RESULT_OK) {
++      return false;
++    }
++    body_producer_ =
++        std::make_unique<mojo::DataPipeProducer>(std::move(producer));
++    downstream_client_->OnReceiveResponse(std::move(pending_head_),
++                                          std::move(consumer),
++                                          std::move(pending_cached_metadata_));
++    return true;
++  }
++
++  // Queues |chunk| for the downstream pipe. Returns false when the bounded
++  // queue would overflow; the caller then fails the request.
++  bool EnqueueDownstream(std::string chunk) {
++    if (chunk.empty()) {
++      return true;
++    }
++    if (queued_bytes_ + chunk.size() > kMaxQueuedDownstreamBytes) {
++      return false;
++    }
++    queued_bytes_ += chunk.size();
++    write_queue_.push_back(std::move(chunk));
++    PumpWrites();
++    return true;
++  }
++
++  void PumpWrites() {
++    if (write_in_flight_ || write_queue_.empty() || !body_producer_) {
++      return;
++    }
++    write_in_flight_ = true;
++    current_write_ = std::move(write_queue_.front());
++    write_queue_.pop_front();
++    // The producer never runs the callback after it is destroyed, and |this|
++    // owns it.
++    body_producer_->Write(
++        std::make_unique<mojo::StringDataSource>(
++            base::span<const char>(current_write_),
++            mojo::StringDataSource::AsyncWritingMode::
++                STRING_STAYS_VALID_UNTIL_COMPLETION),
++        base::BindOnce(&RedirectFilteringURLLoader::OnWriteComplete,
++                       base::Unretained(this)));
++  }
++
++  void OnWriteComplete(MojoResult result) {
++    write_in_flight_ = false;
++    queued_bytes_ -= current_write_.size();
++    if (result != MOJO_RESULT_OK) {
++      // The consumer closed the body pipe.
++      Fail(net::ERR_FAILED);
++      return;
++    }
++    delivered_bytes_ += static_cast<int64_t>(current_write_.size());
++    current_write_.clear();
++    PumpWrites();
++    MaybeCompleteDownstream();
++  }
++
++  void MaybeCompleteDownstream() {
++    if (body_mode_ != BodyMode::kStreaming || !body_complete_ ||
++        !upstream_status_.has_value() || write_in_flight_ ||
++        !write_queue_.empty()) {
++      return;
++    }
++    // Closing the producer signals end of body before completion.
++    body_producer_.reset();
++    network::URLLoaderCompletionStatus status = *upstream_status_;
++    status.decoded_body_length = delivered_bytes_;
++    CompleteAndDestroy(status);
++  }
++
++  void PostFail(int net_error) {
++    body_mode_ = BodyMode::kFailed;
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&RedirectFilteringURLLoader::Fail,
++                                  weak_factory_.GetWeakPtr(), net_error));
++  }
++
++  void Fail(int net_error) {
++    CompleteAndDestroy(network::URLLoaderCompletionStatus(net_error));
++  }
++
++  void CompleteAndDestroy(const network::URLLoaderCompletionStatus& status) {
 +    completed_ = true;
++    body_drainer_.reset();
++    body_producer_.reset();
 +    if (downstream_client_.is_bound()) {
 +      downstream_client_->OnComplete(status);
 +    }
@@ -1473,6 +1912,11 @@ index 0000000..b947780
 +  }
 +
 +  void OnUpstreamDisconnected() {
++    if (upstream_status_.has_value()) {
++      // Completion was received; the held body is still being delivered.
++      client_receiver_.reset();
++      return;
++    }
 +    if (!completed_ && downstream_client_.is_bound()) {
 +      downstream_client_->OnComplete(
 +          network::URLLoaderCompletionStatus(net::ERR_ABORTED));
@@ -1482,15 +1926,40 @@ index 0000000..b947780
 +
 +  void DestroySelf() { delete this; }
 +
++  enum class BodyMode {
++    kPassthrough,
++    kBuffering,
++    kPruning,
++    kStreaming,
++    kFailed,
++  };
++
 +  const std::string source_url_;
 +  const std::string resource_type_;
++  GURL current_url_;
 +  std::string current_method_;
 +  bool completed_ = false;
++
++  BodyMode body_mode_ = BodyMode::kPassthrough;
++  network::mojom::URLResponseHeadPtr pending_head_;
++  std::optional<mojo_base::BigBuffer> pending_cached_metadata_;
++  std::unique_ptr<mojo::DataPipeDrainer> body_drainer_;
++  std::string buffered_body_;
++  bool body_complete_ = false;
++  std::optional<network::URLLoaderCompletionStatus> upstream_status_;
++  std::unique_ptr<mojo::DataPipeProducer> body_producer_;
++  base::circular_deque<std::string> write_queue_;
++  std::string current_write_;
++  size_t queued_bytes_ = 0;
++  bool write_in_flight_ = false;
++  int64_t delivered_bytes_ = 0;
 +
 +  mojo::Receiver<network::mojom::URLLoader> loader_receiver_{this};
 +  mojo::Remote<network::mojom::URLLoader> target_loader_;
 +  mojo::Receiver<network::mojom::URLLoaderClient> client_receiver_{this};
 +  mojo::Remote<network::mojom::URLLoaderClient> downstream_client_;
++
++  base::WeakPtrFactory<RedirectFilteringURLLoader> weak_factory_{this};
 +};
 +
 +class FilteringURLLoaderFactory final
