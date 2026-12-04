@@ -402,6 +402,53 @@ describe('ClearViewModule acceptance', () => {
     expect(r2.title).toBe('Clean Documentary Title');
     expect(JSON.parse).toBe(originalJsonParse);
   });
+
+  it('requests replacement artwork from the thumbnail service with an original-artwork fallback (regression: nonexistent branding thumbnail path)', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({
+      ...s,
+      clearView: { ...s.clearView, enabled: true, replaceTitles: false, replaceThumbnails: true },
+    }));
+    const videoId = 'clearViewVid2';
+    const clearView = new ClearViewModule({
+      config,
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({
+            [videoId]: {
+              titles: [],
+              thumbnails: [{ timestamp: 42.5, votes: 3, locked: false, original: false }],
+            },
+          }),
+          { status: 200 },
+        ),
+    });
+    clearView.enable();
+
+    const card = await clearView.resolveCard({
+      videoId,
+      originalTitle: 'Title',
+      originalThumbnailUrl: 'https://i.ytimg.com/vi/clearViewVid2/hqdefault.jpg',
+    });
+    const url = new URL(card.thumbnailUrl);
+    expect(url.origin).toBe('https://dearrow-thumb.ajay.app');
+    expect(url.pathname).toBe('/api/v1/getThumbnail');
+    expect(url.searchParams.get('videoID')).toBe(videoId);
+    expect(url.searchParams.get('time')).toBe('42.5');
+    expect(url.searchParams.get('redirectUrl')).toBe(
+      'https://i.ytimg.com/vi/clearViewVid2/hqdefault.jpg',
+    );
+    expect(card.isThumbnailReplaced).toBe(true);
+
+    const foreign = await clearView.resolveCard({
+      videoId,
+      originalTitle: 'Title',
+      originalThumbnailUrl: 'https://example.com/thumb.jpg',
+    });
+    expect(new URL(foreign.thumbnailUrl).searchParams.has('redirectUrl')).toBe(false);
+    clearView.dispose();
+  });
 });
 
 describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {

@@ -145,9 +145,10 @@ export class ClearViewModule implements FeatureModule {
     const nextThumb =
       settings.replaceThumbnails && branding.thumbnailTimestampSec !== null
         ? buildBrandingThumbnailUrl(
-            settings.apiBaseUrl,
+            settings.thumbnailBaseUrl,
             item.videoId,
             branding.thumbnailTimestampSec,
+            item.originalThumbnailUrl,
           )
         : item.originalThumbnailUrl;
 
@@ -364,14 +365,23 @@ function parseBrandingResponse(
   };
 }
 
+/**
+ * Thumbnail service `GET /api/v1/getThumbnail`. The service accepts a
+ * `redirectUrl` only under https://i.ytimg.com/ and redirects there when it
+ * cannot render the frame, so the original artwork remains the fallback.
+ */
 function buildBrandingThumbnailUrl(
-  apiBaseUrl: string,
+  thumbnailBaseUrl: string,
   videoId: string,
   timestampSec: number,
+  originalThumbnailUrl: string,
 ): string {
-  const url = new URL('/api/branding/v1/thumbnail', apiBaseUrl);
+  const url = new URL('/api/v1/getThumbnail', thumbnailBaseUrl);
   url.searchParams.set('videoID', videoId);
   url.searchParams.set('time', String(timestampSec));
+  if (originalThumbnailUrl.startsWith('https://i.ytimg.com/')) {
+    url.searchParams.set('redirectUrl', originalThumbnailUrl);
+  }
   return url.toString();
 }
 

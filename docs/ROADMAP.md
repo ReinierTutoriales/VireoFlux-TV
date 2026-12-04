@@ -20,7 +20,7 @@ Follow [Engineering guide](ENGINEERING-GUIDE.md) for sequencing and boundaries. 
 - [ ] Subtitles, styles, persistence, accessibility, multilingual text. (Host-verified: settings persist through Web Storage with in-memory fallback, and the FluxShield row rolls back when native does not confirm the write; relaunch persistence on Android TV hardware is pending. See [regression matrix](VALIDATION.md#regression-matrix).)
 - [ ] TV navigation, AMOLED theme, native settings, customization, content preferences including Shorts visibility where authorized.
 - [ ] Local diagnostics, adaptive memory/cache, resource release, network recovery.
-- [ ] Optional SponsorBlock/DeArrow live enablement only after policy, licensing and privacy review (both modules default to `enabled: false` with zero provider traffic).
+- [ ] Optional SponsorBlock/DeArrow live enablement only after policy, licensing and privacy review (both modules default to `enabled: false` with zero provider traffic). Host-verified against the [official DeArrow API](https://wiki.sponsor.ajay.app/w/API_Docs/DeArrow): replacement artwork uses the thumbnail service `GET /api/v1/getThumbnail` with a `redirectUrl` fallback to the original `i.ytimg.com` artwork.
 - [ ] Export/import settings, signed updates with downgrade protection, independent release distribution.
 
 ## P2 — optimization and release
