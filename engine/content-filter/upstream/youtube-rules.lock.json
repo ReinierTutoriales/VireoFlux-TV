@@ -1,0 +1,271 @@
+{
+  "schema": 1,
+  "reviewed": "2026-12-05",
+  "rules": {
+    "*_ad_$media,domain=youtube.com,3p": {
+      "source": "ubo/filters.txt",
+      "decision": "rejected",
+      "note": "2018 desktop media rule; not requested by the current TV client (no reference in its scripts)"
+    },
+    ".youtube.com/attribution_link?$image": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "shared-link ping; not requested by the current TV client (no reference in its scripts)"
+    },
+    "/\\.googlevideo\\.com\\/videoplayback\\?expire=(?:[02-9]\\d+|1[1-68-9]\\d+|17[1-7]\\d+)&/$xhr,3p,method=get,domain=www.youtube.com": {
+      "source": "ubo/quick-fixes.txt",
+      "decision": "rejected",
+      "note": "bound to a timestamp range; would block every stream once expire reaches 1.8e9 (January 2027)"
+    },
+    "://youtube.com/@*?si=$doc,removeparam=si": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
+    "@@||music.youtube.com^$generichide": {
+      "source": "easylist/easylist_allowlist.txt",
+      "decision": "rejected",
+      "note": "disables generic cosmetic filters; FluxShield packages no generic cosmetic rules"
+    },
+    "@@||tv.youtube.com^$generichide": {
+      "source": "easylist/easylist_allowlist.txt",
+      "decision": "rejected",
+      "note": "disables generic cosmetic filters; FluxShield packages no generic cosmetic rules"
+    },
+    "@@||www.youtube.com^$generichide": {
+      "source": "easylist/easylist_allowlist.txt",
+      "decision": "rejected",
+      "note": "disables generic cosmetic filters; FluxShield packages no generic cosmetic rules"
+    },
+    "@@||youtube.com/get_video_info?$xmlhttprequest,domain=music.youtube.com|tv.youtube.com": {
+      "source": "easylist/easylist_specific_block.txt",
+      "decision": "rejected",
+      "note": "get_video and get_video_info are not requested by the current TV client (no reference in its scripts)"
+    },
+    "youtube.com##.ytlr-horizontal-list-renderer__items > .yt-virtual-list__container > .yt-virtual-list__item--visible.yt-virtual-list__item--selected.yt-virtual-list__item:has-text(Ad)": {
+      "source": "ubo/filters.txt",
+      "decision": "rejected",
+      "note": "procedural and locale-dependent; ad tiles are pruned as adSlotRenderer"
+    },
+    "||ads.youtube.com^$badfilter": {
+      "source": "ubo/unbreak.txt",
+      "decision": "rejected",
+      "note": "concerns ads.youtube.com, which the TV client does not load"
+    },
+    "||ads.youtube.com^$domain=~ads.youtube.com": {
+      "source": "ubo/unbreak.txt",
+      "decision": "rejected",
+      "note": "concerns ads.youtube.com, which the TV client does not load"
+    },
+    "||googlesyndication.com^$domain=blogto.com|youtube.com": {
+      "source": "easylist/easylist_specific_block.txt",
+      "decision": "covered",
+      "note": "||googlesyndication.com^$third-party"
+    },
+    "||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xhr,domain=youtube.com": {
+      "source": "ubo/filters.txt",
+      "decision": "adopted",
+      "as": "||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xmlhttprequest,important,domain=youtube.com"
+    },
+    "||www.youtube.com/playlist?list=$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
+      "source": "ubo/filters.txt",
+      "decision": "covered",
+      "note": "adPlacements and adSlots are pruned natively by !vf-prune rules; the TV client does not call /watch?, /playlist? or get_watch"
+    },
+    "||www.youtube.com/playlist?list=$xhr,1p,replace=/\"adSlots\"/\"no_ads\"/": {
+      "source": "ubo/filters.txt",
+      "decision": "covered",
+      "note": "adPlacements and adSlots are pruned natively by !vf-prune rules; the TV client does not call /watch?, /playlist? or get_watch"
+    },
+    "||www.youtube.com/watch?$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
+      "source": "ubo/filters.txt",
+      "decision": "covered",
+      "note": "adPlacements and adSlots are pruned natively by !vf-prune rules; the TV client does not call /watch?, /playlist? or get_watch"
+    },
+    "||www.youtube.com/watch?$xhr,1p,replace=/\"adSlots\"/\"no_ads\"/": {
+      "source": "ubo/filters.txt",
+      "decision": "covered",
+      "note": "adPlacements and adSlots are pruned natively by !vf-prune rules; the TV client does not call /watch?, /playlist? or get_watch"
+    },
+    "||www.youtube.com/youtubei/v1/player?$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
+      "source": "ubo/filters.txt",
+      "decision": "covered",
+      "note": "adPlacements and adSlots are pruned natively by !vf-prune rules; the TV client does not call /watch?, /playlist? or get_watch"
+    },
+    "||www.youtube.com/youtubei/v1/player?$xhr,1p,replace=/\"adSlots\"/\"no_ads\"/": {
+      "source": "ubo/filters.txt",
+      "decision": "covered",
+      "note": "adPlacements and adSlots are pruned natively by !vf-prune rules; the TV client does not call /watch?, /playlist? or get_watch"
+    },
+    "||youtube-nocookie.com/api/stats/atr?ns=": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "embedded-player host, not loaded by the TV client"
+    },
+    "||youtube-nocookie.com/api/stats/qoe?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "embedded-player host, not loaded by the TV client"
+    },
+    "||youtube-nocookie.com/ptracking?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "embedded-player host, not loaded by the TV client"
+    },
+    "||youtube-nocookie.com/robots.txt?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "embedded-player host, not loaded by the TV client"
+    },
+    "||youtube-nocookie.com/youtubei/v1/log_event?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "embedded-player host, not loaded by the TV client"
+    },
+    "||youtube.com/api/stats/ads?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "covered",
+      "note": "||youtube.com/api/stats/ads^$xmlhttprequest,ping"
+    },
+    "||youtube.com/api/stats/atr?ns=*&ver=2&cmt=1.*&fs=0&*&euri&lact=$xhr,method=post,badfilter": {
+      "source": "ubo/quick-fixes.txt",
+      "decision": "rejected",
+      "note": "disables a rule of another list; FluxShield does not block /api/stats/atr"
+    },
+    "||youtube.com/api/stats/qoe?*page&ns=yt&fexp=v1%*&event=streamingstats&": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "quality-of-experience reporting feeds stream quality decisions; not blocked"
+    },
+    "||youtube.com/get_video?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "get_video and get_video_info are not requested by the current TV client (no reference in its scripts)"
+    },
+    "||youtube.com/get_video_info?*adunit$~third-party": {
+      "source": "easylist/easylist_specific_block.txt",
+      "decision": "rejected",
+      "note": "get_video and get_video_info are not requested by the current TV client (no reference in its scripts)"
+    },
+    "||youtube.com/live/$doc,removeparam=is": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
+    "||youtube.com/live/$doc,removeparam=si": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
+    "||youtube.com/pagead/": {
+      "source": "easylist/easylist_specific_block.txt",
+      "decision": "covered",
+      "note": "||youtube.com/pagead/^$script,xmlhttprequest,image,subdocument"
+    },
+    "||youtube.com/pcs/activeview?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "not requested by the current TV client (no reference in its scripts)"
+    },
+    "||youtube.com/post/$doc,removeparam=si": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
+    "||youtube.com/ptracking?html5=1&video_id=*&cpn=*&ei=*&ptk=youtube_*&pltype=content": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "covered",
+      "note": "||youtube.com/ptracking^$xmlhttprequest,ping,image"
+    },
+    "||youtube.com/redirect?*^q=http$urlskip=?q +https": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
+    "||youtube.com/set_awesome?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "not requested by the current TV client (no reference in its scripts)"
+    },
+    "||youtube.com/shorts/$doc,removeparam=si": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
+    "||youtube.com/youtubei/v1/get_watch?$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
+      "source": "ubo/filters.txt",
+      "decision": "covered",
+      "note": "adPlacements and adSlots are pruned natively by !vf-prune rules; the TV client does not call /watch?, /playlist? or get_watch"
+    },
+    "||youtube.com/youtubei/v1/get_watch?$xhr,1p,replace=/\"adSlots\"/\"no_ads\"/": {
+      "source": "ubo/filters.txt",
+      "decision": "covered",
+      "note": "adPlacements and adSlots are pruned natively by !vf-prune rules; the TV client does not call /watch?, /playlist? or get_watch"
+    },
+    "||youtube.com/youtubei/v1/log_event": {
+      "source": "ubo/privacy.txt",
+      "decision": "adopted",
+      "as": "||youtube.com/youtubei/v1/log_event"
+    },
+    "||youtube.com/youtubei/v1/player/ad_break": {
+      "source": "easylist/easylist_specific_block.txt",
+      "decision": "adopted",
+      "as": "||youtube.com/youtubei/v1/player/ad_break"
+    },
+    "||youtube.com^$removeparam=pp": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
+    "||youtube.googleapis.com/youtubei/v1/log_event?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "host not used by the TV client; its telemetry goes to www.youtube.com and is blocked by the adopted log_event rule"
+    },
+    "||youtubekids.com/api/stats/ads?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "separate product host, not loaded by the TV client"
+    },
+    "||youtubekids.com/api/stats/qoe?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "separate product host, not loaded by the TV client"
+    },
+    "||youtubekids.com/ptracking?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "separate product host, not loaded by the TV client"
+    },
+    "||youtubekids.com/youtubei/v1/log_event?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "separate product host, not loaded by the TV client"
+    }
+  },
+  "pruneKeys": {
+    "adPlacements": {
+      "decision": "covered"
+    },
+    "adSlotRenderer": {
+      "decision": "covered"
+    },
+    "adSlots": {
+      "decision": "covered"
+    },
+    "isAd": {
+      "decision": "covered"
+    },
+    "playerAds": {
+      "decision": "covered"
+    }
+  },
+  "scriptletEndpoints": [
+    "get_watch",
+    "player",
+    "playlist",
+    "reel_watch_sequence",
+    "resolve_url",
+    "watch"
+  ]
+}

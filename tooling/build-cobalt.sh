@@ -23,7 +23,7 @@ usage() {
   cat <<'EOF'
 Usage: bash tooling/build-cobalt.sh [options]
 
-Configures and builds the official Cobalt 27.LTS.20 Android TV target (`cobalt_apk`)
+Configures and builds the official Cobalt Android TV target (`cobalt_apk`)
 without Google internal RBE (`--no-rbe`).
 
 Options:
@@ -134,7 +134,7 @@ if platform not in env["supported_platforms"]:
     )
 if build_type == "debug":
     raise SystemExit(
-        "Android 'debug' build_type is disabled upstream in Cobalt 27.lts.20; use devel, qa, or gold."
+        "Android 'debug' build_type is disabled upstream in Cobalt 27 LTS; use devel, qa, or gold."
     )
 if build_type not in env["supported_build_types"]:
     raise SystemExit(

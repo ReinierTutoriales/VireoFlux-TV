@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import tomllib
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -57,6 +58,46 @@ def android():
                     result[kind] = candidate
     return result
 
+def workflow_actions():
+    """Pinned workflow actions as {repository: {version comment or untagged SHA}}."""
+    pins = {}
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for match in re.finditer(r"uses:\s*([\w.-]+/[\w.-]+)@([0-9a-f]{40})(?:[ \t]*#[ \t]*(v\d+(?:\.\d+)*))?", path.read_text()):
+            repo, sha, tag = match.groups()
+            pins.setdefault(repo, set()).add(tag or "untagged " + sha[:12])
+    return pins
+
+def sccache_binary():
+    text = (ROOT / ".github/workflows/cobalt-engine-job.yml").read_text()
+    match = re.search(r"sccache-action@[0-9a-f]{40}[^\n]*\n(?:[^\n]*\n){0,4}?\s*version:\s*(v\d+\.\d+\.\d+)", text)
+    if not match:
+        raise ValueError("sccache binary version not found")
+    return match.group(1)
+
+def node_stable():
+    stable = [entry["version"] for entry in json.loads(fetch("https://nodejs.org/dist/index.json"))
+              if re.fullmatch(r"v\d+\.\d+\.\d+", entry["version"])]
+    return max(stable, key=version).lstrip("v")
+
+# Server categories that are not skip segments: a highlight point, chapters and a whole-video label.
+NON_SKIP_CATEGORIES = {"poi_highlight", "chapter", "exclusive_access"}
+
+def segment_categories():
+    """Compares FluxSkip categories with the SponsorBlock server categoryList."""
+    source = fetch("https://raw.githubusercontent.com/ajayyy/SponsorBlockServer/master/src/config.ts").decode()
+    server = re.search(r"categoryList:\s*\[([^\]]*)\]", source)
+    if not server:
+        raise ValueError("categoryList not found")
+    upstream = [c for c in re.findall(r'"([a-z_]+)"', server.group(1)) if c not in NON_SKIP_CATEGORIES]
+    store = (ROOT / "core/configuration/configuration-store.ts").read_text()
+    ours = re.search(r"ALL_SPONSOR_CATEGORIES: readonly SponsorCategory\[\] = \[([^\]]*)\]", store)
+    if not ours:
+        raise ValueError("ALL_SPONSOR_CATEGORIES not found")
+    current = re.findall(r"'([a-z_]+)'", ours.group(1))
+    missing = [c for c in upstream if c not in current]
+    action = "Review update: add " + ", ".join(missing) if missing else "No newer candidate detected"
+    return ("SponsorBlock categories", str(len(current)), str(len(upstream)), action)
+
 def main():
     lock = json.loads((ROOT / "engine/cobalt/upstream.lock").read_text())
     rust = tomllib.loads((ROOT / "engine/content-filter/rust-toolchain.toml").read_text())
@@ -99,7 +140,72 @@ def main():
               lambda name=name: json.loads(fetch(
                   "https://crates.io/api/v1/crates/" + quote(name, safe="")
               ))["crate"]["max_stable_version"])
-    rows.append(("Chromium / V8 / GN / Ninja / depot_tools / CIPD", "Cobalt lock", "Coupled upstream pins", "Review against candidate Cobalt DEPS; do not update independently"))
+    releases = {}
+    def latest_action(repo):
+        if repo not in releases:
+            releases[repo] = release(repo, r"v\d+\.\d+\.\d+")
+        return releases[repo]
+    for repo, tags in sorted(workflow_actions().items()):
+        for tag in sorted(tags):
+            if tag.startswith("untagged"):
+                rows.append(("Action:" + repo, tag, "-", "Add the release tag comment to the SHA pin"))
+                continue
+            check("Action:" + repo, tag, lambda repo=repo: latest_action(repo))
+        if len(tags) > 1:
+            rows.append(("Action:" + repo, ", ".join(sorted(tags)), "-", "Align every workflow on one pin"))
+    check("sccache binary", sccache_binary(), lambda: release("mozilla/sccache", r"v\d+\.\d+\.\d+"))
+    check("Node.js", re.sub(r"^[^\d]*", "", npm.get("engines", {}).get("node", "")), node_stable)
+    try:
+        result = subprocess.run(["cargo", "update", "--dry-run"], cwd=ROOT / "engine/content-filter",
+                                capture_output=True, text=True, timeout=900)
+        if result.returncode:
+            raise RuntimeError((result.stderr.strip().splitlines() or ["exit " + str(result.returncode)])[-1])
+        updates = sorted(set(re.findall(r"Updating (\S+) v(\S+) -> v(\S+)", result.stderr)))
+        for dep, locked, candidate in updates:
+            rows.append(("Cargo.lock:" + dep, locked, candidate, "Refresh lockfile (compatible range)"))
+        if not updates:
+            rows.append(("Cargo.lock (transitive)", "locked", "-", "No newer compatible version"))
+    except Exception as error:
+        print(f"Cargo.lock: {error}")
+        failures.append("Cargo.lock")
+        rows.append(("Cargo.lock (transitive)", "locked", "Unavailable", type(error).__name__))
+    try:
+        if not (ROOT / "node_modules").is_dir():
+            raise RuntimeError("node_modules missing; run npm ci first")
+        # Exit status 1 only means that something is outdated.
+        result = subprocess.run(["npm", "outdated", "--all", "--parseable"], cwd=ROOT,
+                                capture_output=True, text=True, timeout=900)
+        if result.returncode not in (0, 1):
+            raise RuntimeError((result.stderr.strip().splitlines() or ["exit " + str(result.returncode)])[-1])
+        found = set()
+        for line in result.stdout.splitlines():
+            fields = line.split(":")
+            if len(fields) < 5:
+                continue
+            if fields[2] == "MISSING":
+                continue  # optional platform packages that are not installed here
+            name, wanted = fields[1].rsplit("@", 1)
+            current, latest = fields[2].rsplit("@", 1)[1], fields[3].rsplit("@", 1)[1]
+            if name in npm.get("devDependencies", {}):
+                continue
+            if current != wanted:
+                found.add(("package-lock.json:" + name, current, wanted, "Refresh lockfile (compatible range)"))
+            elif current != latest:
+                found.add(("package-lock.json:" + name, current, latest, "Outside the range of " + fields[4] + "; follows its upstream"))
+        rows.extend(sorted(found))
+        if not found:
+            rows.append(("package-lock.json (transitive)", "locked", "-", "No newer version"))
+    except Exception as error:
+        print(f"package-lock.json: {error}")
+        failures.append("package-lock.json")
+        rows.append(("package-lock.json (transitive)", "locked", "Unavailable", type(error).__name__))
+    try:
+        rows.append(segment_categories())
+    except Exception as error:
+        print(f"SponsorBlock categories: {error}")
+        failures.append("SponsorBlock categories")
+        rows.append(("SponsorBlock categories", "configuration-store.ts", "Unavailable", type(error).__name__))
+    rows.append(("Chromium / V8 / GN / Ninja / depot_tools / CIPD / clang / JDK / Debian base image", "Cobalt lock", "Coupled upstream pins", "Review against candidate Cobalt DEPS and Dockerfile; do not update independently"))
     report = "\n".join(["# Upstream dependency freshness", "", "| Component | Pinned | Stable candidate | Action |", "|---|---|---|---|"] + ["| " + " | ".join(row) + " |" for row in rows])
     print(report)
     if os.getenv("GITHUB_STEP_SUMMARY"):

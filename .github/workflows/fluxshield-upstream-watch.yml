@@ -1,0 +1,37 @@
+name: FluxShield upstream rule watch
+
+# Daily comparison of the YouTube rules in uBlock Origin uAssets and EasyList/EasyPrivacy with the
+# reviewed lock (ADR 0006). Read-only: it never edits rules or opens pull requests. A failed run is
+# the review signal; the step summary lists what changed upstream.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fluxshield-upstream-watch
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
+      - name: Verify recorded decisions
+        run: node tooling/fluxshield-upstream.mjs verify
+
+      - name: Compare upstream YouTube rules with the reviewed lock
+        run: node tooling/fluxshield-upstream.mjs check

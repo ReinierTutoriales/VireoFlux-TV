@@ -170,7 +170,7 @@ describe('FluxDisplayModule', () => {
     const store = new ConfigurationStore();
     await store.update((s) => ({
       ...s,
-      display: { enabled: true, autoFrameRate: true, seamlessOnly: true, restoreOnExit: true },
+      display: { ...s.display, enabled: true, autoFrameRate: true, seamlessOnly: true, restoreOnExit: true },
     }));
     const playback = new PlaybackStateMachine();
     const calls: Array<{ op: string; payload: string }> = [];

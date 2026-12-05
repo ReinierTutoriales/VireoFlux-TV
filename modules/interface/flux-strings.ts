@@ -38,6 +38,14 @@ const EN = {
   'pip.unsupported': 'Picture-in-picture is not available on this TV',
   'pip.no-video': 'Start a video to use picture-in-picture',
   'pip.failed': 'Picture-in-picture could not start',
+  'toast.seekPercent': 'Jumped to {percent}%',
+  'dim.unavailable': 'The screen cannot be turned off here',
+  'share.caption': 'Scan to open this video on your phone',
+  'share.noVideo': 'Start a video to share it',
+  'share.unavailable': 'Sharing is not available on this TV',
+  'vault.restored': 'Previous settings restored',
+  'vault.noBackup': 'No previous settings saved',
+  'vault.reset': 'Settings reset. Restore brings them back',
   'menu.speed': 'Speed up',
   'menu.next': 'Next in queue',
   'menu.undoSkip': 'Undo skip',
@@ -82,6 +90,14 @@ const ES: Record<FluxMessageKey, string> = {
   'pip.unsupported': 'Imagen en imagen no está disponible en este televisor',
   'pip.no-video': 'Reproduce un video para usar imagen en imagen',
   'pip.failed': 'No se pudo iniciar imagen en imagen',
+  'toast.seekPercent': 'Salto al {percent}%',
+  'dim.unavailable': 'No se puede apagar la pantalla aquí',
+  'share.caption': 'Escanea para abrir este video en tu teléfono',
+  'share.noVideo': 'Reproduce un video para compartirlo',
+  'share.unavailable': 'Compartir no está disponible en esta TV',
+  'vault.restored': 'Ajustes anteriores restaurados',
+  'vault.noBackup': 'No hay ajustes anteriores guardados',
+  'vault.reset': 'Ajustes restablecidos. Restaurar los recupera',
   'menu.speed': 'Acelerar',
   'menu.next': 'Siguiente en la cola',
   'menu.undoSkip': 'Deshacer salto',
@@ -144,15 +160,28 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSkip.enabled': {
     label: 'Saltar segmentos',
-    description: 'Patrocinios e intros marcados por la comunidad',
+    description: 'Patrocinios e intros marcados por la comunidad SponsorBlock',
   },
-  'smartSkip.sponsorPolicy': {
-    label: 'Patrocinios',
-    description: 'Saltar solos, preguntar o ignorar',
-  },
+  'smartSkip.policy.sponsor': { label: 'Patrocinios', description: 'Promoción pagada dentro del video' },
+  'smartSkip.policy.selfpromo': { label: 'Autopromoción', description: 'Productos, otros canales y menciones propias' },
+  'smartSkip.policy.interaction': { label: 'Recordatorios', description: 'Piden like, suscripción o comentarios' },
+  'smartSkip.policy.intro': { label: 'Intros', description: 'Animaciones y cortinillas de apertura' },
+  'smartSkip.policy.outro': { label: 'Cierres', description: 'Tarjetas finales y créditos' },
+  'smartSkip.policy.preview': { label: 'Avances y resúmenes', description: 'Lo que viene o lo que pasó antes' },
+  'smartSkip.policy.hook': { label: 'Ganchos y saludos', description: 'Adelantos del video, saludos y despedidas' },
+  'smartSkip.policy.music_offtopic': { label: 'Partes sin música', description: 'Charlas o escenas en videos musicales' },
+  'smartSkip.policy.filler': { label: 'Relleno', description: 'Digresiones y bromas fuera del tema' },
   'clearView.enabled': {
     label: 'Títulos claros',
-    description: 'Títulos y miniaturas de la comunidad',
+    description: 'Títulos y miniaturas de la comunidad DeArrow',
+  },
+  'clearView.replaceTitles': {
+    label: 'Cambiar títulos',
+    description: 'Títulos descriptivos en lugar de exagerados',
+  },
+  'clearView.replaceThumbnails': {
+    label: 'Cambiar miniaturas',
+    description: 'Un fotograma real del video, elegido por la comunidad',
   },
   'display.autoFrameRate': {
     label: 'Ajustar frecuencia',
@@ -180,11 +209,47 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'ui.showClock': { label: 'Reloj', description: 'Muestra la hora en una esquina' },
   'ui.clock24Hour': { label: 'Formato de 24 horas', description: '13:00 en lugar de 1:00 p. m.' },
+  'display.dimAfterMinutes': {
+    label: 'Atenuar al ver',
+    description: 'Oscurece la pantalla tras este tiempo sin usar el control',
+  },
+  'display.blackScreen': {
+    label: 'Apagar pantalla',
+    description: 'El audio sigue; pulsa cualquier tecla para volver',
+  },
+  'ui.numberKeySeek': {
+    label: 'Saltos con números',
+    description: 'Las teclas 0 a 9 saltan del 0% al 90% del video',
+  },
+  'playback.share': {
+    label: 'Compartir este video',
+    description: 'Muestra un código QR para abrirlo en el teléfono',
+  },
+  'ui.restoreSettings': {
+    label: 'Restaurar ajustes anteriores',
+    description: 'Vuelve a los ajustes guardados antes del último cambio general',
+  },
+  'ui.resetSettings': {
+    label: 'Restablecer ajustes',
+    description: 'Vuelve a los valores iniciales; Restaurar lo deshace',
+  },
   'ui.reduceMotion': { label: 'Reducir movimiento', description: 'Desactiva las animaciones' },
   'update.autoCheck': {
     label: 'Avisos de actualización',
     description: 'Consulta las versiones oficiales',
   },
+};
+
+const EN_SKIP_CATEGORIES: Readonly<Record<string, string>> = {
+  sponsor: 'sponsor',
+  selfpromo: 'self-promotion',
+  interaction: 'reminder',
+  intro: 'intro',
+  outro: 'ending',
+  preview: 'preview',
+  hook: 'hook',
+  music_offtopic: 'non-music',
+  filler: 'filler',
 };
 
 const ES_SKIP_CATEGORIES: Readonly<Record<string, string>> = {
@@ -194,7 +259,8 @@ const ES_SKIP_CATEGORIES: Readonly<Record<string, string>> = {
   intro: 'intro',
   outro: 'cierre',
   preview: 'avance',
-  music_offtopic: 'música',
+  hook: 'gancho',
+  music_offtopic: 'sin música',
   filler: 'relleno',
 };
 
@@ -235,5 +301,5 @@ export function localizeItemText(
 }
 
 export function localizeSkipCategory(locale: FluxLocale, category: string): string {
-  return locale === 'es' ? (ES_SKIP_CATEGORIES[category] ?? category) : category;
+  return (locale === 'es' ? ES_SKIP_CATEGORIES : EN_SKIP_CATEGORIES)[category] ?? category;
 }
