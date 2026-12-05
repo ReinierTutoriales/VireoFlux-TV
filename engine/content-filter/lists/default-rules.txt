@@ -27,13 +27,10 @@
 @@||ytimg.com^
 @@||youtubei.googleapis.com^
 
-! Pure-CSS cosmetic hiding rules for TV ad slots (no executable scriptlets)
+! Pure-CSS cosmetic hiding for the TV ad slot element present in the current client (no executable scriptlets).
+! Ad data is removed from responses by the prune rules below; this is a fallback. User-choice
+! elements (paid promotion notices, end screens, reminders) are hidden only by option-gated prune rules.
 www.youtube.com##ytlr-ad-slot-renderer
-www.youtube.com##ytlr-promoted-sparkles-web-renderer
-www.youtube.com##ytlr-companion-slot-renderer
-www.youtube.com##ytlr-masthead-ad-renderer
-www.youtube.com##ytlr-ad-placement-renderer
-www.youtube.com##ytlr-paid-content-overlay-renderer
 
 ! FluxShield response pruning (read by the native pruner; the network matcher ignores comments).
 ! Syntax: !vf-prune <endpoints> member <key> [if <option>]
