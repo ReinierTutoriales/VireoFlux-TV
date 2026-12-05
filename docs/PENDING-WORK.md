@@ -80,6 +80,12 @@ Device gates, in this order:
      - Every successful FluxVault write calls it.
      - `settings.read` returns the snapshot.
   3. **Bundle.** `createSettingsStorage` seeds the Web Storage settings from the native snapshot only when Web Storage has none, which is the restored-device case. The existing migration validates it.
+- **Latest platform options checked (2026-12-05).**
+  - `dataExtractionRules` is the newest backup configuration. Its latest addition, `<cross-platform-transfer>` (Android 16 QPR2, API 36.1), supports only iOS, so it does not apply.
+  - Block Store (Google Play services) lists phone, tablet, Android Go and ChromeOS as supported devices, not TV ([Play services setup](https://developers.google.com/android/guides/setup), [Block Store](https://developer.android.com/identity/block-store)), so it is not used.
+  - Restore Credentials does not restore across device categories, for example from a phone to Android TV ([Restore Credentials](https://developer.android.com/identity/sign-in/restore-credentials)).
+  - The manifest uses the pinned engine's target SDK 36. It is not raised separately from the coupled upstream pin ([ADR 0001](adr/0001-runtime-selection.md)).
+  - Tests use the Jetpack [Test Backup](https://developer.android.com/jetpack/androidx/releases/test-backup) library and the Android Studio backup and restore test, both driven by the same rule files.
 - **Rejected.**
   - **Storage picker files (`ACTION_OPEN_DOCUMENT`).** File browsing in DocumentsUI is disabled from Android 12 ([AOSP DocumentsUI](https://source.android.com/docs/core/ota/modular-system/documentsui)), and TVs often ship no usable picker.
   - **Phone pairing.** It needs a new authenticated local protocol.
