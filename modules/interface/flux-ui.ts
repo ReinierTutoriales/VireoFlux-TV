@@ -1,4 +1,5 @@
 import {
+  DIM_AFTER_MINUTES_STEPS,
   WATCHED_PERCENT_STEPS,
   type ConfigurationStore,
   type PreferredVideoQuality,
@@ -271,6 +272,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     }),
   ),
   boolItem(
+    'ui.numberKeySeek',
+    'Playback',
+    'Number keys jump',
+    'Keys 0 to 9 jump to 0% to 90% of the video',
+    (s) => s.ui.numberKeySeek,
+    (s) => ({ ...s, ui: { ...s.ui, numberKeySeek: !s.ui.numberKeySeek } }),
+  ),
+  boolItem(
     'smartSpeed.preservesPitch',
     'Playback',
     'Keep audio pitch',
@@ -333,6 +342,21 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'Avoids switches that blank the screen',
     (s) => s.display.seamlessOnly,
     (s) => ({ ...s, display: { ...s.display, seamlessOnly: !s.display.seamlessOnly } }),
+  ),
+  stepItem(
+    'display.dimAfterMinutes',
+    'Display',
+    'Dim while watching',
+    'Darkens the screen after this long without using the remote',
+    (s) => s.display.dimAfterMinutes > 0,
+    (s) => (s.display.dimAfterMinutes > 0 ? `${s.display.dimAfterMinutes} min` : 'off'),
+    (s, dir) => ({
+      ...s,
+      display: {
+        ...s.display,
+        dimAfterMinutes: cycleArray(DIM_AFTER_MINUTES_STEPS, s.display.dimAfterMinutes, dir, 0),
+      },
+    }),
   ),
   boolItem(
     'captions.enabled',

@@ -122,6 +122,30 @@ Live TV client check, 2026-12-05. The live TV document (`https://www.youtube.com
 
 Host-verified: unit tests cover panel structure, focus movement, steppers, Back focus restoration, Spanish rendering, locale resolution, localized menu labels and the native open event. Chromium screenshots at 1920×1080 show no console errors. Physical-remote focus, Menu key delivery, font rendering and low-memory behavior on a TV are pending device validation.
 
+## Player tools: FluxSeek, FluxDim, FluxShare and FluxVault
+
+Status: host-verified; not validated on Android TV hardware. Bundle only, so no engine patch changes.
+
+- **FluxVault** (`core/configuration/configuration-store.ts`) fixes CFG-01, where a failed settings write left memory changed and storage unchanged. Every load, update, restore and reset runs in one queue. A change is computed from the latest committed settings, written, and only then exposed through `get()` and the `changed` event, so concurrent updates are applied in order and none is lost. The previous settings text is kept under `vireoflux.settings.backup` (at most 64 KiB) before a schema migration, when stored data is unreadable, and before a restore or reset. **Interface → Restore previous settings** swaps the current settings with the backup, so pressing it again undoes it. **Reset settings** returns to defaults. Both keep FluxShield's on/off state, which the native engine owns. Exporting and importing settings between devices is not implemented: the TV has no agreed input channel for importing yet.
+- **FluxSeek**: with **Playback → Number keys jump** on (off by default), keys 0 to 9 jump to 0% to 90% of the bound video through the `seek.toPercent` command. The command declines when the option is off, no video is bound or the duration is unknown or infinite (live), so the key then reaches the TV client unchanged. Keys typed into a text field are never taken. Whether the TV client already handles number keys itself must be checked on a device.
+- **FluxDim** (`modules/display/flux-dim.ts`): **Display → Dim while watching** (off, 5, 10, 15 or 30 minutes) darkens the screen with a 75% black layer after that long without remote input during playback. **Display → Screen off** shows a fully black layer while audio continues. The first remote key restores the picture and is consumed. One timer, re-armed by remote input and playback phase changes; pausing cancels dimming, and the end of playback removes the black layer. The layer is part of the web content above the video. Whether it covers video drawn on a separate surface, and any effect on panel power, are not measured.
+- **FluxShare** (`modules/interface/flux-share.ts`, `modules/interface/flux-qr.ts`): **Playback → Share this video** shows `https://youtu.be/<id>` as a QR code drawn on a canvas, with the link as text. It closes on any key or after one minute. The encoder is original code: QR version 3, error correction level M, byte mode, one Reed-Solomon block, mask chosen by the standard penalty score. No network request is made, and only valid 11-character video ids are shared.
+
+Host evidence: `npm run check` passes with 91 tests. `tests/regression/player-tools.test.ts` covers:
+- a failed write leaving memory equal to storage, and concurrent updates;
+- backup on unreadable and migrated data, reset that keeps the FluxShield switch, and restore swapping back;
+- the QR golden, capacity and id validation;
+- dimming, wake-up key consumption, phase handling and setting changes;
+- percentage seek through both the command and the remote key.
+
+Independent decode: OpenCV `QRCodeDetector` (opencv-python-headless, outside the repository) decoded every generated code, including the 42-byte maximum and each of the 8 masks forced in turn. The golden in the test was recorded from a code it decoded.
+
+Device gates:
+- number keys on the remote;
+- the dim and black layers over playing video;
+- the QR scanned by a phone camera from viewing distance;
+- settings restore and reset after an app restart.
+
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
 
@@ -138,7 +162,7 @@ Same device/firmware, network, account/content and video quality; separate cold/
 | AFR | verify actual display mode or report unsupported |
 | Fonts | multilingual glyph coverage and no clipping |
 | Offline/CDN failure | own modules available locally; graceful service error |
-| Settings | independent keys and migration tests; host: `tests/regression/settings-persistence-and-shield.test.ts` covers persistence across store instances, in-memory fallback when Web Storage is denied, and FluxShield rollback when native does not confirm. Device persistence across relaunch is pending. |
+| Settings | independent keys and migration tests; host: `tests/regression/settings-persistence-and-shield.test.ts` covers persistence across store instances, in-memory fallback when Web Storage is denied, and FluxShield rollback when native does not confirm. `tests/regression/player-tools.test.ts` covers CFG-01 (a failed write leaves memory equal to storage), ordered concurrent updates, backup, restore and reset. Device persistence across relaunch is pending. |
 | Lifecycle | suspend/resume, audio routes, memory pressure, rapid video transitions |
 | Security | reject untrusted origin/frame/arguments; no install API; no secret logs |
 

@@ -6,6 +6,8 @@ import {
 } from '../configuration/configuration-store.js';
 import type { DisposeFn } from '../events/typed-event-bus.js';
 import { FluxPlaybackQueue, type QueuedVideoItem } from '../lifecycle/flux-queue.js';
+import { FluxDim } from '../../modules/display/flux-dim.js';
+import { FluxShareOverlay } from '../../modules/interface/flux-share.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine } from '../lifecycle/playback-state-machine.js';
 import { BridgeGuard, redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
@@ -89,6 +91,8 @@ export class VireoFluxRuntime {
   public readonly contentFilter: ContentFilterCoordinator;
   public readonly display: FluxDisplayModule;
   public readonly pictureInPicture: FluxPictureInPicture;
+  public readonly dim: FluxDim;
+  public readonly share: FluxShareOverlay;
   public readonly captions: FluxCaptionsModule;
   public readonly connect: FluxConnectModule;
   public readonly ui: FluxUIModule;
@@ -166,15 +170,22 @@ export class VireoFluxRuntime {
     this.connect = new FluxConnectModule({
       config: this.config,
     });
+    const doc =
+      options?.document !== undefined
+        ? options.document
+        : typeof document !== 'undefined'
+          ? document
+          : null;
     this.pictureInPicture = new FluxPictureInPicture({
-      document:
-        options?.document !== undefined
-          ? options.document
-          : typeof document !== 'undefined'
-            ? document
-            : null,
+      document: doc,
       getVideo: () => this.player.getActiveVideo(),
     });
+    this.dim = new FluxDim({
+      document: doc,
+      playback: this.playback,
+      getDimAfterMinutes: () => this.config.get().display.dimAfterMinutes,
+    });
+    this.share = new FluxShareOverlay(doc);
     this.ui = new FluxUIModule({
       config: this.config,
       bridge: this.bridge,
@@ -187,6 +198,43 @@ export class VireoFluxRuntime {
           'Picture-in-picture',
           'Keeps the video in a small window',
           async () => this.ui.text(`pip.${await this.pictureInPicture.toggle()}`),
+        ),
+        actionItem(
+          'display.blackScreen',
+          'Display',
+          'Screen off',
+          'Audio keeps playing; press any key to return',
+          () => Promise.resolve(this.dim.showBlackScreen() ? null : this.ui.text('dim.unavailable')),
+        ),
+        actionItem(
+          'playback.share',
+          'Playback',
+          'Share this video',
+          'Shows a QR code to open it on your phone',
+          () => {
+            const videoId = this.playback.getSnapshot().videoId;
+            if (!videoId) return Promise.resolve(this.ui.text('share.noVideo'));
+            const shown = this.share.show(videoId, this.ui.text('share.caption'));
+            return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
+          },
+        ),
+        actionItem(
+          'ui.restoreSettings',
+          'Interface',
+          'Restore previous settings',
+          'Returns to the settings saved before the last full change',
+          async () =>
+            this.ui.text((await this.config.restoreBackup()) ? 'vault.restored' : 'vault.noBackup'),
+        ),
+        actionItem(
+          'ui.resetSettings',
+          'Interface',
+          'Reset settings',
+          'Returns to the initial values; Restore undoes it',
+          async () => {
+            await this.config.reset();
+            return this.ui.text('vault.reset');
+          },
         ),
       ],
     });
@@ -244,6 +292,26 @@ export class VireoFluxRuntime {
         const snap = this.playback.getSnapshot();
         if (snap.sessionId <= 0) return false;
         seekFn(timeSec, snap.sessionId);
+        return true;
+      },
+    });
+
+    this.commands.register<number, boolean>({
+      id: 'seek.toPercent',
+      description: 'FluxSeek: jump to a percentage of the bound video when number keys are on',
+      validateArgs: (args): args is number =>
+        typeof args === 'number' && Number.isInteger(args) && args >= 0 && args <= 90,
+      execute: (percent) => {
+        const snap = this.playback.getSnapshot();
+        const duration = snap.durationSec;
+        if (
+          !this.config.get().ui.numberKeySeek || snap.sessionId <= 0 ||
+          duration === null || !Number.isFinite(duration) || duration <= 0
+        ) {
+          return false;
+        }
+        seekFn((duration * percent) / 100, snap.sessionId);
+        this.ui.showActionToast(this.ui.text('toast.seekPercent', { percent }));
         return true;
       },
     });
@@ -475,6 +543,9 @@ export class VireoFluxRuntime {
       if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) {
         this.syncPlayerHud();
       }
+      if (previous.display.dimAfterMinutes !== current.display.dimAfterMinutes) {
+        this.dim.refresh();
+      }
     });
     await this.queueModuleEnablement(this.config.get());
   }
@@ -490,6 +561,8 @@ export class VireoFluxRuntime {
     try {
       await this.registry.disposeAll();
     } finally {
+      this.dim.dispose();
+      this.share.dispose();
       this.queue.dispose();
       this.commands.dispose();
       this.playback.dispose();
