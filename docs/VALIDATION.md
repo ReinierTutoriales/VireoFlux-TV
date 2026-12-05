@@ -73,6 +73,16 @@ Host evidence: `cargo test --locked` (pruning positions, ad tiles in any array p
 
 Remaining gates: a passing Cobalt engine workflow run on the revision under test; capture of real player and browse responses on device to confirm member names; device comparison of playback, seek and resume with FluxShield on and off; filtering latency and memory measured under the protocol below.
 
+## FluxShield signed rule channel
+
+[ADR 0004](adr/0004-fluxshield-signed-rule-channel.md). Host evidence on this change:
+- `cargo test --release` in `engine/content-filter` (Rust 1.100.1): 21 tests pass. Channel tests cover a release produced by `rules-release.mjs`, untrusted keys, altered bytes, non-canonical numbers, uppercase or short digests, extra lines, the 2 MiB size budget, the 256-byte manifest limit and weak or malformed anchors. The FFI rejects every manifest and zeroes its outputs when no anchor is packaged. `cargo clippy --all-targets` is clean.
+- `tooling/check-content-filter-module.sh` (x86-64): the module exports exactly the 12 header functions. The stripped module grows by 73,736 bytes (+2.3%).
+- `tests/unit/rules-release.test.ts`: the Node release tool reproduces the committed fixture byte for byte and rejects tampered or untrusted releases.
+- The Java updater's decision logic (check interval, unsigned generation ordering, bounded reads) was compiled with `javac` against stubs and exercised. This is not an Android build.
+- The ordered patch series applies to the locked upstream tree with `git apply --cached`.
+
+Pending, in order: engine build with GTest `SignedRuleChannelRejectsUpdatesWithoutAPackagedTrustAnchor`; owner trust anchor and secret; first `fluxshield-rules` release; device check that a newer generation activates without reinstalling, survives an app restart, and that an older signed manifest is ignored.
 ## FluxShield rule review against uBlock Origin (2026-12-05)
 
 Source: uBlock Origin uAssets `filters.txt`, `quick-fixes.txt`, `privacy.txt` and `unbreak.txt` (`master`, fetched 2026-12-05). Live TV client 7.20261202 observed signed out in a desktop browser with the Cobalt user agent, using the TV deep link for one public video.

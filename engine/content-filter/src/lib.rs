@@ -1,3 +1,4 @@
+mod channel;
 mod response;
 mod scoped;
 
@@ -596,6 +597,69 @@ pub unsafe extern "C" fn vireoflux_response_prune(
     .unwrap_or(VireofluxResponseStatus::InternalError)
 }
 
+/// Returns `true` when the module carries at least one trust anchor for the signed rule channel.
+#[unsafe(no_mangle)]
+pub extern "C" fn vireoflux_rules_channel_available() -> bool {
+    catch_unwind(|| !channel::packaged_anchors().is_empty()).unwrap_or(false)
+}
+
+/// Verifies a signed rule manifest against the packaged trust anchors.
+///
+/// On success writes the generation, the exact rule byte length and the rule SHA-256 digest,
+/// which the caller then passes to [`vireoflux_content_filter_replace`] with the rule text.
+/// On failure the outputs are zeroed.
+///
+/// # Safety
+/// `manifest` must be readable for `length` bytes, `signature` for 64 bytes, `out_generation`
+/// and `out_size` writable, and `out_sha256` writable for 32 bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_rules_manifest_verify(
+    manifest: *const u8,
+    length: usize,
+    signature: *const u8,
+    out_generation: *mut u64,
+    out_size: *mut usize,
+    out_sha256: *mut u8,
+) -> bool {
+    if out_generation.is_null() || out_size.is_null() || out_sha256.is_null() {
+        return false;
+    }
+    // SAFETY: The caller provides writable outputs.
+    unsafe {
+        *out_generation = 0;
+        *out_size = 0;
+        ptr::write_bytes(out_sha256, 0, 32);
+    }
+    if manifest.is_null() || signature.is_null() || length > channel::MAX_MANIFEST_BYTES {
+        return false;
+    }
+    // SAFETY: Both buffers are readable for the stated lengths during this call.
+    let (manifest, signature) = unsafe {
+        (
+            slice::from_raw_parts(manifest, length),
+            &*signature.cast::<[u8; 64]>(),
+        )
+    };
+    let verified = catch_unwind(|| {
+        channel::verify(
+            manifest,
+            signature,
+            &channel::packaged_anchors(),
+            MAX_RULES_BYTES,
+        )
+    });
+    let Ok(Some(parsed)) = verified else {
+        return false;
+    };
+    // SAFETY: The caller provides writable outputs.
+    unsafe {
+        *out_generation = parsed.generation;
+        *out_size = parsed.size;
+        ptr::copy_nonoverlapping(parsed.sha256.as_ptr(), out_sha256, 32);
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -604,11 +668,44 @@ mod tests {
         vireoflux_content_filter_destroy, vireoflux_content_filter_generation,
         vireoflux_content_filter_hidden_selectors, vireoflux_content_filter_replace,
         vireoflux_response_is_prunable_endpoint, vireoflux_response_max_bytes,
-        vireoflux_response_prune,
+        vireoflux_response_prune, vireoflux_rules_channel_available,
+        vireoflux_rules_manifest_verify,
     };
     use sha2::{Digest, Sha256};
     use std::ffi::CString;
     use std::ptr;
+
+    #[test]
+    fn rules_channel_ffi_rejects_everything_without_a_packaged_anchor() {
+        assert!(!vireoflux_rules_channel_available());
+        let manifest = include_bytes!("../tests/fixtures/channel/rules.manifest");
+        let signature = include_bytes!("../tests/fixtures/channel/rules.manifest.sig");
+        let (mut generation, mut size, mut sha) = (7u64, 7usize, [7u8; 32]);
+        // SAFETY: All buffers are live locals of the stated sizes.
+        let ok = unsafe {
+            vireoflux_rules_manifest_verify(
+                manifest.as_ptr(),
+                manifest.len(),
+                signature.as_ptr(),
+                &mut generation,
+                &mut size,
+                sha.as_mut_ptr(),
+            )
+        };
+        assert!(!ok);
+        assert_eq!((generation, size, sha), (0, 0, [0u8; 32]));
+        // SAFETY: Null outputs are rejected before any write.
+        assert!(!unsafe {
+            vireoflux_rules_manifest_verify(
+                manifest.as_ptr(),
+                manifest.len(),
+                signature.as_ptr(),
+                ptr::null_mut(),
+                &mut size,
+                sha.as_mut_ptr(),
+            )
+        });
+    }
 
     #[test]
     fn native_handle_can_be_shared_between_threads() {
