@@ -1,0 +1,49 @@
+import type { ContentFilterSettings } from '../../core/configuration/configuration-store.js';
+
+/**
+ * Option names the packaged FluxShield prune rules may gate on (`!vf-prune ... if <option>`).
+ * The native bridge accepts exactly this set; keep it in step with CobaltActivity.
+ */
+export const RESPONSE_OPTION_NAMES = [
+  'clarity.paid-overlay',
+  'clarity.end-screen',
+  'clarity.signin-reminder',
+  'presence.still-watching',
+  'feed.shorts',
+  'feed.watched',
+] as const;
+
+export type ResponseOptionName = (typeof RESPONSE_OPTION_NAMES)[number];
+
+/** Same bound the native bridge enforces before it applies or persists options. */
+export const MAX_RESPONSE_OPTIONS_CHARS = 512;
+
+const KNOWN_NAMES: ReadonlySet<string> = new Set(RESPONSE_OPTION_NAMES);
+
+/** Encodes the user's FluxShield choices as the comma list the native prune rules read. */
+export function encodeResponseOptions(settings: ContentFilterSettings): string {
+  const entries: string[] = [];
+  if (settings.hidePaidPromotionOverlay) entries.push('clarity.paid-overlay');
+  if (settings.hideEndScreens) entries.push('clarity.end-screen');
+  if (settings.hideSignInReminders) entries.push('clarity.signin-reminder');
+  if (settings.suppressStillWatching) entries.push('presence.still-watching');
+  if (settings.hideShorts) entries.push('feed.shorts');
+  if (settings.hideWatchedAtPercent > 0) {
+    entries.push(`feed.watched=${settings.hideWatchedAtPercent}`);
+  }
+  return entries.join(',');
+}
+
+/** True when `options` is empty or every entry is a known name with an optional value 0-100. */
+export function isValidResponseOptions(options: string): boolean {
+  if (options === '') return true;
+  if (options.length > MAX_RESPONSE_OPTIONS_CHARS) return false;
+  return options.split(',').every((entry) => {
+    const eq = entry.indexOf('=');
+    const name = eq < 0 ? entry : entry.slice(0, eq);
+    if (!KNOWN_NAMES.has(name)) return false;
+    if (eq < 0) return true;
+    const value = entry.slice(eq + 1);
+    return /^[0-9]{1,3}$/.test(value) && Number(value) <= 100;
+  });
+}

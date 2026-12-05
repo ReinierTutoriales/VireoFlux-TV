@@ -102,6 +102,30 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
     label: 'Ocultar promocionados',
     description: 'Quita tarjetas y estantes patrocinados',
   },
+  'contentFilter.hideShorts': {
+    label: 'Ocultar Shorts',
+    description: 'Quita estantes y mosaicos de Shorts del inicio y la búsqueda',
+  },
+  'contentFilter.hidePaidPromotionOverlay': {
+    label: 'Ocultar aviso de promoción pagada',
+    description: 'Quita la etiqueta de promoción pagada sobre los videos',
+  },
+  'contentFilter.hideEndScreens': {
+    label: 'Ocultar pantallas finales',
+    description: 'Quita las tarjetas de los últimos segundos del video',
+  },
+  'contentFilter.hideSignInReminders': {
+    label: 'Ocultar avisos de inicio de sesión',
+    description: 'Quita los mensajes que piden iniciar sesión',
+  },
+  'contentFilter.suppressStillWatching': {
+    label: 'Omitir aviso de inactividad',
+    description: 'Sigue reproduciendo sin preguntar si sigues viendo',
+  },
+  'contentFilter.hideWatchedAtPercent': {
+    label: 'Ocultar videos vistos',
+    description: 'Quita del inicio los videos vistos al menos este porcentaje',
+  },
   'smartSpeed.enabled': {
     label: 'Velocidad personalizada',
     description: 'Recuerda la velocidad y los ajustes por canal',

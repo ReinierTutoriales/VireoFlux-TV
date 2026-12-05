@@ -159,6 +159,17 @@ export class FluxBridgeClient {
     });
   }
 
+  /** Applies validated FluxShield response options natively; true once native accepted them. */
+  public setResponseOptions(
+    context: BridgeCallContext,
+    options: string,
+  ): Promise<BridgeInvokeResult<boolean>> {
+    return this.invoke<boolean>(context, {
+      operation: 'content.setResponseOptions',
+      payload: { options },
+    });
+  }
+
   public recordDiagnosticEvent(
     context: BridgeCallContext,
     eventName: string,
@@ -183,6 +194,7 @@ export class FluxBridgeClient {
       case 'content.getGenericCosmeticSelectors':
         return { status: 'empty', generation: 0, selectors: [] };
       case 'settings.write':
+      case 'content.setResponseOptions':
       case 'display.setFrameRateHint':
       case 'display.restoreFrameRate':
         return false;
