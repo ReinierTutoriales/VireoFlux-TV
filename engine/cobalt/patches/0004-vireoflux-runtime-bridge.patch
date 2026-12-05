@@ -12,7 +12,7 @@ index d0bc7cc..0f51df6 100644
        }
        return true;
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 5f04631..aa59b0e 100644
+index 5f04631..1802678 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -16,7 +16,10 @@ package dev.cobalt.coat;
@@ -139,7 +139,7 @@ index 5f04631..aa59b0e 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +619,486 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +619,485 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -162,7 +162,6 @@ index 5f04631..aa59b0e 100644
 +        sanitizeResponseOptions(
 +            getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE)
 +                .getString(VIREOFLUX_PREF_RESPONSE_OPTIONS, "")));
-+    ensureVireoFluxBundleLoadedAsync();
 +    registerVireoFluxDocumentStartScript();
 +    if (mVireoFluxObservedWebContents != webContents) {
 +      if (mVireoFluxObserver != null) {
@@ -630,7 +629,7 @@ index 5f04631..aa59b0e 100644
    }
  
    /**
-@@ -641,6 +1175,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1174,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -639,7 +638,7 @@ index 5f04631..aa59b0e 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1233,16 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1232,16 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }

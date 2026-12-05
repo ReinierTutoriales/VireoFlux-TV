@@ -6,7 +6,7 @@ use adblock::Engine;
 use adblock::cosmetic_filter_cache::UrlSpecificResources;
 use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
 use adblock::request::Request;
-use response::{Options, PruneOutcome, PruneRules};
+use response::{Options, PruneRules};
 use scoped::{Scoped, extract_hostname};
 use sha2::{Digest, Sha256};
 use std::collections::{HashSet, VecDeque};
@@ -636,24 +636,22 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
         let Ok(active) = filter.active.read() else {
             return VireofluxResponseStatus::InternalError;
         };
-        match active.prune.prune(url_str, &Options::parse(options), input) {
-            PruneOutcome::Unchanged => VireofluxResponseStatus::Unchanged,
-            PruneOutcome::Pruned(rewritten) => {
-                // SAFETY: out_len is non-null and writable.
-                unsafe { *out_len = rewritten.len() };
-                if rewritten.len() > out_cap {
-                    return VireofluxResponseStatus::BufferTooSmall;
-                }
-                // SAFETY: out_buf is writable for out_cap >= rewritten.len() bytes and does not
-                // overlap the rewritten buffer, which this function owns.
-                if !rewritten.is_empty() {
-                    unsafe {
-                        ptr::copy_nonoverlapping(rewritten.as_ptr(), out_buf, rewritten.len())
-                    };
-                }
-                VireofluxResponseStatus::Pruned
-            }
+        let Some(removals) = active.prune.plan(url_str, &Options::parse(options), input) else {
+            return VireofluxResponseStatus::Unchanged;
+        };
+        let rewritten_len = removals.output_len(input.len());
+        // SAFETY: out_len is non-null and writable.
+        unsafe { *out_len = rewritten_len };
+        if rewritten_len > out_cap {
+            return VireofluxResponseStatus::BufferTooSmall;
         }
+        if rewritten_len > 0 {
+            // SAFETY: out_buf is non-null (out_cap > 0), writable for out_cap >= rewritten_len
+            // bytes and, per the contract, does not overlap `body`.
+            let out = unsafe { slice::from_raw_parts_mut(out_buf, rewritten_len) };
+            removals.write_kept(input, out);
+        }
+        VireofluxResponseStatus::Pruned
     }))
     .unwrap_or(VireofluxResponseStatus::InternalError)
 }

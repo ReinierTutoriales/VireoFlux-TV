@@ -2068,7 +2068,7 @@ index 0000000..93d830b
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000..1a12a5a
+index 0000000..273d5de
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 @@ -0,0 +1,665 @@
@@ -2171,8 +2171,8 @@ index 0000000..1a12a5a
 +
 +// Self-owned per-request proxy instantiated only when Content Engine is enabled
 +// and an HTTP(S) request passed the initial load check, so redirect hops are
-+// re-evaluated before FollowRedirect can proceed. Authorized TV player,
-+// watch-next and browse responses are buffered up to
++// re-evaluated before FollowRedirect can proceed. Authorized TV API responses
++// with a prune rule for the current options are buffered up to
 +// vireoflux_response_max_bytes(), pruned off the calling sequence and re-served
 +// through a new data pipe; every other response keeps its original pipe.
 +class RedirectFilteringURLLoader final

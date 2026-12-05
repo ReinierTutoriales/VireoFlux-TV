@@ -24,6 +24,7 @@ const MAX_OPTIONS: usize = 32;
 const MAX_OPTIONS_BYTES: usize = 1024;
 
 #[derive(Debug, PartialEq, Eq)]
+#[cfg(test)]
 pub(crate) enum PruneOutcome {
     /// At least one member or element was removed; holds the rewritten body.
     Pruned(Vec<u8>),
@@ -154,14 +155,19 @@ impl PruneRules {
         Some(Self { rules })
     }
 
-    fn active<'r>(&'r self, url: &str, options: &Options) -> Vec<(&'r Rule, Option<f64>)> {
-        let Some(path) = endpoint_path(url) else {
-            return Vec::new();
-        };
+    fn active<'r, 's>(
+        &'r self,
+        url: &'s str,
+        options: &'s Options,
+    ) -> impl Iterator<Item = (&'r Rule, Option<f64>)> + use<'r, 's> {
+        let path = endpoint_path(url);
         self.rules
             .iter()
-            .filter(|rule| rule.endpoints.iter().any(|endpoint| endpoint.matches(path)))
-            .filter_map(|rule| match &rule.option {
+            .filter(move |_| path.is_some())
+            .filter(move |rule| {
+                path.is_some_and(|path| rule.endpoints.iter().any(|e| e.matches(path)))
+            })
+            .filter_map(move |rule| match &rule.option {
                 None => Some((rule, None)),
                 Some(name) => options.get(name).map(|value| (rule, value)),
             })
@@ -175,26 +181,22 @@ impl PruneRules {
                     }
                 ) || value.is_some()
             })
-            .collect()
     }
 
     /// Returns true when at least one rule applies to `url` with these options.
     pub(crate) fn applies(&self, url: &str, options: &Options) -> bool {
-        !self.active(url, options).is_empty()
+        self.active(url, options).next().is_some()
     }
 
-    /// Prunes `body` with the rules that apply to `url` and `options`.
-    pub(crate) fn prune(&self, url: &str, options: &Options, body: &[u8]) -> PruneOutcome {
+    /// Finds what the rules for `url` and `options` remove from `body`. `None` means the body
+    /// stays unchanged: nothing matched, or it could not be inspected safely.
+    pub(crate) fn plan(&self, url: &str, options: &Options, body: &[u8]) -> Option<Removals> {
         if body.len() > MAX_RESPONSE_BYTES {
-            return PruneOutcome::Unchanged;
-        }
-        let active = self.active(url, options);
-        if active.is_empty() {
-            return PruneOutcome::Unchanged;
+            return None;
         }
         let mut members = Vec::new();
         let mut elements = Vec::new();
-        for (rule, value) in active {
+        for (rule, value) in self.active(url, options) {
             match &rule.action {
                 Action::Member(key) => members.push(key.as_slice()),
                 Action::Element { path, test } => elements.push(ElementTest {
@@ -206,6 +208,9 @@ impl PruneRules {
                 }),
             }
         }
+        if members.is_empty() && elements.is_empty() {
+            return None;
+        }
         let mut scanner = Scanner {
             input: body,
             pos: 0,
@@ -216,20 +221,51 @@ impl PruneRules {
             open: Vec::new(),
         };
         if scanner.document().is_none() || scanner.removals.is_empty() {
-            return PruneOutcome::Unchanged;
+            return None;
         }
-        let mut removals = scanner.removals;
-        removals.sort_unstable_by_key(|range| range.0);
+        let mut ranges = scanner.removals;
+        ranges.sort_unstable_by_key(|range| range.0);
+        let removed = ranges.iter().map(|(start, end)| end - start).sum();
+        Some(Removals { ranges, removed })
+    }
 
-        let removed: usize = removals.iter().map(|(start, end)| end - start).sum();
-        let mut out = Vec::with_capacity(body.len() - removed);
+    /// Prunes `body` into a new buffer; the engine path writes into its own buffer instead.
+    #[cfg(test)]
+    pub(crate) fn prune(&self, url: &str, options: &Options, body: &[u8]) -> PruneOutcome {
+        match self.plan(url, options, body) {
+            None => PruneOutcome::Unchanged,
+            Some(removals) => {
+                let mut out = vec![0; removals.output_len(body.len())];
+                removals.write_kept(body, &mut out);
+                PruneOutcome::Pruned(out)
+            }
+        }
+    }
+}
+
+/// Sorted, non-overlapping byte ranges to drop from the body they were planned for.
+pub(crate) struct Removals {
+    ranges: Vec<(usize, usize)>,
+    removed: usize,
+}
+
+impl Removals {
+    /// Length of the rewritten body; never more than `body_len`.
+    pub(crate) fn output_len(&self, body_len: usize) -> usize {
+        body_len - self.removed
+    }
+
+    /// Copies every kept byte of `body` into `out`, which holds exactly `output_len` bytes.
+    pub(crate) fn write_kept(&self, body: &[u8], out: &mut [u8]) {
         let mut cursor = 0;
-        for (start, end) in removals {
-            out.extend_from_slice(&body[cursor..start]);
+        let mut written = 0;
+        for &(start, end) in &self.ranges {
+            let kept = &body[cursor..start];
+            out[written..written + kept.len()].copy_from_slice(kept);
+            written += kept.len();
             cursor = end;
         }
-        out.extend_from_slice(&body[cursor..]);
-        PruneOutcome::Pruned(out)
+        out[written..].copy_from_slice(&body[cursor..]);
     }
 }
 

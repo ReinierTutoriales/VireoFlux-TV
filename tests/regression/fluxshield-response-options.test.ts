@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ConfigurationStore,
@@ -9,6 +10,7 @@ import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import {
   encodeResponseOptions,
   isValidResponseOptions,
+  RESPONSE_OPTION_NAMES,
 } from '../../modules/content/response-options.js';
 
 const TRUSTED_CTX = {
@@ -49,6 +51,22 @@ describe('FluxShield response options', () => {
       'clarity.paid-overlay,clarity.end-screen,clarity.signin-reminder,' +
         'presence.still-watching,feed.shorts,feed.watched=75',
     );
+  });
+
+  it('keeps the option names identical in the bundle, the native bridge and the packaged rules', () => {
+    const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
+    const javaBlock = /VIREOFLUX_RESPONSE_OPTIONS =[\s\S]*?\)\)\);/.exec(
+      read('../../engine/cobalt/patches/0004-vireoflux-runtime-bridge.patch'),
+    )?.[0] ?? '';
+    const javaNames = [...javaBlock.matchAll(/"([a-z.-]+)"/g)].map((m) => m[1]);
+    expect(javaNames.sort()).toEqual([...RESPONSE_OPTION_NAMES].sort());
+
+    const ruleOptions = new Set<string>();
+    for (const line of read('../../engine/content-filter/lists/default-rules.txt').split('\n')) {
+      const gate = /^!vf-prune .* if (\S+)$/.exec(line)?.[1];
+      for (const entry of gate?.split(',') ?? []) ruleOptions.add(entry.split('=')[0] ?? '');
+    }
+    expect([...ruleOptions].sort()).toEqual([...RESPONSE_OPTION_NAMES].sort());
   });
 
   it('accepts only known names with optional values from 0 to 100', () => {

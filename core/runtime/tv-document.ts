@@ -468,7 +468,8 @@ function startTvRuntime(view: Window, doc: Document): void {
     runtime.config.onChange(({ previous, current }) => {
       syncClearViewObserver();
       if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) sync();
-      if (previous.contentFilter !== current.contentFilter) void syncResponseOptions();
+      // Deduplicated by the encoded option string; unrelated changes send nothing.
+      void syncResponseOptions();
     });
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
