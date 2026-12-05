@@ -1,6 +1,6 @@
 # Roadmap and requirements
 
-Follow [Engineering guide](ENGINEERING-GUIDE.md) for sequencing and boundaries. Only items backed by committed code and executed checks are marked complete; full Chromium/Cobalt C++ APK compilation and physical Android TV hardware validation remain pending.
+Follow [Engineering guide](ENGINEERING-GUIDE.md) for sequencing and boundaries. Open gates and the implementation plan for features not yet built are in [PENDING-WORK.md](PENDING-WORK.md). Only items backed by committed code and executed checks are marked complete; full Chromium/Cobalt C++ APK compilation and physical Android TV hardware validation remain pending.
 
 ## P0 — foundation
 - [x] Identify latest published stable official Cobalt release and pin exact SHA and upstream toolchain references (see [upstream.lock](../engine/cobalt/upstream.lock)).
