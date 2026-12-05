@@ -773,6 +773,28 @@ mod tests {
             "https://www.youtube.com/tv",
             "document",
         ));
+        // TV ad-stream initialization is blocked despite the googlevideo exception; content
+        // initialization and playback are not.
+        assert!(check(
+            "https://rr1---sn-4g5e6nsz.googlevideo.com/initplayback?source=youtube&oeis=1&c=TVHTML5&oad=3200&ovd=1",
+            "https://www.youtube.com/tv",
+            "xmlhttprequest",
+        ));
+        assert!(!check(
+            "https://rr1---sn-4g5e6nsz.googlevideo.com/initplayback?source=youtube&oeis=1&c=TVHTML5&ovd=1",
+            "https://www.youtube.com/tv",
+            "xmlhttprequest",
+        ));
+        assert!(!check(
+            "https://rr1---sn-4g5e6nsz.googlevideo.com/initplayback?source=youtube&c=WEB&oad=3200",
+            "https://www.youtube.com/tv",
+            "xmlhttprequest",
+        ));
+        assert!(check(
+            "https://www.youtube.com/youtubei/v1/log_event?alt=json",
+            "https://www.youtube.com/tv",
+            "xmlhttprequest",
+        ));
         // Ad-serving SDK and tag hosts are blocked as third-party requests.
         assert!(check(
             "https://imasdk.googleapis.com/js/sdkloader/ima3.js",
