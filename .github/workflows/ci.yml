@@ -75,6 +75,12 @@ jobs:
           echo "ts_or_modules=$ts_or_modules" >> "$GITHUB_OUTPUT"
           echo "cobalt_tooling=$cobalt_tooling" >> "$GITHUB_OUTPUT"
 
+      - name: Plan engine build and device validation
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node tooling/plan-validation.mjs --base "$BASE_SHA" --markdown >> "$GITHUB_STEP_SUMMARY"
+
   validate-foundation:
     name: validate-docs-and-locks
     needs: [changes]

@@ -19,6 +19,9 @@ description: Audit and optimize Cobalt, CI, container, dependency cache and APK 
 7. Inspect final diff for dead code, duplicated work, credentials, untrusted input interpolation, permissions and accidental changes. Keep public documentation limited to official sources and required attribution.
 8. Publish to a review branch, verify remote HEAD and open PR after writing. Report actual commands/results, missing validation and remaining blockers. Never equate a successful commit with a passing CI run. Do not merge without owner authorization.
 
+## Engine dispatch
+Before dispatching `cobalt-engine`, run `node tooling/plan-validation.mjs` and follow the [engine dispatch policy](../../../docs/BUILD.md#engine-dispatch-policy). Dispatch once per closed, pushed batch whose local checks pass. A verified failure motivated this rule: runs dispatched mid-batch, then cancelled and re-dispatched for small edits, discarded hours of build time.
+
 ## Evidence ledger
 Record baseline SHA, official source and revision, confirmed defect, changed files, executed checks and outcomes, unexecuted checks with reason, remote SHA and PR. Reuse evidence for unchanged code; rerun affected gates only. Update this skill when a verified failure exposes a missing invariant.
 

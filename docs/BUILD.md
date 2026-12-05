@@ -25,6 +25,22 @@ The official Android TV source build uses the release and commit in [upstream.lo
 - `.github/workflows/ci.yml` routes documentation/lock checks, shell checks, Cobalt CLI guardrails, and TypeScript lint/test/bundle checks with SHA-pinned Actions and a required `ci-gate` aggregate status check.
 - `.github/workflows/cobalt-engine.yml` provides manual (`workflow_dispatch`) Cobalt Android TV bootstrap, GN configuration, and `sccache`-backed `cobalt_apk` builds. It calls `.github/workflows/cobalt-engine-job.yml` once per segment. A `full-apk` build that exhausts its budget saves `out/` and continues in up to four chained 6 hour segments on hosted runners. The saved state is valid only for the same commit and `upstream.lock` digest. sccache entries are scoped by branch: a branch reads its own entries and those of `main` only. After an engine change merges, dispatch `full-apk` once on `main` so that later branches start from a warm cache. Every verified APK also gets `vireoflux-apk-size.json`, uploaded with the artifact and shown in the job summary. For each component it lists the files, the bytes stored in the APK and the uncompressed bytes. Components are each native library for the APK's ABI, `*.pak` resources, `classes*.dex`, Android resources, `assets/vireoflux`, other assets and `META-INF`. Compare sizes only between builds of the same `build_type`: `devel` does not set `is_official_build`, so it has no ThinLTO, no R8 shrinking and no unused-resource stripping, while `qa` and `gold` set it. See [integrated build validation](VALIDATION.md#integrated-build-validation).
 
+## Engine dispatch policy
+
+A `full-apk` run takes hours. Dispatch it only when a closed batch needs an APK, never after each edit.
+
+1. Run `node tooling/plan-validation.mjs` (base `origin/main`). It lists the local checks for the changed files and classifies the APK impact:
+   - `none`: documentation, tests, CI routing and test fixtures. Do not dispatch.
+   - `bundle`: `core/`, `modules/`, the npm lock or the bundler. The APK changes only in its packaged module bundle. Dispatch only when the batch needs device validation.
+   - `native`: patches, `upstream.lock`, FluxShield sources and rules, engine build scripts and engine workflows. The engine must rebuild before any device validation.
+2. Run the listed local checks and fix every failure before any dispatch.
+3. Close the batch: commit, push and confirm the script reports `Ready to dispatch.`
+4. Dispatch once per batch. Edits made while a run is building go to the next batch: do not cancel or re-dispatch a run for them.
+5. To check whether an installed APK is still current, pass the commit it was built from: `node tooling/plan-validation.mjs --base <apk-commit>`.
+6. After a `native` change merges, dispatch `full-apk` once on `main` to seed the shared cache (see above).
+
+CI writes the same plan into the `route-changes` job summary of every pull request.
+
 ## Native Content Engine library and Cobalt GN integration
 
 `engine/content-filter` builds a static library with a C ABI around Brave `adblock-rust` 0.13.6, packaged as its own shared module, with Rust 1.100.1 and a locked dependency graph (`adblock = "=0.13.6"`, `sha2 = "=0.11.2"`). The matcher verifies UTF-8 rule text against a trusted 32-byte SHA-256 digest and evaluates network requests with the initiator URL, ABP resource type, and HTTP method.
