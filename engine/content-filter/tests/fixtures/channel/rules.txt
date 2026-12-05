@@ -1,0 +1,4 @@
+[Adblock Plus 2.0]
+! Test-only rules for the signed channel fixture.
+||ads.example.test^
+example.test##.ad-slot

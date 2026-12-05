@@ -1,0 +1,5 @@
+# FluxShield signed rule channel trust anchors (ADR 0004).
+# One lowercase hex Ed25519 public key per line. Generate the key pair with
+#   node tooling/rules-release.mjs keygen --private-out <file outside the repository>
+# and add the printed line below. Keep the private key owner-controlled.
+# With no key, the channel is unavailable and only the bundled rules apply.

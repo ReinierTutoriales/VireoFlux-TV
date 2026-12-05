@@ -3,8 +3,9 @@
 
 # Purpose: Link Brave adblock-rust Content Engine static FFI in GN, intercept browser URLLoaderFactory
 #          requests and HTTP redirects, stage SHA-256-verified bundled rules, expose Android TV Settings toggle,
-#          and prune ad-scheduling members from authorized TV player responses (bounded, fail-open).
-# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+#          prune ad-scheduling members from authorized TV player responses (bounded, fail-open), and
+#          activate signed rule channel updates verified natively (ADR 0004).
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md, docs/adr/0004-fluxshield-signed-rule-channel.md
 # Removal condition: Retire when upstream Cobalt exposes an embedder URLLoaderThrottle/network filter hook
 #                    and stable Rust ships BTI-annotated aarch64-linux-android libstd.
 0001-vireoflux-content-engine.patch
