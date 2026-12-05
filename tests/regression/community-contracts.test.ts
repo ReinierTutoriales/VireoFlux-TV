@@ -106,3 +106,27 @@ describe('update checks need the installed version', () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 });
+
+describe('FluxClarity exposes every stored choice', () => {
+  it('lists title and thumbnail switches that change the stored settings', () => {
+    // Regression: thumbnails were off by default and no row could turn them on.
+    const config = new ConfigurationStore();
+    const ui = new FluxUIModule({ config, document: null });
+    const { items } = ui as unknown as { items: readonly FluxUISettingItem[] };
+    const clarity = items.filter((item) => item.category === 'Clarity');
+    expect(clarity.map((item) => item.id)).toEqual([
+      'clearView.enabled', 'clearView.replaceTitles', 'clearView.replaceThumbnails',
+    ]);
+    const thumbnails = clarity.find((item) => item.id === 'clearView.replaceThumbnails');
+    if (!thumbnails) throw new Error('missing thumbnail row');
+    const before = config.get();
+    expect(thumbnails.getValue(before)).toBe(false);
+    const after = thumbnails.toggle(before);
+    expect(after.clearView.replaceThumbnails).toBe(true);
+    expect(after.clearView.replaceTitles).toBe(before.clearView.replaceTitles);
+    for (const item of clarity) {
+      const fallback = { label: 'x', description: 'x' };
+      expect(localizeItemText('es', item.id, fallback)).not.toBe(fallback);
+    }
+  });
+});

@@ -160,7 +160,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSkip.enabled': {
     label: 'Saltar segmentos',
-    description: 'Patrocinios e intros marcados por la comunidad',
+    description: 'Patrocinios e intros marcados por la comunidad SponsorBlock',
   },
   'smartSkip.policy.sponsor': { label: 'Patrocinios', description: 'Promoción pagada dentro del video' },
   'smartSkip.policy.selfpromo': { label: 'Autopromoción', description: 'Productos, otros canales y menciones propias' },
@@ -173,7 +173,15 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   'smartSkip.policy.filler': { label: 'Relleno', description: 'Digresiones y bromas fuera del tema' },
   'clearView.enabled': {
     label: 'Títulos claros',
-    description: 'Títulos y miniaturas de la comunidad',
+    description: 'Títulos y miniaturas de la comunidad DeArrow',
+  },
+  'clearView.replaceTitles': {
+    label: 'Cambiar títulos',
+    description: 'Títulos descriptivos en lugar de exagerados',
+  },
+  'clearView.replaceThumbnails': {
+    label: 'Cambiar miniaturas',
+    description: 'Un fotograma real del video, elegido por la comunidad',
   },
   'display.autoFrameRate': {
     label: 'Ajustar frecuencia',
