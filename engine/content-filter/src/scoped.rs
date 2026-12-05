@@ -127,9 +127,11 @@ fn split_scoped_rule(line: &str) -> Option<(String, Hosts, Option<Vec<String>>)>
             }
         } else if let Some(list) = option.strip_prefix("denyallow=") {
             scoped = true;
-            hosts
-                .not_to
-                .extend(list.split('|').filter(|e| !e.is_empty()).map(str::to_ascii_lowercase));
+            hosts.not_to.extend(
+                list.split('|')
+                    .filter(|e| !e.is_empty())
+                    .map(str::to_ascii_lowercase),
+            );
         } else {
             if let Some(list) = option
                 .strip_prefix("domain=")
@@ -248,7 +250,8 @@ impl Scoped {
             return None;
         }
 
-        let others_any = (!others_text.is_empty()).then(|| build_network_engine(gate_text(&[others_text])));
+        let others_any =
+            (!others_text.is_empty()).then(|| build_network_engine(gate_text(&[others_text])));
         let mut scoped = Self {
             direct: Keyed::new(),
             buckets: Vec::new(),
@@ -287,7 +290,11 @@ impl Scoped {
             bucket_texts.push(text);
         }
 
-        for group in scoped.by_host.values_mut().chain(scoped.by_page.values_mut()) {
+        for group in scoped
+            .by_host
+            .values_mut()
+            .chain(scoped.by_page.values_mut())
+        {
             if group.buckets.len() > 1 {
                 let collected: Vec<String> = group
                     .buckets
@@ -360,7 +367,9 @@ impl Scoped {
 pub fn extract_hostname(url: &str) -> &str {
     let rest = url.split_once("://").map_or("", |(_, rest)| rest);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
     if host.starts_with('[') {
         host
     } else {
