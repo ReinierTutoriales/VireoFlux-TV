@@ -923,7 +923,9 @@ mod tests {
             .to_str()
             .unwrap();
         assert!(css_str.contains("ytlr-ad-slot-renderer"));
-        assert!(css_str.contains("ytlr-masthead-ad-renderer"));
+        // Paid promotion notices are a user option (prune rule gated by clarity.paid-overlay), never
+        // hidden unconditionally by cosmetic rules.
+        assert!(!css_str.contains("ytlr-paid-content-overlay-renderer"));
         assert!(!css_str.contains("ytlr-feed-nudge-renderer"));
 
         // Verify Empty on unmatched domain, BufferTooSmall on tiny buffer, InvalidInput on null.
