@@ -1,13 +1,55 @@
 # Pending work and implementation plan
 
-Status: plan, not implemented. Updated 2026-12-05. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
+Status: current state (section 0) and plan for work not yet implemented. Updated 2026-12-05. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
+
+## 0. Current state and where to resume (2026-12-05)
+
+Read this section first when resuming. "Host-verified" means unit, Rust and engine GTest checks passed in CI or locally. Nothing below is validated on Android TV hardware yet.
+
+### Delivered
+
+| Technology | What it does | Where | Verified | Not yet verified |
+|---|---|---|---|---|
+| FluxShield network and cosmetic filtering | Blocks ad and telemetry requests and hides the TV ad slot, using adblock-rust 0.13.6 inside the engine | `engine/content-filter/`, patch 0001, `engine/content-filter/lists/default-rules.txt` | Rust tests, engine GTests, devel APK (run 47547709820 on `6ad2063`) | Ads removed on a device |
+| FluxShield response rules ([ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md)) | Removes ad data from YouTube API responses and applies the user options: Shorts, watched videos, end screens, paid promotion notices, sign-in reminders, idle prompt | `!vf-prune` lines in the rule list, `modules/content/response-options.ts`, patches 0001 and 0004 | Rust tests and GTests | Response paths match device responses |
+| Signed rule channel ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md)) | Delivers new rules to TVs every 12 h without an APK; only rules signed with the owner key are accepted | Rust `channel` module, `tooling/rules-release.mjs`, `.github/workflows/rules-release.yml`, Java updater in patch 0001 | Rust tests, release tool fixture | **Inactive**: no trust anchor or `RULES_SIGNING_KEY` yet |
+| Upstream rule watch ([ADR 0006](adr/0006-fluxshield-upstream-rule-watch.md)) | Daily check of uBlock Origin and EasyList/EasyPrivacy YouTube rules, with one recorded decision per rule | `tooling/fluxshield-upstream.mjs`, `engine/content-filter/upstream/youtube-rules.lock.json`, `.github/workflows/fluxshield-upstream-watch.yml` | Unit tests, live check | First scheduled run |
+| Dependency freshness | Daily table of every pinned tool, Action, library and lockfile entry | `tooling/check-upstream-versions.py`, `.github/workflows/upstream-freshness.yml` | Local run | First scheduled run with GitHub access |
+| FluxUI | Settings panel on the Menu key and in the player menu; one page per technology, Spanish and English | `modules/interface/flux-ui.ts`, `flux-strings.ts`, patch 0004 | Unit tests, browser screenshots | D-pad and focus on a device |
+| FluxPlayback | Default speed, preferred quality, pitch, number-key seek | `modules/playback/smart-speed.ts` | Unit tests | Whether the TV client already handles number keys |
+| FluxSkip (SponsorBlock, default off) | Skips or offers to skip community-marked segments, per category | `modules/playback/smart-skip.ts` | Unit and contract tests | On a device |
+| FluxClarity (DeArrow, default off) | Community titles and real-frame thumbnails | `modules/interface/clear-view.ts`, `clear-view-observer.ts` | Unit and contract tests | Whether the observer finds the TV client's tiles |
+| FluxDisplay | Auto frame rate, seamless-only switching, dim and black screen, picture-in-picture | `modules/display/` | Unit tests | Whether the layers cover video on a separate surface |
+| FluxCaptions | Caption track choice and size, restored per session | `modules/playback/flux-captions.ts` | Unit tests | On a device |
+| FluxShare, FluxVault, FluxConnect | QR share link; consistent settings with backup, restore and reset; event-driven network state | `modules/interface/flux-share.ts`, `flux-qr.ts`, `core/configuration/configuration-store.ts`, `modules/connect/flux-connect.ts` | Unit tests | QR from viewing distance; restore after restart |
+| FluxUpdate | Checks GitHub releases for a newer version | `modules/update/flux-update.ts` | Unit tests | **Inactive**: native does not report the installed version yet |
+| Bridge security | Origin-, frame- and argument-checked native bridge; injection limited to `https://www.youtube.com` | `core/security/`, patch 0004 | Unit tests, GTests | On a device |
+
+### Where to resume, in order
+1. Merge #99. #95 to #98 were merged into their stacked base branches; #99 brings them to `main`. When stacking PRs, change each PR's base to `main` before merging it.
+2. Owner: generate the rule signing key and add `RULES_SIGNING_KEY` ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md#activation-owner)). This turns on daily filter delivery.
+3. One native PR with one `qa` engine build: `allowBackup` fix (security, first), installed version for FluxUpdate, Cobalt 27.lts.22 with Build Tools and NDK as its DEPS pin them. Details in section 2.
+4. One device session with that APK: the device gates in section 1, plus the captures for FluxCodec, FluxGuide, FluxActions and the settings-page entry.
+5. Fix what the session shows: rule fixes through the signed channel, page fixes in the bundle.
+6. Release gates in [VALIDATION.md](VALIDATION.md#release-gates): signed `qa`/`gold` APK by the owner, complete license inventory (EasyList license, SponsorBlock and DeArrow data terms), update path.
+
+### Optimization and cleanup candidates
+Each item needs a measurement or reachability proof before it changes. None of them is a measured gain.
+- **Baseline first.** The measurement protocol in VALIDATION (cold start, PSS memory, idle CPU, first frame) has never run. Measure the current APK on one TV before any performance change.
+- **Bundle start cost.** `vireoflux-modules.js` (about 113 KB) loads at document start on every page. Measure parse and start time on the device. If it matters, start modules that are off by default (FluxSkip, FluxClarity) only when enabled.
+- **ClearView observer.** It watches the document with generic selectors (`a[href*="v="]`, `[data-video-id]`). If the TV client's tiles do not match, it costs work for nothing. Fix the selectors from a device capture or stop the observer while FluxClarity is off.
+- **`flux-ui.ts` size.** 1,377 lines, the largest file. Splitting the settings item table from rendering would ease review. Maintainability only, no runtime claim.
+- **Unused code.** Not measured: the unused-code scan was not run in this session. Run one with owner approval and delete only what is proven unreachable.
+- **Overlapping plan.** [QUALITY-IMPLEMENTATION-PLAN.md](QUALITY-IMPLEMENTATION-PLAN.md) is from 2026-12-01 and overlaps this file and FEATURES. Reconcile it or mark the parts already delivered.
+- **Build reproducibility.** The Dockerfile installs Rust through the `rustup` script without a checksum, and its apt packages are not version-pinned. The Debian base image digest cannot be checked anonymously.
+- **Build cache.** After the native PR merges, dispatch one `full-apk` on `main` so later branches start from a warm sccache.
 
 ## 1. Open gates on delivered work
 
 | Item | State | Next action | Owner |
 |---|---|---|---|
-| Engine build of #94 (patches 0001 and 0004) | Dispatched on `6ad2063`: full APK [run 47547709820](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547709820), engine GTests [run 47547746342](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547746342) | Record the result in VALIDATION. On failure, fix the cause in the same PR and dispatch once | Maintainer |
-| Merge order | #92, #93, #94 (FluxShield) and #95 (player tools) are open | Review and merge in that order; #95 targets the #94 branch | Owner |
+| Engine build of #94 (patches 0001 and 0004) | Passed: devel APK [run 47547709820](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547709820) and engine GTests [run 47547746342](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547746342) on `6ad2063`. The APK predates the rule and bundle changes of #95 to #98 | Next `qa` build with the native PR | Maintainer |
+| Merge order | #92, #93 and #94 are in `main`. #95 to #98 were merged into their stacked base branches | Merge #99, which brings them to `main` | Owner |
 | Signed rule channel activation | No trust anchor yet | Key generation, `RULES_SIGNING_KEY` secret and first release ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md#activation-owner)) | Owner |
 | Backup exposure | The pinned manifest leaves `allowBackup` at its default (true) with no rules, so Auto Backup may include the browser profile | Restrict backup to the settings file (FluxVault section below); verify with `adb shell bmgr` | Maintainer |
 | Device validation | Nothing validated on Android TV hardware | Run the device gates below on one target TV and record the device, OS and APK digest | Owner with maintainer |
