@@ -37,6 +37,26 @@ With that change, [run 47355066226](https://github.com/ReinierTutoriales/VireoFl
 
 That `full-apk` run needed two segments: 5 h 33 min and 1 h 33 min. Run 47355066226 needed one segment of 1 h 18 min. The sccache hit rate fell from 99.56% to 79.94% in segment 1 and to 0.04% in segment 2. GitHub Actions lets a branch read only its own cache entries and those of the default branch. The 99.56% run wrote its entries on `feat/cobalt-resumable-apk-build`, so they were invisible to this branch. The only engine run on `main` ([run 47153578909](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47153578909)) stopped at 28,072 of 37,686 steps. After an engine change merges, dispatch one `full-apk` on `main` to seed the cache that every branch can read. Total cache size stays bounded by the 10 GB repository limit.
 
+The first `gold` build ([run 47459664184](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47459664184), `2655aa7`) produced the following:
+- Two segments, 5 h 33 min and 4 h 40 min, with a 0.00% sccache hit rate. The official flags invalidate every `devel` cache entry.
+- A 157,313,280-byte APK (SHA-256 `5ee9f3f6ae8fe6797a0ab36615cd7168d0f05f6b3b773ed07cf32f045a9c9a41`). That is 72,856,187 bytes (31.7%) smaller than the `devel` APK of run 47391963356.
+- The verifier accepted the ABI, the content filter module and its ELF hardening. The APK has not been installed on a device.
+
+`vireoflux-apk-size.json` for this build:
+
+| Component | Stored in APK | Uncompressed |
+|---|---:|---:|
+| `lib/arm64-v8a/libchrobalt.so` | 132,188,528 (84.0%) | 132,188,528 |
+| `classes*.dex` (3) | 10,282,903 (6.5%) | 29,659,340 |
+| `assets/other` (4) | 7,030,697 (4.5%) | 7,030,962 |
+| `lib/arm64-v8a/libvireoflux_content_filter.so` | 3,287,584 (2.1%) | 3,287,584 |
+| `lib/arm64-v8a/libchrome_crashpad_handler.so` | 2,369,128 (1.5%) | 2,369,128 |
+| Android resources (689) | 1,487,654 (0.9%) | 1,657,748 |
+| `*.pak` resources | 456,361 (0.3%) | 456,361 |
+| `assets/vireoflux` (3) | 31,942 (0.0%) | 106,438 |
+
+Native libraries are stored uncompressed so that the system linker can map them directly from the APK. The `gold` artifact ZIP, which compresses them, is 73,123,054 bytes.
+
 1. Build the native Content Engine and run the host Mojo suite on the revision under test. Record the run URL and exact SHA.
 2. Build `cobalt_apk` from the product revision intended for device testing and record its exact SHA. Verify the application identity, bundled modules and digest, and retain the artifact SHA-256 with the run.
 3. On Android TV, verify activation in the authorized TV document, D-pad focus and restoration, playback and resume, and filter toggling during playback. Record the APK artifact, device and OS alongside the results. Use the measurement protocol below before reporting performance gains.
