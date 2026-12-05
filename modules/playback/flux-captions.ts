@@ -4,6 +4,7 @@ import type {
 } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
+import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/runtime/document-stylesheet.js';
 import type { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 
 export interface CaptionTrackInfo {
@@ -34,7 +35,7 @@ export class FluxCaptionsModule implements FeatureModule {
 
   private target: CaptionTrackTarget | null = null;
   private trackEventsController: AbortController | null = null;
-  private styleEl: HTMLStyleElement | null = null;
+  private sheet: DocumentStylesheet | null = null;
   private enabled = false;
   private lastAppliedSignature = '';
 
@@ -84,8 +85,8 @@ export class FluxCaptionsModule implements FeatureModule {
     while (this.cleanups.length > 0) {
       this.cleanups.pop()?.();
     }
-    this.styleEl?.remove();
-    this.styleEl = null;
+    this.sheet?.remove();
+    this.sheet = null;
     this.lastAppliedSignature = '';
   }
 
@@ -176,17 +177,13 @@ export class FluxCaptionsModule implements FeatureModule {
   private applyDocumentCueStyle(
     style: Omit<FluxCaptionsSettings, 'enabled' | 'preferredLanguage'>,
   ): void {
-    if (!this.doc?.head) {
+    if (!this.doc) {
       return;
     }
-    if (!this.styleEl) {
-      const el = this.doc.createElement('style');
-      el.id = CAPTION_STYLE_ID;
-      this.doc.head.appendChild(el);
-      this.styleEl = el;
-    }
-    const textShadow = edgeStyleToCss(style.edgeStyle);
-    this.styleEl.textContent = `video::cue{font-size:${style.fontSizePercent}%;color:${style.textColor};background-color:${style.backgroundColor};text-shadow:${textShadow}}`;
+    this.sheet ??= createDocumentStylesheet(this.doc, CAPTION_STYLE_ID);
+    this.sheet?.replace(
+      `video::cue{font-size:${style.fontSizePercent}%;color:${style.textColor};background-color:${style.backgroundColor};text-shadow:${edgeStyleToCss(style.edgeStyle)}}`,
+    );
   }
 }
 

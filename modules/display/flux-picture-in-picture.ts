@@ -75,17 +75,3 @@ export class FluxPictureInPicture {
 }
 
 /** Short user-facing feedback for each outcome. */
-export function describePictureInPictureResult(result: PictureInPictureResult): string {
-  switch (result) {
-    case 'entered':
-      return 'Picture-in-picture on';
-    case 'exited':
-      return 'Picture-in-picture off';
-    case 'unsupported':
-      return 'Picture-in-picture is not available on this device';
-    case 'no-video':
-      return 'Start a video to use picture-in-picture';
-    case 'failed':
-      return 'Picture-in-picture could not start';
-  }
-}

@@ -1,0 +1,215 @@
+/**
+ * FluxUI text catalog. English is the source language; Spanish ships in the bundle.
+ * The active language follows the `ui.locale` setting, or the TV system language when it is `auto`.
+ */
+export type FluxLocale = 'en' | 'es';
+
+const EN = {
+  'panel.title': 'VireoFlux',
+  'panel.label': 'VireoFlux TV settings',
+  'panel.hintMenu': 'OK to open  ·  Back to close',
+  'panel.hintPage': 'OK to change  ·  ◀ ▶ to adjust  ·  Back to return',
+  'shield.on': 'FluxShield on',
+  'shield.off': 'FluxShield off',
+  'status.on': 'On',
+  'status.off': 'Off',
+  'page.Protection': 'Ad blocking',
+  'page.Playback': 'Speed, quality and pitch',
+  'page.Skip': 'Segment skipping',
+  'page.Clarity': 'Clear titles and thumbnails',
+  'page.Display': 'Frame rate and picture-in-picture',
+  'page.Captions': 'Subtitle style and size',
+  'page.Interface': 'AMOLED theme, clock and motion',
+  'page.Updates': 'Official releases',
+  'value.auto': 'Auto',
+  'value.manual': 'Ask',
+  'value.off': 'Off',
+  'hud.queue': 'Queue {position}/{total}',
+  'hud.frameRate': '{hz} Hz',
+  'toast.speed': 'Speed {rate}x',
+  'toast.skipRestored': 'Skipped segment restored',
+  'toast.queueAdded': 'Added to queue ({count})',
+  'toast.queueNext': 'Playing next from queue',
+  'toast.queueCleared': 'Queue cleared',
+  'toast.update': 'VireoFlux TV {version} available',
+  'skip.prompt': 'Skip {category}',
+  'pip.entered': 'Picture-in-picture on',
+  'pip.exited': 'Picture-in-picture off',
+  'pip.unsupported': 'Picture-in-picture is not available on this TV',
+  'pip.no-video': 'Start a video to use picture-in-picture',
+  'pip.failed': 'Picture-in-picture could not start',
+  'menu.speed': 'Speed up',
+  'menu.next': 'Next in queue',
+  'menu.undoSkip': 'Undo skip',
+  'menu.settings': 'VireoFlux',
+  'menu.playNext': 'Play next',
+  'menu.enqueue': 'Add to queue',
+} as const;
+
+export type FluxMessageKey = keyof typeof EN;
+
+const ES: Record<FluxMessageKey, string> = {
+  'panel.title': 'VireoFlux',
+  'panel.label': 'Ajustes de VireoFlux TV',
+  'panel.hintMenu': 'OK para abrir  ·  Atrás para cerrar',
+  'panel.hintPage': 'OK para cambiar  ·  ◀ ▶ para ajustar  ·  Atrás para volver',
+  'shield.on': 'FluxShield activo',
+  'shield.off': 'FluxShield desactivado',
+  'status.on': 'Activado',
+  'status.off': 'Desactivado',
+  'page.Protection': 'Bloqueo de anuncios',
+  'page.Playback': 'Velocidad, calidad y tono',
+  'page.Skip': 'Salto de segmentos',
+  'page.Clarity': 'Títulos y miniaturas claros',
+  'page.Display': 'Frecuencia e imagen en imagen',
+  'page.Captions': 'Estilo y tamaño de subtítulos',
+  'page.Interface': 'Tema AMOLED, reloj y movimiento',
+  'page.Updates': 'Versiones oficiales',
+  'value.auto': 'Automático',
+  'value.manual': 'Preguntar',
+  'value.off': 'Desactivado',
+  'hud.queue': 'Cola {position}/{total}',
+  'hud.frameRate': '{hz} Hz',
+  'toast.speed': 'Velocidad {rate}x',
+  'toast.skipRestored': 'Segmento restaurado',
+  'toast.queueAdded': 'Añadido a la cola ({count})',
+  'toast.queueNext': 'Reproduciendo lo siguiente de la cola',
+  'toast.queueCleared': 'Cola vaciada',
+  'toast.update': 'VireoFlux TV {version} disponible',
+  'skip.prompt': 'Saltar {category}',
+  'pip.entered': 'Imagen en imagen activada',
+  'pip.exited': 'Imagen en imagen desactivada',
+  'pip.unsupported': 'Imagen en imagen no está disponible en este televisor',
+  'pip.no-video': 'Reproduce un video para usar imagen en imagen',
+  'pip.failed': 'No se pudo iniciar imagen en imagen',
+  'menu.speed': 'Acelerar',
+  'menu.next': 'Siguiente en la cola',
+  'menu.undoSkip': 'Deshacer salto',
+  'menu.settings': 'VireoFlux',
+  'menu.playNext': 'Reproducir a continuación',
+  'menu.enqueue': 'Añadir a la cola',
+};
+
+const CATALOG: Record<FluxLocale, Record<FluxMessageKey, string>> = { en: EN, es: ES };
+
+/** Spanish label and description for settings rows; English lives with each row definition. */
+const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly description: string }>> = {
+  'contentFilter.enabled': {
+    label: 'FluxShield',
+    description: 'Bloquea anuncios en los videos y en el inicio',
+  },
+  'contentFilter.cosmeticFiltering': {
+    label: 'Ocultar promocionados',
+    description: 'Quita tarjetas y estantes patrocinados',
+  },
+  'smartSpeed.enabled': {
+    label: 'Velocidad personalizada',
+    description: 'Recuerda la velocidad y los ajustes por canal',
+  },
+  'smartSpeed.defaultRate': {
+    label: 'Velocidad predeterminada',
+    description: 'Se aplica al iniciar cada video',
+  },
+  'smartSpeed.preferredQuality': {
+    label: 'Calidad preferida',
+    description: 'Resolución máxima que se solicita',
+  },
+  'smartSpeed.preservesPitch': {
+    label: 'Mantener el tono',
+    description: 'Voces naturales a otras velocidades',
+  },
+  'smartSkip.enabled': {
+    label: 'Saltar segmentos',
+    description: 'Patrocinios e intros marcados por la comunidad',
+  },
+  'smartSkip.sponsorPolicy': {
+    label: 'Patrocinios',
+    description: 'Saltar solos, preguntar o ignorar',
+  },
+  'clearView.enabled': {
+    label: 'Títulos claros',
+    description: 'Títulos y miniaturas de la comunidad',
+  },
+  'display.autoFrameRate': {
+    label: 'Ajustar frecuencia',
+    description: 'La pantalla sigue los cuadros por segundo del video',
+  },
+  'display.seamlessOnly': {
+    label: 'Solo cambios sin corte',
+    description: 'Evita cambios que apagan la imagen',
+  },
+  'display.pictureInPicture': {
+    label: 'Imagen en imagen',
+    description: 'Mantiene el video en una ventana pequeña',
+  },
+  'captions.enabled': {
+    label: 'Estilo de subtítulos',
+    description: 'Mantiene idioma y estilo entre videos',
+  },
+  'captions.fontSizePercent': {
+    label: 'Tamaño de subtítulos',
+    description: 'Para leer cómodamente a distancia',
+  },
+  'ui.theme': {
+    label: 'Negro AMOLED',
+    description: 'Fondos negro puro; ahorra energía en pantallas OLED',
+  },
+  'ui.showClock': { label: 'Reloj', description: 'Muestra la hora en una esquina' },
+  'ui.clock24Hour': { label: 'Formato de 24 horas', description: '13:00 en lugar de 1:00 p. m.' },
+  'ui.reduceMotion': { label: 'Reducir movimiento', description: 'Desactiva las animaciones' },
+  'update.autoCheck': {
+    label: 'Avisos de actualización',
+    description: 'Consulta las versiones oficiales',
+  },
+};
+
+const ES_SKIP_CATEGORIES: Readonly<Record<string, string>> = {
+  sponsor: 'patrocinio',
+  selfpromo: 'autopromoción',
+  interaction: 'recordatorio',
+  intro: 'intro',
+  outro: 'cierre',
+  preview: 'avance',
+  music_offtopic: 'música',
+  filler: 'relleno',
+};
+
+function matchLocale(value: string | undefined | null): FluxLocale | null {
+  const normalized = value?.trim().toLowerCase() ?? '';
+  if (normalized.startsWith('es')) return 'es';
+  if (normalized.startsWith('en')) return 'en';
+  return null;
+}
+
+/** An explicit `en`/`es` preference wins; `auto` or anything else follows the system language. */
+export function resolveLocale(preference: string | undefined, systemLanguage: string | undefined): FluxLocale {
+  return matchLocale(preference) ?? matchLocale(systemLanguage) ?? 'en';
+}
+
+export function formatMessage(
+  locale: FluxLocale,
+  key: FluxMessageKey,
+  params?: Readonly<Record<string, string | number>>,
+): string {
+  const template = CATALOG[locale][key];
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    name in params ? String(params[name]) : whole,
+  );
+}
+
+export function hasMessage(key: string): key is FluxMessageKey {
+  return Object.prototype.hasOwnProperty.call(EN, key);
+}
+
+export function localizeItemText(
+  locale: FluxLocale,
+  id: string,
+  fallback: { readonly label: string; readonly description: string },
+): { readonly label: string; readonly description: string } {
+  return locale === 'es' ? (ES_ITEMS[id] ?? fallback) : fallback;
+}
+
+export function localizeSkipCategory(locale: FluxLocale, category: string): string {
+  return locale === 'es' ? (ES_SKIP_CATEGORIES[category] ?? category) : category;
+}

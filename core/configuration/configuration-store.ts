@@ -67,9 +67,12 @@ export interface FluxCaptionsSettings {
   readonly edgeStyle: CaptionEdgeStyle;
 }
 
+export type FluxUITheme = 'amoled' | 'standard';
+
 export interface FluxUISettings {
   readonly enabled: boolean;
-  readonly theme: 'amoled';
+  /** `amoled`: pure black backgrounds on the TV client and VireoFlux surfaces. */
+  readonly theme: FluxUITheme;
   readonly showClock: boolean;
   readonly clock24Hour: boolean;
   readonly reduceMotion: boolean;
@@ -206,10 +209,10 @@ export const DEFAULT_SETTINGS: VireoFluxSettings = {
   ui: {
     enabled: true,
     theme: 'amoled',
-    showClock: true,
+    showClock: false,
     clock24Hour: false,
     reduceMotion: false,
-    locale: 'en',
+    locale: 'auto',
   },
   connect: {
     enabled: false,
@@ -458,7 +461,7 @@ export function migrateSettings(raw: unknown): {
     },
     ui: {
       enabled: readBoolean(uiRaw['enabled'], DEFAULT_SETTINGS.ui.enabled),
-      theme: 'amoled',
+      theme: uiRaw['theme'] === 'standard' ? 'standard' : 'amoled',
       showClock: readBoolean(uiRaw['showClock'], DEFAULT_SETTINGS.ui.showClock),
       clock24Hour: readBoolean(uiRaw['clock24Hour'], DEFAULT_SETTINGS.ui.clock24Hour),
       reduceMotion: readBoolean(uiRaw['reduceMotion'], DEFAULT_SETTINGS.ui.reduceMotion),

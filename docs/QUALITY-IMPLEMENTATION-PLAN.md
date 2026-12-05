@@ -87,7 +87,7 @@ Deliver an independently branded, secure, responsive Android TV app built on off
 | Response filtering | **Feasibility experiment only** for one authorized, fixture-controlled JSON endpoint in Cobalt's streaming response path; preserve CSP, TLS, DRM and content integrity | bounded byte size/time, decompression/streaming semantics, fail-open, playback comparison |
 | Playback quality and codec | Use actual stream/player capabilities and profiles, avoid UA/device-name capability guesses, preserve audio and adaptive fallback | 720p/1080p/4K where available, AVC/VP9/AV1, SDR/HDR, unavailable codec |
 | Captions, queue, chapters | Typed event-based controls, persistent subtitle language/style and clear focus; avoid private service internals unless unavoidable and reviewed | Caption language, timing, resume, queued end-of-video and remote usability |
-| TV interface and accessibility | Minimal AMOLED focus-visible shell; TV-safe typography/spacing, key repetition, screen reader labels and localization | Focus never lost, no touch-only actions, readable at viewing distance |
+| TV interface and accessibility | Minimal settings panel over the unchanged TV client, inverted focused rows; TV-safe typography/spacing, key repetition, screen reader labels and localization | Focus never lost, no touch-only actions, readable at viewing distance |
 
 **Gate 1:** Key features work on real TVs, survive navigation/lifecycle, and have measured fallback behavior. Do not turn optional online providers on by default without the license/privacy review.
 

@@ -61,12 +61,12 @@ Cobalt, Chromium, Blink, V8, Starboard y sus dependencias deben actualizarse coo
 | FluxDisplay | Adaptación de frecuencia de pantalla y restauración | Implementado en `modules/display/flux-display.ts` |
 | FluxCaptions | Subtítulos, idioma y persistencia de estilos | Implementado en `modules/playback/flux-captions.ts` |
 | FluxConnect | Conectividad, estado de red y vinculación | Implementado en `modules/connect/flux-connect.ts` |
-| FluxUI | Interfaz AMOLED nativa para TV (D-pad, Select, Back) | Implementado en `modules/interface/flux-ui.ts` |
+| FluxUI | Panel lateral de ajustes sobre el cliente de TV sin alterarlo (D-pad, Select, Back; español/inglés) | Implementado en `modules/interface/flux-ui.ts` |
 | FluxUpdate | Verificación de publicaciones oficiales y SHA-256 | Implementado en `modules/update/flux-update.ts` |
 
 ## 4. Criterios de seguridad, calidad y aceptación
 
 - **Frontera nativa (`FluxBridge`):** Validación estricta de origen (`https://www.youtube.com`), frame principal (`isTopFrame`), ciclo de vida del documento y argumentos tipados. Prohibida la ejecución arbitraria o la instalación de APK desde contenido web.
 - **Filtrado (`FluxShield`):** Motor Rust único (`adblock-rust`), verificación SHA-256 antes de compilar, sustitución atómica de generaciones, conservación de la última configuración válida y preservación de TLS, CSP y DRM.
-- **Interfaz (`FluxUI`):** Tema negro AMOLED, foco visible, restauración del foco al cerrar y navegación completa mediante D-pad, Select y Back.
+- **Interfaz (`FluxUI`):** Panel lateral minimalista que no modifica el cliente de TV, fila enfocada invertida, interruptores y selectores de valor, textos en español o inglés según el idioma del televisor, restauración del foco al cerrar y navegación completa mediante D-pad, Select y Back. Se abre con la tecla Menú del mando o con la entrada VireoFlux del menú de reproducción.
 - **Validación física obligatoria:** Ninguna funcionalidad se declara completa en dispositivo hasta verificar compilación completa de `cobalt_apk`, firma, arranque frío/caliente, reproducción física, navegación con mando y estabilidad prolongada según [VALIDATION.md](VALIDATION.md).

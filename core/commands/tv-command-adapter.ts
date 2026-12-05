@@ -1,4 +1,10 @@
 import type { CompatibilityAdapter, FluxCommandDispatcher } from './flux-command.js';
+import { formatMessage, type FluxMessageKey } from '../../modules/interface/flux-strings.js';
+
+/** Resolves menu labels in the active UI language. */
+export type FluxMenuLabel = (key: FluxMessageKey) => string;
+
+const ENGLISH_LABEL: FluxMenuLabel = (key) => formatMessage('en', key);
 
 interface TvResolveTarget {
   resolveCommand?: (cmd: Record<string, unknown>, context?: unknown) => unknown;
@@ -33,6 +39,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
   public constructor(
     doc: Document,
     private readonly dispatcher: FluxCommandDispatcher,
+    private readonly label: FluxMenuLabel = ENGLISH_LABEL,
   ) {
     const view = doc.defaultView as TvWindowShape | null;
     if (!view) {
@@ -132,6 +139,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
 
     const orig = this.originalResolve;
     const dispatcher = this.dispatcher;
+    const label = this.label;
     let inDispatch = false;
 
     const handleSingleCommand = (candidate: Record<string, unknown>): boolean => {
@@ -143,9 +151,9 @@ export class TvCommandAdapter implements CompatibilityAdapter {
         return true;
       }
       if (isPlaybackSettingsPopup(candidate)) {
-        injectFluxPlaybackMenuEntries(candidate);
+        injectFluxPlaybackMenuEntries(candidate, label);
       } else {
-        injectFluxCardContextEntries(candidate);
+        injectFluxCardContextEntries(candidate, label);
       }
       return false;
     };
@@ -271,21 +279,21 @@ function makeMenuActionItem(
   };
 }
 
-function injectFluxPlaybackMenuEntries(cmd: Record<string, unknown>): void {
+function injectFluxPlaybackMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel): void {
   const items = getPopupMenuItems(cmd);
   if (!items) return;
   const existingIds = collectExistingFluxIds(items);
 
-  const entries: readonly [string, string, string][] = [
-    ['vireoflux.speed.step', 'Playback Speed (Flux)', 'flux.speed.stepUp'],
-    ['vireoflux.playback.next', 'Next in Flux Queue', 'flux.playback.next'],
-    ['vireoflux.skip.undo', 'Undo Last Skip', 'flux.skip.undo'],
-    ['vireoflux.settings.open', 'VireoFlux Settings', 'flux.ui.toggleSettings'],
+  const entries: readonly [string, FluxMessageKey, string][] = [
+    ['vireoflux.speed.step', 'menu.speed', 'flux.speed.stepUp'],
+    ['vireoflux.playback.next', 'menu.next', 'flux.playback.next'],
+    ['vireoflux.skip.undo', 'menu.undoSkip', 'flux.skip.undo'],
+    ['vireoflux.settings.open', 'menu.settings', 'flux.ui.toggleSettings'],
   ];
 
-  for (const [id, label, action] of entries) {
+  for (const [id, key, action] of entries) {
     if (!existingIds.has(id)) {
-      items.push(makeMenuActionItem(id, label, action));
+      items.push(makeMenuActionItem(id, label(key), action));
     }
   }
 }
@@ -320,7 +328,7 @@ function extractContextVideoId(items: readonly unknown[]): string | null {
   return null;
 }
 
-function injectFluxCardContextEntries(cmd: Record<string, unknown>): void {
+function injectFluxCardContextEntries(cmd: Record<string, unknown>, label: FluxMenuLabel): void {
   const items = getPopupMenuItems(cmd);
   if (!items) return;
   const videoId = extractContextVideoId(items);
@@ -329,14 +337,14 @@ function injectFluxCardContextEntries(cmd: Record<string, unknown>): void {
   const existingIds = collectExistingFluxIds(items);
   if (!existingIds.has('vireoflux.queue.playNext')) {
     items.push(
-      makeMenuActionItem('vireoflux.queue.playNext', 'Play Next in Flux Queue', 'flux.queue.playNext', {
+      makeMenuActionItem('vireoflux.queue.playNext', label('menu.playNext'), 'flux.queue.playNext', {
         videoId,
       }),
     );
   }
   if (!existingIds.has('vireoflux.queue.enqueue')) {
     items.push(
-      makeMenuActionItem('vireoflux.queue.enqueue', 'Add to Flux Queue', 'flux.queue.enqueue', {
+      makeMenuActionItem('vireoflux.queue.enqueue', label('menu.enqueue'), 'flux.queue.enqueue', {
         videoId,
       }),
     );
