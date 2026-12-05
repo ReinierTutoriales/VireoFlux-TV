@@ -1,4 +1,4 @@
-# Reproducible Linux build container for Cobalt 27.LTS.20 Android TV (`cobalt_apk`).
+# Reproducible Linux build container for Cobalt Android TV (release pinned in `upstream.lock`) (`cobalt_apk`).
 # Derived from upstream `cobalt/docker/linux/Dockerfile` at commit
 # 2696eee848323a48fb4812923b61f63e7ed94409 without Google's internal gcloud/RBE layer.
 
