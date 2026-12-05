@@ -1,8 +1,11 @@
 import {
+  ALL_SPONSOR_CATEGORIES,
+  DIM_AFTER_MINUTES_STEPS,
   WATCHED_PERCENT_STEPS,
   type ConfigurationStore,
   type PreferredVideoQuality,
   type SkipPolicy,
+  type SponsorCategory,
   type VireoFluxSettings,
 } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
@@ -104,6 +107,19 @@ const QUALITY_CYCLE: readonly PreferredVideoQuality[] = [
 
 const CAPTION_SIZE_CYCLE: readonly number[] = [75, 100, 125, 150, 175, 200];
 const SKIP_POLICY_CYCLE: readonly SkipPolicy[] = ['auto', 'manual', 'off'];
+
+/** English row text per skip category; Spanish lives in flux-strings. */
+const SKIP_CATEGORY_TEXT: Readonly<Record<SponsorCategory, { label: string; description: string }>> = {
+  sponsor: { label: 'Sponsors', description: 'Paid promotion inside the video' },
+  selfpromo: { label: 'Self-promotion', description: 'Merch, other channels and unpaid shout-outs' },
+  interaction: { label: 'Interaction reminders', description: 'Requests to like, subscribe or comment' },
+  intro: { label: 'Intros', description: 'Opening animations and title cards' },
+  outro: { label: 'Endings', description: 'End cards and credits' },
+  preview: { label: 'Previews and recaps', description: 'What is coming up or what happened before' },
+  hook: { label: 'Hooks and greetings', description: 'Teasers of the video, greetings and goodbyes' },
+  music_offtopic: { label: 'Non-music sections', description: 'Talking or scenes in music videos' },
+  filler: { label: 'Filler', description: 'Tangents and jokes off the main topic' },
+};
 
 function cycleArray<T>(list: readonly T[], current: T, direction: 1 | -1, fallback: T): T {
   if (list.length === 0) return fallback;
@@ -271,6 +287,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     }),
   ),
   boolItem(
+    'ui.numberKeySeek',
+    'Playback',
+    'Number keys jump',
+    'Keys 0 to 9 jump to 0% to 90% of the video',
+    (s) => s.ui.numberKeySeek,
+    (s) => ({ ...s, ui: { ...s.ui, numberKeySeek: !s.ui.numberKeySeek } }),
+  ),
+  boolItem(
     'smartSpeed.preservesPitch',
     'Playback',
     'Keep audio pitch',
@@ -285,35 +309,53 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSkip.enabled',
     'Skip',
     'Skip segments',
-    'Community-marked sponsors and intros',
+    'Sponsors and intros marked by the SponsorBlock community',
     (s) => s.smartSkip.enabled,
     (s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }),
   ),
-  stepItem(
-    'smartSkip.sponsorPolicy',
-    'Skip',
-    'Sponsors',
-    'Skip automatically, ask, or ignore',
-    (s) => s.smartSkip.categoryPolicies.sponsor !== 'off',
-    (s) => s.smartSkip.categoryPolicies.sponsor,
-    (s, dir) => ({
-      ...s,
-      smartSkip: {
-        ...s.smartSkip,
-        categoryPolicies: {
-          ...s.smartSkip.categoryPolicies,
-          sponsor: cycleArray(SKIP_POLICY_CYCLE, s.smartSkip.categoryPolicies.sponsor, dir, 'auto'),
+  ...ALL_SPONSOR_CATEGORIES.map((category) =>
+    stepItem(
+      `smartSkip.policy.${category}`,
+      'Skip',
+      SKIP_CATEGORY_TEXT[category].label,
+      SKIP_CATEGORY_TEXT[category].description,
+      (s) => s.smartSkip.categoryPolicies[category] !== 'off',
+      (s) => s.smartSkip.categoryPolicies[category],
+      (s, dir) => ({
+        ...s,
+        smartSkip: {
+          ...s.smartSkip,
+          categoryPolicies: {
+            ...s.smartSkip.categoryPolicies,
+            [category]: cycleArray(SKIP_POLICY_CYCLE, s.smartSkip.categoryPolicies[category], dir, 'off'),
+          },
         },
-      },
-    }),
+      }),
+    ),
   ),
   boolItem(
     'clearView.enabled',
     'Clarity',
     'Clear titles',
-    'Community titles and thumbnails',
+    'Titles and thumbnails from the DeArrow community',
     (s) => s.clearView.enabled,
     (s) => ({ ...s, clearView: { ...s.clearView, enabled: !s.clearView.enabled } }),
+  ),
+  boolItem(
+    'clearView.replaceTitles',
+    'Clarity',
+    'Replace titles',
+    'Descriptive titles instead of exaggerated ones',
+    (s) => s.clearView.replaceTitles,
+    (s) => ({ ...s, clearView: { ...s.clearView, replaceTitles: !s.clearView.replaceTitles } }),
+  ),
+  boolItem(
+    'clearView.replaceThumbnails',
+    'Clarity',
+    'Replace thumbnails',
+    'A real frame from the video, chosen by the community',
+    (s) => s.clearView.replaceThumbnails,
+    (s) => ({ ...s, clearView: { ...s.clearView, replaceThumbnails: !s.clearView.replaceThumbnails } }),
   ),
   boolItem(
     'display.autoFrameRate',
@@ -333,6 +375,21 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'Avoids switches that blank the screen',
     (s) => s.display.seamlessOnly,
     (s) => ({ ...s, display: { ...s.display, seamlessOnly: !s.display.seamlessOnly } }),
+  ),
+  stepItem(
+    'display.dimAfterMinutes',
+    'Display',
+    'Dim while watching',
+    'Darkens the screen after this long without using the remote',
+    (s) => s.display.dimAfterMinutes > 0,
+    (s) => (s.display.dimAfterMinutes > 0 ? `${s.display.dimAfterMinutes} min` : 'off'),
+    (s, dir) => ({
+      ...s,
+      display: {
+        ...s.display,
+        dimAfterMinutes: cycleArray(DIM_AFTER_MINUTES_STEPS, s.display.dimAfterMinutes, dir, 0),
+      },
+    }),
   ),
   boolItem(
     'captions.enabled',

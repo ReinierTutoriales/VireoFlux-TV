@@ -286,6 +286,25 @@ function passthroughPresentation(item: OriginalCardMetadata): ResolvedCardPresen
   };
 }
 
+function firstEntry(list: unknown): Record<string, unknown> | null {
+  const first: unknown = Array.isArray(list) ? list[0] : undefined;
+  return isRecord(first) ? first : null;
+}
+
+/** A locked entry, or one with at least the configured net votes (official minimum: 0). */
+function isTrusted(entry: Record<string, unknown>, minVotesThreshold: number): boolean {
+  const votes = typeof entry['votes'] === 'number' ? entry['votes'] : 0;
+  return entry['locked'] === true || votes >= minVotesThreshold;
+}
+
+/**
+ * Removes DeArrow's `>` markers, which flag a word whose capitalization must be kept, as the
+ * official client does before display.
+ */
+export function cleanTitleMarkers(title: string): string {
+  return title.replace(/(^|\s)>(\S)/g, '$1$2').trim();
+}
+
 function parseBrandingResponse(
   payload: unknown,
   videoId: string,
@@ -312,47 +331,29 @@ function parseBrandingResponse(
     return empty;
   }
 
+  // The server ranks submissions; like the official DeArrow client, only the top entry counts.
+  // An original top entry means the community kept the creator's title or thumbnail.
   let replacementTitle: string | null = null;
-  const titles = targetRecord['titles'];
-  if (Array.isArray(titles)) {
-    for (const candidate of titles) {
-      if (!isRecord(candidate)) continue;
-      const text = typeof candidate['title'] === 'string' ? candidate['title'].trim() : '';
-      const votes = typeof candidate['votes'] === 'number' ? candidate['votes'] : 0;
-      const locked = candidate['locked'] === true;
-      const original = candidate['original'] === true;
-      if (
-        !original &&
-        text.length > 0 &&
-        text.length <= 200 &&
-        (locked || votes >= minVotesThreshold)
-      ) {
-        replacementTitle = text;
-        break;
-      }
+  const title = firstEntry(targetRecord['titles']);
+  if (title && title['original'] !== true && isTrusted(title, minVotesThreshold)) {
+    const text = typeof title['title'] === 'string' ? cleanTitleMarkers(title['title']) : '';
+    if (text.length > 0 && text.length <= 200) {
+      replacementTitle = text;
     }
   }
 
   let thumbnailTimestampSec: number | null = null;
-  const thumbnails = targetRecord['thumbnails'];
-  if (Array.isArray(thumbnails)) {
-    for (const candidate of thumbnails) {
-      if (!isRecord(candidate)) continue;
-      const original = candidate['original'] === true;
-      const votes = typeof candidate['votes'] === 'number' ? candidate['votes'] : 0;
-      const locked = candidate['locked'] === true;
-      const ts = candidate['timestamp'];
-      if (
-        !original &&
-        typeof ts === 'number' &&
-        Number.isFinite(ts) &&
-        ts >= 0 &&
-        (locked || votes >= minVotesThreshold)
-      ) {
-        thumbnailTimestampSec = Math.round(ts * 100) / 100;
-        break;
-      }
-    }
+  const thumbnail = firstEntry(targetRecord['thumbnails']);
+  const ts = thumbnail?.['timestamp'];
+  if (
+    thumbnail &&
+    thumbnail['original'] !== true &&
+    isTrusted(thumbnail, minVotesThreshold) &&
+    typeof ts === 'number' &&
+    Number.isFinite(ts) &&
+    ts >= 0
+  ) {
+    thumbnailTimestampSec = Math.round(ts * 100) / 100;
   }
 
   return {
