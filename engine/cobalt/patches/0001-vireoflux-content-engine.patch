@@ -15,10 +15,10 @@ index 452fd18..156bcd3 100644
      deps += [ ":cobalt" ]
    } else if (!is_cobalt_hermetic_build) {
 diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
-index 440ccc8..8619c55 100644
+index 440ccc8..e23b635 100644
 --- a/cobalt/android/BUILD.gn
 +++ b/cobalt/android/BUILD.gn
-@@ -330,9 +330,13 @@ android_library("cobalt_apk_java") {
+@@ -330,23 +330,35 @@ android_library("cobalt_apk_java") {
    resources_package = "dev.cobalt.coat"
  
    deps = [
@@ -32,7 +32,11 @@ index 440ccc8..8619c55 100644
    ]
  
    sources = [
-@@ -343,10 +347,17 @@ android_library("cobalt_apk_java") {
+     "apk/app/src/app/java/dev/cobalt/app/CobaltApplication.java",
+     "apk/app/src/app/java/dev/cobalt/app/MainActivity.java",
++    "apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java",
+   ]
+ }
  
  android_assets("coat_assets") {
    sources = [ "apk/app/src/app/assets/web/cobalt_logo_1024.png" ]
@@ -52,7 +56,7 @@ index 440ccc8..8619c55 100644
      "//starboard/content/fonts:copy_font_data",
      "//starboard/content/fonts:fonts_xml",
    ]
-@@ -402,6 +411,11 @@ shared_library_with_jni("libchrobalt") {
+@@ -402,6 +414,11 @@ shared_library_with_jni("libchrobalt") {
    sources = [ "cobalt_library_loader.cc" ]
    configs -= [ "//build/config/android:hide_all_but_jni_onload" ]
    configs += [ "//build/config/android:hide_all_but_jni" ]
@@ -65,7 +69,7 @@ index 440ccc8..8619c55 100644
      configs += [ "//build/config/compiler:strip_debug" ]
    }
 diff --git a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
-index cfc24f8..415194d 100644
+index cfc24f8..d0bc7cc 100644
 --- a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
 +++ b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
 @@ -15,11 +15,20 @@
@@ -89,7 +93,7 @@ index cfc24f8..415194d 100644
  import dev.cobalt.coat.StarboardBridge;
  import dev.cobalt.libraries.services.clientloginfo.ClientLogInfoModule;
  import dev.cobalt.util.Holder;
-@@ -27,10 +36,15 @@ import dev.cobalt.util.Holder;
+@@ -27,10 +36,16 @@ import dev.cobalt.util.Holder;
  /**
   * Main Activity for the "Cobalt on Android TV" app.
   *
@@ -104,18 +108,33 @@ index cfc24f8..415194d 100644
 +
 +  private boolean mSettingsKeyArmed = false;
 +  @Nullable private AlertDialog mSettingsDialog;
++  @Nullable private VireoFluxRulesUpdater mRulesUpdater;
  
    @Override
    protected StarboardBridge createStarboardBridge(String[] args, String startDeepLink) {
-@@ -55,5 +69,95 @@ public class MainActivity extends CobaltActivity {
+@@ -55,5 +70,109 @@ public class MainActivity extends CobaltActivity {
    @Override
    public void onCreate(Bundle savedInstanceState) {
      super.onCreate(savedInstanceState);
 +    CobaltContentBrowserClient.setContentEngineEnabled(readPersistedContentEngineEnabled());
++    mRulesUpdater =
++        new VireoFluxRulesUpdater(this, getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE));
++  }
++
++  @Override
++  protected void onStart() {
++    super.onStart();
++    if (mRulesUpdater != null) {
++      mRulesUpdater.onStart();
++    }
 +  }
 +
 +  @Override
 +  protected void onDestroy() {
++    if (mRulesUpdater != null) {
++      mRulesUpdater.shutdown();
++      mRulesUpdater = null;
++    }
 +    if (mSettingsDialog != null && mSettingsDialog.isShowing()) {
 +      mSettingsDialog.dismiss();
 +    }
@@ -203,11 +222,257 @@ index cfc24f8..415194d 100644
 +    mSettingsDialog.show();
    }
  }
+diff --git a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java
+new file mode 100644
+index 0000000..f5d9144
+--- /dev/null
++++ b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java
+@@ -0,0 +1,240 @@
++package dev.cobalt.app;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.util.AtomicFile;
++import android.util.Log;
++import androidx.annotation.Nullable;
++import androidx.annotation.VisibleForTesting;
++import dev.cobalt.browser.CobaltContentBrowserClient;
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.net.HttpURLConnection;
++import java.net.URI;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.Future;
++import java.util.concurrent.atomic.AtomicBoolean;
++
++/**
++ * Keeps FluxShield rules current through the signed rule channel (ADR 0004).
++ *
++ * <p>On each activity start it restores the last verified rules once per process, then, at most
++ * every 12 hours and only while FluxShield is on, downloads the signed manifest. Native code
++ * verifies the Ed25519 signature, the exact size and the SHA-256 digest before activation. A
++ * generation that is not newer than the highest one ever activated is ignored (rollback
++ * protection). Any failure keeps the active rules.
++ */
++final class VireoFluxRulesUpdater {
++  private static final String TAG = "VireoFluxRules";
++  @VisibleForTesting
++  static final String CHANNEL_URL =
++      "https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/fluxshield-rules/";
++  @VisibleForTesting static final long CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000;
++  private static final int MAX_MANIFEST_BYTES = 256;
++  private static final int SIGNATURE_BYTES = 64;
++  private static final int CONNECT_TIMEOUT_MS = 10_000;
++  private static final int READ_TIMEOUT_MS = 20_000;
++  private static final String PREF_GENERATION = "rules_channel_generation";
++  private static final String PREF_LAST_CHECK = "rules_channel_last_check_ms";
++  /** Stored rules are restored once per process; the native engine outlives activities. */
++  private static final AtomicBoolean sRestoreAttempted = new AtomicBoolean();
++
++  private final SharedPreferences mPrefs;
++  private final File mDir;
++  private final ExecutorService mExecutor =
++      Executors.newSingleThreadExecutor(
++          runnable -> {
++            Thread thread = new Thread(runnable, "VireoFluxRules");
++            thread.setDaemon(true);
++            thread.setPriority(Thread.MIN_PRIORITY);
++            return thread;
++          });
++  @Nullable private Future<?> mPending;
++
++  VireoFluxRulesUpdater(Context context, SharedPreferences prefs) {
++    mPrefs = prefs;
++    mDir = new File(context.getFilesDir(), "vireoflux-rules");
++  }
++
++  /** Called on the main thread from Activity#onStart. Never blocks. */
++  void onStart() {
++    if (mExecutor.isShutdown() || (mPending != null && !mPending.isDone())) {
++      return;
++    }
++    if (!CobaltContentBrowserClient.isRulesChannelAvailable()) {
++      return;
++    }
++    mPending = mExecutor.submit(this::run);
++  }
++
++  /** Called from Activity#onDestroy; interrupts any download in progress. */
++  void shutdown() {
++    mExecutor.shutdownNow();
++  }
++
++  private void run() {
++    if (sRestoreAttempted.compareAndSet(false, true)) {
++      restoreStoredRules();
++    }
++    if (!CobaltContentBrowserClient.isContentEngineEnabled()) {
++      return;
++    }
++    long now = System.currentTimeMillis();
++    if (!isCheckDue(now, mPrefs.getLong(PREF_LAST_CHECK, 0))) {
++      return;
++    }
++    mPrefs.edit().putLong(PREF_LAST_CHECK, now).apply();
++    try {
++      checkForUpdate();
++    } catch (IOException e) {
++      Log.w(TAG, "Rule channel check failed; keeping the active rules: " + e.getMessage());
++    }
++  }
++
++  @VisibleForTesting
++  static boolean isCheckDue(long nowMs, long lastCheckMs) {
++    // A clock moved backwards also counts as due, so a wrong clock cannot stop updates.
++    return nowMs < lastCheckMs || nowMs - lastCheckMs >= CHECK_INTERVAL_MS;
++  }
++
++  private void checkForUpdate() throws IOException {
++    byte[] manifest = fetch("rules.manifest", MAX_MANIFEST_BYTES);
++    byte[] signature = fetch("rules.manifest.sig", SIGNATURE_BYTES);
++    long[] info = CobaltContentBrowserClient.verifyRulesManifest(manifest, signature);
++    if (info == null || info.length != 2) {
++      Log.w(TAG, "Rule manifest rejected.");
++      return;
++    }
++    long generation = info[0];
++    long size = info[1];
++    long stored = mPrefs.getLong(PREF_GENERATION, 0);
++    long active = CobaltContentBrowserClient.getContentEngineGeneration();
++    if (!isAcceptable(generation, stored, active) || size <= 0 || size > Integer.MAX_VALUE) {
++      return;
++    }
++    byte[] rules = fetch("rules-" + Long.toUnsignedString(generation) + ".txt", (int) size);
++    if (rules.length != size) {
++      throw new IOException("rule size does not match the manifest");
++    }
++    if (CobaltContentBrowserClient.applySignedRules(manifest, signature, rules) != generation) {
++      Log.w(TAG, "Signed rules rejected by the content engine.");
++      return;
++    }
++    store(manifest, signature, rules);
++    mPrefs.edit().putLong(PREF_GENERATION, generation).apply();
++    Log.i(TAG, "Activated rule generation " + Long.toUnsignedString(generation));
++  }
++
++  /**
++   * Accepts a generation newer than the active rules and not older than the highest generation
++   * ever activated. Re-fetching that same generation is allowed when its stored copy was lost.
++   */
++  @VisibleForTesting
++  static boolean isAcceptable(long generation, long storedGeneration, long activeGeneration) {
++    return Long.compareUnsigned(generation, activeGeneration) > 0
++        && Long.compareUnsigned(generation, storedGeneration) >= 0;
++  }
++
++  private void restoreStoredRules() {
++    File manifestFile = new File(mDir, "rules.manifest");
++    if (!manifestFile.exists()) {
++      return;
++    }
++    try {
++      byte[] manifest = new AtomicFile(manifestFile).readFully();
++      byte[] signature = new AtomicFile(new File(mDir, "rules.manifest.sig")).readFully();
++      long[] info = CobaltContentBrowserClient.verifyRulesManifest(manifest, signature);
++      long active = CobaltContentBrowserClient.getContentEngineGeneration();
++      if (info != null && info.length == 2 && Long.compareUnsigned(info[0], active) <= 0) {
++        return; // Already active.
++      }
++      byte[] rules = new AtomicFile(new File(mDir, "rules.txt")).readFully();
++      if (CobaltContentBrowserClient.applySignedRules(manifest, signature, rules) != 0) {
++        return;
++      }
++    } catch (IOException e) {
++      Log.w(TAG, "Stored rules unreadable: " + e.getMessage());
++    }
++    // Unverifiable: discard and fetch the current generation from the channel again.
++    deleteStored();
++  }
++
++  private void store(byte[] manifest, byte[] signature, byte[] rules) throws IOException {
++    if (!mDir.isDirectory() && !mDir.mkdirs()) {
++      throw new IOException("cannot create " + mDir);
++    }
++    // Write the rules before the manifest that describes them; restore re-verifies all three.
++    write(new File(mDir, "rules.txt"), rules);
++    write(new File(mDir, "rules.manifest.sig"), signature);
++    write(new File(mDir, "rules.manifest"), manifest);
++  }
++
++  private static void write(File file, byte[] bytes) throws IOException {
++    AtomicFile atomic = new AtomicFile(file);
++    FileOutputStream out = atomic.startWrite();
++    try {
++      out.write(bytes);
++      atomic.finishWrite(out);
++    } catch (IOException e) {
++      atomic.failWrite(out);
++      throw e;
++    }
++  }
++
++  private void deleteStored() {
++    for (String name : new String[] {"rules.manifest", "rules.manifest.sig", "rules.txt"}) {
++      new AtomicFile(new File(mDir, name)).delete();
++    }
++  }
++
++  /** Downloads one channel file of at most {@code limit} bytes over HTTPS. */
++  private static byte[] fetch(String name, int limit) throws IOException {
++    HttpURLConnection connection =
++        (HttpURLConnection) URI.create(CHANNEL_URL + name).toURL().openConnection();
++    try {
++      connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
++      connection.setReadTimeout(READ_TIMEOUT_MS);
++      connection.setUseCaches(false);
++      connection.setRequestProperty("User-Agent", "VireoFluxTV-Rules");
++      int code = connection.getResponseCode();
++      if (code != HttpURLConnection.HTTP_OK) {
++        throw new IOException(name + ": HTTP " + code);
++      }
++      if (!"https".equals(connection.getURL().getProtocol())) {
++        throw new IOException(name + ": redirected off HTTPS");
++      }
++      long declared = connection.getContentLengthLong();
++      if (declared > limit) {
++        throw new IOException(name + ": larger than " + limit + " bytes");
++      }
++      try (InputStream in = connection.getInputStream()) {
++        return readBounded(in, limit);
++      }
++    } finally {
++      connection.disconnect();
++    }
++  }
++
++  @VisibleForTesting
++  static byte[] readBounded(InputStream in, int limit) throws IOException {
++    ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(limit, 64 * 1024));
++    byte[] buffer = new byte[8192];
++    int total = 0;
++    int read;
++    while ((read = in.read(buffer)) != -1) {
++      total += read;
++      if (total > limit) {
++        throw new IOException("response larger than " + limit + " bytes");
++      }
++      out.write(buffer, 0, read);
++      if (Thread.currentThread().isInterrupted()) {
++        throw new IOException("interrupted");
++      }
++    }
++    return out.toByteArray();
++  }
++}
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-index 9e4cefe..89b5214 100644
+index 9e4cefe..680e577 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-@@ -31,6 +31,16 @@ public class CobaltContentBrowserClient {
+@@ -31,6 +31,24 @@ public class CobaltContentBrowserClient {
      boolean isFreezeOnBackgroundEnabled();
  
      int getFreezeOnBackgroundDelayMs();
@@ -216,18 +481,34 @@ index 9e4cefe..89b5214 100644
 +
 +    void setContentEngineEnabled(boolean enabled);
 +
++    void setContentEngineResponseOptions(String options);
++
 +    long getContentEngineGeneration();
 +
 +    String getCosmeticSelectors(String url);
 +
 +    String getHiddenClassIdSelectors(String url, String classes, String ids);
++
++    boolean isRulesChannelAvailable();
++
++    long[] verifyRulesManifest(byte[] manifest, byte[] signature);
++
++    long applySignedRules(byte[] manifest, byte[] signature, byte[] rules);
    }
  
    public static void flushCookiesAndLocalStorage() {
-@@ -60,4 +70,24 @@ public class CobaltContentBrowserClient {
+@@ -60,4 +78,46 @@ public class CobaltContentBrowserClient {
    public static int getFreezeOnBackgroundDelayMs() {
      return CobaltContentBrowserClientJni.get().getFreezeOnBackgroundDelayMs();
    }
++
++  /**
++   * Sets the user's FluxShield response options, e.g. "feed.shorts,feed.watched=80". Callers pass
++   * a list already validated against the known option names.
++   */
++  public static void setContentEngineResponseOptions(String options) {
++    CobaltContentBrowserClientJni.get().setContentEngineResponseOptions(options);
++  }
 +
 +  public static boolean isContentEngineEnabled() {
 +    return CobaltContentBrowserClientJni.get().isContentEngineEnabled();
@@ -247,6 +528,20 @@ index 9e4cefe..89b5214 100644
 +
 +  public static String getHiddenClassIdSelectors(String url, String classes, String ids) {
 +    return CobaltContentBrowserClientJni.get().getHiddenClassIdSelectors(url, classes, ids);
++  }
++
++  public static boolean isRulesChannelAvailable() {
++    return CobaltContentBrowserClientJni.get().isRulesChannelAvailable();
++  }
++
++  /** Returns {generation, size} for a trusted signed rule manifest, or null. */
++  public static long[] verifyRulesManifest(byte[] manifest, byte[] signature) {
++    return CobaltContentBrowserClientJni.get().verifyRulesManifest(manifest, signature);
++  }
++
++  /** Verifies and activates signed rules; returns the new generation, or 0. Blocking. */
++  public static long applySignedRules(byte[] manifest, byte[] signature, byte[] rules) {
++    return CobaltContentBrowserClientJni.get().applySignedRules(manifest, signature, rules);
 +  }
  }
 diff --git a/cobalt/browser/BUILD.gn b/cobalt/browser/BUILD.gn
@@ -282,20 +577,29 @@ index 90a4e2d..1f096fa 100644
    LogStabilityMetricsCapacity("PreMainMessageLoopRun");
  
 diff --git a/cobalt/browser/cobalt_content_browser_client.cc b/cobalt/browser/cobalt_content_browser_client.cc
-index d102cfc..9fb1554 100644
+index d102cfc..731c342 100644
 --- a/cobalt/browser/cobalt_content_browser_client.cc
 +++ b/cobalt/browser/cobalt_content_browser_client.cc
-@@ -55,6 +55,9 @@
+@@ -16,6 +16,7 @@
+ 
+ #include <algorithm>
+ #include <string>
++#include <vector>
+ 
+ #include "base/base_switches.h"
+ #include "base/command_line.h"
+@@ -55,6 +56,10 @@
  #include "cobalt/browser/mojom/h5vcc_settings.mojom.h"
  #include "cobalt/browser/switches.h"
  #include "cobalt/browser/user_agent/user_agent_platform_info.h"
++#include "base/android/jni_array.h"
 +#include "base/android/jni_string.h"
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
  #include "cobalt/build/configs/buildflags.h"
  #include "cobalt/common/features/starboard_features_initialization.h"
  #include "cobalt/media/service/platform_window_provider_service.h"
-@@ -237,6 +240,50 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
+@@ -237,6 +242,98 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
      JNIEnv*) {
    return std::max(0, features::kCobaltFreezeOnBackgroundDelayMs.Get());
  }
@@ -309,6 +613,13 @@ index d102cfc..9fb1554 100644
 +    jboolean enabled) {
 +  vireoflux::ContentEngineService::GetInstance()->SetEnabled(
 +      static_cast<bool>(enabled));
++}
++
++static void JNI_CobaltContentBrowserClient_SetContentEngineResponseOptions(
++    JNIEnv* env,
++    const jni_zero::JavaParamRef<jstring>& j_options) {
++  vireoflux::ContentEngineService::GetInstance()->SetResponseOptions(
++      base::android::ConvertJavaStringToUTF8(env, j_options));
 +}
 +
 +static jlong JNI_CobaltContentBrowserClient_GetContentEngineGeneration(
@@ -343,10 +654,51 @@ index d102cfc..9fb1554 100644
 +          ->GetHiddenClassIdSelectorsJson(GURL(url_str), classes_str, ids_str);
 +  return base::android::ConvertUTF8ToJavaString(env, selectors);
 +}
++
++static jboolean JNI_CobaltContentBrowserClient_IsRulesChannelAvailable(
++    JNIEnv*) {
++  return vireoflux::ContentEngineService::IsRulesChannelAvailable();
++}
++
++static base::android::ScopedJavaLocalRef<jlongArray>
++JNI_CobaltContentBrowserClient_VerifyRulesManifest(
++    JNIEnv* env,
++    const jni_zero::JavaParamRef<jbyteArray>& j_manifest,
++    const jni_zero::JavaParamRef<jbyteArray>& j_signature) {
++  std::vector<uint8_t> manifest;
++  std::vector<uint8_t> signature;
++  base::android::JavaByteArrayToByteVector(env, j_manifest, &manifest);
++  base::android::JavaByteArrayToByteVector(env, j_signature, &signature);
++  uint64_t generation = 0;
++  size_t size = 0;
++  if (!vireoflux::ContentEngineService::VerifyRulesManifest(
++          manifest, signature, &generation, &size)) {
++    return base::android::ScopedJavaLocalRef<jlongArray>();
++  }
++  return base::android::ToJavaLongArray(
++      env, std::vector<int64_t>{static_cast<int64_t>(generation),
++                                static_cast<int64_t>(size)});
++}
++
++static jlong JNI_CobaltContentBrowserClient_ApplySignedRules(
++    JNIEnv* env,
++    const jni_zero::JavaParamRef<jbyteArray>& j_manifest,
++    const jni_zero::JavaParamRef<jbyteArray>& j_signature,
++    const jni_zero::JavaParamRef<jbyteArray>& j_rules) {
++  std::vector<uint8_t> manifest;
++  std::vector<uint8_t> signature;
++  std::vector<uint8_t> rules;
++  base::android::JavaByteArrayToByteVector(env, j_manifest, &manifest);
++  base::android::JavaByteArrayToByteVector(env, j_signature, &signature);
++  base::android::JavaByteArrayToByteVector(env, j_rules, &rules);
++  return static_cast<jlong>(
++      vireoflux::ContentEngineService::GetInstance()->ApplySignedRules(
++          manifest, signature, rules));
++}
  #endif  // BUILDFLAG(IS_ANDROID)
  
  std::string GetCobaltUserAgent() {
-@@ -755,6 +802,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
+@@ -755,6 +852,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
      bool* disable_secure_dns,
      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner) {
@@ -358,10 +710,10 @@ index d102cfc..9fb1554 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..7188d25
+index 0000000..90d98a0
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,191 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -396,9 +748,11 @@ index 0000000..7188d25
 +  "vireoflux_content_filter_generation",
 +  "vireoflux_content_filter_hidden_selectors",
 +  "vireoflux_content_filter_replace",
-+  "vireoflux_response_is_prunable_endpoint",
++  "vireoflux_content_filter_prune_response",
++  "vireoflux_content_filter_response_applies",
 +  "vireoflux_response_max_bytes",
-+  "vireoflux_response_prune",
++  "vireoflux_rules_channel_available",
++  "vireoflux_rules_manifest_verify",
 +]
 +
 +config("content_filter_ffi_config") {
@@ -553,10 +907,10 @@ index 0000000..7188d25
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..98b448f
+index 0000000..1410d0c
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,329 @@
+@@ -0,0 +1,420 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -738,6 +1092,48 @@ index 0000000..98b448f
 +  return true;
 +}
 +
++// static
++bool ContentEngineService::IsRulesChannelAvailable() {
++  return vireoflux_rules_channel_available();
++}
++
++// static
++bool ContentEngineService::VerifyRulesManifest(
++    base::span<const uint8_t> manifest,
++    base::span<const uint8_t> signature,
++    uint64_t* generation,
++    size_t* size) {
++  uint8_t sha256[32];
++  return signature.size() == 64 &&
++         vireoflux_rules_manifest_verify(manifest.data(), manifest.size(),
++                                         signature.data(), generation, size,
++                                         sha256);
++}
++
++uint64_t ContentEngineService::ApplySignedRules(
++    base::span<const uint8_t> manifest,
++    base::span<const uint8_t> signature,
++    base::span<const uint8_t> rules) {
++  if (signature.size() != 64) {
++    return 0;
++  }
++  uint64_t generation = 0;
++  size_t size = 0;
++  uint8_t sha256[32];
++  if (!vireoflux_rules_manifest_verify(manifest.data(), manifest.size(),
++                                       signature.data(), &generation, &size,
++                                       sha256) ||
++      rules.size() != size) {
++    LOG(WARNING) << "VireoFlux ContentEngine: rejected signed rule update.";
++    return 0;
++  }
++  if (!EnsureBundledRulesLoaded() ||
++      !LoadOrReplaceSnapshot(generation, rules, base::span(sha256))) {
++    return 0;
++  }
++  return generation;
++}
++
 +void ContentEngineService::SetEnabled(bool enabled) {
 +  enabled_.store(enabled, std::memory_order_release);
 +}
@@ -775,6 +1171,54 @@ index 0000000..98b448f
 +      handle->get(), request_url.spec().c_str(), source_url.c_str(),
 +      resource_type.empty() ? "other" : resource_type.c_str(),
 +      method.empty() ? "GET" : method.c_str());
++}
++
++void ContentEngineService::SetResponseOptions(std::string options) {
++  base::AutoLock auto_lock(lock_);
++  response_options_ = std::move(options);
++}
++
++bool ContentEngineService::ShouldPruneResponse(const GURL& url) const {
++  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid()) {
++    return false;
++  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  std::string options;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++    options = response_options_;
++  }
++  return handle && vireoflux_content_filter_response_applies(
++                       handle->get(), url.spec().c_str(), options.c_str());
++}
++
++std::string ContentEngineService::PruneResponse(const std::string& url,
++                                                std::string body) const {
++  scoped_refptr<RefCountedFilterHandle> handle;
++  std::string options;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++    options = response_options_;
++  }
++  if (!handle || !enabled_.load(std::memory_order_acquire)) {
++    return body;
++  }
++  std::string rewritten(body.size(), '\0');
++  size_t rewritten_length = 0;
++  VireofluxResponseStatus status = vireoflux_content_filter_prune_response(
++      handle->get(), url.c_str(), options.c_str(),
++      reinterpret_cast<const uint8_t*>(body.data()), body.size(),
++      reinterpret_cast<uint8_t*>(rewritten.data()), rewritten.size(),
++      &rewritten_length);
++  if (status != VIREOFLUX_RESPONSE_PRUNED || rewritten_length > body.size()) {
++    return body;
++  }
++  rewritten.resize(rewritten_length);
++  DVLOG(1) << "VireoFlux ContentEngine: pruned "
++           << (body.size() - rewritten_length) << " bytes from a TV response";
++  return rewritten;
 +}
 +
 +std::string ContentEngineService::GetCosmeticSelectorsJson(
@@ -880,6 +1324,7 @@ index 0000000..98b448f
 +    base::AutoLock auto_lock(lock_);
 +    old_handle = std::move(active_handle_);
 +    active_generation_ = 0;
++    response_options_.clear();
 +  }
 +  enabled_.store(true, std::memory_order_release);
 +  async_init_scheduled_.store(false, std::memory_order_release);
@@ -888,10 +1333,10 @@ index 0000000..98b448f
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..66603bb
+index 0000000..d3f9a61
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,119 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -935,6 +1380,25 @@ index 0000000..66603bb
 +                             base::span<const uint8_t> rules,
 +                             base::span<const uint8_t, 32> expected_sha256);
 +
++  // Returns true when the packaged module carries a trust anchor for the signed
++  // rule channel (ADR 0004). Without one, every manifest is rejected.
++  static bool IsRulesChannelAvailable();
++
++  // Verifies a signed rule manifest and its detached Ed25519 signature. On
++  // success sets the rule generation and the exact rule byte length.
++  static bool VerifyRulesManifest(base::span<const uint8_t> manifest,
++                                  base::span<const uint8_t> signature,
++                                  uint64_t* generation,
++                                  size_t* size);
++
++  // Verifies the manifest, the signature, the rule size and the rule SHA-256
++  // digest, then activates the rules when their generation is newer than the
++  // active one. Loads the bundled baseline first when needed. Blocking: call on
++  // a worker thread. Returns the activated generation, or 0 when rejected.
++  uint64_t ApplySignedRules(base::span<const uint8_t> manifest,
++                            base::span<const uint8_t> signature,
++                            base::span<const uint8_t> rules);
++
 +  void SetEnabled(bool enabled);
 +  bool IsEnabled() const;
 +
@@ -947,6 +1411,20 @@ index 0000000..66603bb
 +                   const std::string& source_url,
 +                   const std::string& resource_type,
 +                   const std::string& method) const;
++
++  // Sets the user's response options (see !vf-prune rules), e.g.
++  // "feed.shorts,feed.watched=80". The value is validated by the caller and
++  // again by the Rust parser, which enables no option on malformed input.
++  void SetResponseOptions(std::string options);
++
++  // Returns true when enabled and the active snapshot has a prune rule for
++  // `url` under the current options, so only those bodies are buffered.
++  bool ShouldPruneResponse(const GURL& url) const;
++
++  // Applies the active snapshot's prune rules to `body`. Returns `body`
++  // unchanged when no rule applies or pruning fails (fail open). Blocking:
++  // call on a worker thread.
++  std::string PruneResponse(const std::string& url, std::string body) const;
 +
 +  // Returns structured JSON CSS hide selectors from adblock-rust for `url`.
 +  std::string GetCosmeticSelectorsJson(const GURL& document_url) const;
@@ -972,6 +1450,7 @@ index 0000000..66603bb
 +  mutable base::Lock lock_;
 +  scoped_refptr<RefCountedFilterHandle> active_handle_ GUARDED_BY(lock_);
 +  uint64_t active_generation_ GUARDED_BY(lock_) = 0;
++  std::string response_options_ GUARDED_BY(lock_);
 +};
 +
 +}  // namespace cobalt::vireoflux
@@ -979,10 +1458,10 @@ index 0000000..66603bb
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..07a15e2
+index 0000000..93d830b
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,549 @@
+@@ -0,0 +1,604 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1378,6 +1857,25 @@ index 0000000..07a15e2
 +  EXPECT_EQ(error, net::OK);
 +}
 +
++TEST_F(ContentEngineEndToEndTest, AppliesOptionGatedRulesOnlyWhenEnabled) {
++  const std::string original =
++      R"({"contents":[{"shelfRenderer":{"tvhtml5ShelfRendererType":)"
++      R"("TVHTML5_SHELF_RENDERER_TYPE_SHORTS"}},{"tileRenderer":{"id":"a"}}]})";
++  const GURL browse("https://www.youtube.com/youtubei/v1/browse");
++  auto* service = ContentEngineService::GetInstance();
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    EXPECT_EQ(FetchJson(&terminal, browse, kTvOrigin, original), original);
++  }
++  service->SetResponseOptions("feed.shorts");
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    EXPECT_EQ(FetchJson(&terminal, browse, kTvOrigin, original),
++              R"({"contents":[{"tileRenderer":{"id":"a"}}]})");
++  }
++  service->SetResponseOptions("");
++}
++
 +TEST_F(ContentEngineEndToEndTest, DeliversMalformedPlayerResponseUnchanged) {
 +  FakeTerminalURLLoaderFactory terminal;
 +  const std::string malformed = R"({"playerAds":[1],"videoDetails":)";
@@ -1507,6 +2005,42 @@ index 0000000..07a15e2
 +            net::OK);
 +}
 +
++TEST_F(ContentEngineEndToEndTest,
++       SignedRuleChannelRejectsUpdatesWithoutAPackagedTrustAnchor) {
++  auto* service = ContentEngineService::GetInstance();
++  ASSERT_EQ(service->ActiveGeneration(), 1u);
++  // Valid release signed by the test-only fixture key
++  // (engine/content-filter/tests/fixtures/channel), which no build trusts.
++  const std::string manifest =
++      "vireoflux-rules 1\ngeneration 1733400000\nsize 112\n"
++      "sha256 f0c69cc0644b8623ab5765e9329097c6260b4f3819bc7ae1df99d92fbc05ef4e\n";
++  const std::array<uint8_t, 64> signature = {
++      0x0a, 0xe2, 0x57, 0xb9, 0xff, 0xf0, 0x6e, 0xb1,
++      0x2a, 0x76, 0x6b, 0xf1, 0x8f, 0xa2, 0x05, 0xf1,
++      0x03, 0x25, 0xbf, 0x43, 0xd6, 0x23, 0xa6, 0x28,
++      0x48, 0x50, 0x6e, 0x19, 0x8e, 0xea, 0xc8, 0x13,
++      0x5d, 0x40, 0xf7, 0xd4, 0x6c, 0x22, 0x12, 0xc3,
++      0x5c, 0x2d, 0x02, 0x4b, 0xd6, 0xf3, 0xbd, 0x0f,
++      0xfd, 0x52, 0x89, 0x1d, 0x14, 0x5e, 0xab, 0x4f,
++      0xda, 0xa9, 0x8d, 0x5c, 0xf4, 0x01, 0x2f, 0x00};
++  const std::string rules(112, ' ');
++  uint64_t generation = 7;
++  size_t size = 7;
++
++  EXPECT_FALSE(ContentEngineService::IsRulesChannelAvailable());
++  EXPECT_FALSE(ContentEngineService::VerifyRulesManifest(
++      base::as_byte_span(manifest), signature, &generation, &size));
++  EXPECT_EQ(generation, 0u);
++  EXPECT_EQ(service->ApplySignedRules(base::as_byte_span(manifest), signature,
++                                      base::as_byte_span(rules)),
++            0u);
++  EXPECT_EQ(service->ApplySignedRules(base::as_byte_span(manifest),
++                                      base::span(signature).first(63u),
++                                      base::as_byte_span(rules)),
++            0u);
++  EXPECT_EQ(service->ActiveGeneration(), 1u);
++}
++
 +TEST_F(ContentEngineEndToEndTest, LoadsBundledProductionSnapshot) {
 +  auto* service = ContentEngineService::GetInstance();
 +  service->ResetForTesting();
@@ -1534,10 +2068,10 @@ index 0000000..07a15e2
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000..fabeaa2
+index 0000000..273d5de
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,677 @@
+@@ -0,0 +1,665 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <cstdint>
@@ -1631,26 +2165,14 @@ index 0000000..fabeaa2
 +// Runs on the thread pool. Returns the rewritten body, or |body| unchanged when
 +// pruning does not apply or fails (fail open).
 +std::string PruneResponseBody(const std::string& url_spec, std::string body) {
-+  std::string rewritten(body.size(), '\0');
-+  size_t rewritten_length = 0;
-+  VireofluxResponseStatus status = vireoflux_response_prune(
-+      url_spec.c_str(), reinterpret_cast<const uint8_t*>(body.data()),
-+      body.size(), reinterpret_cast<uint8_t*>(rewritten.data()),
-+      rewritten.size(), &rewritten_length);
-+  if (status != VIREOFLUX_RESPONSE_PRUNED || rewritten_length > body.size()) {
-+    return body;
-+  }
-+  rewritten.resize(rewritten_length);
-+  DVLOG(1) << "VireoFlux ContentEngine: pruned "
-+           << (body.size() - rewritten_length)
-+           << " bytes of ads from a TV response";
-+  return rewritten;
++  return ContentEngineService::GetInstance()->PruneResponse(url_spec,
++                                                            std::move(body));
 +}
 +
 +// Self-owned per-request proxy instantiated only when Content Engine is enabled
 +// and an HTTP(S) request passed the initial load check, so redirect hops are
-+// re-evaluated before FollowRedirect can proceed. Authorized TV player,
-+// watch-next and browse responses are buffered up to
++// re-evaluated before FollowRedirect can proceed. Authorized TV API responses
++// with a prune rule for the current options are buffered up to
 +// vireoflux_response_max_bytes(), pruned off the calling sequence and re-served
 +// through a new data pipe; every other response keeps its original pipe.
 +class RedirectFilteringURLLoader final
@@ -1865,11 +2387,11 @@ index 0000000..fabeaa2
 +        head.mime_type != "application/json" ||
 +        head.content_length >
 +            static_cast<int64_t>(vireoflux_response_max_bytes()) ||
-+        !IsAuthorizedTvInitiator(source_url_) ||
-+        !vireoflux_response_is_prunable_endpoint(current_url_.spec().c_str())) {
++        !IsAuthorizedTvInitiator(source_url_)) {
 +      return false;
 +    }
-+    return ContentEngineService::GetInstance()->IsEnabled();
++    return ContentEngineService::GetInstance()->ShouldPruneResponse(
++        current_url_);
 +  }
 +
 +  void MaybeFinishBody() {
@@ -2361,7 +2883,7 @@ index f098770..4ca0cc6 100644
    deps = [ "//third_party/androidx:androidx_leanback_leanback_java" ]
 diff --git a/cobalt/shell/android/java/res/values-es/strings.xml b/cobalt/shell/android/java/res/values-es/strings.xml
 new file mode 100644
-index 0000000..d809aed
+index 0000000..d103e50
 --- /dev/null
 +++ b/cobalt/shell/android/java/res/values-es/strings.xml
 @@ -0,0 +1,6 @@
@@ -2372,7 +2894,7 @@ index 0000000..d809aed
 +    <string name="vireoflux_settings_close">Cerrar</string>
 +</resources>
 diff --git a/cobalt/shell/android/java/res/values/strings.xml b/cobalt/shell/android/java/res/values/strings.xml
-index 58dd9d4..36f6b79 100644
+index 58dd9d4..5983d05 100644
 --- a/cobalt/shell/android/java/res/values/strings.xml
 +++ b/cobalt/shell/android/java/res/values/strings.xml
 @@ -35,4 +35,7 @@

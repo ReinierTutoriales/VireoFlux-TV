@@ -11,11 +11,14 @@ import { parseArgs } from 'node:util';
 /** Files whose content is compiled into native code of the APK (the engine must rebuild). */
 const NATIVE_INPUTS = [
   /^engine\/cobalt\/(?!.*\.md$)/,
-  /^engine\/content-filter\/(src|include|lists)\//,
+  /^engine\/content-filter\/(src|include|keys)\//,
   /^engine\/content-filter\/(Cargo\.toml|Cargo\.lock|content_filter\.exports|rust-toolchain\.toml)$/,
   /^tooling\/(build-cobalt|build-cobalt-container|sync-cobalt|fetch-cobalt)\.sh$/,
   /^\.github\/workflows\/cobalt-engine(-job)?\.yml$/,
 ];
+
+/** Rule data that the signed channel delivers to installed TVs without a new APK (ADR 0004). */
+const RULE_INPUTS = [/^engine\/content-filter\/lists\//];
 
 /** Files packaged as the module bundle inside the APK (no native recompilation). */
 const BUNDLE_INPUTS = [
@@ -55,6 +58,7 @@ const CHECKS = [
 export function planValidation(files) {
   const changed = [...new Set(files.map((f) => f.trim()).filter(Boolean))].sort();
   const native = changed.filter((f) => NATIVE_INPUTS.some((p) => p.test(f)));
+  const rules = changed.filter((f) => RULE_INPUTS.some((p) => p.test(f)));
   const bundle = changed.filter((f) => !native.includes(f) && BUNDLE_INPUTS.some((p) => p.test(f)));
   const checks = CHECKS.filter((c) => changed.some((f) => c.pattern.test(f))).map((c) => ({
     id: c.id,
@@ -62,12 +66,14 @@ export function planValidation(files) {
     files: changed.filter((f) => c.pattern.test(f)),
   }));
   /** @type {import('./plan-validation.d.mts').ApkImpact} */
-  const apk = native.length > 0 ? 'native' : bundle.length > 0 ? 'bundle' : 'none';
-  return { files: changed, checks, apk, nativeInputs: native, bundleInputs: bundle };
+  const apk = native.length > 0 ? 'native' : bundle.length > 0 ? 'bundle' : rules.length > 0 ? 'rules' : 'none';
+  return { files: changed, checks, apk, nativeInputs: native, bundleInputs: bundle, ruleInputs: rules };
 }
 
 const DECISION = {
   none: 'Do not dispatch cobalt-engine. The last APK built from the base already contains this change set.',
+  rules:
+    'Rule data only. Do not dispatch cobalt-engine: after merge the fluxshield-rules workflow signs and publishes the list, and TVs activate it without a new APK. The bundled copy refreshes with the next APK.',
   bundle:
     'No engine rebuild is required. Dispatch cobalt-engine (full-apk) only once the batch is closed and needs device validation; native outputs are unchanged.',
   native:

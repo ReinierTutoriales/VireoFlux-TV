@@ -1,3 +1,5 @@
+import { isValidResponseOptions } from '../../modules/content/response-options.js';
+
 export type AllowedBridgeOperation =
   | 'capabilities.query'
   | 'settings.read'
@@ -6,6 +8,7 @@ export type AllowedBridgeOperation =
   | 'display.restoreFrameRate'
   | 'content.getCosmeticSelectors'
   | 'content.getGenericCosmeticSelectors'
+  | 'content.setResponseOptions'
   | 'diagnostics.recordEvent';
 
 const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>([
@@ -16,6 +19,7 @@ const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>(
   'display.restoreFrameRate',
   'content.getCosmeticSelectors',
   'content.getGenericCosmeticSelectors',
+  'content.setResponseOptions',
   'diagnostics.recordEvent',
 ]);
 
@@ -154,6 +158,7 @@ export class BridgeGuard {
       (envelope.operation === 'settings.write' ||
         envelope.operation === 'display.setFrameRateHint' ||
         envelope.operation === 'content.getGenericCosmeticSelectors' ||
+        envelope.operation === 'content.setResponseOptions' ||
         envelope.operation === 'diagnostics.recordEvent') &&
       envelope.payload === undefined
     ) {
@@ -198,6 +203,16 @@ export class BridgeGuard {
           ok: false,
           code: 'INVALID_PAYLOAD',
           reason: 'Invalid or unallowlisted settings.write payload',
+        };
+      }
+      if (
+        envelope.operation === 'content.setResponseOptions' &&
+        !isValidResponseOptionsPayload(envelope.payload)
+      ) {
+        return {
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          reason: 'Invalid FluxShield response options payload',
         };
       }
       if (
@@ -329,6 +344,14 @@ function isValidSettingsWritePayload(payload: Readonly<Record<string, unknown>>)
   }
   return keys.every(
     (key) => ALLOWED_NATIVE_SETTING_KEYS.has(key) && typeof payload[key] === 'boolean',
+  );
+}
+
+function isValidResponseOptionsPayload(payload: Readonly<Record<string, unknown>>): boolean {
+  const keys = Object.keys(payload);
+  const options = payload['options'];
+  return (
+    keys.length === 1 && typeof options === 'string' && isValidResponseOptions(options)
   );
 }
 

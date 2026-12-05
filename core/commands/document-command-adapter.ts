@@ -25,7 +25,7 @@ export class DocumentCommandAdapter implements CompatibilityAdapter {
     view.addEventListener(
       'keydown',
       (event: KeyboardEvent) => {
-        if (event.defaultPrevented) {
+        if (event.defaultPrevented || isTextEntry(event.target)) {
           return;
         }
         const cmd = mapKeyToCommand(event.key);
@@ -71,6 +71,14 @@ function mapKeyToCommand(key: string): { readonly id: string; readonly args?: un
     case 'BrowserBack':
       return { id: 'ui.back' };
     default:
-      return null;
+      // FluxSeek: 0-9 jump to 0-90%; the command declines unless the user turned it on.
+      return /^[0-9]$/.test(key) ? { id: 'seek.toPercent', args: Number(key) * 10 } : null;
   }
+}
+
+/** Keys typed into a text field belong to that field, never to playback commands. */
+function isTextEntry(target: EventTarget | null): boolean {
+  const el = target as Partial<HTMLElement> | null;
+  const tag = typeof el?.tagName === 'string' ? el.tagName : '';
+  return tag === 'INPUT' || tag === 'TEXTAREA' || el?.isContentEditable === true;
 }

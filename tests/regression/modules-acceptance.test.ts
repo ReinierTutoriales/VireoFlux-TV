@@ -234,6 +234,7 @@ describe('SmartSkipModule acceptance', () => {
       intro: 'auto',
       outro: 'off',
       preview: 'off',
+      hook: 'off',
       music_offtopic: 'off',
       filler: 'off',
     } as const;
@@ -497,7 +498,7 @@ describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
     await config.load();
     await config.update((s) => ({
       ...s,
-      contentFilter: { enabled: true, cosmeticFiltering: false },
+      contentFilter: { ...s.contentFilter, enabled: true, cosmeticFiltering: false },
     }));
 
     const coordinator = new ContentFilterCoordinator({ config });

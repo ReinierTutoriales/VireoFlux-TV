@@ -148,7 +148,7 @@ describe('FluxUI action rows', () => {
     });
     const index = ui.getItemIndex('display.test');
     expect(ui.getItemIndex('display.autoFrameRate')).toBeGreaterThanOrEqual(0);
-    expect(ui.getItemIndex('display.seamlessOnly')).toBe(index - 1);
+    expect(ui.getItemIndex('display.dimAfterMinutes')).toBe(index - 1);
   });
 
   it('exposes picture-in-picture as a runtime command and menu action', async () => {

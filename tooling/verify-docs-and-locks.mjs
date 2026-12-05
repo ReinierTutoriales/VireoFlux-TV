@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LOCK_PATH as UPSTREAM_LOCK, validateLock } from './fluxshield-upstream.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
@@ -111,6 +112,14 @@ function verifyRuleSnapshot(relativeTxt, { production }) {
 }
 verifyRuleSnapshot('engine/content-filter/lists/default-rules.txt', { production: true });
 verifyRuleSnapshot('engine/content-filter/tests/fixtures/verification-rules.txt', { production: false });
+
+// 2b. Every reviewed upstream YouTube rule has a decision that the packaged list confirms (ADR 0006).
+for (const err of validateLock(
+  JSON.parse(fs.readFileSync(path.join(root, UPSTREAM_LOCK), 'utf8')),
+  fs.readFileSync(path.join(root, 'engine/content-filter/lists/default-rules.txt'), 'utf8'),
+)) {
+  errors.push(`${UPSTREAM_LOCK}: ${err}`);
+}
 
 // 3. Validate Markdown internal links in README.md, AGENTS.md, THIRD_PARTY_NOTICES.md, and docs/
 function collectMarkdownFiles(dir) {
@@ -268,5 +277,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Verified canonical identity, upstream.lock, patch series, ${mdFiles.length} Markdown files, and workflow SHA pins.`,
+  `Verified canonical identity, upstream.lock, upstream rule decisions, patch series, ${mdFiles.length} Markdown files, and workflow SHA pins.`,
 );

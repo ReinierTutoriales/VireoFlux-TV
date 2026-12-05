@@ -79,6 +79,25 @@ def node_stable():
               if re.fullmatch(r"v\d+\.\d+\.\d+", entry["version"])]
     return max(stable, key=version).lstrip("v")
 
+# Server categories that are not skip segments: a highlight point, chapters and a whole-video label.
+NON_SKIP_CATEGORIES = {"poi_highlight", "chapter", "exclusive_access"}
+
+def segment_categories():
+    """Compares FluxSkip categories with the SponsorBlock server categoryList."""
+    source = fetch("https://raw.githubusercontent.com/ajayyy/SponsorBlockServer/master/src/config.ts").decode()
+    server = re.search(r"categoryList:\s*\[([^\]]*)\]", source)
+    if not server:
+        raise ValueError("categoryList not found")
+    upstream = [c for c in re.findall(r'"([a-z_]+)"', server.group(1)) if c not in NON_SKIP_CATEGORIES]
+    store = (ROOT / "core/configuration/configuration-store.ts").read_text()
+    ours = re.search(r"ALL_SPONSOR_CATEGORIES: readonly SponsorCategory\[\] = \[([^\]]*)\]", store)
+    if not ours:
+        raise ValueError("ALL_SPONSOR_CATEGORIES not found")
+    current = re.findall(r"'([a-z_]+)'", ours.group(1))
+    missing = [c for c in upstream if c not in current]
+    action = "Review update: add " + ", ".join(missing) if missing else "No newer candidate detected"
+    return ("SponsorBlock categories", str(len(current)), str(len(upstream)), action)
+
 def main():
     lock = json.loads((ROOT / "engine/cobalt/upstream.lock").read_text())
     rust = tomllib.loads((ROOT / "engine/content-filter/rust-toolchain.toml").read_text())
@@ -180,6 +199,12 @@ def main():
         print(f"package-lock.json: {error}")
         failures.append("package-lock.json")
         rows.append(("package-lock.json (transitive)", "locked", "Unavailable", type(error).__name__))
+    try:
+        rows.append(segment_categories())
+    except Exception as error:
+        print(f"SponsorBlock categories: {error}")
+        failures.append("SponsorBlock categories")
+        rows.append(("SponsorBlock categories", "configuration-store.ts", "Unavailable", type(error).__name__))
     rows.append(("Chromium / V8 / GN / Ninja / depot_tools / CIPD / clang / JDK / Debian base image", "Cobalt lock", "Coupled upstream pins", "Review against candidate Cobalt DEPS and Dockerfile; do not update independently"))
     report = "\n".join(["# Upstream dependency freshness", "", "| Component | Pinned | Stable candidate | Action |", "|---|---|---|---|"] + ["| " + " | ".join(row) + " |" for row in rows])
     print(report)

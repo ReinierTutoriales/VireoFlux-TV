@@ -32,8 +32,9 @@ A `full-apk` run takes hours. Dispatch it only when a closed batch needs an APK,
 
 1. Run `node tooling/plan-validation.mjs` (base `origin/main`). It lists the local checks for the changed files and classifies the APK impact:
    - `none`: documentation, tests, CI routing and test fixtures. Do not dispatch.
+   - `rules`: only `engine/content-filter/lists/`. Do not dispatch. After merge, the `fluxshield-rules` workflow signs and publishes the list, and TVs activate it without a new APK ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md)). The daily `fluxshield-upstream-watch` workflow flags upstream YouTube rule changes for review ([ADR 0006](adr/0006-fluxshield-upstream-rule-watch.md)).
    - `bundle`: `core/`, `modules/`, the npm lock or the bundler. The APK changes only in its packaged module bundle. Dispatch only when the batch needs device validation.
-   - `native`: patches, `upstream.lock`, FluxShield sources and rules, engine build scripts and engine workflows. The engine must rebuild before any device validation.
+   - `native`: patches, `upstream.lock`, FluxShield sources and trust anchors, engine build scripts and engine workflows. The engine must rebuild before any device validation.
 2. Run the listed local checks and fix every failure before any dispatch.
 3. Close the batch: commit, push and confirm the script reports `Ready to dispatch.`
 4. Dispatch once per batch. Edits made while a run is building go to the next batch: do not cancel or re-dispatch a run for them.

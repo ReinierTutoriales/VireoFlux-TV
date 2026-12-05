@@ -1,0 +1,80 @@
+name: fluxshield-rules
+
+# Publishes the FluxShield rule list as a signed channel release (ADR 0004). TVs verify the
+# Ed25519 signature, size, SHA-256 digest and generation natively before activating it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - engine/content-filter/lists/default-rules.txt
+      - engine/content-filter/lists/default-rules.sha256
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fluxshield-rules
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: fluxshield-rules
+    permissions:
+      contents: write
+    env:
+      TAG: fluxshield-rules
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
+      - name: Verify rule digest and repository locks
+        run: node tooling/verify-docs-and-locks.mjs
+
+      - name: Sign the rule list
+        id: sign
+        env:
+          RULES_SIGNING_KEY: ${{ secrets.RULES_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if ! grep -Eq '^[0-9a-f]{64}$' engine/content-filter/keys/rules-signing.pub || [[ -z "$RULES_SIGNING_KEY" ]]; then
+            echo "::warning::Signed rule channel is not configured (trust anchor or RULES_SIGNING_KEY missing); nothing published."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          out="$RUNNER_TEMP/release"
+          node tooling/rules-release.mjs sign --rules engine/content-filter/lists/default-rules.txt --out "$out"
+          # The secret must match a committed anchor, or TVs would reject the release.
+          node tooling/rules-release.mjs verify --dir "$out" --anchors engine/content-filter/keys/rules-signing.pub
+          {
+            echo "ready=true"
+            echo "dir=$out"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish to the channel release
+        if: steps.sign.outputs.ready == 'true'
+        env:
+          OUT: ${{ steps.sign.outputs.dir }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "FluxShield rules" --prerelease --latest=false \
+              --notes "Signed FluxShield rule channel. Not an app release; see docs/adr/0004-fluxshield-signed-rule-channel.md."
+          fi
+          # Rules first, then the manifest that points to them, so readers never see a dangling manifest.
+          gh release upload "$TAG" "$OUT"/rules-*.txt --clobber
+          gh release upload "$TAG" "$OUT/rules.manifest" "$OUT/rules.manifest.sig" --clobber
+          # Keep the three newest rule files for clients that fetched an older manifest.
+          gh release view "$TAG" --json assets --jq '.assets[].name' |
+            grep -E '^rules-[0-9]+\.txt$' | sort -t- -k2 -n -r | tail -n +4 |
+            while read -r stale; do gh release delete-asset "$TAG" "$stale" --yes; done
+          { echo '```'; cat "$OUT/rules.manifest"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

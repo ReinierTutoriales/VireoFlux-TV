@@ -1,7 +1,9 @@
 //! FluxShield response pruning for authorized TV responses.
 //!
-//! Removes ad-scheduling members and ad or promotional feed tiles from the JSON returned
-//! by the TV surface's player, watch-next and browse endpoints before the page parses it.
+//! Prune rules are data carried in the verified rule snapshot as `!vf-prune` lines, which
+//! the network matcher reads as comments. Each rule names the `youtubei/v1` endpoints it
+//! applies to and either removes an object member at any depth or drops array elements
+//! whose object matches a path test. Rules can depend on a user option passed per call.
 //! The scanner works on raw bytes: members and elements that are kept are copied verbatim,
 //! so numbers, escapes and key order are never re-encoded.
 //! Any uncertainty (malformed JSON, excessive depth or size, unexpected URL) leaves the
@@ -11,71 +13,416 @@
 pub(crate) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 /// Deepest nesting that is inspected. Deeper documents pass through unchanged.
 const MAX_DEPTH: usize = 256;
-
-/// Object members that carry ad scheduling in player responses. Matched only as exact,
-/// unescaped keys. Their values are removed together with the key.
-const PRUNED_KEYS: &[&[u8]] = &[b"adPlacements", b"adSlots", b"playerAds"];
-
-/// Renderer keys that mark an array element as an ad or promotional feed tile. An array
-/// element is removed as a whole when its object has one of these as a direct member.
-const PRUNED_ELEMENT_KEYS: &[&[u8]] = &[b"adSlotRenderer", b"feedNudgeRenderer"];
-
-/// Exact URL prefixes whose responses may be pruned. Each must be followed by the end of
-/// the URL, `?` or `#`, so sibling paths are never matched.
-const PRUNABLE_ENDPOINTS: &[&str] = &[
-    "https://www.youtube.com/youtubei/v1/player",
-    "https://www.youtube.com/youtubei/v1/next",
-    "https://www.youtube.com/youtubei/v1/browse",
-];
+/// Only responses from this origin and API prefix are ever pruned.
+const API_PREFIX: &str = "https://www.youtube.com/youtubei/v1/";
+/// Line prefix of a prune rule inside the rule list.
+pub(crate) const RULE_PREFIX: &str = "!vf-prune ";
+const MAX_RULES: usize = 256;
+const MAX_PATH_STEPS: usize = 16;
+const MAX_TOKEN_BYTES: usize = 128;
+const MAX_OPTIONS: usize = 32;
+const MAX_OPTIONS_BYTES: usize = 1024;
 
 #[derive(Debug, PartialEq, Eq)]
+#[cfg(test)]
 pub(crate) enum PruneOutcome {
-    /// At least one member was removed; holds the rewritten body.
+    /// At least one member or element was removed; holds the rewritten body.
     Pruned(Vec<u8>),
     /// Nothing to remove, or the input could not be inspected safely.
     Unchanged,
 }
 
-/// Returns true when `url` is one of the authorized TV endpoints.
-pub(crate) fn is_prunable_endpoint(url: &str) -> bool {
-    PRUNABLE_ENDPOINTS.iter().any(|prefix| {
-        url.strip_prefix(prefix)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('?') || rest.starts_with('#'))
+#[derive(Debug, Clone, PartialEq)]
+enum Endpoint {
+    /// Path after the API prefix, e.g. `player`.
+    Exact(String),
+    /// Path prefix ending in `/`, written `reel/*`.
+    Under(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Step {
+    Key(Vec<u8>),
+    /// `[]`: any element of an array.
+    Element,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Test {
+    Exists,
+    /// Exact raw JSON token: `true`, `"TEXT"` or a number written as in the response.
+    Equals(Vec<u8>),
+    /// Numeric value at least this large.
+    AtLeast(f64),
+    /// Numeric value at least the number given with the rule's option.
+    AtLeastOption,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Action {
+    /// Removes this member, with its value, wherever it appears.
+    Member(Vec<u8>),
+    /// Drops every array element whose object matches the path test.
+    Element { path: Vec<Step>, test: Test },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Rule {
+    endpoints: Vec<Endpoint>,
+    action: Action,
+    option: Option<String>,
+}
+
+/// The prune rules of one verified rule snapshot.
+#[derive(Debug, Default)]
+pub(crate) struct PruneRules {
+    rules: Vec<Rule>,
+}
+
+/// Options enabled by the user for one call, e.g. `feed.shorts,feed.watched=80`.
+pub(crate) struct Options<'a> {
+    entries: Vec<(&'a str, Option<f64>)>,
+}
+
+impl<'a> Options<'a> {
+    /// Parses a comma-separated option list. Invalid input enables no option.
+    pub(crate) fn parse(text: &'a str) -> Self {
+        let none = Self {
+            entries: Vec::new(),
+        };
+        if text.len() > MAX_OPTIONS_BYTES {
+            return none;
+        }
+        let mut entries = Vec::new();
+        for item in text
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+        {
+            let (name, value) = match item.split_once('=') {
+                Some((name, value)) => match value.parse::<f64>() {
+                    Ok(number) if number.is_finite() => (name, Some(number)),
+                    _ => return none,
+                },
+                None => (item, None),
+            };
+            if !is_option_name(name) || entries.len() == MAX_OPTIONS {
+                return none;
+            }
+            entries.push((name, value));
+        }
+        Self { entries }
+    }
+
+    fn get(&self, name: &str) -> Option<Option<f64>> {
+        self.entries
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, value)| *value)
+    }
+}
+
+fn is_option_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 32
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+}
+
+fn is_token(bytes: &[u8]) -> bool {
+    !bytes.is_empty()
+        && bytes.len() <= MAX_TOKEN_BYTES
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+}
+
+impl PruneRules {
+    /// Reads every `!vf-prune` line of a verified rule list. Returns `None` when any prune
+    /// line is malformed, so a broken release is rejected as a whole.
+    pub(crate) fn parse(list: &str) -> Option<Self> {
+        let mut rules = Vec::new();
+        for line in list.lines() {
+            let Some(rest) = line.trim().strip_prefix(RULE_PREFIX) else {
+                continue;
+            };
+            if rules.len() == MAX_RULES {
+                return None;
+            }
+            rules.push(parse_rule(rest)?);
+        }
+        Some(Self { rules })
+    }
+
+    fn active<'r, 's>(
+        &'r self,
+        url: &'s str,
+        options: &'s Options,
+    ) -> impl Iterator<Item = (&'r Rule, Option<f64>)> + use<'r, 's> {
+        let path = endpoint_path(url);
+        self.rules
+            .iter()
+            .filter(move |_| path.is_some())
+            .filter(move |rule| {
+                path.is_some_and(|path| rule.endpoints.iter().any(|e| e.matches(path)))
+            })
+            .filter_map(move |rule| match &rule.option {
+                None => Some((rule, None)),
+                Some(name) => options.get(name).map(|value| (rule, value)),
+            })
+            .filter(|(rule, value)| {
+                // A threshold taken from an option needs that option to carry a number.
+                !matches!(
+                    &rule.action,
+                    Action::Element {
+                        test: Test::AtLeastOption,
+                        ..
+                    }
+                ) || value.is_some()
+            })
+    }
+
+    /// Returns true when at least one rule applies to `url` with these options.
+    pub(crate) fn applies(&self, url: &str, options: &Options) -> bool {
+        self.active(url, options).next().is_some()
+    }
+
+    /// Finds what the rules for `url` and `options` remove from `body`. `None` means the body
+    /// stays unchanged: nothing matched, or it could not be inspected safely.
+    pub(crate) fn plan(&self, url: &str, options: &Options, body: &[u8]) -> Option<Removals> {
+        if body.len() > MAX_RESPONSE_BYTES {
+            return None;
+        }
+        let mut members = Vec::new();
+        let mut elements = Vec::new();
+        for (rule, value) in self.active(url, options) {
+            match &rule.action {
+                Action::Member(key) => members.push(key.as_slice()),
+                Action::Element { path, test } => elements.push(ElementTest {
+                    path,
+                    test: match test {
+                        Test::AtLeastOption => Test::AtLeast(value.unwrap_or(f64::INFINITY)),
+                        other => other.clone(),
+                    },
+                }),
+            }
+        }
+        if members.is_empty() && elements.is_empty() {
+            return None;
+        }
+        let mut scanner = Scanner {
+            input: body,
+            pos: 0,
+            removals: Vec::new(),
+            members,
+            elements,
+            path: Vec::new(),
+            open: Vec::new(),
+        };
+        if scanner.document().is_none() || scanner.removals.is_empty() {
+            return None;
+        }
+        let mut ranges = scanner.removals;
+        ranges.sort_unstable_by_key(|range| range.0);
+        let removed = ranges.iter().map(|(start, end)| end - start).sum();
+        Some(Removals { ranges, removed })
+    }
+
+    /// Prunes `body` into a new buffer; the engine path writes into its own buffer instead.
+    #[cfg(test)]
+    pub(crate) fn prune(&self, url: &str, options: &Options, body: &[u8]) -> PruneOutcome {
+        match self.plan(url, options, body) {
+            None => PruneOutcome::Unchanged,
+            Some(removals) => {
+                let mut out = vec![0; removals.output_len(body.len())];
+                removals.write_kept(body, &mut out);
+                PruneOutcome::Pruned(out)
+            }
+        }
+    }
+}
+
+/// Sorted, non-overlapping byte ranges to drop from the body they were planned for.
+pub(crate) struct Removals {
+    ranges: Vec<(usize, usize)>,
+    removed: usize,
+}
+
+impl Removals {
+    /// Length of the rewritten body; never more than `body_len`.
+    pub(crate) fn output_len(&self, body_len: usize) -> usize {
+        body_len - self.removed
+    }
+
+    /// Copies every kept byte of `body` into `out`, which holds exactly `output_len` bytes.
+    pub(crate) fn write_kept(&self, body: &[u8], out: &mut [u8]) {
+        let mut cursor = 0;
+        let mut written = 0;
+        for &(start, end) in &self.ranges {
+            let kept = &body[cursor..start];
+            out[written..written + kept.len()].copy_from_slice(kept);
+            written += kept.len();
+            cursor = end;
+        }
+        out[written..].copy_from_slice(&body[cursor..]);
+    }
+}
+
+impl Endpoint {
+    fn matches(&self, path: &str) -> bool {
+        match self {
+            Self::Exact(name) => path == name,
+            Self::Under(prefix) => path
+                .strip_prefix(prefix.as_str())
+                .is_some_and(|rest| !rest.is_empty()),
+        }
+    }
+}
+
+/// Returns the endpoint path after the API prefix, without query or fragment.
+fn endpoint_path(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix(API_PREFIX)?;
+    let path = rest.split(['?', '#']).next().unwrap_or(rest);
+    (!path.is_empty()).then_some(path)
+}
+
+/// Grammar: `<endpoints> member <key> [if <option>]` or
+/// `<endpoints> element <path>[=<token>|>=<number>|>=@] [if <option>]`.
+fn parse_rule(text: &str) -> Option<Rule> {
+    let mut words = text.split_whitespace();
+    let endpoints = words
+        .next()?
+        .split(',')
+        .map(|name| {
+            let segment_ok =
+                |s: &str| !s.is_empty() && s.split('/').all(|part| is_token(part.as_bytes()));
+            if let Some(prefix) = name.strip_suffix("/*") {
+                segment_ok(prefix).then(|| Endpoint::Under(format!("{prefix}/")))
+            } else {
+                segment_ok(name).then(|| Endpoint::Exact(name.to_owned()))
+            }
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let kind = words.next()?;
+    let target = words.next()?;
+    let option = match (words.next(), words.next(), words.next()) {
+        (None, _, _) => None,
+        (Some("if"), Some(name), None) if is_option_name(name) => Some(name.to_owned()),
+        _ => return None,
+    };
+    let action = match kind {
+        "member" => {
+            is_token(target.as_bytes()).then(|| Action::Member(target.as_bytes().to_vec()))?
+        }
+        "element" => {
+            let (path_text, test) = if let Some((path, value)) = target.split_once(">=") {
+                let test = if value == "@" {
+                    Test::AtLeastOption
+                } else {
+                    Test::AtLeast(value.parse::<f64>().ok().filter(|n| n.is_finite())?)
+                };
+                (path, test)
+            } else if let Some((path, value)) = target.split_once('=') {
+                (path, Test::Equals(parse_literal(value)?))
+            } else {
+                (target, Test::Exists)
+            };
+            let path = parse_path(path_text)?;
+            Action::Element { path, test }
+        }
+        _ => return None,
+    };
+    if matches!(
+        &action,
+        Action::Element {
+            test: Test::AtLeastOption,
+            ..
+        }
+    ) && option.is_none()
+    {
+        return None;
+    }
+    Some(Rule {
+        endpoints,
+        action,
+        option,
     })
 }
 
-/// Prunes ad-scheduling members and ad tiles from `body` when `url` is authorized.
-pub(crate) fn prune_response(url: &str, body: &[u8]) -> PruneOutcome {
-    if !is_prunable_endpoint(url) || body.len() > MAX_RESPONSE_BYTES {
-        return PruneOutcome::Unchanged;
+fn parse_path(text: &str) -> Option<Vec<Step>> {
+    let mut steps = Vec::new();
+    for part in text.split('.') {
+        let (key, element) = match part.strip_suffix("[]") {
+            Some(key) => (key, true),
+            None => (part, false),
+        };
+        if !is_token(key.as_bytes()) {
+            return None;
+        }
+        steps.push(Step::Key(key.as_bytes().to_vec()));
+        if element {
+            steps.push(Step::Element);
+        }
     }
-    let mut scanner = Scanner {
-        input: body,
-        pos: 0,
-        removals: Vec::new(),
-    };
-    if scanner.document().is_none() || scanner.removals.is_empty() {
-        return PruneOutcome::Unchanged;
+    // The path must end at a member so the test has a value to read.
+    if steps.len() > MAX_PATH_STEPS || matches!(steps.last(), Some(Step::Element) | None) {
+        return None;
     }
-    let mut removals = scanner.removals;
-    removals.sort_unstable_by_key(|range| range.0);
+    Some(steps)
+}
 
-    let removed: usize = removals.iter().map(|(start, end)| end - start).sum();
-    let mut out = Vec::with_capacity(body.len() - removed);
-    let mut cursor = 0;
-    for (start, end) in removals {
-        out.extend_from_slice(&body[cursor..start]);
-        cursor = end;
-    }
-    out.extend_from_slice(&body[cursor..]);
-    PruneOutcome::Pruned(out)
+/// Accepts `true`, `false`, `null`, a plain decimal number or a quoted string without
+/// escapes, kept as the exact raw token to compare.
+fn parse_literal(text: &str) -> Option<Vec<u8>> {
+    let bytes = text.as_bytes();
+    let ok = match bytes {
+        b"true" | b"false" | b"null" => true,
+        [b'"', inner @ .., b'"'] => {
+            !inner.is_empty()
+                && inner.len() <= MAX_TOKEN_BYTES
+                && inner
+                    .iter()
+                    .all(|b| b.is_ascii_graphic() && *b != b'"' && *b != b'\\')
+        }
+        _ => {
+            text.parse::<f64>().is_ok_and(f64::is_finite)
+                && bytes
+                    .iter()
+                    .all(|b| b.is_ascii_digit() || *b == b'-' || *b == b'.')
+        }
+    };
+    ok.then(|| bytes.to_vec())
+}
+
+struct ElementTest<'r> {
+    path: &'r [Step],
+    test: Test,
+}
+
+/// One step of the current position: a member key (raw bytes of the input) or an array
+/// element.
+#[derive(Clone, Copy)]
+enum Seg<'a> {
+    Key(&'a [u8]),
+    Element,
+}
+
+/// An array element being scanned: where its own path starts and whether a test matched.
+struct Open {
+    base: usize,
+    matched: bool,
 }
 
 /// Single-pass validating JSON scanner that records byte ranges to delete.
-struct Scanner<'a> {
+struct Scanner<'a, 'r> {
     input: &'a [u8],
     pos: usize,
     removals: Vec<(usize, usize)>,
+    members: Vec<&'r [u8]>,
+    elements: Vec<ElementTest<'r>>,
+    path: Vec<Seg<'a>>,
+    open: Vec<Open>,
 }
 
 /// A member (key through value) or an array element, with whether it is removed.
@@ -85,7 +432,19 @@ struct Span {
     pruned: bool,
 }
 
-impl Scanner<'_> {
+fn path_matches(rule: &[Step], actual: &[Seg]) -> bool {
+    rule.len() == actual.len()
+        && rule
+            .iter()
+            .zip(actual)
+            .all(|(step, seg)| match (step, seg) {
+                (Step::Key(want), Seg::Key(have)) => want.as_slice() == *have,
+                (Step::Element, Seg::Element) => true,
+                _ => false,
+            })
+}
+
+impl<'a> Scanner<'a, '_> {
     fn document(&mut self) -> Option<()> {
         self.skip_ws();
         self.value(0, true)?;
@@ -107,44 +466,84 @@ impl Scanner<'_> {
         (self.peek()? == byte).then(|| self.pos += 1)
     }
 
-    /// Scans one value and reports whether it is an object marked as an ad tile. `record`
-    /// is false inside a value that is already being removed, so nested matches never
-    /// produce overlapping ranges.
-    fn value(&mut self, depth: usize, record: bool) -> Option<bool> {
-        if depth > MAX_DEPTH {
-            return None;
-        }
-        match self.peek()? {
-            b'{' => self.object(depth + 1, record),
-            b'[' => self.array(depth + 1, record).map(|()| false),
-            b'"' => self.string().map(|_| false),
-            b't' => self.literal(b"true").map(|()| false),
-            b'f' => self.literal(b"false").map(|()| false),
-            b'n' => self.literal(b"null").map(|()| false),
-            b'-' | b'0'..=b'9' => self.number().map(|()| false),
-            _ => None,
+    /// Marks every open element for which an element test matches the current path.
+    /// `value` is the raw token of a scalar, or `None` before scanning any value.
+    fn check_elements(&mut self, value: Option<&[u8]>) {
+        let leaf = match self.path.last() {
+            Some(Seg::Key(key)) => *key,
+            _ => return,
+        };
+        for test in &self.elements {
+            if !matches!(test.path.last(), Some(Step::Key(want)) if want.as_slice() == leaf) {
+                continue;
+            }
+            let hit = match (&test.test, value) {
+                (Test::Exists, None) => true,
+                (Test::Equals(want), Some(raw)) => want.as_slice() == raw,
+                (Test::AtLeast(min), Some(raw)) => std::str::from_utf8(raw)
+                    .ok()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .is_some_and(|n| n >= *min),
+                _ => false,
+            };
+            if !hit {
+                continue;
+            }
+            for open in &mut self.open {
+                if !open.matched && path_matches(test.path, &self.path[open.base..]) {
+                    open.matched = true;
+                }
+            }
         }
     }
 
-    /// Returns whether one of the object's direct keys marks it as an ad tile.
-    fn object(&mut self, depth: usize, record: bool) -> Option<bool> {
+    /// Scans one value. `record` is false inside a value that is already being removed, so
+    /// nested matches never produce overlapping ranges.
+    fn value(&mut self, depth: usize, record: bool) -> Option<()> {
+        if depth > MAX_DEPTH {
+            return None;
+        }
+        let start = self.pos;
+        let scalar = match self.peek()? {
+            b'{' => return self.object(depth + 1, record),
+            b'[' => return self.array(depth + 1, record),
+            b'"' => self.string().map(|_| ()),
+            b't' => self.literal(b"true"),
+            b'f' => self.literal(b"false"),
+            b'n' => self.literal(b"null"),
+            b'-' | b'0'..=b'9' => self.number(),
+            _ => None,
+        };
+        scalar?;
+        if record && !self.elements.is_empty() && !self.open.is_empty() {
+            let raw = &self.input[start..self.pos];
+            self.check_elements(Some(raw));
+        }
+        Some(())
+    }
+
+    fn object(&mut self, depth: usize, record: bool) -> Option<()> {
         self.expect(b'{')?;
         self.skip_ws();
         if self.peek()? == b'}' {
             self.pos += 1;
-            return Some(false);
+            return Some(());
         }
         let mut members: Vec<Span> = Vec::new();
-        let mut is_ad_tile = false;
         loop {
             let key_start = self.pos;
             let key = self.string()?;
-            is_ad_tile |= PRUNED_ELEMENT_KEYS.contains(&key);
-            let pruned = record && PRUNED_KEYS.contains(&key);
+            let pruned = record && self.members.contains(&key);
             self.skip_ws();
             self.expect(b':')?;
             self.skip_ws();
-            self.value(depth, record && !pruned)?;
+            self.path.push(Seg::Key(key));
+            if record && !pruned && !self.open.is_empty() {
+                self.check_elements(None);
+            }
+            let scanned = self.value(depth, record && !pruned);
+            self.path.pop();
+            scanned?;
             members.push(Span {
                 start: key_start,
                 end: self.pos,
@@ -166,7 +565,7 @@ impl Scanner<'_> {
         if record {
             self.record_span_removals(&members);
         }
-        Some(is_ad_tile)
+        Some(())
     }
 
     /// Converts pruned spans (members or elements) into deletions that keep the container
@@ -205,8 +604,16 @@ impl Scanner<'_> {
         loop {
             let start = self.pos;
             let nested_removals = self.removals.len();
-            let is_ad_tile = self.value(depth, record)?;
-            let pruned = record && is_ad_tile;
+            self.path.push(Seg::Element);
+            self.open.push(Open {
+                base: self.path.len(),
+                matched: false,
+            });
+            let scanned = self.value(depth, record);
+            let matched = self.open.pop().is_some_and(|open| open.matched);
+            self.path.pop();
+            scanned?;
+            let pruned = record && matched;
             if pruned {
                 // The whole element goes; ranges recorded inside it would overlap.
                 self.removals.truncate(nested_removals);
@@ -236,14 +643,14 @@ impl Scanner<'_> {
     }
 
     /// Scans a string and returns its raw contents. Keys containing escapes never equal a
-    /// pruned key, which keeps matching conservative.
-    fn string(&mut self) -> Option<&[u8]> {
+    /// rule key, which keeps matching conservative.
+    fn string(&mut self) -> Option<&'a [u8]> {
         self.expect(b'"')?;
         let start = self.pos;
         loop {
             match self.peek()? {
                 b'"' => {
-                    let raw = &self.input[start..self.pos];
+                    let raw: &'a [u8] = &self.input[start..self.pos];
                     self.pos += 1;
                     return Some(raw);
                 }
@@ -314,9 +721,24 @@ mod tests {
     use super::*;
 
     const PLAYER: &str = "https://www.youtube.com/youtubei/v1/player?key=abc";
+    const BASE_RULES: &str = "\
+!vf-prune player,next,browse member adPlacements
+!vf-prune player,next,browse member adSlots
+!vf-prune player,next,browse member playerAds
+!vf-prune player,next,browse element adSlotRenderer
+!vf-prune player,next,browse element feedNudgeRenderer
+";
+
+    fn rules(text: &str) -> PruneRules {
+        PruneRules::parse(text).expect("valid rules")
+    }
+
+    fn run(url: &str, body: &[u8]) -> PruneOutcome {
+        rules(BASE_RULES).prune(url, &Options::parse(""), body)
+    }
 
     fn pruned(body: &str) -> String {
-        match prune_response(PLAYER, body.as_bytes()) {
+        match run(PLAYER, body.as_bytes()) {
             PruneOutcome::Pruned(out) => String::from_utf8(out).expect("output stays UTF-8"),
             PruneOutcome::Unchanged => panic!("expected pruning for {body}"),
         }
@@ -327,6 +749,10 @@ mod tests {
             input: json.as_bytes(),
             pos: 0,
             removals: Vec::new(),
+            members: Vec::new(),
+            elements: Vec::new(),
+            path: Vec::new(),
+            open: Vec::new(),
         };
         assert!(
             scanner.document().is_some(),
@@ -393,7 +819,7 @@ mod tests {
     #[test]
     fn leaves_responses_without_ad_members_unchanged() {
         let body = br#"{"videoDetails":{"videoId":"abc"},"adsEnabled":true}"#;
-        assert_eq!(prune_response(PLAYER, body), PruneOutcome::Unchanged);
+        assert_eq!(run(PLAYER, body), PruneOutcome::Unchanged);
     }
 
     #[test]
@@ -407,11 +833,7 @@ mod tests {
             br#"{"adPlacements" [1]}"#,
             b"",
         ] {
-            assert_eq!(
-                prune_response(PLAYER, body),
-                PruneOutcome::Unchanged,
-                "{body:?}"
-            );
+            assert_eq!(run(PLAYER, body), PruneOutcome::Unchanged, "{body:?}");
         }
     }
 
@@ -422,21 +844,18 @@ mod tests {
             "[".repeat(MAX_DEPTH + 1),
             "]".repeat(MAX_DEPTH + 1)
         );
-        assert_eq!(
-            prune_response(PLAYER, deep.as_bytes()),
-            PruneOutcome::Unchanged
-        );
+        assert_eq!(run(PLAYER, deep.as_bytes()), PruneOutcome::Unchanged);
 
         let mut large = br#"{"adPlacements":[],"pad":""#.to_vec();
         large.resize(MAX_RESPONSE_BYTES, b'a');
         large.extend_from_slice(br#""}"#);
-        assert_eq!(prune_response(PLAYER, &large), PruneOutcome::Unchanged);
+        assert_eq!(run(PLAYER, &large), PruneOutcome::Unchanged);
     }
 
     #[test]
     fn matches_only_exact_unescaped_keys() {
         let body = br#"{"adPlacementsExtra":1,"ad\u0053lots":[],"xplayerAds":2}"#;
-        assert_eq!(prune_response(PLAYER, body), PruneOutcome::Unchanged);
+        assert_eq!(run(PLAYER, body), PruneOutcome::Unchanged);
     }
 
     #[test]
@@ -448,10 +867,7 @@ mod tests {
             "https://www.youtube.com/youtubei/v1/next#x",
             "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false",
         ] {
-            assert!(
-                matches!(prune_response(url, body), PruneOutcome::Pruned(_)),
-                "{url}"
-            );
+            assert!(matches!(run(url, body), PruneOutcome::Pruned(_)), "{url}");
         }
         for url in [
             "http://www.youtube.com/youtubei/v1/player",
@@ -462,7 +878,7 @@ mod tests {
             "https://www.youtube.com.evil.example/youtubei/v1/player",
             "",
         ] {
-            assert_eq!(prune_response(url, body), PruneOutcome::Unchanged, "{url}");
+            assert_eq!(run(url, body), PruneOutcome::Unchanged, "{url}");
         }
     }
 
@@ -503,15 +919,76 @@ mod tests {
 
         // The marker key only counts as a direct member of an array element.
         let nested = r#"{"contents":[{"wrapper":{"adSlotRenderer":1}}]}"#;
-        assert_eq!(
-            prune_response(PLAYER, nested.as_bytes()),
-            PruneOutcome::Unchanged
-        );
+        assert_eq!(run(PLAYER, nested.as_bytes()), PruneOutcome::Unchanged);
         // An object member that merely holds a tile object is not an array element.
         let member = r#"{"slot":{"adSlotRenderer":1},"a":1}"#;
-        assert_eq!(
-            prune_response(PLAYER, member.as_bytes()),
-            PruneOutcome::Unchanged
+        assert_eq!(run(PLAYER, member.as_bytes()), PruneOutcome::Unchanged);
+    }
+
+    #[test]
+    fn rejects_malformed_rule_lines_as_a_whole() {
+        for line in [
+            "!vf-prune player member",
+            "!vf-prune player remove adSlots",
+            "!vf-prune player member ad-slots",
+            "!vf-prune ,player member adSlots",
+            "!vf-prune ../player member adSlots",
+            "!vf-prune player element a.b[]",
+            "!vf-prune player element a..b",
+            "!vf-prune player element a=\"x y\"",
+            "!vf-prune player element a=\"q\\\"\"",
+            "!vf-prune player element a>=@",
+            "!vf-prune player element a>=abc if x",
+            "!vf-prune player member adSlots if",
+            "!vf-prune player member adSlots when x",
+            "!vf-prune player member adSlots if Bad",
+        ] {
+            assert!(PruneRules::parse(line).is_none(), "{line}");
+        }
+        assert!(
+            PruneRules::parse("! comment\n!vf-prunex\n||ads.example^")
+                .is_some_and(|r| r.rules.is_empty())
         );
+        let too_many = "!vf-prune player member a\n".repeat(MAX_RULES + 1);
+        assert!(PruneRules::parse(&too_many).is_none());
+    }
+
+    #[test]
+    fn parses_options_strictly() {
+        let options = Options::parse(" feed.shorts , feed.watched=80 ");
+        assert_eq!(options.get("feed.shorts"), Some(None));
+        assert_eq!(options.get("feed.watched"), Some(Some(80.0)));
+        assert_eq!(options.get("feed"), None);
+        for bad in ["Feed", "a=b", "a=inf", "a b", &"x,".repeat(MAX_OPTIONS + 1)] {
+            assert!(Options::parse(bad).entries.is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn element_tests_follow_paths_through_arrays_relative_to_each_element() {
+        let r = rules(
+            "!vf-prune browse element a.list[].b.v>=50 if opt\n!vf-prune browse element k=\"S\"",
+        );
+        let url = "https://www.youtube.com/youtubei/v1/browse";
+        let on = Options::parse("opt");
+        let body = br#"[{"a":{"list":[{"b":{"v":10}},{"b":{"v":60}}]}},{"a":{"list":[{"b":{"v":5}}]}},{"k":"S"},{"k":"\u0053"},{"w":{"k":"S"}}]"#;
+        match r.prune(url, &on, body) {
+            PruneOutcome::Pruned(out) => assert_eq!(
+                String::from_utf8(out).unwrap(),
+                r#"[{"a":{"list":[{"b":{"v":5}}]}},{"k":"\u0053"},{"w":{"k":"S"}}]"#
+            ),
+            PruneOutcome::Unchanged => panic!("expected pruning"),
+        }
+        // The optional rule is off without its option; the escaped token never matches.
+        match r.prune(url, &Options::parse(""), body) {
+            PruneOutcome::Pruned(out) => {
+                assert_eq!(
+                    String::from_utf8(out).unwrap(),
+                    r#"[{"a":{"list":[{"b":{"v":10}},{"b":{"v":60}}]}},{"a":{"list":[{"b":{"v":5}}]}},{"k":"\u0053"},{"w":{"k":"S"}}]"#
+                );
+            }
+            PruneOutcome::Unchanged => panic!("expected pruning"),
+        }
+        assert!(!r.applies("https://www.youtube.com/youtubei/v1/next", &on));
     }
 }

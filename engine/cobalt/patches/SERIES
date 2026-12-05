@@ -3,8 +3,10 @@
 
 # Purpose: Link Brave adblock-rust Content Engine static FFI in GN, intercept browser URLLoaderFactory
 #          requests and HTTP redirects, stage SHA-256-verified bundled rules, expose Android TV Settings toggle,
-#          and prune ad-scheduling members from authorized TV player responses (bounded, fail-open).
-# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+#          prune authorized YouTube API responses with data-driven, option-gated rules from the verified
+#          rule list (bounded, fail-open), and activate signed rule channel updates verified natively (ADR 0004).
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md, docs/adr/0004-fluxshield-signed-rule-channel.md,
+#      docs/adr/0005-fluxshield-document-start-injection-and-prune-rules.md
 # Removal condition: Retire when upstream Cobalt exposes an embedder URLLoaderThrottle/network filter hook
 #                    and stable Rust ships BTI-annotated aarch64-linux-android libstd.
 0001-vireoflux-content-engine.patch
@@ -20,10 +22,12 @@
 0003-package-local-modules.patch
 
 # Purpose: Restrict JavascriptInjector to https://www.youtube.com, disable inspection in release builds,
-#          verify SHA-256 and inject the local module bundle into authorized top-level TV documents,
-#          expose least-privilege VireoFluxNativeBridge settings methods, and hand the remote Menu key
-#          to the injected settings panel with a fixed, data-free script (native dialog as fallback).
-# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+#          verify SHA-256 and register the local module bundle as origin-scoped document-start script
+#          (components/js_injection via Shell), expose least-privilege VireoFluxNativeBridge settings methods
+#          including validated FluxShield response options, and hand the remote Menu key to the injected
+#          settings panel with a fixed, data-free script (native dialog as fallback).
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md,
+#      docs/adr/0005-fluxshield-document-start-injection-and-prune-rules.md
 # Removal condition: Upstream removes wildcard "*" originAllowlist and provides embedder bundle injection.
 0004-vireoflux-runtime-bridge.patch
 

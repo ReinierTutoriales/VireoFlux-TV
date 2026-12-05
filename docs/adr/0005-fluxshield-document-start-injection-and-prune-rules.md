@@ -1,0 +1,42 @@
+# ADR 0005 — FluxShield data-driven response rules and document-start activation
+
+Status: accepted. Host-verified; engine build and device validation pending.
+
+## Context
+- Response pruning hard-coded its endpoints and member names in Rust. Every change to a YouTube renderer name needed a new APK, and the signed rule channel ([ADR 0004](0004-fluxshield-signed-rule-channel.md)) could not deliver pruning fixes.
+- Hiding Shorts, watched videos, end screens, paid promotion notices, sign-in reminders and the idle "still watching" prompt are user choices, not universal blocking. The pruner had no way to apply a rule only when the user turned it on. The owner approved Shorts hiding as a user option on 2026-12-05.
+- The local bundle was activated by `evaluateJavaScript` once the primary page finished loading, so page scripts always ran before the runtime and cosmetic layer.
+- A passive observation of the TV client in a desktop browser on 2026-12-05 found:
+  - The `/tv` document has no `ytInitialData`, only `ytcfg`. Feed and player data arrive as `youtubei/v1` fetches: `guide`, `search`, `navigation/resolve_url`, `player`, `log_event` and `mdx/handoff`.
+  - There is no service worker, so the browser-process response hook sees these requests.
+  - Search returned Shorts shelves, and the player response carried `endscreen` and `adBreakHeartbeatParams`.
+  - The Shorts `reel` endpoints were not observed. Their rules rely on field names that still have to be confirmed on a device.
+
+## Decision
+- **Rules are data in the verified list.** Rules of the form `!vf-prune <endpoints> member <key> [if <options>]` or `!vf-prune <endpoints> element <path>[=<token>|>=<number>|>=@] [if <options>]` sit in the same SHA-256- and Ed25519-verified rule list as the network filters. adblock-rust reads them as comments. [response.rs](../../engine/content-filter/src/response.rs) parses them strictly:
+  - Endpoints are relative to `https://www.youtube.com/youtubei/v1/`, either exact or `prefix/*`.
+  - Paths are at most 16 `key` or `key[]` steps.
+  - At most 256 rules, 128-byte tokens and 32 options are allowed.
+  - A malformed line rejects the whole snapshot, so the active rules stay in place.
+  - Matching keeps the existing single-pass byte-range design. It is bounded at 8 MiB and depth 256, and it fails open.
+- **Options are explicit and validated three times.** The six names are `clarity.paid-overlay`, `clarity.end-screen`, `clarity.signin-reminder`, `presence.still-watching`, `feed.shorts` and `feed.watched=<0-100>`. Each layer validates them:
+  - FluxSettings schema 4 stores them, all off by default.
+  - The bridge guard accepts only `content.setResponseOptions` with `{options}` matching that grammar.
+  - `CobaltActivity.sanitizeResponseOptions` rejects anything else before persisting it to `SharedPreferences`. It reapplies the stored value when the bridge initializes, so options apply from the first request after a restart.
+  - The Rust parser treats unknown or malformed options as none.
+- **Document-start activation through the upstream API.** Patch 0004 exposes `Shell::AddDocumentStartJavaScript`, a thin wrapper over `components/js_injection` `JsCommunicationHost::AddDocumentStartJavaScript`. This is the same mechanism Cobalt uses for its own polyfills in `Shell::RegisterInjectedJavaScript`.
+  - The verified bundle is registered for `https://www.youtube.com` only, once per shell.
+  - The bundle activates only in the top-level `/tv` document.
+  - The load-time `evaluateJavaScript` path stays as the fallback for a document that started before registration.
+  - The two evaluations share no module scope, so the runtime claims the document with a non-enumerable `Symbol.for('vireoflux.tv.active-document')` property and releases it on `pagehide`. The runtime starts at `DOMContentLoaded` when the script runs while the document is still loading.
+- **Scope.** No local proxy or MITM, no remote scripts, and no patching of page `fetch` or `JSON.parse`. The bridge exposes no new privilege beyond setting the option string.
+
+## Alternatives rejected
+- **Page-world hooks on `fetch`, `XMLHttpRequest` or `JSON.parse`.** Page scripts can bypass or reorder them, they run in the page's realm, and the owner baseline forbids global JSON monkey-patching. The browser-process hook sees every authorized response before the page does.
+- **A local proxy that decrypts TLS.** It would break certificate trust, widen privileges and duplicate the network stack.
+- **CSS hiding only.** The data is still fetched and acted on (for example the idle prompt), and the layout keeps gaps. The cosmetic layer stays as a complement.
+- **Hard-coded Rust rules per feature.** Each renderer change would need an APK. With data rules, signed rule releases can deliver fixes.
+
+## Consequences and removal
+- **Pending gates.** The engine build with GTest `AppliesOptionGatedRulesOnlyWhenEnabled`, plus device capture of `reel`, `browse` and `next` responses to confirm the field names in [default-rules.txt](../../engine/content-filter/lists/default-rules.txt). A device check that each option hides only its target, and that playback, seek and resume are unchanged.
+- **Removal.** Retire the document-start wrapper when upstream Cobalt offers embedder bundle injection. Retire the response hook when upstream exposes an embedder response filter.

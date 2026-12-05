@@ -5,6 +5,7 @@ import type { CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
 import { DocumentCommandAdapter } from '../commands/document-command-adapter.js';
 import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
+import { encodeResponseOptions } from '../../modules/content/response-options.js';
 import { VireoFluxRuntime } from './vireoflux-runtime.js';
 
 function watchId(url: URL): string | null {
@@ -16,7 +17,22 @@ function watchId(url: URL): string | null {
   return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
 }
 
-const activeDocuments = new WeakSet<Document>();
+/**
+ * Marks a document as owned by one runtime. The bundle can be evaluated twice in the same
+ * document (registered at document start, then the load-time fallback), and each evaluation has
+ * its own module scope, so the mark lives on the document itself.
+ */
+const ACTIVE_DOCUMENT_MARK = Symbol.for('vireoflux.tv.active-document');
+
+function claimDocument(doc: Document): boolean {
+  if (Object.prototype.hasOwnProperty.call(doc, ACTIVE_DOCUMENT_MARK)) return false;
+  Object.defineProperty(doc, ACTIVE_DOCUMENT_MARK, { value: true, configurable: true });
+  return true;
+}
+
+function releaseDocument(doc: Document): void {
+  Reflect.deleteProperty(doc, ACTIVE_DOCUMENT_MARK);
+}
 
 interface WindowWithNativeBridge extends Window {
   readonly VireoFluxNativeBridge?: {
@@ -28,6 +44,7 @@ interface WindowWithNativeBridge extends Window {
     restoreFrameRate?: () => string;
     getCosmeticSelectors?: () => string;
     getGenericCosmeticSelectors?: (classes: string, ids: string) => string;
+    setResponseOptions?: (options: string) => boolean;
   };
 }
 
@@ -51,8 +68,16 @@ export function activateTvDocument(view: Window): void {
       (url.pathname !== '/tv' && !url.pathname.startsWith('/tv/'))) return;
 
   const doc = view.document;
-  if (activeDocuments.has(doc)) return;
-  activeDocuments.add(doc);
+  if (!claimDocument(doc)) return;
+  // At document start the tree has no head or body yet; build the runtime once it is parsed.
+  if (doc.readyState === 'loading') {
+    doc.addEventListener('DOMContentLoaded', () => startTvRuntime(view, doc), { once: true });
+    return;
+  }
+  startTvRuntime(view, doc);
+}
+
+function startTvRuntime(view: Window, doc: Document): void {
 
   const nativeBridge = (view as WindowWithNativeBridge).VireoFluxNativeBridge;
   const bridgeContext = (): {
@@ -133,6 +158,13 @@ export function activateTvDocument(view: Window): void {
                   return { status: 'empty', generation: 0, selectors: [] };
                 }
                 return JSON.parse(raw) as Record<string, unknown>;
+              }
+              if (operation === 'content.setResponseOptions') {
+                const parsed = JSON.parse(payloadJson) as { options?: unknown };
+                if (typeof parsed.options === 'string') {
+                  return nativeBridge.setResponseOptions?.(parsed.options) ?? false;
+                }
+                return false;
               }
               if (operation === 'content.getGenericCosmeticSelectors') {
                 const parsed = JSON.parse(payloadJson) as { classes?: unknown; ids?: unknown };
@@ -393,7 +425,7 @@ export function activateTvDocument(view: Window): void {
   };
 
   view.addEventListener('pagehide', (event) => {
-    activeDocuments.delete(doc);
+    releaseDocument(doc);
     if (event.persisted) {
       view.addEventListener('pageshow', () => activateTvDocument(view), { once: true });
     }
@@ -425,9 +457,19 @@ export function activateTvDocument(view: Window): void {
       new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key)),
     );
     syncClearViewObserver();
+    let appliedResponseOptions: string | null = null;
+    const syncResponseOptions = async (): Promise<void> => {
+      const options = encodeResponseOptions(runtime.config.get().contentFilter);
+      if (!nativeBridge || signal.aborted || options === appliedResponseOptions) return;
+      const result = await runtime.bridge.setResponseOptions(bridgeContext(), options);
+      if (!signal.aborted && result.ok && result.data === true) appliedResponseOptions = options;
+    };
+    void syncResponseOptions();
     runtime.config.onChange(({ previous, current }) => {
       syncClearViewObserver();
       if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) sync();
+      // Deduplicated by the encoded option string; unrelated changes send nothing.
+      void syncResponseOptions();
     });
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });

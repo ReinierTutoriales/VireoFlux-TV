@@ -1,0 +1,40 @@
+# ADR 0004 — FluxShield signed rule channel
+
+Status: accepted. Host-verified; engine build and device validation pending. The channel stays inactive until the owner adds a trust anchor (see Activation).
+
+## Context
+FluxShield rules change whenever YouTube changes its ad and telemetry endpoints or renderer names. Until now the only rule source was `assets/vireoflux/default-rules.txt` inside the APK, so every rule fix needed a full engine build (hours) and a reinstall. [FEATURES.md](../FEATURES.md) (delivery gate 2) requires independent signed rule data releases with a packaged Ed25519 trust anchor, a signed manifest covering digest, size and monotonic generation, bounded download, atomic activation, last-known-good fallback and rollback protection. The rules stay data, never executable code. The scope stays YouTube ads and telemetry.
+
+## Decision
+- **Format.** A release holds `rules-<generation>.txt`, `rules.manifest` and `rules.manifest.sig` (a 64-byte Ed25519 signature over the exact manifest bytes). The manifest is canonical ASCII of at most 256 bytes: `vireoflux-rules 1`, `generation`, `size` and `sha256` lines ([channel.rs](../../engine/content-filter/src/channel.rs)). Non-canonical numbers, uppercase hex, extra lines and sizes over the 2 MiB rule budget are rejected.
+- **Verification in the owned module.** `vireoflux_rules_manifest_verify` uses `ed25519-dalek` 3.0.0 `verify_strict` against the keys in [rules-signing.pub](../../engine/content-filter/keys/rules-signing.pub). Weak keys are skipped. The existing `vireoflux_content_filter_replace` then checks the SHA-256 digest and the generation, compiles the rules off the request path and swaps them atomically. A failure keeps the active rules.
+- **Android adapter.** `VireoFluxRulesUpdater` (patch 0001) runs on one low-priority daemon thread, started from `MainActivity.onStart`:
+  - It restores the last verified release from app-private storage once per process, re-verifying it natively.
+  - Only while FluxShield is on, at most every 12 hours, it downloads the manifest and signature over HTTPS from the `fluxshield-rules` release of this repository. Each response is bounded; timeouts are 10 s to connect and 20 s to read.
+  - It downloads the rules only for a generation newer than the active one and not older than the highest generation ever activated (rollback protection).
+  - After native activation it stores the three files with `AtomicFile`, rules first.
+  - There is no polling while the app is idle.
+- **Publishing.** [rules-release.yml](../../.github/workflows/rules-release.yml) runs on rule-list changes on `main` or manual dispatch, in the protected `fluxshield-rules` environment. It signs with the `RULES_SIGNING_KEY` secret, checks the result against the committed anchors, uploads the rules before the manifest, and keeps the three newest rule files. The release is a prerelease that is never marked latest, so FluxUpdate's app-release check ignores it. [rules-release.mjs](../../tooling/rules-release.mjs) implements keygen, sign and verify with Node's built-in Ed25519.
+- **Generation.** The release tool uses the Unix time of signing, so generations always grow. The bundled list is generation 1, so any channel release supersedes it until the next APK.
+
+## Activation (owner)
+1. On a trusted computer: `node tooling/rules-release.mjs keygen --private-out <file outside the repository>`. Keep a backup of the private key.
+2. Commit the printed public key line to `engine/content-filter/keys/rules-signing.pub`. The trust anchor is compiled into the module, so it reaches TVs with the next APK.
+3. Store the private key PEM as the `RULES_SIGNING_KEY` secret of the `fluxshield-rules` environment. Restrict the environment to `main` and require owner approval.
+4. Run the `fluxshield-rules` workflow once. After that, every rule-list merge to `main` publishes automatically.
+
+Rotation: add the new key line, ship an APK, switch the secret, then remove the old line in a later APK.
+
+## Alternatives rejected
+- **BoringSSL `ED25519_verify` in the C++ adapter.** No new dependency and no size cost, but the security check would live in the engine patch, testable only in multi-hour engine runs. The owned Rust module is tested on the host in seconds, and CI `content-filter-native` covers it on every change.
+- **Unsigned download with a pinned SHA-256.** A digest pinned in the APK cannot describe future rules.
+- **Fetching from the page (TypeScript).** That runs under the page CSP and with page privileges, contradicting the local-first and least-privilege rules.
+- **Remote code modules.** Forbidden. Only rule data is delivered.
+
+## Consequences
+- The stripped x86-64 module grows from 3,233,280 to 3,307,016 bytes (+73,736 bytes, +2.3%), measured with `tooling/check-content-filter-module.sh` on the same host and toolchain. The ARM64 size is not yet measured.
+- New Rust dependencies: `ed25519-dalek` 3.0.0, `curve25519-dalek` 5.1.0, `ed25519` 3.0.0, `signature` 3.0.0 and `subtle` 2.6.1 (see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)). `sha2` is shared.
+- Each TV contacts `github.com` and the GitHub release asset host at most every 12 hours while FluxShield is on. Requests carry no account data; GitHub sees the IP address.
+- A rule change still updates the bundled copy only with the next APK.
+
+Removal condition: replace when FluxShield moves to a different signed distribution mechanism with equal or stronger guarantees.

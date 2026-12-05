@@ -88,6 +88,19 @@ int main() {
   require(vireoflux_content_filter_hidden_selectors(
               filter, "https://example.net/", "some-class", "some-id", css_buf,
               sizeof(css_buf), &out_len) == VIREOFLUX_COSMETIC_EMPTY);
+  constexpr char prune_rules[] =
+      "!vf-prune player,next,browse member playerAds\n"
+      "!vf-prune browse element s.t=\"SHORTS\" if feed.shorts\n";
+  constexpr uint8_t prune_digest[] = {
+      0xf6, 0x84, 0x27, 0x0b, 0x8c, 0x18, 0xf0, 0xc0,
+      0x13, 0xc9, 0x1f, 0xe4, 0x98, 0xe2, 0x17, 0xc5,
+      0x11, 0x6e, 0x2a, 0x13, 0x37, 0x58, 0x1f, 0x79,
+      0xa4, 0xe5, 0xcb, 0x43, 0x5c, 0x87, 0x97, 0x17,
+  };
+  auto* pruner = vireoflux_content_filter_create(
+      reinterpret_cast<const uint8_t*>(prune_rules), sizeof(prune_rules) - 1,
+      prune_digest);
+  require(pruner != nullptr);
   constexpr char player_url[] =
       "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
   constexpr char player_body[] =
@@ -96,23 +109,32 @@ int main() {
   const auto* body_bytes = reinterpret_cast<const uint8_t*>(player_body);
   uint8_t pruned[sizeof(player_body)] = {};
   size_t pruned_len = 0;
-  require(vireoflux_response_prune(player_url, body_bytes,
-                                   sizeof(player_body) - 1, pruned,
-                                   sizeof(pruned), &pruned_len) ==
+  require(vireoflux_content_filter_prune_response(
+              pruner, player_url, nullptr, body_bytes, sizeof(player_body) - 1,
+              pruned, sizeof(pruned), &pruned_len) ==
           VIREOFLUX_RESPONSE_PRUNED);
   require(pruned_len == sizeof(pruned_body) - 1);
   require(std::memcmp(pruned, pruned_body, pruned_len) == 0);
-  require(vireoflux_response_prune("https://www.youtube.com/youtubei/v1/search",
-                                   body_bytes, sizeof(player_body) - 1, pruned,
-                                   sizeof(pruned), &pruned_len) ==
-          VIREOFLUX_RESPONSE_UNCHANGED);
-  require(vireoflux_response_is_prunable_endpoint(
-      "https://www.youtube.com/youtubei/v1/browse"));
-  require(!vireoflux_response_is_prunable_endpoint(
-      "https://www.youtube.com/youtubei/v1/search"));
-  require(vireoflux_response_prune(nullptr, body_bytes, sizeof(player_body) - 1,
-                                   pruned, sizeof(pruned), &pruned_len) ==
+  require(vireoflux_content_filter_prune_response(
+              pruner, "https://www.youtube.com/youtubei/v1/search", "",
+              body_bytes, sizeof(player_body) - 1, pruned, sizeof(pruned),
+              &pruned_len) == VIREOFLUX_RESPONSE_UNCHANGED);
+  constexpr char browse_url[] = "https://www.youtube.com/youtubei/v1/browse";
+  constexpr char shelves[] = "[{\"s\":{\"t\":\"SHORTS\"}},{\"s\":{\"t\":\"GRID\"}}]";
+  require(vireoflux_content_filter_prune_response(
+              pruner, browse_url, "feed.shorts",
+              reinterpret_cast<const uint8_t*>(shelves), sizeof(shelves) - 1,
+              pruned, sizeof(pruned), &pruned_len) ==
+          VIREOFLUX_RESPONSE_PRUNED);
+  require(vireoflux_content_filter_response_applies(pruner, browse_url, nullptr));
+  require(!vireoflux_content_filter_response_applies(
+      pruner, "https://www.youtube.com/youtubei/v1/search", "feed.shorts"));
+  require(!vireoflux_content_filter_response_applies(filter, browse_url, nullptr));
+  require(vireoflux_content_filter_prune_response(
+              pruner, nullptr, nullptr, body_bytes, sizeof(player_body) - 1,
+              pruned, sizeof(pruned), &pruned_len) ==
           VIREOFLUX_RESPONSE_INVALID_INPUT);
+  vireoflux_content_filter_destroy(pruner);
 
   vireoflux_content_filter_destroy(filter);
   vireoflux_content_filter_destroy(nullptr);

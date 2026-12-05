@@ -17,3 +17,11 @@ cosmetic.vireoflux.invalid#@#.vireoflux-exempted-slot
 ##.vireoflux-generic-exempt
 ###vireoflux-generic-banner-id
 cosmetic.vireoflux.invalid#@#.vireoflux-generic-exempt
+! Response pruning: ad members and tiles on the TV player, watch-next and browse endpoints,
+! plus one option-gated element rule.
+!vf-prune player,next,browse member adPlacements
+!vf-prune player,next,browse member adSlots
+!vf-prune player,next,browse member playerAds
+!vf-prune next,browse element adSlotRenderer
+!vf-prune browse element feedNudgeRenderer
+!vf-prune browse element shelfRenderer.tvhtml5ShelfRendererType="TVHTML5_SHELF_RENDERER_TYPE_SHORTS" if feed.shorts
