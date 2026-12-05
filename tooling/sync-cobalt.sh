@@ -12,7 +12,7 @@ usage() {
   cat <<'EOF'
 Usage: bash tooling/sync-cobalt.sh [--bootstrap-only] [--purge-cipd-cache] [--work-root DIR] [--min-free-gb GiB]
 
-Synchronizes official Cobalt 27.LTS.20 coupled dependencies (sub-repositories,
+Synchronizes official Cobalt (release pinned in upstream.lock) coupled dependencies (sub-repositories,
 CIPD toolchains/Android SDK/NDK, and gclient hooks) using the exact depot_tools
 commit pinned in engine/cobalt/upstream.lock.
 
