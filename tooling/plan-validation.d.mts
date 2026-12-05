@@ -1,4 +1,4 @@
-export type ApkImpact = 'none' | 'bundle' | 'native';
+export type ApkImpact = 'none' | 'rules' | 'bundle' | 'native';
 
 export interface PlannedCheck {
   readonly id: string;
@@ -12,6 +12,7 @@ export interface ValidationPlan {
   readonly apk: ApkImpact;
   readonly nativeInputs: readonly string[];
   readonly bundleInputs: readonly string[];
+  readonly ruleInputs: readonly string[];
 }
 
 export function planValidation(files: readonly string[]): ValidationPlan;
