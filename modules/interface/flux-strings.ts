@@ -160,15 +160,28 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSkip.enabled': {
     label: 'Saltar segmentos',
-    description: 'Patrocinios e intros marcados por la comunidad',
+    description: 'Patrocinios e intros marcados por la comunidad SponsorBlock',
   },
-  'smartSkip.sponsorPolicy': {
-    label: 'Patrocinios',
-    description: 'Saltar solos, preguntar o ignorar',
-  },
+  'smartSkip.policy.sponsor': { label: 'Patrocinios', description: 'Promoción pagada dentro del video' },
+  'smartSkip.policy.selfpromo': { label: 'Autopromoción', description: 'Productos, otros canales y menciones propias' },
+  'smartSkip.policy.interaction': { label: 'Recordatorios', description: 'Piden like, suscripción o comentarios' },
+  'smartSkip.policy.intro': { label: 'Intros', description: 'Animaciones y cortinillas de apertura' },
+  'smartSkip.policy.outro': { label: 'Cierres', description: 'Tarjetas finales y créditos' },
+  'smartSkip.policy.preview': { label: 'Avances y resúmenes', description: 'Lo que viene o lo que pasó antes' },
+  'smartSkip.policy.hook': { label: 'Ganchos y saludos', description: 'Adelantos del video, saludos y despedidas' },
+  'smartSkip.policy.music_offtopic': { label: 'Partes sin música', description: 'Charlas o escenas en videos musicales' },
+  'smartSkip.policy.filler': { label: 'Relleno', description: 'Digresiones y bromas fuera del tema' },
   'clearView.enabled': {
     label: 'Títulos claros',
-    description: 'Títulos y miniaturas de la comunidad',
+    description: 'Títulos y miniaturas de la comunidad DeArrow',
+  },
+  'clearView.replaceTitles': {
+    label: 'Cambiar títulos',
+    description: 'Títulos descriptivos en lugar de exagerados',
+  },
+  'clearView.replaceThumbnails': {
+    label: 'Cambiar miniaturas',
+    description: 'Un fotograma real del video, elegido por la comunidad',
   },
   'display.autoFrameRate': {
     label: 'Ajustar frecuencia',
@@ -227,6 +240,18 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
 };
 
+const EN_SKIP_CATEGORIES: Readonly<Record<string, string>> = {
+  sponsor: 'sponsor',
+  selfpromo: 'self-promotion',
+  interaction: 'reminder',
+  intro: 'intro',
+  outro: 'ending',
+  preview: 'preview',
+  hook: 'hook',
+  music_offtopic: 'non-music',
+  filler: 'filler',
+};
+
 const ES_SKIP_CATEGORIES: Readonly<Record<string, string>> = {
   sponsor: 'patrocinio',
   selfpromo: 'autopromoción',
@@ -234,7 +259,8 @@ const ES_SKIP_CATEGORIES: Readonly<Record<string, string>> = {
   intro: 'intro',
   outro: 'cierre',
   preview: 'avance',
-  music_offtopic: 'música',
+  hook: 'gancho',
+  music_offtopic: 'sin música',
   filler: 'relleno',
 };
 
@@ -275,5 +301,5 @@ export function localizeItemText(
 }
 
 export function localizeSkipCategory(locale: FluxLocale, category: string): string {
-  return locale === 'es' ? (ES_SKIP_CATEGORIES[category] ?? category) : category;
+  return (locale === 'es' ? ES_SKIP_CATEGORIES : EN_SKIP_CATEGORIES)[category] ?? category;
 }

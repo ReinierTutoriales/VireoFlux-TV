@@ -15,6 +15,7 @@ export type SponsorCategory =
   | 'intro'
   | 'outro'
   | 'preview'
+  | 'hook'
   | 'music_offtopic'
   | 'filler';
 
@@ -194,6 +195,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
       intro: 'manual',
       outro: 'manual',
       preview: 'off',
+      hook: 'off',
       music_offtopic: 'off',
       filler: 'off',
     },
@@ -676,13 +678,15 @@ function sanitizeHttpsOriginUrl(value: unknown, fallback: string): string {
   }
 }
 
-const ALL_SPONSOR_CATEGORIES: readonly SponsorCategory[] = [
+/** Skip categories of the SponsorBlock server `categoryList`, in its order. */
+export const ALL_SPONSOR_CATEGORIES: readonly SponsorCategory[] = [
   'sponsor',
   'selfpromo',
   'interaction',
   'intro',
   'outro',
   'preview',
+  'hook',
   'music_offtopic',
   'filler',
 ];

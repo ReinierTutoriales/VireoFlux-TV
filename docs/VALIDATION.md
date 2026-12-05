@@ -100,7 +100,8 @@ Second pass (2026-12-05, evening). uAssets lists re-fetched; only `privacy.txt` 
 - Kept: the network ad and telemetry rules all have EasyList/EasyPrivacy equivalents. `static.doubleclick.net/instream/ad_status.js`, requested by the TV client, is blocked by our `doubleclick.net` rule exactly as EasyList's `||static.doubleclick.net^` blocks it under uBlock Origin.
 - YouTube Music: uBlock Origin's `music.youtube.com` rules are scriptlets that remove the same `adPlacements`, `adSlots`, `playerAds` and Shorts `isAd` data that FluxShield prunes natively. On TV, music browse (`FEmusic_home`) and playback use the same `browse` and `player` endpoints; `music.youtube.com` is not loaded by the app.
 - Not adopted, with reason: the `googlevideo.com/videoplayback?expire=` regex in `quick-fixes.txt` (bound to a timestamp range; it would block every stream once `expire` reaches 1.8e9 in January 2027); `:has-text(Ad)` on the TV list (procedural and locale-dependent; ad tiles are pruned as `adSlotRenderer`); `*_ad_$media` (2018 desktop rule, no TV evidence); `navigation/resolve_url` pruning (the TV response carried no prefetched player response); `*-panelresearch.googlevideo.com` and `userpaneltv-pa.googleapis.com` measurement-panel requests (no rule in uAssets, EasyList or EasyPrivacy; panel participation is opt-in).
-- Updates: every rule above is data in the signed rule channel (ADR 0004), so new uBlock Origin findings ship without an app release. The review steps are repeatable: re-fetch the four uAssets lists and the EasyList sources, extract YouTube rules, map `json-prune` keys to `!vf-prune` lines, and check each candidate against the current TV scripts.
+- Adopted from EasyList: `||youtube.com/youtubei/v1/player/ad_break`. The TV player script requests this endpoint for mid-roll ad breaks; uBlock Origin's default EasyList blocks it. A host test asserts the block, and the existing guards keep `/youtubei/v1/player` allowed. Pending: device check that a blocked ad break does not stall playback.
+- Updates: [ADR 0006](adr/0006-fluxshield-upstream-rule-watch.md). The daily `fluxshield-upstream-watch` workflow compares upstream with `engine/content-filter/upstream/youtube-rules.lock.json`, which records a decision for each of the 48 upstream YouTube rules (3 adopted, 12 covered, 33 rejected) and the 5 ad-data keys upstream removes (all pruned by `!vf-prune` rules). `verify-docs-and-locks.mjs` and `tests/unit/fluxshield-upstream.test.ts` reject pending or inconsistent decisions. Local live check on 2026-12-05: no reviewable change. The first scheduled run is pending.
 
 ## FluxDisplay picture-in-picture
 
@@ -153,6 +154,18 @@ Device gates:
 - the dim and black layers over playing video;
 - the QR scanned by a phone camera from viewing distance;
 - settings restore and reset after an app restart.
+
+## Community data contracts
+
+Checked on 2026-12-05 against the official sources: SponsorBlockServer `src/config.ts` and `src/types/branding.model.ts`, and the DeArrow client `src/dataFetching.ts` and `src/titles/titleFormatter.ts`.
+- **Top entry only (fixed).** The official client uses only the server's top-ranked title and thumbnail. It shows them when they are locked or not voted down, and keeps the creator's version when the top entry is the original. ClearView used to skip original entries and show a lower-ranked replacement.
+- **Formatting markers (fixed).** A `>` before a word marks capitalization to keep. The official client removes these markers before display; ClearView now does too.
+- **Missing switches (fixed).** Settings stored `replaceTitles` (on) and `replaceThumbnails` (off), but FluxClarity showed only the main switch, so thumbnails could not be turned on. FluxClarity now lists both, and the SponsorBlock and DeArrow rows name their data source. Whether the card observer finds the TV client's tiles is not yet verified on a device.
+- **Segment categories (updated).** The server `categoryList` includes `hook`. FluxSkip now handles all nine skip categories in the server's order, with `hook` off by default. Each category has its own FluxSkip row (automatic, ask, off) in English and Spanish. The daily freshness report compares this list with the server and flags new categories.
+- **Installed version (fixed).** FluxUpdate compared releases with a fixed placeholder version. It now offers no release until native reports the installed version ([pending work](PENDING-WORK.md#installed-version-for-fluxupdate)).
+- **Tests.**
+  - `tests/regression/community-contracts.test.ts` fails on the previous implementation (3 of 6) and passes now.
+  - FluxSkip page rendering was checked at 1920×1080: nine category rows, scrolling, the focused stepper, and no console errors.
 
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
