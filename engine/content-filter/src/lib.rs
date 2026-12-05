@@ -6,6 +6,7 @@ use adblock::Engine;
 use adblock::cosmetic_filter_cache::UrlSpecificResources;
 use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
 use adblock::request::Request;
+use response::{Options, PruneOutcome, PruneRules};
 use scoped::{Scoped, extract_hostname};
 use sha2::{Digest, Sha256};
 use std::collections::{HashSet, VecDeque};
@@ -28,15 +29,22 @@ struct Snapshot {
     generation: u64,
     engine: Engine,
     scoped: Option<Scoped>,
+    prune: PruneRules,
     pages: Mutex<VecDeque<(String, Arc<PageHiding>)>>,
 }
 
 impl Snapshot {
-    fn new(generation: u64, engine: Engine, scoped: Option<Scoped>) -> Self {
+    fn new(generation: u64, compiled: Compiled) -> Self {
+        let Compiled {
+            engine,
+            scoped,
+            prune,
+        } = compiled;
         Self {
             generation,
             engine,
             scoped,
+            prune,
             pages: Mutex::new(VecDeque::with_capacity(MAX_CACHED_PAGES)),
         }
     }
@@ -117,13 +125,12 @@ pub unsafe extern "C" fn vireoflux_content_filter_create(
     expected_sha256: *const u8,
 ) -> *mut VireofluxContentFilter {
     // SAFETY: Both buffers are provided by the caller for this call.
-    let Some((engine, scoped)) = (unsafe { compile_snapshot(rules, length, expected_sha256) })
-    else {
+    let Some(compiled) = (unsafe { compile_snapshot(rules, length, expected_sha256) }) else {
         return ptr::null_mut();
     };
     Box::into_raw(Box::new(VireofluxContentFilter {
         update: Mutex::new(()),
-        active: RwLock::new(Snapshot::new(1, engine, scoped)),
+        active: RwLock::new(Snapshot::new(1, compiled)),
     }))
 }
 
@@ -157,14 +164,13 @@ pub unsafe extern "C" fn vireoflux_content_filter_replace(
     drop(active);
 
     // SAFETY: Both buffers are provided by the caller for this call.
-    let Some((engine, scoped)) = (unsafe { compile_snapshot(rules, length, expected_sha256) })
-    else {
+    let Some(compiled) = (unsafe { compile_snapshot(rules, length, expected_sha256) }) else {
         return false;
     };
     let Ok(mut active) = filter.active.write() else {
         return false;
     };
-    let previous = std::mem::replace(&mut *active, Snapshot::new(generation, engine, scoped));
+    let previous = std::mem::replace(&mut *active, Snapshot::new(generation, compiled));
     drop(active);
     drop(previous);
     true
@@ -188,7 +194,7 @@ unsafe fn compile_snapshot(
     rules: *const u8,
     length: usize,
     expected_sha256: *const u8,
-) -> Option<(Engine, Option<Scoped>)> {
+) -> Option<Compiled> {
     if rules.is_null() || expected_sha256.is_null() || length > MAX_RULES_BYTES {
         return None;
     }
@@ -220,6 +226,8 @@ unsafe fn compile_snapshot(
     }
 
     catch_unwind(|| {
+        // A malformed prune rule rejects the whole snapshot, like any invalid release.
+        let prune = PruneRules::parse(text)?;
         let (main_rules, scoped) = scoped::partition(text);
         let mut filters = FilterSet::new(false);
         filters.add_filter_list(
@@ -229,9 +237,20 @@ unsafe fn compile_snapshot(
                 ..ParseOptions::default()
             },
         );
-        (Engine::new_with_filter_set(filters), scoped)
+        Some(Compiled {
+            engine: Engine::new_with_filter_set(filters),
+            scoped,
+            prune,
+        })
     })
     .ok()
+    .flatten()
+}
+
+struct Compiled {
+    engine: Engine,
+    scoped: Option<Scoped>,
+    prune: PruneRules,
 }
 
 /// Returns whether the rule snapshot blocks the specified network request.
@@ -508,42 +527,74 @@ pub enum VireofluxResponseStatus {
     InternalError = 4,
 }
 
-/// Reports whether `url` is a player endpoint whose response body may be pruned, so engine
-/// adapters share one endpoint definition with [`vireoflux_response_prune`].
+/// Reads an optional NUL-terminated UTF-8 string; NULL reads as empty.
 ///
 /// # Safety
-/// `url` must be NULL or a NUL-terminated string.
+/// `text` must be NULL or NUL-terminated and readable for the call.
+unsafe fn optional_str<'a>(text: *const c_char) -> Option<&'a str> {
+    if text.is_null() {
+        return Some("");
+    }
+    // SAFETY: Caller guarantees a NUL-terminated string.
+    unsafe { CStr::from_ptr(text) }.to_str().ok()
+}
+
+/// Reports whether the active snapshot has a prune rule for `url` with these `options`,
+/// so the engine buffers only responses it may rewrite.
+///
+/// # Safety
+/// A non-null `filter` must be a live handle. `url` must be NULL or NUL-terminated;
+/// `options` must be NULL or a NUL-terminated comma-separated option list.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_response_is_prunable_endpoint(url: *const c_char) -> bool {
+pub unsafe extern "C" fn vireoflux_content_filter_response_applies(
+    filter: *const VireofluxContentFilter,
+    url: *const c_char,
+    options: *const c_char,
+) -> bool {
+    // SAFETY: The caller keeps the handle live for this call.
+    let Some(filter) = (unsafe { filter.as_ref() }) else {
+        return false;
+    };
     if url.is_null() {
         return false;
     }
-    // SAFETY: Caller guarantees a NUL-terminated url.
-    match (unsafe { CStr::from_ptr(url) }).to_str() {
-        Ok(url_str) => catch_unwind(|| response::is_prunable_endpoint(url_str)).unwrap_or(false),
-        Err(_) => false,
-    }
+    // SAFETY: Both strings are NULL or NUL-terminated per the contract.
+    let (Some(url), Some(options)) = (unsafe { optional_str(url) }, unsafe {
+        optional_str(options)
+    }) else {
+        return false;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        filter
+            .active
+            .read()
+            .is_ok_and(|active| active.prune.applies(url, &Options::parse(options)))
+    }))
+    .unwrap_or(false)
 }
 
-/// Maximum body length, in bytes, that [`vireoflux_response_prune`] rewrites.
+/// Maximum body length, in bytes, that [`vireoflux_content_filter_prune_response`] rewrites.
 #[unsafe(no_mangle)]
 pub extern "C" fn vireoflux_response_max_bytes() -> usize {
     response::MAX_RESPONSE_BYTES
 }
 
-/// Removes ad-scheduling members and ad feed tiles from an authorized TV response body.
+/// Applies the active snapshot's prune rules for `url` and `options` to a response body.
 ///
 /// On `Pruned`, `out_buf` holds the rewritten body and `*out_len` its length. The result is
 /// never longer than `length`, so `out_cap >= length` always suffices. Every other status
 /// means the caller must deliver the original body unchanged.
 ///
 /// # Safety
-/// `url` must be a NUL-terminated UTF-8 string, `body` readable for `length` bytes,
-/// `out_len` writable, and `out_buf` writable for `out_cap` bytes when `out_cap > 0`.
-/// `body` and `out_buf` must not overlap.
+/// A non-null `filter` must be a live handle. `url` must be a NUL-terminated UTF-8 string,
+/// `options` NULL or NUL-terminated, `body` readable for `length` bytes, `out_len` writable,
+/// and `out_buf` writable for `out_cap` bytes when `out_cap > 0`. `body` and `out_buf` must
+/// not overlap.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_response_prune(
+pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
+    filter: *const VireofluxContentFilter,
     url: *const c_char,
+    options: *const c_char,
     body: *const u8,
     length: usize,
     out_buf: *mut u8,
@@ -554,7 +605,9 @@ pub unsafe extern "C" fn vireoflux_response_prune(
         // SAFETY: Caller provides writable out_len when non-null.
         unsafe { *out_len = 0 };
     }
-    if url.is_null() || out_len.is_null() || (length > 0 && body.is_null()) {
+    // SAFETY: The caller keeps the handle live for this call.
+    let filter = unsafe { filter.as_ref() };
+    if filter.is_none() || url.is_null() || out_len.is_null() || (length > 0 && body.is_null()) {
         return VireofluxResponseStatus::InvalidInput;
     }
     if out_cap > 0 && out_buf.is_null() {
@@ -563,8 +616,10 @@ pub unsafe extern "C" fn vireoflux_response_prune(
     if length > response::MAX_RESPONSE_BYTES {
         return VireofluxResponseStatus::Unchanged;
     }
-    // SAFETY: Caller guarantees a NUL-terminated url.
-    let Ok(url_str) = (unsafe { CStr::from_ptr(url) }).to_str() else {
+    // SAFETY: Both strings are NULL or NUL-terminated per the contract.
+    let (Some(url_str), Some(options)) = (unsafe { optional_str(url) }, unsafe {
+        optional_str(options)
+    }) else {
         return VireofluxResponseStatus::InvalidInput;
     };
     let input: &[u8] = if length == 0 {
@@ -575,9 +630,15 @@ pub unsafe extern "C" fn vireoflux_response_prune(
     };
 
     catch_unwind(AssertUnwindSafe(|| {
-        match response::prune_response(url_str, input) {
-            response::PruneOutcome::Unchanged => VireofluxResponseStatus::Unchanged,
-            response::PruneOutcome::Pruned(rewritten) => {
+        let Some(filter) = filter else {
+            return VireofluxResponseStatus::InvalidInput;
+        };
+        let Ok(active) = filter.active.read() else {
+            return VireofluxResponseStatus::InternalError;
+        };
+        match active.prune.prune(url_str, &Options::parse(options), input) {
+            PruneOutcome::Unchanged => VireofluxResponseStatus::Unchanged,
+            PruneOutcome::Pruned(rewritten) => {
                 // SAFETY: out_len is non-null and writable.
                 unsafe { *out_len = rewritten.len() };
                 if rewritten.len() > out_cap {
@@ -666,9 +727,9 @@ mod tests {
         VireofluxContentFilter, VireofluxResponseStatus, vireoflux_content_filter_blocks,
         vireoflux_content_filter_cosmetic_selectors, vireoflux_content_filter_create,
         vireoflux_content_filter_destroy, vireoflux_content_filter_generation,
-        vireoflux_content_filter_hidden_selectors, vireoflux_content_filter_replace,
-        vireoflux_response_is_prunable_endpoint, vireoflux_response_max_bytes,
-        vireoflux_response_prune, vireoflux_rules_channel_available,
+        vireoflux_content_filter_hidden_selectors, vireoflux_content_filter_prune_response,
+        vireoflux_content_filter_replace, vireoflux_content_filter_response_applies,
+        vireoflux_response_max_bytes, vireoflux_rules_channel_available,
         vireoflux_rules_manifest_verify,
     };
     use sha2::{Digest, Sha256};
@@ -1118,43 +1179,37 @@ mod tests {
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
 
-    #[test]
-    fn response_endpoint_ffi_matches_pruner_scope() {
-        let cases = [
-            ("https://www.youtube.com/youtubei/v1/player", true),
-            (
-                "https://www.youtube.com/youtubei/v1/next?prettyPrint=false",
-                true,
-            ),
-            (
-                "https://www.youtube.com/youtubei/v1/player/heartbeat",
-                false,
-            ),
-            ("https://www.youtube.com/youtubei/v1/browse", true),
-            ("https://www.youtube.com/youtubei/v1/search", false),
-            ("https://youtubei.googleapis.com/youtubei/v1/player", false),
-        ];
-        for (url, expected) in cases {
-            let c_url = std::ffi::CString::new(url).unwrap();
-            // SAFETY: c_url is NUL-terminated.
-            let got = unsafe { vireoflux_response_is_prunable_endpoint(c_url.as_ptr()) };
-            assert_eq!(got, expected, "{url}");
+    fn default_handle() -> *mut VireofluxContentFilter {
+        let rules = include_bytes!("../lists/default-rules.txt");
+        let sha_hex = include_str!("../lists/default-rules.sha256").trim();
+        let mut digest = [0u8; 32];
+        for (idx, slot) in digest.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&sha_hex[idx * 2..idx * 2 + 2], 16).expect("valid hex");
         }
-        // SAFETY: NULL is accepted.
-        assert!(!unsafe { vireoflux_response_is_prunable_endpoint(ptr::null()) });
-        assert_eq!(vireoflux_response_max_bytes(), 8 * 1024 * 1024);
+        // SAFETY: Both buffers are live for the call.
+        let handle = unsafe {
+            vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
+        };
+        assert!(!handle.is_null());
+        handle
     }
 
-    #[test]
-    fn response_prune_ffi_reports_status_and_fails_open() {
-        let url = std::ffi::CString::new("https://www.youtube.com/youtubei/v1/player?x=1").unwrap();
-        let body = br#"{"playerAds":[1],"videoDetails":{"videoId":"abc"}}"#;
+    fn prune(
+        handle: *const VireofluxContentFilter,
+        url: &str,
+        options: &str,
+        body: &[u8],
+    ) -> (VireofluxResponseStatus, Vec<u8>) {
+        let c_url = CString::new(url).unwrap();
+        let c_options = CString::new(options).unwrap();
         let mut out = vec![0u8; body.len()];
         let mut out_len = usize::MAX;
-        // SAFETY: valid pointers and capacities for the call.
+        // SAFETY: Valid pointers and capacities for the call.
         let status = unsafe {
-            vireoflux_response_prune(
-                url.as_ptr(),
+            vireoflux_content_filter_prune_response(
+                handle,
+                c_url.as_ptr(),
+                c_options.as_ptr(),
                 body.as_ptr(),
                 body.len(),
                 out.as_mut_ptr(),
@@ -1162,14 +1217,83 @@ mod tests {
                 &mut out_len,
             )
         };
-        assert_eq!(status, VireofluxResponseStatus::Pruned);
-        assert_eq!(&out[..out_len], br#"{"videoDetails":{"videoId":"abc"}}"#);
+        out.truncate(if status == VireofluxResponseStatus::Pruned {
+            out_len
+        } else {
+            0
+        });
+        (status, out)
+    }
 
+    #[test]
+    fn response_applies_ffi_follows_the_packaged_rules_and_options() {
+        let handle = default_handle();
+        let applies = |url: &str, options: &str| {
+            let c_url = CString::new(url).unwrap();
+            let c_options = CString::new(options).unwrap();
+            // SAFETY: Live handle and NUL-terminated strings.
+            unsafe {
+                vireoflux_content_filter_response_applies(
+                    handle,
+                    c_url.as_ptr(),
+                    c_options.as_ptr(),
+                )
+            }
+        };
+        for url in [
+            "https://www.youtube.com/youtubei/v1/player",
+            "https://www.youtube.com/youtubei/v1/next?prettyPrint=false",
+            "https://www.youtube.com/youtubei/v1/browse",
+            "https://www.youtube.com/youtubei/v1/search",
+            "https://www.youtube.com/youtubei/v1/guide",
+            "https://www.youtube.com/youtubei/v1/reel/reel_watch_sequence",
+        ] {
+            assert!(applies(url, ""), "{url}");
+        }
+        for url in [
+            "https://www.youtube.com/youtubei/v1/player/heartbeat",
+            "https://www.youtube.com/youtubei/v1/log_event",
+            "https://www.youtube.com/youtubei/v1/reel",
+            "https://youtubei.googleapis.com/youtubei/v1/player",
+            "http://www.youtube.com/youtubei/v1/player",
+            "https://www.youtube.com.evil.example/youtubei/v1/player",
+        ] {
+            assert!(!applies(url, "feed.shorts,feed.watched=80"), "{url}");
+        }
+        // SAFETY: NULL handle and url are rejected.
+        assert!(!unsafe {
+            vireoflux_content_filter_response_applies(ptr::null(), ptr::null(), ptr::null())
+        });
+        assert!(!unsafe {
+            vireoflux_content_filter_response_applies(handle, ptr::null(), ptr::null())
+        });
+        assert_eq!(vireoflux_response_max_bytes(), 8 * 1024 * 1024);
+        // SAFETY: The handle is live and owned by this test.
+        unsafe { vireoflux_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn response_prune_ffi_reports_status_and_fails_open() {
+        let handle = default_handle();
+        let url = "https://www.youtube.com/youtubei/v1/player?x=1";
+        let body = br#"{"playerAds":[1],"videoDetails":{"videoId":"abc"}}"#;
+        assert_eq!(
+            prune(handle, url, "", body),
+            (
+                VireofluxResponseStatus::Pruned,
+                br#"{"videoDetails":{"videoId":"abc"}}"#.to_vec()
+            )
+        );
+
+        let c_url = CString::new(url).unwrap();
         let mut small = [0u8; 4];
-        // SAFETY: valid pointers and capacities for the call.
+        let mut out_len = 0usize;
+        // SAFETY: Valid pointers and capacities for the call.
         let status = unsafe {
-            vireoflux_response_prune(
-                url.as_ptr(),
+            vireoflux_content_filter_prune_response(
+                handle,
+                c_url.as_ptr(),
+                ptr::null(),
                 body.as_ptr(),
                 body.len(),
                 small.as_mut_ptr(),
@@ -1180,32 +1304,90 @@ mod tests {
         assert_eq!(status, VireofluxResponseStatus::BufferTooSmall);
         assert!(out_len > small.len());
 
-        let other = std::ffi::CString::new("https://www.youtube.com/youtubei/v1/search").unwrap();
-        // SAFETY: valid pointers and capacities for the call.
-        let status = unsafe {
-            vireoflux_response_prune(
-                other.as_ptr(),
-                body.as_ptr(),
-                body.len(),
-                out.as_mut_ptr(),
-                out.len(),
-                &mut out_len,
-            )
-        };
-        assert_eq!(status, VireofluxResponseStatus::Unchanged);
-        assert_eq!(out_len, 0);
+        let other = "https://www.youtube.com/youtubei/v1/log_event";
+        assert_eq!(
+            prune(handle, other, "", body).0,
+            VireofluxResponseStatus::Unchanged
+        );
+        // A malformed option list enables nothing but never fails the call.
+        assert_eq!(
+            prune(handle, url, "Bad Option", body).0,
+            VireofluxResponseStatus::Pruned
+        );
 
-        // SAFETY: null url is rejected before any dereference.
-        let status = unsafe {
-            vireoflux_response_prune(
-                ptr::null(),
-                body.as_ptr(),
-                body.len(),
-                out.as_mut_ptr(),
-                out.len(),
-                &mut out_len,
-            )
-        };
-        assert_eq!(status, VireofluxResponseStatus::InvalidInput);
+        let mut out = vec![0u8; body.len()];
+        // SAFETY: NULL handle and url are rejected before any dereference.
+        for (h, u) in [
+            (ptr::null(), c_url.as_ptr()),
+            (handle as *const _, ptr::null()),
+        ] {
+            let status = unsafe {
+                vireoflux_content_filter_prune_response(
+                    h,
+                    u,
+                    ptr::null(),
+                    body.as_ptr(),
+                    body.len(),
+                    out.as_mut_ptr(),
+                    out.len(),
+                    &mut out_len,
+                )
+            };
+            assert_eq!(status, VireofluxResponseStatus::InvalidInput);
+            assert_eq!(out_len, 0);
+        }
+        // SAFETY: The handle is live and owned by this test.
+        unsafe { vireoflux_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn packaged_prune_rules_cover_shorts_ads_and_user_options() {
+        let handle = default_handle();
+        let reel = "https://www.youtube.com/youtubei/v1/reel/reel_watch_sequence";
+        let sequence = br#"{"entries":[{"command":{"reelWatchEndpoint":{"videoId":"a"}}},{"command":{"reelWatchEndpoint":{"adClientParams":{"isAd":true}}}},{"command":{"reelWatchEndpoint":{"adClientParams":{"isAd":false}}}}]}"#;
+        let (status, out) = prune(handle, reel, "", sequence);
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            r#"{"entries":[{"command":{"reelWatchEndpoint":{"videoId":"a"}}},{"command":{"reelWatchEndpoint":{"adClientParams":{"isAd":false}}}}]}"#
+        );
+
+        let search = "https://www.youtube.com/youtubei/v1/search";
+        let results = br#"{"contents":[{"shelfRenderer":{"tvhtml5ShelfRendererType":"TVHTML5_SHELF_RENDERER_TYPE_SHORTS"}},{"shelfRenderer":{"tvhtml5ShelfRendererType":"TVHTML5_SHELF_RENDERER_TYPE_GRID","items":[{"tileRenderer":{"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{}},{"thumbnailOverlayResumePlaybackRenderer":{"percentDurationWatched":95}}]}}}},{"tileRenderer":{"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"thumbnailOverlayResumePlaybackRenderer":{"percentDurationWatched":20}}]}}}},{"adSlotRenderer":{}}]}}]}"#;
+        // Without options only the ad tile goes.
+        let (status, out) = prune(handle, search, "", results);
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains("SHORTS") && out.contains(":95") && !out.contains("adSlotRenderer"));
+        // With the options, the Shorts shelf and the tile watched at or above 80% go too.
+        let (_, out) = prune(handle, search, "feed.shorts,feed.watched=80", results);
+        let out = String::from_utf8(out).unwrap();
+        assert!(!out.contains("SHORTS") && !out.contains(":95"), "{out}");
+        assert!(
+            out.contains("TVHTML5_SHELF_RENDERER_TYPE_GRID") && out.contains(":20"),
+            "{out}"
+        );
+        // A threshold option without a number enables nothing for that rule.
+        let (_, out) = prune(handle, search, "feed.watched", results);
+        assert!(String::from_utf8(out).unwrap().contains(":95"));
+
+        let next = "https://www.youtube.com/youtubei/v1/next";
+        let watch = br#"{"endscreen":{"x":1},"paidContentOverlay":{"y":1},"messages":[{"youThereRenderer":{}},{"other":1}],"v":1}"#;
+        assert_eq!(
+            prune(handle, next, "", watch).0,
+            VireofluxResponseStatus::Unchanged
+        );
+        let (_, out) = prune(
+            handle,
+            next,
+            "clarity.end-screen,clarity.paid-overlay,presence.still-watching",
+            watch,
+        );
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            r#"{"messages":[{"other":1}],"v":1}"#
+        );
+        // SAFETY: The handle is live and owned by this test.
+        unsafe { vireoflux_content_filter_destroy(handle) };
     }
 }

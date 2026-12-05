@@ -79,25 +79,32 @@ typedef enum VireofluxResponseStatus {
   VIREOFLUX_RESPONSE_INTERNAL_ERROR = 4
 } VireofluxResponseStatus;
 
-// Returns true only for the TV endpoints whose bodies vireoflux_response_prune rewrites.
-// NULL and non-UTF-8 input return false.
-bool vireoflux_response_is_prunable_endpoint(const char* url);
+// Returns true when the active snapshot has a `!vf-prune` rule for `url` with `options`, so
+// the engine buffers only bodies it may rewrite. `options` is NULL or a comma-separated list
+// such as "feed.shorts,feed.watched=80"; malformed options enable none. NULL `filter` or
+// `url` and non-UTF-8 input return false.
+bool vireoflux_content_filter_response_applies(const VireofluxContentFilter* filter,
+                                               const char* url,
+                                               const char* options);
 
-// Maximum body length, in bytes, that vireoflux_response_prune rewrites.
+// Maximum body length, in bytes, that vireoflux_content_filter_prune_response rewrites.
 size_t vireoflux_response_max_bytes(void);
 
-// Removes ad-scheduling members and ad or promotional feed tiles from an authorized TV
-// response body (https://www.youtube.com/youtubei/v1/player, /next and /browse only).
-// Stateless and safe to call concurrently. On VIREOFLUX_RESPONSE_PRUNED, `out_buf` holds
-// the rewritten body and `*out_len` its length; the result is never longer than `length`, so `out_cap >= length`
-// suffices. Any other status means the caller must deliver the original body unchanged.
-// `body` and `out_buf` must not overlap.
-VireofluxResponseStatus vireoflux_response_prune(const char* url,
-                                                 const uint8_t* body,
-                                                 size_t length,
-                                                 uint8_t* out_buf,
-                                                 size_t out_cap,
-                                                 size_t* out_len);
+// Applies the active snapshot's prune rules for `url` and `options` to an authorized TV
+// response body (https://www.youtube.com/youtubei/v1/ endpoints named by the rules). Safe to
+// call concurrently with readers and replacement. On VIREOFLUX_RESPONSE_PRUNED, `out_buf`
+// holds the rewritten body and `*out_len` its length; the result is never longer than
+// `length`, so `out_cap >= length` suffices. Any other status means the caller must deliver
+// the original body unchanged. `body` and `out_buf` must not overlap.
+VireofluxResponseStatus vireoflux_content_filter_prune_response(
+    const VireofluxContentFilter* filter,
+    const char* url,
+    const char* options,
+    const uint8_t* body,
+    size_t length,
+    uint8_t* out_buf,
+    size_t out_cap,
+    size_t* out_len);
 
 // Returns true when the module carries at least one trust anchor for the signed
 // rule channel (keys/rules-signing.pub). Without one, every manifest is rejected.
