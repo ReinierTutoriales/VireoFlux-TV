@@ -104,7 +104,7 @@ describe('FluxShield response options', () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it('migrates schema 3 settings to schema 4 with every option off', async () => {
+  it('migrates schema 3 settings to the current schema with every option off', async () => {
     const storage = new InMemoryStorageAdapter();
     storage.writeAtomic(
       SETTINGS_STORAGE_KEY,
@@ -115,7 +115,6 @@ describe('FluxShield response options', () => {
     );
     const loaded = await new ConfigurationStore(storage).load();
     expect(loaded.schemaVersion).toBe(CURRENT_SETTINGS_SCHEMA_VERSION);
-    expect(CURRENT_SETTINGS_SCHEMA_VERSION).toBe(4);
     expect(loaded.contentFilter).toEqual({
       enabled: true,
       cosmeticFiltering: true,

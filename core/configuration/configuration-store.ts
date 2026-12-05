@@ -1,7 +1,10 @@
 import { TypedEventBus, type DisposeFn } from '../events/typed-event-bus.js';
 
 export const SETTINGS_STORAGE_KEY = 'vireoflux.settings';
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 4;
+/** Previous settings text, kept before a migration, a restore or a reset. */
+export const SETTINGS_BACKUP_KEY = 'vireoflux.settings.backup';
+const MAX_BACKUP_CHARS = 64 * 1024;
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 5;
 
 export type SkipPolicy = 'auto' | 'manual' | 'off';
 
@@ -12,6 +15,7 @@ export type SponsorCategory =
   | 'intro'
   | 'outro'
   | 'preview'
+  | 'hook'
   | 'music_offtopic'
   | 'filler';
 
@@ -64,7 +68,12 @@ export interface FluxDisplaySettings {
   readonly autoFrameRate: boolean;
   readonly seamlessOnly: boolean;
   readonly restoreOnExit: boolean;
+  /** Dims the screen after this many minutes of playback without remote input; 0 is off. */
+  readonly dimAfterMinutes: number;
 }
+
+/** Steps offered for FluxDim; 0 means off. */
+export const DIM_AFTER_MINUTES_STEPS: readonly number[] = [0, 5, 10, 15, 30];
 
 export type CaptionEdgeStyle = 'none' | 'drop-shadow' | 'raised' | 'depressed' | 'uniform';
 
@@ -87,6 +96,8 @@ export interface FluxUISettings {
   readonly clock24Hour: boolean;
   readonly reduceMotion: boolean;
   readonly locale: string;
+  /** FluxSeek: number keys 0-9 jump to 0-90% of the playing video. */
+  readonly numberKeySeek: boolean;
 }
 
 export interface FluxConnectSettings {
@@ -184,6 +195,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
       intro: 'manual',
       outro: 'manual',
       preview: 'off',
+      hook: 'off',
       music_offtopic: 'off',
       filler: 'off',
     },
@@ -213,6 +225,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     autoFrameRate: false,
     seamlessOnly: true,
     restoreOnExit: true,
+    dimAfterMinutes: 0,
   },
   captions: {
     enabled: false,
@@ -229,6 +242,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     clock24Hour: false,
     reduceMotion: false,
     locale: 'auto',
+    numberKeySeek: false,
   },
   connect: {
     enabled: false,
@@ -251,43 +265,53 @@ interface SettingsEvents {
 
 /**
  * Single source of truth for owned VireoFlux TV settings with schema migration and serialized writes.
+ *
+ * Every change runs in one queue: it is computed from the latest committed settings, written, and
+ * only then becomes visible through `get()` and the `changed` event. A failed write leaves memory
+ * equal to storage. Before a migration or after unreadable data, the stored text is kept under
+ * SETTINGS_BACKUP_KEY so the user can restore it.
  */
 export class ConfigurationStore {
   private readonly storage: StorageAdapter;
   private readonly bus = new TypedEventBus<SettingsEvents>();
   private current: VireoFluxSettings = DEFAULT_SETTINGS;
-  private writeChain: Promise<void> = Promise.resolve();
+  private queue: Promise<unknown> = Promise.resolve();
   private disposed = false;
 
   public constructor(storage?: StorageAdapter) {
     this.storage = storage ?? new InMemoryStorageAdapter();
   }
 
-  public async load(): Promise<VireoFluxSettings> {
-    const raw = await this.storage.read(SETTINGS_STORAGE_KEY);
-    if (!raw) {
-      this.current = DEFAULT_SETTINGS;
-      return this.current;
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      this.current = DEFAULT_SETTINGS;
-      return this.current;
-    }
-
-    const migrated = migrateSettings(parsed);
-    const previous = this.current;
-    this.current = migrated.settings;
-    if (migrated.didMigrate) {
-      await this.enqueueWrite(this.current);
-    }
-    if (JSON.stringify(previous) !== JSON.stringify(this.current)) {
-      this.bus.emit('changed', { previous, current: this.current });
-    }
-    return this.current;
+  public load(): Promise<VireoFluxSettings> {
+    return this.enqueue(async () => {
+      const raw = await this.storage.read(SETTINGS_STORAGE_KEY);
+      let next = DEFAULT_SETTINGS;
+      if (raw) {
+        let parsed: unknown = null;
+        let readable = true;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          readable = false;
+        }
+        const migrated = readable ? migrateSettings(parsed) : null;
+        if (!migrated || migrated.didMigrate) {
+          await this.keepBackup(raw);
+        }
+        if (migrated) {
+          next = migrated.settings;
+          if (migrated.didMigrate) {
+            try {
+              await this.storage.writeAtomic(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+            } catch {
+              // The migration is derived from stored data and runs again on the next load.
+            }
+          }
+        }
+      }
+      this.commit(next);
+      return next;
+    });
   }
 
   public get(): VireoFluxSettings {
@@ -303,21 +327,49 @@ export class ConfigurationStore {
     return this.bus.subscribe('changed', listener);
   }
 
-  public async update(
+  public update(
     updater: (current: VireoFluxSettings) => VireoFluxSettings,
   ): Promise<VireoFluxSettings> {
     if (this.disposed) {
-      throw new Error('ConfigurationStore is disposed');
+      return Promise.reject(new Error('ConfigurationStore is disposed'));
     }
-    const previous = this.current;
-    const candidate = updater(previous);
-    const validated = migrateSettings(candidate).settings;
-    this.current = validated;
-    await this.enqueueWrite(validated);
-    if (JSON.stringify(previous) !== JSON.stringify(validated)) {
-      this.bus.emit('changed', { previous, current: validated });
-    }
-    return validated;
+    return this.enqueue(async () => {
+      const validated = migrateSettings(updater(this.current)).settings;
+      const serialized = JSON.stringify(validated);
+      if (serialized !== JSON.stringify(this.current)) {
+        await this.storage.writeAtomic(SETTINGS_STORAGE_KEY, serialized);
+        this.commit(validated);
+      }
+      return this.current;
+    });
+  }
+
+  /**
+   * Swaps the current settings with the backup, so a second restore undoes the first. FluxShield's
+   * on/off state stays as it is, because the native engine owns it. Returns false when no
+   * readable backup exists.
+   */
+  public restoreBackup(): Promise<boolean> {
+    return this.enqueue(async () => {
+      const raw = await this.storage.read(SETTINGS_BACKUP_KEY);
+      let parsed: unknown;
+      try {
+        parsed = raw === null ? null : JSON.parse(raw);
+      } catch {
+        parsed = null;
+      }
+      if (!isObjectRecord(parsed)) return false;
+      await this.replaceKeepingBackup(migrateSettings(parsed).settings);
+      return true;
+    });
+  }
+
+  /** Returns every setting to its default and keeps the replaced settings as the backup. */
+  public reset(): Promise<VireoFluxSettings> {
+    return this.enqueue(async () => {
+      await this.replaceKeepingBackup(DEFAULT_SETTINGS);
+      return this.current;
+    });
   }
 
   public dispose(): void {
@@ -325,14 +377,38 @@ export class ConfigurationStore {
     this.bus.dispose();
   }
 
-  private enqueueWrite(snapshot: VireoFluxSettings): Promise<void> {
-    const serialized = JSON.stringify(snapshot);
-    const nextWrite = this.writeChain.then(async () => {
-      await this.storage.writeAtomic(SETTINGS_STORAGE_KEY, serialized);
-    });
-    // Keep chain alive even if an earlier write rejected.
-    this.writeChain = nextWrite.catch(() => undefined);
-    return nextWrite;
+  private async replaceKeepingBackup(replacement: VireoFluxSettings): Promise<void> {
+    const next = migrateSettings({
+      ...replacement,
+      contentFilter: { ...replacement.contentFilter, enabled: this.current.contentFilter.enabled },
+    }).settings;
+    await this.storage.writeAtomic(SETTINGS_BACKUP_KEY, JSON.stringify(this.current));
+    await this.storage.writeAtomic(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+    this.commit(next);
+  }
+
+  private async keepBackup(raw: string): Promise<void> {
+    if (raw.length > MAX_BACKUP_CHARS) return;
+    try {
+      await this.storage.writeAtomic(SETTINGS_BACKUP_KEY, raw);
+    } catch {
+      // A backup is best effort; loading continues without it.
+    }
+  }
+
+  private commit(next: VireoFluxSettings): void {
+    const previous = this.current;
+    this.current = next;
+    if (JSON.stringify(previous) !== JSON.stringify(next)) {
+      this.bus.emit('changed', { previous, current: next });
+    }
+  }
+
+  /** Runs `task` after every earlier task; a failed task does not block later ones. */
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task);
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 }
 
@@ -345,7 +421,8 @@ function migrateSettings(raw: unknown): {
   }
 
   // Schema 3 is the first schema any build persisted: the runtime bridge and schema 3 landed
-  // together. Schema 4 adds the FluxShield response options, which default to off. Another
+  // together. Schema 4 adds the FluxShield response options and schema 5 FluxDim and FluxSeek, all
+  // off by default. Another
   // version or a missing field is sanitized field by field to defaults.
   const didMigrate = raw['schemaVersion'] !== CURRENT_SETTINGS_SCHEMA_VERSION;
 
@@ -438,11 +515,11 @@ function migrateSettings(raw: unknown): {
         contentFilterRaw['hideShorts'],
         DEFAULT_SETTINGS.contentFilter.hideShorts,
       ),
-      hideWatchedAtPercent: WATCHED_PERCENT_STEPS.includes(
-        contentFilterRaw['hideWatchedAtPercent'] as number,
-      )
-        ? (contentFilterRaw['hideWatchedAtPercent'] as number)
-        : DEFAULT_SETTINGS.contentFilter.hideWatchedAtPercent,
+      hideWatchedAtPercent: readStep(
+        contentFilterRaw['hideWatchedAtPercent'],
+        WATCHED_PERCENT_STEPS,
+        DEFAULT_SETTINGS.contentFilter.hideWatchedAtPercent,
+      ),
     },
     display: {
       enabled: readBoolean(displayRaw['enabled'], DEFAULT_SETTINGS.display.enabled),
@@ -457,6 +534,11 @@ function migrateSettings(raw: unknown): {
       restoreOnExit: readBoolean(
         displayRaw['restoreOnExit'],
         DEFAULT_SETTINGS.display.restoreOnExit,
+      ),
+      dimAfterMinutes: readStep(
+        displayRaw['dimAfterMinutes'],
+        DIM_AFTER_MINUTES_STEPS,
+        DEFAULT_SETTINGS.display.dimAfterMinutes,
       ),
     },
     captions: {
@@ -492,6 +574,7 @@ function migrateSettings(raw: unknown): {
       clock24Hour: readBoolean(uiRaw['clock24Hour'], DEFAULT_SETTINGS.ui.clock24Hour),
       reduceMotion: readBoolean(uiRaw['reduceMotion'], DEFAULT_SETTINGS.ui.reduceMotion),
       locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
+      numberKeySeek: readBoolean(uiRaw['numberKeySeek'], DEFAULT_SETTINGS.ui.numberKeySeek),
     },
     connect: {
       enabled: readBoolean(connectRaw['enabled'], DEFAULT_SETTINGS.connect.enabled),
@@ -516,6 +599,10 @@ function migrateSettings(raw: unknown): {
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readStep(value: unknown, steps: readonly number[], fallback: number): number {
+  return typeof value === 'number' && steps.includes(value) ? value : fallback;
 }
 
 function readBoolean(value: unknown, fallback: boolean): boolean {
@@ -591,13 +678,15 @@ function sanitizeHttpsOriginUrl(value: unknown, fallback: string): string {
   }
 }
 
-const ALL_SPONSOR_CATEGORIES: readonly SponsorCategory[] = [
+/** Skip categories of the SponsorBlock server `categoryList`, in its order. */
+export const ALL_SPONSOR_CATEGORIES: readonly SponsorCategory[] = [
   'sponsor',
   'selfpromo',
   'interaction',
   'intro',
   'outro',
   'preview',
+  'hook',
   'music_offtopic',
   'filler',
 ];

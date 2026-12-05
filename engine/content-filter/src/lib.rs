@@ -854,6 +854,13 @@ mod tests {
             "https://www.youtube.com/tv",
             "xmlhttprequest",
         ));
+        // Mid-roll ad-break requests of the TV player are blocked; the player request itself is
+        // covered by the false-positive guards below.
+        assert!(check(
+            "https://www.youtube.com/youtubei/v1/player/ad_break?prettyPrint=false",
+            "https://www.youtube.com/tv",
+            "xmlhttprequest",
+        ));
         // Ad-serving SDK and tag hosts are blocked as third-party requests.
         assert!(check(
             "https://imasdk.googleapis.com/js/sdkloader/ima3.js",

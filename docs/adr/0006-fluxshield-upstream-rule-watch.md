@@ -1,0 +1,42 @@
+# ADR 0006 — FluxShield upstream rule watch and update policy
+
+Status: accepted. Host-verified; the first scheduled run and the signed channel activation are pending.
+
+## Context
+- YouTube changes its ad delivery often. The reference filter lists react within hours to days: uBlock Origin uAssets (`filters.txt`, `quick-fixes.txt`, `privacy.txt`, `unbreak.txt`) and the EasyList and EasyPrivacy lists that uBlock Origin enables by default.
+- TVs already fetch the signed rule list every 12 hours without a new APK ([ADR 0004](0004-fluxshield-signed-rule-channel.md)), and response pruning is data in that list ([ADR 0005](0005-fluxshield-document-start-injection-and-prune-rules.md)). Nothing detected upstream changes: the review was manual.
+- Copying upstream rules automatically is unsafe. On 2026-12-05, `quick-fixes.txt` carried a `videoplayback?expire=` rule bound to a timestamp range that would block every stream from January 2027. Most daily YouTube changes upstream are executable scriptlets, which FluxShield excludes by policy.
+
+## Decision
+- **Daily detection.** The `fluxshield-upstream-watch` workflow runs `node tooling/fluxshield-upstream.mjs check` every day. It extracts the YouTube TV-relevant rules of the eight reference files and compares them with `engine/content-filter/upstream/youtube-rules.lock.json`.
+  - Network rules count when their pattern or `domain=` names a YouTube host.
+  - Cosmetic rules count when they target TV client elements (`ytlr`).
+  - Scriptlets count only through the ad-data keys they remove and the endpoints they match. Changes to scriptlet text alone are not review signals.
+- **Read-only signal.** The workflow has `contents: read`, never edits rules and never opens pull requests. A changed upstream set fails the run, and its step summary lists each change. Upstream text is parsed as data, never executed, and printed only on indented lines, so it cannot start a workflow command.
+- **Every upstream rule has a recorded decision.**
+  - `adopted` names the exact line in `default-rules.txt`.
+  - `covered` explains which FluxShield rule already does the job.
+  - `rejected` gives the reason.
+  - Every ad-data key that upstream removes must be pruned by a `!vf-prune` rule, or rejected with a reason.
+  - `update-lock` records new entries as `pending`. `verify-docs-and-locks.mjs` and the unit tests fail on any pending or inconsistent decision, so an unreviewed change cannot merge.
+- **Adoption criteria.**
+  - Network block or prune-key data only; no scriptlets, no `redirect` resources.
+  - A rule is adopted only when the current TV client requests the target, checked by passive observation or in its scripts.
+  - Rules that touch `googlevideo` playback, depend on dates, or depend on the interface language need explicit evidence that playback is unaffected.
+  - Each adopted rule carries a host test and its source attribution.
+- **Release path.**
+  1. Review PR.
+  2. Merge with owner authorization.
+  3. The `fluxshield-rules` workflow signs and publishes the list.
+  4. TVs activate it within 12 hours.
+  - The app version is not involved.
+
+## Alternatives rejected
+- **Automatic import of upstream rules.** It would ship upstream mistakes and executable code to every TV.
+- **Running upstream lists unmodified on the device.** That means downloading third-party lists at runtime, which ADR 0004 rejects (unsigned data, oversized lists, scriptlets).
+- **A bot that commits or opens pull requests.** It needs write permissions and a non-owner commit identity. The read-only signal plus an owner-identity review keeps least privilege.
+
+## Consequences and removal
+- **Latency.** Detection takes at most one day. Delivery takes review time plus up to 12 hours. The signed channel must be active (trust anchor and `RULES_SIGNING_KEY`).
+- **Cost to keep.** The lock contains upstream rule text. Its attribution and licence review are recorded in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md). Source URLs and the TV relevance filter must follow upstream file moves; a fetch failure fails the run with exit code 2.
+- **Removal.** Replace or remove this process if FluxShield stops using these reference lists.

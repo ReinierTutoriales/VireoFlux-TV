@@ -48,6 +48,9 @@ Optional SponsorBlock provider using documented API after authorization, privacy
 ## ClearView
 Optional DeArrow provider using documented branding API after attribution, licensing and policy review. Separate title and thumbnail settings; prioritize visible/focused items, deduplicate in-flight requests, bounded LRU/TTL caches, cancel stale work, preserve original metadata and artwork on failure. Validate confidence and response identity; offer original presentation. Use documented privacy-preserving query modes where appropriate. No provider traffic when disabled. Do not modify global JSON functions. Test rapid navigation, focus, offline, invalid data and memory budgets.
 
+## Player tools (owner-approved 2026-12-05)
+FluxSeek (number-key percentage jumps), FluxDim (idle dimming and screen off), FluxShare (local QR of the canonical video link) and FluxVault (consistent settings writes, backup, restore and reset). Bundle only, off by default, and event driven. No network request, and no new native privilege. Native screen brightness and settings export and import are not part of this scope. The playback queue already exists as FluxQueue. Contracts and evidence: [VALIDATION.md](VALIDATION.md#player-tools-fluxseek-fluxdim-fluxshare-and-fluxvault).
+
 ## Delivery and acceptance
 Follow the ordered delivery gates above. No duplicate engines, permanent redundant polling, remote executable modules or in-flight duplicate requests. Test that disabling features stops their work, stale results cannot alter current sessions and provider failure does not interrupt legitimate playback. Baseline measurements before claims.
 

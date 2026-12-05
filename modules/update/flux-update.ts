@@ -32,7 +32,8 @@ export class FluxUpdateModule implements FeatureModule {
   public readonly canInstallFromWeb = false as const;
 
   private readonly config: ConfigurationStore;
-  private readonly currentVersion: string;
+  /** Installed version reported by native, or null until it is known. */
+  private readonly currentVersion: string | null;
   private readonly abi: SupportedAbi;
   private readonly fetchFn: FetchLike;
   private readonly nowMs: () => number;
@@ -47,13 +48,15 @@ export class FluxUpdateModule implements FeatureModule {
 
   public constructor(deps: {
     readonly config: ConfigurationStore;
-    readonly currentVersion: string;
+    /** Installed version; without it no release can be compared, so none is offered. */
+    readonly currentVersion?: string;
     readonly abi?: SupportedAbi;
     readonly fetchFn?: FetchLike;
     readonly nowMs?: () => number;
   }) {
     this.config = deps.config;
-    this.currentVersion = deps.currentVersion;
+    this.currentVersion =
+      deps.currentVersion !== undefined && isValidSemver(deps.currentVersion) ? deps.currentVersion : null;
     this.abi = deps.abi ?? 'arm64-v8a';
     this.fetchFn = deps.fetchFn ?? globalThis.fetch.bind(globalThis);
     this.nowMs = deps.nowMs ?? (() => Date.now());
@@ -83,6 +86,10 @@ export class FluxUpdateModule implements FeatureModule {
     const settings = this.config.get().update;
     if (!this.enabled || !settings.enabled || !settings.autoCheck) {
       return { status: 'disabled' };
+    }
+    const currentVersion = this.currentVersion;
+    if (currentVersion === null) {
+      return { status: 'error', reason: 'Installed version unknown' };
     }
 
     const now = this.nowMs();
@@ -134,7 +141,7 @@ export class FluxUpdateModule implements FeatureModule {
       }
 
       const payload: unknown = await response.json();
-      const parsed = parseReleasePayload(payload, this.currentVersion, this.abi);
+      const parsed = parseReleasePayload(payload, currentVersion, this.abi);
       this.consecutiveFailures = 0;
       this.cachedResult = parsed;
       this.cacheExpiresAtMs = this.nowMs() + CACHE_TTL_MS;
