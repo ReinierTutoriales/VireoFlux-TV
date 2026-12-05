@@ -295,7 +295,10 @@ describe('FluxUIModule', () => {
     expect(ui.isOpen()).toBe(true);
     expect(ui.getFocusedIndex()).toBe(0);
 
-    // Toggle first item (FluxShield Protection) with Select/Enter.
+    // Select opens the FluxShield page, a second Select toggles FluxShield.
+    expect(await ui.handleKeyDown('Enter')).toBe(true);
+    expect(ui.getView()).toBe('Protection');
+    expect(store.get().contentFilter.enabled).toBe(false);
     expect(await ui.handleKeyDown('Enter')).toBe(true);
     expect(store.get().contentFilter.enabled).toBe(true);
     expect(bridgeWrites).toEqual(['{"contentEngineEnabled":true}']);
@@ -306,7 +309,10 @@ describe('FluxUIModule', () => {
     expect(await ui.handleKeyDown('ArrowUp')).toBe(true);
     expect(ui.getFocusedIndex()).toBe(0);
 
-    // Close with Back/Escape.
+    // Back returns to the menu first, then closes.
+    expect(await ui.handleKeyDown('Escape')).toBe(true);
+    expect(ui.isOpen()).toBe(true);
+    expect(ui.getView()).toBe('menu');
     expect(await ui.handleKeyDown('Escape')).toBe(true);
     expect(ui.isOpen()).toBe(false);
     ui.dispose();
@@ -518,7 +524,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     shield.dispose();
   });
 
-  it('renders the side panel with sections, switches and steppers, localizes, and cleans up on disable', async () => {
+  it('renders the technology menu and pages with switches and steppers, localizes, and cleans up on disable', async () => {
     expect(formatClockText(new Date(2026, 0, 1, 0, 5), true)).toBe('00:05');
     expect(formatClockText(new Date(2026, 0, 1, 13, 7), false)).toBe('1:07 PM');
 
@@ -613,59 +619,90 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     ui.open();
 
     const overlay = body.children.find((c) => c.id === 'vireoflux-tv-settings-overlay');
-    expect(overlay).toBeDefined();
     expect(overlay?.getAttribute('lang')).toBe('en');
-    const nodes = walk(overlay);
-    const headings = nodes
-      .filter((c) => c.className === 'vireoflux-category-heading')
-      .map((c) => c.textContent);
-    expect(headings).toEqual([
+    const livePanel = (): FakeEl | undefined => overlay?.children.filter((c) => !c.removed).at(-1);
+    const liveRows = (): FakeEl[] =>
+      walk(livePanel()).filter((c) => c.className.split(' ').includes('vireoflux-setting-row'));
+    const textOf = (row: FakeEl | undefined, cls: string): string | undefined =>
+      walk(row).find((c) => c.className.split(' ').includes(cls))?.textContent;
+
+    // Main menu: one card per technology, with icon, tagline and live state.
+    expect(ui.getView()).toBe('menu');
+    const menuRows = liveRows();
+    expect(menuRows.map((r) => r.dataset['page'])).toEqual([
       'Protection',
       'Playback',
-      'Segments',
+      'Skip',
+      'Clarity',
       'Display',
       'Captions',
       'Interface',
       'Updates',
     ]);
-    const rows = nodes.filter((c) => c.className === 'vireoflux-setting-row');
-    expect(rows.map((r) => r.dataset['kind'])).toContain('stepper');
-    const firstLabel = walk(rows[0]).find((c) => c.className === 'vf-row-label');
-    expect(firstLabel?.textContent).toBe('FluxShield');
-    const status = nodes.find((c) => c.className === 'vf-status');
-    expect(status?.getAttribute('data-on')).toBe('false');
-    expect(nodes.find((c) => c.className === 'vf-status-text')?.textContent).toBe('FluxShield off');
-    expect(fakeDoc.activeElement).toBe(rows[0]);
+    expect(menuRows.map((r) => textOf(r, 'vf-row-label'))).toEqual([
+      'FluxShield',
+      'FluxPlayback',
+      'FluxSkip',
+      'FluxClarity',
+      'FluxDisplay',
+      'FluxCaptions',
+      'FluxUI',
+      'FluxUpdate',
+    ]);
+    expect(walk(menuRows[0]).find((c) => c.className === 'vf-icon')?.dataset['icon']).toBe('shield');
+    expect(textOf(menuRows[0], 'vf-row-desc')).toBe('Ad blocking');
+    expect(textOf(menuRows[0], 'vf-state')).toBe('Off');
+    expect(textOf(menuRows[6], 'vf-state')).toBeUndefined();
+    expect(textOf(livePanel(), 'vf-status-text')).toBe('FluxShield off');
+    expect(fakeDoc.activeElement).toBe(menuRows[0]);
 
-    // Repeated Enter from held remote key must NOT accidentally toggle row 0.
+    // Repeated Enter from a held remote key does nothing; a fresh Enter opens FluxShield.
     await ui.handleKeyDown('Enter', { repeat: true });
-    expect(store.get().contentFilter.enabled).toBe(false);
+    expect(ui.getView()).toBe('menu');
+    await ui.handleKeyDown('Enter');
+    expect(ui.getView()).toBe('Protection');
+    const shieldRows = liveRows();
+    expect(shieldRows.map((r) => r.dataset['id'])).toEqual([
+      'contentFilter.enabled',
+      'contentFilter.cosmeticFiltering',
+    ]);
+    expect(textOf(livePanel(), 'vf-title')).toBe('FluxShield');
+    expect(fakeDoc.activeElement).toBe(shieldRows[0]);
 
-    // Toggle cosmeticFiltering (index 1) via D-pad ArrowDown + Enter; the row reflects the state.
+    // Toggle cosmeticFiltering via ArrowDown + Enter; the card reflects the state in place.
     await ui.handleKeyDown('ArrowDown');
-    expect(fakeDoc.activeElement).toBe(rows[1]);
     await ui.handleKeyDown('Enter');
     expect(store.get().contentFilter.cosmeticFiltering).toBe(true);
-    expect(rows[1]?.getAttribute('data-state')).toBe('on');
-    expect(rows[1]?.getAttribute('aria-checked')).toBe('true');
+    expect(shieldRows[1]?.getAttribute('data-state')).toBe('on');
+    expect(shieldRows[1]?.getAttribute('aria-checked')).toBe('true');
+    // Up/Down stop at the ends instead of wrapping.
+    await ui.handleKeyDown('ArrowDown');
+    expect(ui.getFocusedIndex()).toBe(1);
 
-    // Up/Down stop at the ends instead of wrapping; Left/Right on a switch are consumed without effect.
-    await ui.handleKeyDown('ArrowUp');
-    await ui.handleKeyDown('ArrowUp');
+    // Back returns to the menu with focus on the page just left; Left on a switch does the same.
+    await ui.handleKeyDown('BrowserBack');
+    expect(ui.isOpen()).toBe(true);
+    expect(ui.getView()).toBe('menu');
     expect(ui.getFocusedIndex()).toBe(0);
-    expect(await ui.handleKeyDown('ArrowLeft')).toBe(true);
-    expect(store.get().contentFilter.enabled).toBe(false);
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowRight');
+    expect(ui.getView()).toBe('Playback');
 
     // Steppers change with Left/Right and show localized values.
-    const qualIdx = ui.getItemIndex('smartSpeed.preferredQuality');
-    expect(qualIdx).toBeGreaterThan(0);
-    const qualityValue = walk(rows[qualIdx]).find((c) => c.className === 'vf-value');
-    expect(qualityValue?.textContent).toBe('Auto');
-    for (let i = 0; i < qualIdx; i += 1) await ui.handleKeyDown('ArrowDown');
+    const playbackIds = liveRows().map((r) => r.dataset['id']);
+    const qualityPos = playbackIds.indexOf('smartSpeed.preferredQuality');
+    expect(qualityPos).toBeGreaterThan(0);
+    const qualityRow = liveRows()[qualityPos];
+    expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
+    for (let i = 0; i < qualityPos; i += 1) await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
-    expect(qualityValue?.textContent).toBe('2160p');
-    expect(rows[qualIdx]?.getAttribute('aria-valuetext')).toBe('2160p');
+    expect(textOf(qualityRow, 'vf-value')).toBe('2160p');
+    expect(qualityRow?.getAttribute('aria-valuetext')).toBe('2160p');
+    for (let i = 0; i < qualityPos; i += 1) await ui.handleKeyDown('ArrowUp');
+    await ui.handleKeyDown('ArrowLeft');
+    expect(ui.getView()).toBe('menu');
+    expect(ui.getFocusedIndex()).toBe(1);
 
     // Player HUD mounts only when active and removes itself when idle.
     ui.updatePlayerHud({
@@ -705,8 +742,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.activateRow(ui.getItemIndex('ui.reduceMotion'));
     expect(rootEl.getAttribute('data-vireoflux-reduce-motion')).toBe('true');
 
-    // Back closes and restores the previous focus; a removed target is not refocused.
-    await ui.handleKeyDown('BrowserBack');
+    // Back on the menu closes and restores the previous focus; a removed target is not refocused.
+    await ui.handleKeyDown('Escape');
     expect(ui.isOpen()).toBe(false);
     expect(overlay?.removed).toBe(true);
     expect(activeElement).toBe(card);
@@ -721,18 +758,14 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(ui.getLocale()).toBe('es');
     ui.open();
     const esOverlay = body.children.filter((c) => c.id === 'vireoflux-tv-settings-overlay').at(-1);
-    const esNodes = walk(esOverlay);
     expect(esOverlay?.getAttribute('lang')).toBe('es');
-    expect(esNodes.find((c) => c.className === 'vireoflux-category-heading')?.textContent).toBe(
-      'Protección',
-    );
-    expect(esNodes.find((c) => c.className === 'vf-status-text')?.textContent).toBe(
-      'FluxShield desactivado',
-    );
-    const esRows = esNodes.filter((c) => c.className === 'vireoflux-setting-row');
-    expect(walk(esRows[1]).find((c) => c.className === 'vf-row-label')?.textContent).toBe(
-      'Ocultar promocionados',
-    );
+    const esMenu = walk(esOverlay).filter((c) => c.className.includes('vf-page-row'));
+    expect(textOf(esMenu[0], 'vf-row-desc')).toBe('Bloqueo de anuncios');
+    expect(textOf(esMenu[0], 'vf-state')).toBe('Desactivado');
+    expect(textOf(esOverlay, 'vf-status-text')).toBe('FluxShield desactivado');
+    expect(ui.openPage('Protection')).toBe(true);
+    const esShield = walk(esOverlay?.children.at(-1)).filter((c) => c.dataset['id'] !== undefined);
+    expect(textOf(esShield[1], 'vf-row-label')).toBe('Ocultar promocionados');
     expect(ui.text('toast.speed', { rate: 1.5 })).toBe('Velocidad 1.5x');
     ui.close();
 
@@ -990,9 +1023,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
     await new Promise((r) => setTimeout(r, 0));
     expect(bodyChildren.some((el) => el.id === 'vireoflux-tv-settings-overlay')).toBe(true);
-    const cosmeticRow = created.find(
-      (el) => el.className === 'vireoflux-setting-row' && el.dataset['index'] === '1',
-    );
+    const shieldPage = created.find((el) => el.dataset['page'] === 'Protection');
+    expect(shieldPage).toBeDefined();
+    for (const fn of shieldPage?.listeners['click'] ?? []) fn();
+    const cosmeticRow = created.find((el) => el.dataset['id'] === 'contentFilter.cosmeticFiltering');
     expect(cosmeticRow).toBeDefined();
     for (const fn of cosmeticRow?.listeners['click'] ?? []) fn();
     await new Promise((r) => setTimeout(r, 25));

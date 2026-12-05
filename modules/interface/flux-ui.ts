@@ -21,6 +21,7 @@ export type FluxUISettingCategory =
   | 'Protection'
   | 'Playback'
   | 'Skip'
+  | 'Clarity'
   | 'Display'
   | 'Captions'
   | 'Interface'
@@ -245,7 +246,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   ),
   boolItem(
     'clearView.enabled',
-    'Skip',
+    'Clarity',
     'Clear titles',
     'Community titles and thumbnails',
     (s) => s.clearView.enabled,
@@ -337,7 +338,6 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     },
   ),
 ];
-
 const OVERLAY_ID = 'vireoflux-tv-settings-overlay';
 const CLOCK_ID = 'vireoflux-tv-clock';
 const HUD_ID = 'vireoflux-player-hud';
@@ -348,23 +348,65 @@ const STYLE_ID = 'vireoflux-tv-ui-styles';
 const CLOSE_KEYS = new Set(['Escape', 'Backspace', 'GoBack', 'BrowserBack']);
 const ACTIVATE_KEYS = new Set(['Enter', ' ', 'Select']);
 
+/** One technology page in the main menu: brand name, icon, and the switch that summarizes it. */
+interface FluxUIPageInfo {
+  readonly title: string;
+  readonly icon: FluxIcon;
+  readonly primaryId?: string;
+}
+
+const PAGE_INFO: Readonly<Record<FluxUISettingCategory, FluxUIPageInfo>> = {
+  Protection: { title: 'FluxShield', icon: 'shield', primaryId: 'contentFilter.enabled' },
+  Playback: { title: 'FluxPlayback', icon: 'speed', primaryId: 'smartSpeed.enabled' },
+  Skip: { title: 'FluxSkip', icon: 'skip', primaryId: 'smartSkip.enabled' },
+  Clarity: { title: 'FluxClarity', icon: 'clarity', primaryId: 'clearView.enabled' },
+  Display: { title: 'FluxDisplay', icon: 'display', primaryId: 'display.autoFrameRate' },
+  Captions: { title: 'FluxCaptions', icon: 'captions', primaryId: 'captions.enabled' },
+  Interface: { title: 'FluxUI', icon: 'interface' },
+  Updates: { title: 'FluxUpdate', icon: 'update', primaryId: 'update.autoCheck' },
+};
+
+type FluxIcon =
+  | 'shield'
+  | 'speed'
+  | 'skip'
+  | 'clarity'
+  | 'display'
+  | 'captions'
+  | 'interface'
+  | 'update'
+  | 'generic';
+
+interface FluxUIPage {
+  readonly category: string;
+  readonly title: string;
+  readonly icon: FluxIcon;
+  readonly primaryIndex: number;
+  readonly itemIndexes: readonly number[];
+}
+
+/** A rendered row: a technology page in the main menu, or a setting inside a page. */
 interface RowView {
   readonly row: HTMLButtonElement;
-  readonly label: HTMLElement;
-  readonly description: HTMLElement;
+  readonly pageIndex: number | null;
+  readonly itemIndex: number | null;
   readonly value: HTMLElement | null;
 }
 
+export type FluxUIView = 'menu' | string;
+
 /**
- * FluxUI: the VireoFlux TV settings surface, drawn over the TV client without restyling it.
- * - A right-side panel with one scrolling list, section headings, switches and value steppers;
- *   the focused row is inverted for 10-foot legibility. D-pad Up/Down moves, Left/Right steps,
- *   OK toggles, Back closes and restores the previous focus.
+ * FluxUI: the VireoFlux TV settings surface, drawn over the TV client.
+ * - A right-side panel. The main menu lists each technology (FluxShield, FluxPlayback, FluxSkip,
+ *   FluxClarity, FluxDisplay, FluxCaptions, FluxUI, FluxUpdate) with its icon and state; OK opens
+ *   its page of switches and value steppers. The focused card is inverted for 10-foot legibility.
+ * - D-pad: Up/Down move, OK or Right opens a page, Left/Right step values, OK toggles, Back
+ *   returns to the menu and then closes, restoring the previous focus.
  * - Opened from the remote Menu key (native hand-off) or the in-player VireoFlux entry; there is
  *   no permanently visible button.
- * - Text follows the TV language (English or Spanish) unless `ui.locale` pins one.
- * - Player HUD, action toasts, skip prompt and the optional clock use the same quiet styling and
- *   hold no timers while hidden.
+ * - Text follows the TV language (English or Spanish) unless `ui.locale` pins one. The AMOLED
+ *   setting paints backgrounds pure black without changing the TV client's layout or focus.
+ * - Player HUD, action toasts, skip prompt and the optional clock hold no timers while hidden.
  */
 export class FluxUIModule implements FeatureModule {
   public readonly id = 'flux-ui';
@@ -374,15 +416,18 @@ export class FluxUIModule implements FeatureModule {
   private readonly getContext: (() => BridgeCallContext) | undefined;
   private readonly doc: Document | null;
   private readonly items: readonly FluxUISettingItem[];
+  private readonly pages: readonly FluxUIPage[];
   private readonly inflightWork = new Set<Promise<void>>();
 
   private enabled = false;
   private isOpenState = false;
-  private focusedIndex = 0;
+  /** null: main menu; otherwise the index of the open technology page. */
+  private pageIndex: number | null = null;
+  private cursor = 0;
   private previousFocus: Element | null = null;
   private overlayEl: HTMLElement | null = null;
+  private panelEl: HTMLElement | null = null;
   private statusEl: HTMLElement | null = null;
-  private statusTextEl: HTMLElement | null = null;
   private clockEl: HTMLElement | null = null;
   private hudEl: HTMLElement | null = null;
   private actionToastEl: HTMLElement | null = null;
@@ -415,6 +460,7 @@ export class FluxUIModule implements FeatureModule {
           ? document
           : null;
     this.items = mergeItems(deps.items ?? DEFAULT_SETTINGS_ITEMS, deps.extraItems ?? []);
+    this.pages = buildPages(this.items);
   }
 
   public initialize(): void {
@@ -458,8 +504,14 @@ export class FluxUIModule implements FeatureModule {
     return this.isOpenState;
   }
 
+  /** Position of the focused row in the current view. */
   public getFocusedIndex(): number {
-    return this.focusedIndex;
+    return this.cursor;
+  }
+
+  /** `menu`, or the category of the open technology page. */
+  public getView(): FluxUIView {
+    return this.pageIndex === null ? 'menu' : (this.pages[this.pageIndex]?.category ?? 'menu');
   }
 
   public getItemIndex(id: string): number {
@@ -484,15 +536,14 @@ export class FluxUIModule implements FeatureModule {
       return;
     }
     this.isOpenState = true;
-    this.focusedIndex = 0;
+    this.pageIndex = null;
+    this.cursor = 0;
     this.overlayConfigSub = this.config.onChange(() => {
-      this.renderRows();
+      this.refreshRows();
     });
     if (this.doc) {
       this.previousFocus = this.doc.activeElement;
       this.mountOverlay(this.doc);
-      this.renderRows();
-      this.focusRow(0);
     }
   }
 
@@ -501,14 +552,15 @@ export class FluxUIModule implements FeatureModule {
       return;
     }
     this.isOpenState = false;
+    this.pageIndex = null;
     this.overlayConfigSub?.();
     this.overlayConfigSub = null;
     this.keyController?.abort();
     this.keyController = null;
     this.overlayEl?.remove();
     this.overlayEl = null;
+    this.panelEl = null;
     this.statusEl = null;
-    this.statusTextEl = null;
     this.rows = [];
     const previousFocus = this.previousFocus as HTMLElement | null;
     this.previousFocus = null;
@@ -523,6 +575,14 @@ export class FluxUIModule implements FeatureModule {
     } else {
       this.open();
     }
+  }
+
+  /** Opens a technology page by category (for example `Protection`). */
+  public openPage(category: string): boolean {
+    const index = this.pages.findIndex((page) => page.category === category);
+    if (!this.isOpenState || index < 0) return false;
+    this.showView(index, 0);
+    return true;
   }
 
   /** Awaits the key's side effects; the handled decision itself is synchronous (see routeKey). */
@@ -548,31 +608,41 @@ export class FluxUIModule implements FeatureModule {
     if (options?.repeat && ACTIVATE_KEYS.has(key)) {
       return true;
     }
+    const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
     if (CLOSE_KEYS.has(key)) {
-      this.close();
+      if (page && this.pageIndex !== null) this.showView(null, this.pageIndex);
+      else this.close();
       return true;
+    }
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      this.moveCursor(key === 'ArrowDown' ? 1 : -1);
+      return true;
+    }
+    if (!page) {
+      if (ACTIVATE_KEYS.has(key) || key === 'ArrowRight') {
+        if (this.pages[this.cursor]) this.showView(this.cursor, 0);
+        return true;
+      }
+      return key === 'ArrowLeft';
+    }
+    const itemIndex = page.itemIndexes[this.cursor];
+    const item = itemIndex === undefined ? undefined : this.items[itemIndex];
+    if (itemIndex === undefined || !item) {
+      return ACTIVATE_KEYS.has(key) || key === 'ArrowLeft' || key === 'ArrowRight';
     }
     if (ACTIVATE_KEYS.has(key)) {
-      this.trackWork(this.activateRow(this.focusedIndex));
+      this.trackWork(this.activateRow(itemIndex));
       return true;
     }
-    const currentItem = this.items[this.focusedIndex];
-    switch (key) {
-      case 'ArrowDown':
-        this.focusRow(this.focusedIndex + 1);
-        return true;
-      case 'ArrowUp':
-        this.focusRow(this.focusedIndex - 1);
-        return true;
-      case 'ArrowRight':
-      case 'ArrowLeft':
-        if (currentItem?.step) {
-          this.trackWork(this.stepRow(this.focusedIndex, key === 'ArrowRight' ? 1 : -1));
-        }
-        return true;
-      default:
-        return false;
+    if (key === 'ArrowRight' || key === 'ArrowLeft') {
+      if (item.step) {
+        this.trackWork(this.stepRow(itemIndex, key === 'ArrowRight' ? 1 : -1));
+      } else if (key === 'ArrowLeft' && this.pageIndex !== null) {
+        this.showView(null, this.pageIndex);
+      }
+      return true;
     }
+    return false;
   }
 
   private trackWork(work: Promise<unknown>): void {
@@ -621,7 +691,7 @@ export class FluxUIModule implements FeatureModule {
         }));
       }
     }
-    this.renderRows();
+    this.refreshRows();
     return true;
   }
 
@@ -632,7 +702,7 @@ export class FluxUIModule implements FeatureModule {
     }
     const stepFn = item.step;
     await this.config.update((current) => stepFn(current, direction));
-    this.renderRows();
+    this.refreshRows();
     return true;
   }
 
@@ -698,16 +768,33 @@ export class FluxUIModule implements FeatureModule {
     this.actionToastEl = null;
   }
 
-  private focusRow(index: number): void {
-    if (this.items.length === 0) {
-      return;
-    }
-    this.focusedIndex = Math.max(0, Math.min(this.items.length - 1, index));
-    const row = this.rows[this.focusedIndex]?.row;
+  private viewLength(): number {
+    if (this.pageIndex === null) return this.pages.length;
+    return this.pages[this.pageIndex]?.itemIndexes.length ?? 0;
+  }
+
+  private moveCursor(delta: 1 | -1): void {
+    const length = this.viewLength();
+    if (length === 0) return;
+    this.cursor = Math.max(0, Math.min(length - 1, this.cursor + delta));
+    this.focusCursor();
+  }
+
+  private focusCursor(): void {
+    const row = this.rows[this.cursor]?.row;
     if (!row) return;
     row.focus();
     if (typeof row.scrollIntoView === 'function') {
       row.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  /** Switches between the main menu (null) and a technology page, then focuses `cursor`. */
+  private showView(pageIndex: number | null, cursor: number): void {
+    this.pageIndex = pageIndex;
+    this.cursor = cursor;
+    if (this.doc && this.overlayEl) {
+      this.renderPanel(this.doc, this.overlayEl, false);
     }
   }
 
@@ -735,6 +822,13 @@ export class FluxUIModule implements FeatureModule {
     return el;
   }
 
+  private icon(doc: Document, icon: FluxIcon): HTMLElement {
+    const el = this.span(doc, 'vf-icon');
+    el.dataset['icon'] = icon;
+    el.setAttribute('aria-hidden', 'true');
+    return el;
+  }
+
   private mountOverlay(doc: Document): void {
     if (!doc.body || this.overlayEl) {
       return;
@@ -747,92 +841,6 @@ export class FluxUIModule implements FeatureModule {
     overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-label', formatMessage(locale, 'panel.label'));
     overlay.setAttribute('lang', locale);
-
-    const panel = doc.createElement('div');
-    panel.className = 'vf-panel';
-    overlay.appendChild(panel);
-
-    const header = doc.createElement('div');
-    header.className = 'vf-header';
-    const brand = this.span(doc, 'vf-brand');
-    brand.appendChild(this.span(doc, 'vf-mark', 'V'));
-    brand.appendChild(this.span(doc, 'vf-title', formatMessage(locale, 'panel.title')));
-    header.appendChild(brand);
-    const status = this.span(doc, 'vf-status');
-    status.appendChild(this.span(doc, 'vf-dot'));
-    const statusText = this.span(doc, 'vf-status-text');
-    status.appendChild(statusText);
-    header.appendChild(status);
-    panel.appendChild(header);
-    this.statusEl = status;
-    this.statusTextEl = statusText;
-
-    const list = doc.createElement('div');
-    list.className = 'vf-list';
-    panel.appendChild(list);
-
-    let lastCategory: string | null = null;
-    this.rows = this.items.map((item, index) => {
-      const category = item.category ?? 'General';
-      if (category !== lastCategory) {
-        lastCategory = category;
-        const heading = doc.createElement('div');
-        heading.className = 'vireoflux-category-heading';
-        heading.setAttribute('role', 'heading');
-        heading.setAttribute('aria-level', '3');
-        const sectionKey = `section.${category}`;
-        heading.textContent = hasMessage(sectionKey) ? formatMessage(locale, sectionKey) : category;
-        list.appendChild(heading);
-      }
-      const kind = item.kind ?? 'switch';
-      const row = doc.createElement('button');
-      row.type = 'button';
-      row.className = 'vireoflux-setting-row';
-      row.dataset['index'] = String(index);
-      row.dataset['id'] = item.id;
-      row.dataset['kind'] = kind;
-      row.setAttribute(
-        'role',
-        kind === 'stepper' ? 'spinbutton' : kind === 'action' ? 'button' : 'switch',
-      );
-      const copy = localizeItemText(locale, item.id, item);
-      const textBox = this.span(doc, 'vf-row-text');
-      const label = this.span(doc, 'vf-row-label', copy.label);
-      const description = this.span(doc, 'vf-row-desc', copy.description);
-      textBox.appendChild(label);
-      textBox.appendChild(description);
-      row.appendChild(textBox);
-      row.setAttribute('aria-label', `${copy.label}. ${copy.description}`);
-
-      const control = this.span(doc, `vf-control vf-control-${kind}`);
-      control.setAttribute('aria-hidden', 'true');
-      let value: HTMLElement | null = null;
-      if (kind === 'stepper') {
-        control.appendChild(this.span(doc, 'vf-chevron', '‹'));
-        value = this.span(doc, 'vf-value');
-        control.appendChild(value);
-        control.appendChild(this.span(doc, 'vf-chevron', '›'));
-      } else if (kind === 'action') {
-        control.appendChild(this.span(doc, 'vf-chevron', '›'));
-      } else {
-        const track = this.span(doc, 'vf-switch');
-        track.appendChild(this.span(doc, 'vf-knob'));
-        control.appendChild(track);
-      }
-      row.appendChild(control);
-
-      row.addEventListener('click', () => {
-        this.focusedIndex = index;
-        void this.activateRow(index);
-      });
-      list.appendChild(row);
-      return { row, label, description, value };
-    });
-
-    const hint = doc.createElement('div');
-    hint.className = 'vf-hint';
-    hint.textContent = formatMessage(locale, 'panel.hint');
-    panel.appendChild(hint);
 
     // Capture at the window so navigation keys never reach the TV client while the panel is open.
     this.keyController = new AbortController();
@@ -851,19 +859,161 @@ export class FluxUIModule implements FeatureModule {
 
     doc.body.appendChild(overlay);
     this.overlayEl = overlay;
+    this.renderPanel(doc, overlay, true);
   }
 
-  private renderRows(): void {
+  /** Builds the panel for the current view; the previous panel node is replaced. */
+  private renderPanel(doc: Document, overlay: HTMLElement, entering: boolean): void {
+    this.panelEl?.remove();
+    const locale = this.getLocale();
+    const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
+    const panel = doc.createElement('div');
+    panel.className = entering ? 'vf-panel vf-enter' : 'vf-panel';
+    panel.dataset['view'] = page ? page.category : 'menu';
+
+    const header = doc.createElement('div');
+    header.className = 'vf-header';
+    const brand = this.span(doc, 'vf-brand');
+    if (page) {
+      brand.appendChild(this.span(doc, 'vf-back', '‹'));
+      brand.appendChild(this.icon(doc, page.icon));
+      brand.appendChild(this.span(doc, 'vf-title', page.title));
+    } else {
+      brand.appendChild(this.span(doc, 'vf-mark', 'V'));
+      brand.appendChild(this.span(doc, 'vf-title', formatMessage(locale, 'panel.title')));
+    }
+    header.appendChild(brand);
+    const status = this.span(doc, 'vf-status');
+    status.appendChild(this.span(doc, 'vf-dot'));
+    status.appendChild(this.span(doc, 'vf-status-text'));
+    header.appendChild(status);
+    panel.appendChild(header);
+    this.statusEl = status;
+
+    const list = doc.createElement('div');
+    list.className = 'vf-list';
+    list.setAttribute('role', 'list');
+    panel.appendChild(list);
+
+    this.rows = page
+      ? page.itemIndexes.map((itemIndex) => this.buildItemRow(doc, list, locale, itemIndex))
+      : this.pages.map((entry, pageIndex) => this.buildPageRow(doc, list, locale, entry, pageIndex));
+
+    const hint = doc.createElement('div');
+    hint.className = 'vf-hint';
+    hint.textContent = formatMessage(locale, page ? 'panel.hintPage' : 'panel.hintMenu');
+    panel.appendChild(hint);
+
+    overlay.appendChild(panel);
+    this.panelEl = panel;
+    this.refreshRows();
+    this.focusCursor();
+  }
+
+  private buildPageRow(
+    doc: Document,
+    list: HTMLElement,
+    locale: FluxLocale,
+    page: FluxUIPage,
+    pageIndex: number,
+  ): RowView {
+    const row = doc.createElement('button');
+    row.type = 'button';
+    row.className = 'vireoflux-setting-row vf-page-row';
+    row.dataset['page'] = page.category;
+    row.appendChild(this.icon(doc, page.icon));
+    const tagKey = `page.${page.category}`;
+    const tagline = hasMessage(tagKey) ? formatMessage(locale, tagKey) : '';
+    const textBox = this.span(doc, 'vf-row-text');
+    textBox.appendChild(this.span(doc, 'vf-row-label', page.title));
+    if (tagline) textBox.appendChild(this.span(doc, 'vf-row-desc', tagline));
+    row.appendChild(textBox);
+    row.setAttribute('aria-label', tagline ? `${page.title}. ${tagline}` : page.title);
+    const control = this.span(doc, 'vf-control');
+    control.setAttribute('aria-hidden', 'true');
+    const value = page.primaryIndex >= 0 ? this.span(doc, 'vf-value vf-state') : null;
+    if (value) control.appendChild(value);
+    control.appendChild(this.span(doc, 'vf-chevron', '›'));
+    row.appendChild(control);
+    row.addEventListener('click', () => this.showView(pageIndex, 0));
+    list.appendChild(row);
+    return { row, pageIndex, itemIndex: null, value };
+  }
+
+  private buildItemRow(
+    doc: Document,
+    list: HTMLElement,
+    locale: FluxLocale,
+    itemIndex: number,
+  ): RowView {
+    const item = this.items[itemIndex] as FluxUISettingItem;
+    const kind = item.kind ?? 'switch';
+    const row = doc.createElement('button');
+    row.type = 'button';
+    row.className = 'vireoflux-setting-row';
+    row.dataset['index'] = String(itemIndex);
+    row.dataset['id'] = item.id;
+    row.dataset['kind'] = kind;
+    row.setAttribute(
+      'role',
+      kind === 'stepper' ? 'spinbutton' : kind === 'action' ? 'button' : 'switch',
+    );
+    const copy = localizeItemText(locale, item.id, item);
+    const textBox = this.span(doc, 'vf-row-text');
+    textBox.appendChild(this.span(doc, 'vf-row-label', copy.label));
+    textBox.appendChild(this.span(doc, 'vf-row-desc', copy.description));
+    row.appendChild(textBox);
+    row.setAttribute('aria-label', `${copy.label}. ${copy.description}`);
+
+    const control = this.span(doc, `vf-control vf-control-${kind}`);
+    control.setAttribute('aria-hidden', 'true');
+    let value: HTMLElement | null = null;
+    if (kind === 'stepper') {
+      control.appendChild(this.span(doc, 'vf-chevron', '‹'));
+      value = this.span(doc, 'vf-value');
+      control.appendChild(value);
+      control.appendChild(this.span(doc, 'vf-chevron', '›'));
+    } else if (kind === 'action') {
+      control.appendChild(this.span(doc, 'vf-chevron', '›'));
+    } else {
+      const track = this.span(doc, 'vf-switch');
+      track.appendChild(this.span(doc, 'vf-knob'));
+      control.appendChild(track);
+    }
+    row.appendChild(control);
+    row.addEventListener('click', () => {
+      const position = this.rows.findIndex((view) => view.itemIndex === itemIndex);
+      if (position >= 0) this.cursor = position;
+      void this.activateRow(itemIndex);
+    });
+    list.appendChild(row);
+    return { row, pageIndex: null, itemIndex, value };
+  }
+
+  /** Updates states and values in place; the panel structure is not rebuilt on setting changes. */
+  private refreshRows(): void {
+    if (!this.panelEl) return;
     const settings = this.config.get();
     const locale = this.getLocale();
-    if (this.statusEl && this.statusTextEl) {
+    if (this.statusEl) {
       const shieldOn = settings.contentFilter.enabled;
       this.statusEl.setAttribute('data-on', String(shieldOn));
-      this.statusTextEl.textContent = formatMessage(locale, shieldOn ? 'shield.on' : 'shield.off');
+      const text = this.statusEl.children[1] as HTMLElement | undefined;
+      if (text) text.textContent = formatMessage(locale, shieldOn ? 'shield.on' : 'shield.off');
     }
-    this.items.forEach((item, index) => {
-      const view = this.rows[index];
-      if (!view) return;
+    for (const view of this.rows) {
+      if (view.pageIndex !== null) {
+        const page = this.pages[view.pageIndex];
+        const primary = page ? this.items[page.primaryIndex] : undefined;
+        if (primary && view.value) {
+          const on = primary.getValue(settings);
+          view.row.setAttribute('data-state', on ? 'on' : 'off');
+          view.value.textContent = formatMessage(locale, on ? 'status.on' : 'status.off');
+        }
+        continue;
+      }
+      const item = view.itemIndex === null ? undefined : this.items[view.itemIndex];
+      if (!item) continue;
       const checked = item.getValue(settings);
       view.row.setAttribute('data-state', checked ? 'on' : 'off');
       if (item.kind === 'stepper' && item.getDisplayValue && view.value) {
@@ -875,7 +1025,7 @@ export class FluxUIModule implements FeatureModule {
       } else if (item.kind !== 'action') {
         view.row.setAttribute('aria-checked', String(checked));
       }
-    });
+    }
   }
 
   public showSkipPrompt(label: string, onSelect: () => void, durationMs = 6000): void {
@@ -975,48 +1125,104 @@ export class FluxUIModule implements FeatureModule {
     this.hudEl = null;
     this.overlayEl?.remove();
     this.overlayEl = null;
+    this.panelEl = null;
     this.styleEl?.remove();
     this.styleEl = null;
     this.rows = [];
   }
 }
 
+/** Groups items by category into technology pages, in first-appearance order. */
+function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
+  const pages: Array<{ category: string; itemIndexes: number[] }> = [];
+  items.forEach((item, index) => {
+    const category = item.category ?? 'General';
+    let page = pages.find((entry) => entry.category === category);
+    if (!page) {
+      page = { category, itemIndexes: [] };
+      pages.push(page);
+    }
+    page.itemIndexes.push(index);
+  });
+  return pages.map(({ category, itemIndexes }) => {
+    const info = (PAGE_INFO as Readonly<Record<string, FluxUIPageInfo | undefined>>)[category];
+    const primaryIndex = info?.primaryId
+      ? items.findIndex((item) => item.id === info.primaryId)
+      : -1;
+    return {
+      category,
+      title: info?.title ?? category,
+      icon: info?.icon ?? 'generic',
+      primaryIndex,
+      itemIndexes,
+    };
+  });
+}
+
+/** Original line icons (24×24, 2px round strokes), drawn as CSS masks in the current text color. */
+const ICON_PATHS: Readonly<Record<FluxIcon, string>> = {
+  shield: 'M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z M9 12l2 2 4-4',
+  speed: 'M4.5 17a8 8 0 1 1 15 0 M12 17l4-5',
+  skip: 'M5 6l9 6-9 6z M18 6v12',
+  clarity: 'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6',
+  display: 'M3 5h18v11H3z M8 20h8 M12 16v4',
+  captions: 'M3 6h18v12H3z M10.5 10.3a2 2 0 1 0 0 3.4 M17 10.3a2 2 0 1 0 0 3.4',
+  interface: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4',
+  update: 'M20 12a8 8 0 1 1-2.4-5.7 M20 4v4h-4',
+  generic: 'M12 8v.01 M12 12v4 M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18',
+};
+
+function iconMask(path: string): string {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='${path}'/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
 const O = `#${OVERLAY_ID}`;
 
 /**
- * Only VireoFlux elements are styled; the TV client keeps its own look. Sizes derive from one
- * viewport-relative base so 720p, 1080p and 4K layouts keep the same proportions.
+ * Only VireoFlux elements are styled, plus pure black backgrounds when AMOLED is on. Sizes derive
+ * from one viewport-relative base so 720p, 1080p and 4K layouts keep the same proportions.
+ * Surfaces are flat (no full-screen blending layer, no blurred shadows) to keep repaints small.
  */
 const FLUX_UI_CSS = [
-  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:"YouTube Sans","Roboto","Google Sans",system-ui,sans-serif;--vf-panel:#1c1c1c;--vf-line:rgba(255,255,255,.08);--vf-track:#454545;--vf-text:#f1f1f1;--vf-muted:#aaaaaa;--vf-faint:#717171;--vf-focus-bg:#f1f1f1;--vf-focus-text:#0f0f0f;--vf-focus-muted:#4d4d4d;--vf-accent:#2fd08f;--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
+  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:"YouTube Sans","Roboto","Google Sans",system-ui,sans-serif;--vf-panel:#181818;--vf-card:#262626;--vf-line:rgba(255,255,255,.08);--vf-track:#4a4a4a;--vf-text:#f1f1f1;--vf-muted:#aaaaaa;--vf-faint:#717171;--vf-focus-bg:#f1f1f1;--vf-focus-text:#0f0f0f;--vf-focus-muted:#4d4d4d;--vf-accent:#2fd08f;--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
   // AMOLED: pure black backgrounds only. TV client layout, tiles and focus are left untouched.
-  `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-line:rgba(255,255,255,.14);--vf-track:#333}`,
+  `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-card:#161616;--vf-line:rgba(255,255,255,.12);--vf-track:#3a3a3a}`,
   `html[data-vireoflux-theme="amoled"],html[data-vireoflux-theme="amoled"] body,html[data-vireoflux-theme="amoled"] ytlr-app,html[data-vireoflux-theme="amoled"] ytlr-guide-response,html[data-vireoflux-theme="amoled"] ytlr-watch-page{background-color:#000!important}`,
-  // Settings panel: flat surfaces, no full-screen blending layer or blurred shadows, so each
-  // frame only repaints the panel. The single entrance animation uses opacity and transform.
+  // Panel
   `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none}`,
-  `${O} .vf-panel{position:absolute;inset-block:4.5vh;inset-inline-end:2.5vw;width:min(25em,42vw);display:flex;flex-direction:column;background:var(--vf-panel);border:1px solid var(--vf-line);border-radius:1.25em;overflow:hidden;pointer-events:auto;animation:vf-panel-in .16s ease-out}`,
+  `${O} .vf-panel{position:absolute;inset-block-start:4.5vh;max-height:91vh;inset-inline-end:2.5vw;width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border:1px solid var(--vf-line);border-radius:1.3em;overflow:hidden;pointer-events:auto}`,
+  `${O} .vf-panel.vf-enter{animation:vf-panel-in .16s ease-out}`,
   `@keyframes vf-panel-in{from{opacity:0;transform:translateX(1em)}to{opacity:1;transform:none}}`,
-  `${O} .vf-header{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:1.15em 1.25em .7em}`,
-  `${O} .vf-brand{display:flex;align-items:center;gap:.55em}`,
+  `${O} .vf-header{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:1.1em 1.2em .8em}`,
+  `${O} .vf-brand{display:flex;align-items:center;gap:.55em;min-width:0}`,
+  `${O} .vf-back{font-size:1.4em;line-height:1;color:var(--vf-muted);margin-inline-end:.1em}`,
   `${O} .vf-mark{display:inline-flex;align-items:center;justify-content:center;width:1.55em;height:1.55em;border-radius:.48em;background:var(--vf-accent);color:#000;font-weight:800;font-size:.95em}`,
-  `${O} .vf-title{font-size:1.2em;font-weight:600;letter-spacing:-.01em}`,
-  `${O} .vf-status{display:inline-flex;align-items:center;gap:.45em;font-size:.74em;color:var(--vf-muted);white-space:nowrap}`,
+  `${O} .vf-title{font-size:1.2em;font-weight:600;letter-spacing:-.01em;white-space:nowrap}`,
+  `${O} .vf-status{display:inline-flex;align-items:center;gap:.45em;font-size:.72em;color:var(--vf-muted);white-space:nowrap}`,
   `${O} .vf-dot{width:.6em;height:.6em;border-radius:50%;background:var(--vf-faint)}`,
   `${O} .vf-status[data-on="true"] .vf-dot{background:var(--vf-accent)}`,
-  `${O} .vf-list{flex:1;overflow-y:auto;scrollbar-width:none;padding:.2em .6em .6em}`,
+  `${O} .vf-list{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:.4em;overflow-y:auto;scrollbar-width:none;padding:.1em .9em .9em}`,
   `${O} .vf-list::-webkit-scrollbar{display:none}`,
-  `${O} .vireoflux-category-heading{font-size:.72em;font-weight:600;color:var(--vf-faint);letter-spacing:.02em;padding:1.3em .95em .45em}`,
-  `${O} .vireoflux-setting-row{display:flex;align-items:center;justify-content:space-between;gap:1em;width:100%;margin:0;padding:.62em .75em;border:0;border-radius:.8em;background:transparent;color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer}`,
+  // Cards
+  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.8em;width:100%;flex-shrink:0;margin:0;padding:.7em .9em;border:0;border-radius:.75em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer}`,
   `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text)}`,
-  `${O} .vf-row-text{display:flex;flex-direction:column;gap:.18em;min-width:0}`,
-  `${O} .vf-row-label{font-size:1em;font-weight:500;line-height:1.25}`,
-  `${O} .vf-row-desc{font-size:.74em;line-height:1.3;color:var(--vf-muted)}`,
+  `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.25em;height:1.25em;background:currentColor;-webkit-mask:var(--vf-icon) center/contain no-repeat;mask:var(--vf-icon) center/contain no-repeat}`,
+  ...(Object.keys(ICON_PATHS) as FluxIcon[]).map(
+    (name) => `.vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(ICON_PATHS[name])}}`,
+  ),
+  `${O} .vf-header .vf-icon{width:1.3em;height:1.3em;color:var(--vf-accent)}`,
+  `${O} .vf-row-text{display:flex;flex-direction:column;gap:.15em;flex:1;min-width:0}`,
+  `${O} .vf-row-label{font-size:.95em;font-weight:500;line-height:1.25}`,
+  `${O} .vf-row-desc{font-size:.72em;line-height:1.3;color:var(--vf-muted)}`,
   `${O} .vireoflux-setting-row:focus .vf-row-desc{color:var(--vf-focus-muted)}`,
   `${O} .vf-control{display:inline-flex;align-items:center;gap:.35em;flex-shrink:0;color:var(--vf-muted)}`,
   `${O} .vireoflux-setting-row:focus .vf-control{color:var(--vf-focus-text)}`,
-  `${O} .vf-value{font-size:.9em;font-weight:500;min-width:3.2em;text-align:center}`,
-  `${O} .vf-chevron{font-size:1.15em;line-height:1;opacity:.55}`,
+  `${O} .vf-value{font-size:.85em;font-weight:500;min-width:2.6em;text-align:center}`,
+  `${O} .vf-state{font-size:.72em;min-width:0}`,
+  `${O} .vf-page-row[data-state="on"] .vf-state{color:var(--vf-accent)}`,
+  `${O} .vf-page-row:focus[data-state="on"] .vf-state{color:#0b7a4f}`,
+  `${O} .vf-chevron{font-size:1.2em;line-height:1;opacity:.6}`,
   `${O} .vf-control-stepper .vf-chevron{opacity:0}`,
   `${O} .vireoflux-setting-row:focus .vf-control-stepper .vf-chevron{opacity:.8}`,
   `${O} .vf-switch{position:relative;display:inline-block;width:2.15em;height:1.2em;border-radius:1em;background:var(--vf-track)}`,
@@ -1025,7 +1231,7 @@ const FLUX_UI_CSS = [
   `${O} .vireoflux-setting-row[data-state="on"] .vf-knob{background:#fff;transform:translateX(.95em)}`,
   `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-switch{background:#c9c9c9}`,
   `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-knob{background:#fff}`,
-  `${O} .vf-hint{font-size:.68em;color:var(--vf-faint);padding:.95em 1.85em 1.2em;border-top:1px solid var(--vf-line)}`,
+  `${O} .vf-hint{font-size:.66em;color:var(--vf-faint);padding:.9em 1.8em 1.15em;border-top:1px solid var(--vf-line)}`,
   // Ambient surfaces
   `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);color:rgba(255,255,255,.82);letter-spacing:.02em;pointer-events:none}`,
   `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border:1px solid var(--vf-line);border-radius:2em;padding:.6em 1.2em}`,

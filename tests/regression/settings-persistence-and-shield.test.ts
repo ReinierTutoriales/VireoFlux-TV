@@ -85,7 +85,8 @@ describe('FluxShield row (regression: UI state diverged from native result)', ()
     });
     ui.enable();
     ui.open();
-    await ui.handleKeyDown('Enter');
+    await ui.handleKeyDown('Enter'); // opens the FluxShield page
+    await ui.handleKeyDown('Enter'); // toggles FluxShield
     const enabled = store.get().contentFilter.enabled;
     ui.dispose();
     return enabled;
@@ -117,6 +118,8 @@ describe('key activation (regression: handled decision was only known after an a
     ui.open();
 
     // The DOM listener calls preventDefault() from this synchronous return value.
+    expect(ui.routeKey('Enter')).toBe(true);
+    expect(ui.getView()).toBe('Protection');
     expect(ui.routeKey('Enter')).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(store.get().contentFilter.enabled).toBe(true);
