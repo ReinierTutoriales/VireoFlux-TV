@@ -16,6 +16,12 @@
 ||youtube.com/api/stats/ads^$xmlhttprequest,ping
 ||youtube.com/pagead/^$script,xmlhttprequest,image,subdocument
 ||youtube.com/ptracking^$xmlhttprequest,ping,image
+
+! Adapted from uBlock Origin uAssets (GPL-3.0, https://github.com/uBlockOrigin/uAssets), checked 2026-12-05:
+! TV client ad-stream initialization (filters/filters.txt). `important` overrides the googlevideo playback exception below.
+||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xmlhttprequest,important,domain=youtube.com
+! Client telemetry batches (filters/privacy.txt).
+||youtube.com/youtubei/v1/log_event
 @@||googlevideo.com^
 @@||accounts.google.com^
 @@||ytimg.com^

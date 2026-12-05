@@ -83,6 +83,14 @@ Remaining gates: a passing Cobalt engine workflow run on the revision under test
 - The ordered patch series applies to the locked upstream tree with `git apply --cached`.
 
 Pending, in order: engine build with GTest `SignedRuleChannelRejectsUpdatesWithoutAPackagedTrustAnchor`; owner trust anchor and secret; first `fluxshield-rules` release; device check that a newer generation activates without reinstalling, survives an app restart, and that an older signed manifest is ignored.
+## FluxShield rule review against uBlock Origin (2026-12-05)
+
+Source: uBlock Origin uAssets `filters.txt`, `quick-fixes.txt`, `privacy.txt` and `unbreak.txt` (`master`, fetched 2026-12-05). Live TV client 7.20261202 observed signed out in a desktop browser with the Cobalt user agent, using the TV deep link for one public video.
+- Adopted (TV-specific or telemetry): `||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=` (ad-stream initialization of the TV client, `important` over our googlevideo exception) and `||youtube.com/youtubei/v1/log_event` (telemetry; uBO's default privacy list blocks it). Host tests assert both blocks and that content `initplayback` without `oad`, `c=WEB` and `videoplayback` stay allowed.
+- Already covered natively: uBO's `json-prune`/`replace` of `adPlacements`, `adSlots` and `playerAds` on `/youtubei/v1/player`. FluxShield prunes the same keys at any depth in `/player`, `/next` and `/browse` without page scripts.
+- Not adopted, with evidence: `get_watch`, `/watch?` and `/playlist?` pruning (the TV client did not call them); uBO's page-script workarounds such as `trusted-edit-inbound-object` and `rpnt` (executable scriptlets, excluded by policy, and uBO's own client-switch script returns early on `youtube.com/tv`); `/api/stats/qoe` (not blocked by uBO; affects stream quality reporting).
+- Limit observed: the TV player response carries `playerConfig.daiConfig` (`sendSsdaiMissingAdBreakReasons`), `adBreakHeartbeatParams` and `streamingData.serverAbrStreamingUrl`. Ads inserted server-side into the media stream cannot be removed by network rules or JSON pruning. Their prevalence on TV is not measured.
+- Pending: device validation with an ad-bearing session that the new rules remove ads without playback errors.
 
 ## FluxDisplay picture-in-picture
 
