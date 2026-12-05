@@ -153,7 +153,7 @@ export function createSettingsStorage(view: { readonly localStorage?: Storage } 
   return new InMemoryStorageAdapter();
 }
 
-export const DEFAULT_SETTINGS: VireoFluxSettings = {
+const DEFAULT_SETTINGS: VireoFluxSettings = {
   schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
   smartSpeed: {
     enabled: true,
@@ -320,7 +320,7 @@ export class ConfigurationStore {
   }
 }
 
-export function migrateSettings(raw: unknown): {
+function migrateSettings(raw: unknown): {
   readonly settings: VireoFluxSettings;
   readonly didMigrate: boolean;
 } {
@@ -328,37 +328,21 @@ export function migrateSettings(raw: unknown): {
     return { settings: DEFAULT_SETTINGS, didMigrate: true };
   }
 
-  const rawVersion = typeof raw['schemaVersion'] === 'number' ? raw['schemaVersion'] : 1;
-  let working: Record<string, unknown> = { ...raw };
-  let didMigrate = rawVersion !== CURRENT_SETTINGS_SCHEMA_VERSION;
+  // Schema 3 is the first schema any build persisted: the runtime bridge and schema 3 landed
+  // together. Another version or a missing field is sanitized field by field to defaults.
+  const didMigrate = raw['schemaVersion'] !== CURRENT_SETTINGS_SCHEMA_VERSION;
 
-  // v1 -> v2 migration: flat `playbackSpeed` / `sponsorBlockEnabled` legacy keys into scoped module blocks.
-  if (rawVersion < 2) {
-    const legacyRate =
-      typeof working['playbackSpeed'] === 'number' ? working['playbackSpeed'] : undefined;
-    const existingSpeed = isObjectRecord(working['smartSpeed']) ? working['smartSpeed'] : {};
-    working = {
-      ...working,
-      schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
-      smartSpeed: {
-        ...existingSpeed,
-        ...(legacyRate !== undefined ? { defaultRate: legacyRate } : {}),
-      },
-    };
-    didMigrate = true;
-  }
-
-  const smartSpeedRaw = isObjectRecord(working['smartSpeed']) ? working['smartSpeed'] : {};
-  const smartSkipRaw = isObjectRecord(working['smartSkip']) ? working['smartSkip'] : {};
-  const clearViewRaw = isObjectRecord(working['clearView']) ? working['clearView'] : {};
-  const contentFilterRaw = isObjectRecord(working['contentFilter'])
-    ? working['contentFilter']
+  const smartSpeedRaw = isObjectRecord(raw['smartSpeed']) ? raw['smartSpeed'] : {};
+  const smartSkipRaw = isObjectRecord(raw['smartSkip']) ? raw['smartSkip'] : {};
+  const clearViewRaw = isObjectRecord(raw['clearView']) ? raw['clearView'] : {};
+  const contentFilterRaw = isObjectRecord(raw['contentFilter'])
+    ? raw['contentFilter']
     : {};
-  const displayRaw = isObjectRecord(working['display']) ? working['display'] : {};
-  const captionsRaw = isObjectRecord(working['captions']) ? working['captions'] : {};
-  const uiRaw = isObjectRecord(working['ui']) ? working['ui'] : {};
-  const connectRaw = isObjectRecord(working['connect']) ? working['connect'] : {};
-  const updateRaw = isObjectRecord(working['update']) ? working['update'] : {};
+  const displayRaw = isObjectRecord(raw['display']) ? raw['display'] : {};
+  const captionsRaw = isObjectRecord(raw['captions']) ? raw['captions'] : {};
+  const uiRaw = isObjectRecord(raw['ui']) ? raw['ui'] : {};
+  const connectRaw = isObjectRecord(raw['connect']) ? raw['connect'] : {};
+  const updateRaw = isObjectRecord(raw['update']) ? raw['update'] : {};
 
   const settings: VireoFluxSettings = {
     schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,

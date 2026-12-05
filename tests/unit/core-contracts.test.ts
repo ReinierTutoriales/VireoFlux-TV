@@ -119,13 +119,13 @@ describe('BridgeGuard and secret redaction', () => {
 });
 
 describe('ConfigurationStore', () => {
-  it('defaults external providers to disabled and migrates legacy v1 schema atomically', async () => {
+  it('defaults external providers to disabled and rewrites unknown schemas as current', async () => {
     const storage = new InMemoryStorageAdapter();
     storage.writeAtomic(
       SETTINGS_STORAGE_KEY,
       JSON.stringify({
         schemaVersion: 1,
-        playbackSpeed: 1.5,
+        smartSpeed: { defaultRate: 1.5 },
       }),
     );
 
@@ -137,7 +137,7 @@ describe('ConfigurationStore', () => {
     expect(loaded.clearView.enabled).toBe(false);
     expect(loaded.contentFilter.enabled).toBe(false);
 
-    // Persisted value should now be migrated v2 JSON.
+    // The sanitized snapshot is persisted with the current schema.
     const persisted = JSON.parse(storage.read(SETTINGS_STORAGE_KEY) ?? '{}') as {
       schemaVersion?: number;
     };

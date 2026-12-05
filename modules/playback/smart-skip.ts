@@ -38,7 +38,7 @@ export interface Scheduler {
   clearTimer(handle: unknown): void;
 }
 
-export const defaultScheduler: Scheduler = {
+const defaultScheduler: Scheduler = {
   nowMs: () => Date.now(),
   setTimer: (cb, delayMs) => setTimeout(cb, delayMs),
   clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
