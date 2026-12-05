@@ -1,6 +1,6 @@
 # ADR 0003 — FluxShield as a separate native module
 
-Status: accepted; pending its first Cobalt engine workflow run.
+Status: accepted. Engine workflow: [content-engine-tests run 47390542686](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47390542686) and [full-apk run 47391963356](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47391963356) passed. Not yet validated on a device.
 
 ## Context
 FluxShield (`engine/content-filter`) is a Rust crate built as a static library. It carries its own Rust standard library. Cobalt links a second Rust standard library into `libchrobalt.so`. When both were linked into the same binary, the link failed with `duplicate symbol: rust_eh_personality` ([run 47311685570](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47311685570)).

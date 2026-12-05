@@ -24,7 +24,18 @@ With that change, [run 47355066226](https://github.com/ReinierTutoriales/VireoFl
 - The artifact `cobalt-android-arm64-devel-apk` contains a 230,251,843-byte APK (SHA-256 `fd9997e2d4c67a5db9a1e3d8f509400f564a94058c29511ac6291c5d05928913`, ABI `arm64-v8a`).
 - The rules and module digests were verified. It is a `devel` build signed with the debug key and has not been installed on a device.
 
-[ADR 0003](adr/0003-fluxshield-shared-module.md) replaces the archive rewrite with a separate `libvireoflux_content_filter.so` module that exports only the C ABI. Its first engine run is pending.
+[ADR 0003](adr/0003-fluxshield-shared-module.md) replaces the archive rewrite with a separate `libvireoflux_content_filter.so` module that exports only the C ABI. Evidence from the engine workflow:
+- `content-engine-tests` on `df93fdc` ([run 47390542686](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47390542686)) passed:
+  - GN linked the source-less module (`SOLINK ./libvireoflux_content_filter.so`).
+  - The ARM64 targets and Java/JNI compiled.
+  - All 10 host GTests passed against the module.
+- `full-apk` on `89cb2b7` ([run 47391963356](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47391963356)) passed:
+  - The APK is 230,169,467 bytes (SHA-256 `302dbbeaea1a16029eb11173bfa7a9f938a4e6c7faeabf1092fa71a680deb565`).
+  - The verifier accepted the packaged module's ABI and ELF hardening.
+  - The APK is 82,376 bytes smaller than in run 47355066226. The revisions differ in several ways, so the change is not attributed to one cause.
+  - The APK has not been installed on a device.
+
+That `full-apk` run needed two segments: 5 h 33 min and 1 h 33 min. Run 47355066226 needed one segment of 1 h 18 min. The sccache hit rate fell from 99.56% to 79.94% in segment 1 and to 0.04% in segment 2. GitHub Actions lets a branch read only its own cache entries and those of the default branch. The 99.56% run wrote its entries on `feat/cobalt-resumable-apk-build`, so they were invisible to this branch. The only engine run on `main` ([run 47153578909](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47153578909)) stopped at 28,072 of 37,686 steps. After an engine change merges, dispatch one `full-apk` on `main` to seed the cache that every branch can read. Total cache size stays bounded by the 10 GB repository limit.
 
 1. Build the native Content Engine and run the host Mojo suite on the revision under test. Record the run URL and exact SHA.
 2. Build `cobalt_apk` from the product revision intended for device testing and record its exact SHA. Verify the application identity, bundled modules and digest, and retain the artifact SHA-256 with the run.
