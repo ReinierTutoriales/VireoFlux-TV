@@ -1,3 +1,5 @@
+import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/runtime/document-stylesheet.js';
+
 const COSMETIC_STYLE_ID = 'vireoflux-cosmetic-shield';
 const MAX_SEEN_TOKENS = 2048;
 const MAX_BATCH_TOKENS = 128;
@@ -16,7 +18,7 @@ export type GenericSelectorResolver = (
  *   invalidation when disabled or when `(url, generation)` changes.
  */
 export class CosmeticShield {
-  private styleEl: HTMLStyleElement | null = null;
+  private sheet: DocumentStylesheet | null = null;
   private baseSelectors: readonly string[] = [];
   private genericSelectors: string[] = [];
   private lastAppliedSignature = '';
@@ -262,27 +264,20 @@ export class CosmeticShield {
       return;
     }
     const signature = combined.join('\n');
-    if (signature === this.lastAppliedSignature && this.styleEl) {
+    if (signature === this.lastAppliedSignature && this.sheet) {
       return;
     }
-    if (!this.styleEl) {
-      const existing = this.doc.getElementById(COSMETIC_STYLE_ID);
-      if (existing && existing.tagName === 'STYLE') {
-        this.styleEl = existing as HTMLStyleElement;
-      } else {
-        const el = this.doc.createElement('style');
-        el.id = COSMETIC_STYLE_ID;
-        this.doc.head.appendChild(el);
-        this.styleEl = el;
-      }
+    this.sheet ??= createDocumentStylesheet(this.doc, COSMETIC_STYLE_ID);
+    if (!this.sheet) {
+      return;
     }
-    this.styleEl.textContent = `${combined.join(',')}{display:none!important}`;
+    this.sheet.replace(`${combined.join(',')}{display:none!important}`);
     this.lastAppliedSignature = signature;
   }
 
   private removeStylesheet(): void {
-    this.styleEl?.remove();
-    this.styleEl = null;
+    this.sheet?.remove();
+    this.sheet = null;
     this.lastAppliedSignature = '';
   }
 }

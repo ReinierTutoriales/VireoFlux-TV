@@ -7,6 +7,7 @@ import type {
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { BridgeCallContext } from '../../core/security/bridge-guard.js';
+import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/runtime/document-stylesheet.js';
 import type { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import {
   formatMessage,
@@ -431,7 +432,7 @@ export class FluxUIModule implements FeatureModule {
   private clockEl: HTMLElement | null = null;
   private hudEl: HTMLElement | null = null;
   private actionToastEl: HTMLElement | null = null;
-  private styleEl: HTMLStyleElement | null = null;
+  private sheet: DocumentStylesheet | null = null;
   private toastEl: HTMLButtonElement | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private actionToastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1105,14 +1106,11 @@ export class FluxUIModule implements FeatureModule {
   }
 
   private ensureStyles(doc: Document): void {
-    if (this.styleEl || !doc.head) {
+    if (this.sheet) {
       return;
     }
-    const style = doc.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = FLUX_UI_CSS;
-    doc.head.appendChild(style);
-    this.styleEl = style;
+    this.sheet = createDocumentStylesheet(doc, STYLE_ID);
+    this.sheet?.replace(FLUX_UI_CSS);
   }
 
   private unmountDom(): void {
@@ -1126,8 +1124,8 @@ export class FluxUIModule implements FeatureModule {
     this.overlayEl?.remove();
     this.overlayEl = null;
     this.panelEl = null;
-    this.styleEl?.remove();
-    this.styleEl = null;
+    this.sheet?.remove();
+    this.sheet = null;
     this.rows = [];
   }
 }
@@ -1181,14 +1179,18 @@ const O = `#${OVERLAY_ID}`;
 
 /**
  * Only VireoFlux elements are styled, plus pure black backgrounds when AMOLED is on. Sizes derive
- * from one viewport-relative base so 720p, 1080p and 4K layouts keep the same proportions.
+ * from one viewport-relative base (24px at 1920 wide) so 720p, 1080p and 4K keep proportions.
+ * Row metrics follow the TV client's own settings list as measured at 1920x1080 (client
+ * 7.20261202): 24px Roboto 400 labels, 18px radius, 19.5/24/19.5/18px padding, 81px rows, focused
+ * #f1f1f1 with #0f0f0f text, YTSans 700 titles.
  * Surfaces are flat (no full-screen blending layer, no blurred shadows) to keep repaints small.
  */
 const FLUX_UI_CSS = [
-  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:"YouTube Sans","Roboto","Google Sans",system-ui,sans-serif;--vf-panel:#181818;--vf-card:#262626;--vf-line:rgba(255,255,255,.08);--vf-track:#4a4a4a;--vf-text:#f1f1f1;--vf-muted:#aaaaaa;--vf-faint:#717171;--vf-focus-bg:#f1f1f1;--vf-focus-text:#0f0f0f;--vf-focus-muted:#4d4d4d;--vf-accent:#2fd08f;--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
+  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:Roboto,"Noto Sans",Arial,sans-serif;--vf-title-font:YTSans,Roboto,"Noto Sans",Arial,sans-serif;--vf-panel:#181818;--vf-card:#262626;--vf-line:rgba(255,255,255,.08);--vf-track:#4a4a4a;--vf-text:#f1f1f1;--vf-muted:#aaaaaa;--vf-faint:#717171;--vf-focus-bg:#f1f1f1;--vf-focus-text:#0f0f0f;--vf-focus-muted:#4d4d4d;--vf-accent:#2fd08f;--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
   // AMOLED: pure black backgrounds only. TV client layout, tiles and focus are left untouched.
+  // `body>#container` paints the client's #0f0f0f page surface (measured on client 7.20261202).
   `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-card:#161616;--vf-line:rgba(255,255,255,.12);--vf-track:#3a3a3a}`,
-  `html[data-vireoflux-theme="amoled"],html[data-vireoflux-theme="amoled"] body,html[data-vireoflux-theme="amoled"] ytlr-app,html[data-vireoflux-theme="amoled"] ytlr-guide-response,html[data-vireoflux-theme="amoled"] ytlr-watch-page{background-color:#000!important}`,
+  `html[data-vireoflux-theme="amoled"],html[data-vireoflux-theme="amoled"] body,html[data-vireoflux-theme="amoled"] body>#container,html[data-vireoflux-theme="amoled"] ytlr-app,html[data-vireoflux-theme="amoled"] ytlr-guide-response,html[data-vireoflux-theme="amoled"] ytlr-watch-page{background-color:#000!important}`,
   // Panel
   `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none}`,
   `${O} .vf-panel{position:absolute;inset-block-start:4.5vh;max-height:91vh;inset-inline-end:2.5vw;width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border:1px solid var(--vf-line);border-radius:1.3em;overflow:hidden;pointer-events:auto}`,
@@ -1198,14 +1200,14 @@ const FLUX_UI_CSS = [
   `${O} .vf-brand{display:flex;align-items:center;gap:.55em;min-width:0}`,
   `${O} .vf-back{font-size:1.4em;line-height:1;color:var(--vf-muted);margin-inline-end:.1em}`,
   `${O} .vf-mark{display:inline-flex;align-items:center;justify-content:center;width:1.55em;height:1.55em;border-radius:.48em;background:var(--vf-accent);color:#000;font-weight:800;font-size:.95em}`,
-  `${O} .vf-title{font-size:1.2em;font-weight:600;letter-spacing:-.01em;white-space:nowrap}`,
+  `${O} .vf-title{font-family:var(--vf-title-font);font-size:1.5em;font-weight:700;white-space:nowrap}`,
   `${O} .vf-status{display:inline-flex;align-items:center;gap:.45em;font-size:.72em;color:var(--vf-muted);white-space:nowrap}`,
   `${O} .vf-dot{width:.6em;height:.6em;border-radius:50%;background:var(--vf-faint)}`,
   `${O} .vf-status[data-on="true"] .vf-dot{background:var(--vf-accent)}`,
   `${O} .vf-list{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:.4em;overflow-y:auto;scrollbar-width:none;padding:.1em .9em .9em}`,
   `${O} .vf-list::-webkit-scrollbar{display:none}`,
   // Cards
-  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.8em;width:100%;flex-shrink:0;margin:0;padding:.7em .9em;border:0;border-radius:.75em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer}`,
+  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.75em;width:100%;min-height:3.375em;flex-shrink:0;margin:0;padding:.8125em 1em .8125em .75em;border:0;border-radius:.75em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer}`,
   `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text)}`,
   `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.25em;height:1.25em;background:currentColor;-webkit-mask:var(--vf-icon) center/contain no-repeat;mask:var(--vf-icon) center/contain no-repeat}`,
   ...(Object.keys(ICON_PATHS) as FluxIcon[]).map(
@@ -1213,8 +1215,8 @@ const FLUX_UI_CSS = [
   ),
   `${O} .vf-header .vf-icon{width:1.3em;height:1.3em;color:var(--vf-accent)}`,
   `${O} .vf-row-text{display:flex;flex-direction:column;gap:.15em;flex:1;min-width:0}`,
-  `${O} .vf-row-label{font-size:.95em;font-weight:500;line-height:1.25}`,
-  `${O} .vf-row-desc{font-size:.72em;line-height:1.3;color:var(--vf-muted)}`,
+  `${O} .vf-row-label{font-size:1em;font-weight:400;line-height:1.25}`,
+  `${O} .vf-row-desc{font-size:.75em;line-height:1.3;color:var(--vf-muted)}`,
   `${O} .vireoflux-setting-row:focus .vf-row-desc{color:var(--vf-focus-muted)}`,
   `${O} .vf-control{display:inline-flex;align-items:center;gap:.35em;flex-shrink:0;color:var(--vf-muted)}`,
   `${O} .vireoflux-setting-row:focus .vf-control{color:var(--vf-focus-text)}`,
