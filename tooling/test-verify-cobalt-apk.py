@@ -91,6 +91,15 @@ class BundledRulesTest(unittest.TestCase):
                     self.assertIn(error, result.stderr)
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
+                    report = json.loads((out / "vireoflux-apk-size.json").read_text())
+                    components = {item["component"]: item for item in report["components"]}
+                    self.assertEqual(report["apk_size_bytes"], apk.stat().st_size)
+                    with zipfile.ZipFile(apk) as archive:
+                        self.assertEqual(sum(item["files"] for item in report["components"]),
+                                         len(archive.infolist()))
+                    self.assertIn("lib/arm64-v8a/libvireoflux_content_filter.so", components)
+                    self.assertEqual(components["assets/vireoflux"]["files"], 3)
+                    self.assertIn("| Component | Files |", result.stdout)
 
 
 if __name__ == "__main__":

@@ -270,7 +270,7 @@ jobs:
           if command -v sccache >/dev/null; then sccache --show-stats || true; fi
           df -h || true
 
-      - name: Validate APK integrity and manifest
+      - name: Validate APK integrity, manifest and size breakdown
         if: inputs.stage == 'full-apk' && inputs.environment != 'container' && steps.apk.outputs.resume != 'true'
         env:
           PLATFORM: ${{ inputs.platform }}
@@ -288,5 +288,6 @@ jobs:
             .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/apks/Cobalt.apk
             .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/gen/build_info.json
             .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/vireoflux-artifact-manifest.json
+            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/vireoflux-apk-size.json
           if-no-files-found: error
           retention-days: 30

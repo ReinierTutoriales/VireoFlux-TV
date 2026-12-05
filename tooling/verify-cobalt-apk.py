@@ -2,6 +2,7 @@
 """Validate the generated APK against its build manifest."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -59,6 +60,55 @@ def check_shared_object(data: bytes, abi: str) -> None:
         raise ValueError("Content filter module lacks BIND_NOW")
 
 
+def component(name: str, abi: str) -> str:
+    """Group an APK entry into the component it accounts for."""
+    if name.startswith(f"lib/{abi}/"):
+        return name
+    if name.startswith("lib/"):
+        return "lib/other ABIs"
+    if name.startswith("assets/vireoflux/"):
+        return "assets/vireoflux"
+    if name.endswith(".pak"):
+        return "*.pak resources"
+    if name.startswith("classes") and name.endswith(".dex"):
+        return "classes*.dex"
+    if name == "resources.arsc" or name.startswith("res/"):
+        return "Android resources"
+    if name.startswith("META-INF/"):
+        return "META-INF"
+    if name.startswith("assets/"):
+        return "assets/other"
+    return "other"
+
+
+def size_breakdown(archive: zipfile.ZipFile, abi: str) -> list[dict]:
+    """Return per-component entry counts, installed bytes and bytes stored in the APK."""
+    totals: dict[str, dict] = {}
+    for info in archive.infolist():
+        entry = totals.setdefault(component(info.filename, abi),
+                                  {"component": component(info.filename, abi), "files": 0,
+                                   "uncompressed_bytes": 0, "stored_bytes": 0})
+        entry["files"] += 1
+        entry["uncompressed_bytes"] += info.file_size
+        entry["stored_bytes"] += info.compress_size
+    return sorted(totals.values(), key=lambda item: (-item["stored_bytes"], item["component"]))
+
+
+def report_sizes(out: Path, apk_bytes: int, breakdown: list[dict]) -> None:
+    (out / "vireoflux-apk-size.json").write_text(
+        json.dumps({"apk_size_bytes": apk_bytes, "components": breakdown}, indent=2) + "\n")
+    lines = ["| Component | Files | Stored in APK | Uncompressed |", "|---|---:|---:|---:|"]
+    lines += [f"| `{item['component']}` | {item['files']} | {item['stored_bytes']:,} "
+              f"({item['stored_bytes'] / apk_bytes:.1%}) | {item['uncompressed_bytes']:,} |"
+              for item in breakdown]
+    table = "\n".join(lines)
+    print(table)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as stream:
+            stream.write(f"### APK size: {apk_bytes:,} bytes\n\n{table}\n")
+
+
 def verify(out: Path) -> None:
     apk = out / "apks" / "Cobalt.apk"
     manifest = json.loads((out / "vireoflux-artifact-manifest.json").read_text())
@@ -100,6 +150,8 @@ def verify(out: Path) -> None:
                 raise ValueError("Module bundle SHA-256 mismatch")
         if archive.testzip() is not None:
             raise ValueError("APK ZIP integrity check failed")
+        breakdown = size_breakdown(archive, abi)
+    report_sizes(out, apk.stat().st_size, breakdown)
     print(f"Verified APK integrity, native ABI {abi} and content filter module")
 
 if __name__ == "__main__":
