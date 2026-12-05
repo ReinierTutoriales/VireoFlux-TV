@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FluxCommandDispatcher } from '../../core/commands/flux-command.js';
+import {
+  DocumentCommandAdapter,
+  OPEN_SETTINGS_EVENT,
+} from '../../core/commands/document-command-adapter.js';
 import { TvCommandAdapter } from '../../core/commands/tv-command-adapter.js';
 import {
   ConfigurationStore,
@@ -16,6 +20,11 @@ import { FluxConnectModule } from '../../modules/connect/flux-connect.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import { FluxUIModule, formatClockText } from '../../modules/interface/flux-ui.js';
+import {
+  formatMessage,
+  localizeSkipCategory,
+  resolveLocale,
+} from '../../modules/interface/flux-strings.js';
 import { FluxCaptionsModule, type CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
 import { compareSemver, FluxUpdateModule } from '../../modules/update/flux-update.js';
 
@@ -499,7 +508,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     shield.dispose();
   });
 
-  it('renders categorized AMOLED settings, formats 12h/24h clock, and cleans up clock timers on disable', async () => {
+  it('renders the side panel with sections, switches and steppers, localizes, and cleans up on disable', async () => {
     expect(formatClockText(new Date(2026, 0, 1, 0, 5), true)).toBe('00:05');
     expect(formatClockText(new Date(2026, 0, 1, 13, 7), false)).toBe('1:07 PM');
 
@@ -578,10 +587,16 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       createElement: (tag: string) => makeEl(tag),
     } as unknown as Document;
 
+    const walk = (node: FakeEl | undefined): FakeEl[] =>
+      node ? [node, ...node.children.flatMap((child) => walk(child))] : [];
+
     const ui = new FluxUIModule({ config: store, document: fakeDoc });
     ui.enable();
-    expect(rootEl.getAttribute('data-vireoflux-theme')).toBe('amoled');
+    expect(ui.getLocale()).toBe('en');
+    expect(rootEl.getAttribute('data-vireoflux-theme')).toBeNull();
     expect(rootEl.getAttribute('data-vireoflux-reduce-motion')).toBe('false');
+    // No permanently visible button and no clock by default: the TV client stays untouched.
+    expect(body.children).toHaveLength(0);
     const card = makeEl('button');
     body.appendChild(card);
     card.focus();
@@ -589,50 +604,58 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
 
     const overlay = body.children.find((c) => c.id === 'vireoflux-tv-settings-overlay');
     expect(overlay).toBeDefined();
-    const shell = overlay?.children[1];
-    const rail = shell?.children[0];
-    const list = shell?.children[1];
-    expect(rail?.children.map((c) => c.textContent)).toEqual([
-      'Protection',
-      'Playback',
-      'Skip',
-      'Display',
-      'Captions',
-      'Interface',
-      'Updates',
-    ]);
-    const headings = list?.children
+    expect(overlay?.getAttribute('lang')).toBe('en');
+    const nodes = walk(overlay);
+    const headings = nodes
       .filter((c) => c.className === 'vireoflux-category-heading')
       .map((c) => c.textContent);
     expect(headings).toEqual([
       'Protection',
       'Playback',
-      'Skip',
+      'Segments',
       'Display',
       'Captions',
       'Interface',
       'Updates',
     ]);
+    const rows = nodes.filter((c) => c.className === 'vireoflux-setting-row');
+    expect(rows.map((r) => r.dataset['kind'])).toContain('stepper');
+    const firstLabel = walk(rows[0]).find((c) => c.className === 'vf-row-label');
+    expect(firstLabel?.textContent).toBe('FluxShield');
+    const status = nodes.find((c) => c.className === 'vf-status');
+    expect(status?.getAttribute('data-on')).toBe('false');
+    expect(nodes.find((c) => c.className === 'vf-status-text')?.textContent).toBe('FluxShield off');
+    expect(fakeDoc.activeElement).toBe(rows[0]);
 
     // Repeated Enter from held remote key must NOT accidentally toggle row 0.
     await ui.handleKeyDown('Enter', { repeat: true });
     expect(store.get().contentFilter.enabled).toBe(false);
 
-    // Toggle cosmeticFiltering (index 1) via D-pad ArrowDown + Enter.
+    // Toggle cosmeticFiltering (index 1) via D-pad ArrowDown + Enter; the row reflects the state.
     await ui.handleKeyDown('ArrowDown');
+    expect(fakeDoc.activeElement).toBe(rows[1]);
     await ui.handleKeyDown('Enter');
     expect(store.get().contentFilter.cosmeticFiltering).toBe(true);
+    expect(rows[1]?.getAttribute('data-state')).toBe('on');
+    expect(rows[1]?.getAttribute('aria-checked')).toBe('true');
 
-    // Navigate Left to Category Rail, Down to Playback, Right into Playback items, and step Preferred Quality.
-    await ui.handleKeyDown('ArrowLeft');
-    expect(ui.getPaneFocus()).toBe('rail');
-    await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('ArrowRight');
-    expect(ui.getPaneFocus()).toBe('items');
+    // Up/Down stop at the ends instead of wrapping; Left/Right on a switch are consumed without effect.
+    await ui.handleKeyDown('ArrowUp');
+    await ui.handleKeyDown('ArrowUp');
+    expect(ui.getFocusedIndex()).toBe(0);
+    expect(await ui.handleKeyDown('ArrowLeft')).toBe(true);
+    expect(store.get().contentFilter.enabled).toBe(false);
+
+    // Steppers change with Left/Right and show localized values.
     const qualIdx = ui.getItemIndex('smartSpeed.preferredQuality');
     expect(qualIdx).toBeGreaterThan(0);
-    await ui.stepRow(qualIdx, 1);
+    const qualityValue = walk(rows[qualIdx]).find((c) => c.className === 'vf-value');
+    expect(qualityValue?.textContent).toBe('Auto');
+    for (let i = 0; i < qualIdx; i += 1) await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowRight');
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
+    expect(qualityValue?.textContent).toBe('2160p');
+    expect(rows[qualIdx]?.getAttribute('aria-valuetext')).toBe('2160p');
 
     // Player HUD mounts only when active and removes itself when idle.
     ui.updatePlayerHud({
@@ -644,41 +667,92 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       qualityLabel: '2160p',
     });
     const hudNode = body.children.find((c) => c.id === 'vireoflux-player-hud');
-    expect(hudNode?.textContent).toContain('1.5x');
-    expect(hudNode?.textContent).toContain('Queue 1/3');
-    expect(hudNode?.textContent).toContain('24Hz AFR');
-    expect(hudNode?.textContent).toContain('2160P');
+    expect(hudNode?.textContent).toBe('1.5x  ·  Queue 1/3  ·  24 Hz  ·  2160p');
     ui.updatePlayerHud({ active: false });
     expect(hudNode?.removed).toBe(true);
 
-    // TV Overlay Clock defaults to true; toggling off removes it, toggling on mounts it, disable cleans it up.
+    // The clock is opt-in; toggling on mounts it, toggling off removes it, disable cleans it up.
     const clockRowIdx = ui.getItemIndex('ui.showClock');
-    const initialClock = body.children.find((c) => c.id === 'vireoflux-tv-clock');
-    expect(initialClock).toBeDefined();
-    expect(initialClock?.removed).toBe(false);
-    expect(initialClock?.textContent.length).toBeGreaterThan(0);
-
+    expect(body.children.find((c) => c.id === 'vireoflux-tv-clock')).toBeUndefined();
     await ui.activateRow(clockRowIdx);
-    expect(initialClock?.removed).toBe(true);
-
+    const clock = body.children.find((c) => c.id === 'vireoflux-tv-clock');
+    expect(clock?.removed).toBe(false);
+    expect(clock?.textContent.length).toBeGreaterThan(0);
+    await ui.activateRow(clockRowIdx);
+    expect(clock?.removed).toBe(true);
     await ui.activateRow(clockRowIdx);
     const remountedClock = body.children.filter((c) => c.id === 'vireoflux-tv-clock').at(-1);
-    expect(remountedClock).toBeDefined();
     expect(remountedClock?.removed).toBe(false);
 
     // Toggle reduceMotion and verify root attribute updates immediately.
     await ui.activateRow(ui.getItemIndex('ui.reduceMotion'));
     expect(rootEl.getAttribute('data-vireoflux-reduce-motion')).toBe('true');
 
-    await ui.handleKeyDown('Escape');
+    // Back closes and restores the previous focus; a removed target is not refocused.
+    await ui.handleKeyDown('BrowserBack');
+    expect(ui.isOpen()).toBe(false);
+    expect(overlay?.removed).toBe(true);
     expect(activeElement).toBe(card);
     ui.open();
     card.remove();
     await ui.handleKeyDown('Escape');
-    expect(fakeDoc.activeElement?.id).toBe('vireoflux-tv-settings-trigger');
+    expect(ui.isOpen()).toBe(false);
+    expect(fakeDoc.activeElement).not.toBe(card);
+
+    // Spanish follows an explicit locale (or the TV language when it is "auto").
+    await store.update((curr) => ({ ...curr, ui: { ...curr.ui, locale: 'es' } }));
+    expect(ui.getLocale()).toBe('es');
+    ui.open();
+    const esOverlay = body.children.filter((c) => c.id === 'vireoflux-tv-settings-overlay').at(-1);
+    const esNodes = walk(esOverlay);
+    expect(esOverlay?.getAttribute('lang')).toBe('es');
+    expect(esNodes.find((c) => c.className === 'vireoflux-category-heading')?.textContent).toBe(
+      'Protección',
+    );
+    expect(esNodes.find((c) => c.className === 'vf-status-text')?.textContent).toBe(
+      'FluxShield desactivado',
+    );
+    const esRows = esNodes.filter((c) => c.className === 'vireoflux-setting-row');
+    expect(walk(esRows[1]).find((c) => c.className === 'vf-row-label')?.textContent).toBe(
+      'Ocultar promocionados',
+    );
+    expect(ui.text('toast.speed', { rate: 1.5 })).toBe('Velocidad 1.5x');
+    ui.close();
 
     ui.disable();
     expect(remountedClock?.removed).toBe(true);
+  });
+
+  it('resolves the UI language from the setting, then the TV language, defaulting to English', () => {
+    expect(resolveLocale('auto', 'es-MX')).toBe('es');
+    expect(resolveLocale('auto', 'en-US')).toBe('en');
+    expect(resolveLocale('auto', 'fr-FR')).toBe('en');
+    expect(resolveLocale('en', 'es-ES')).toBe('en');
+    expect(resolveLocale('es', 'en-US')).toBe('es');
+    expect(resolveLocale(undefined, undefined)).toBe('en');
+    expect(formatMessage('es', 'hud.queue', { position: 2, total: 5 })).toBe('Cola 2/5');
+    expect(localizeSkipCategory('es', 'sponsor')).toBe('patrocinio');
+    expect(localizeSkipCategory('es', 'unknown')).toBe('unknown');
+    expect(localizeSkipCategory('en', 'sponsor')).toBe('sponsor');
+  });
+
+  it('opens settings when the native shell signals the remote Menu key', async () => {
+    const dispatcher = new FluxCommandDispatcher();
+    const toggled = vi.fn(() => true);
+    dispatcher.register({ id: 'ui.toggleSettings', description: 'toggle', execute: toggled });
+    const listeners = new Map<string, Array<() => void>>();
+    const fakeDoc = {
+      defaultView: {
+        addEventListener: (ev: string, fn: () => void) => {
+          (listeners.get(ev) ?? listeners.set(ev, []).get(ev))?.push(fn);
+        },
+      },
+    } as unknown as Document;
+    const adapter = new DocumentCommandAdapter(fakeDoc, dispatcher);
+    for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(toggled).toHaveBeenCalledTimes(1);
+    adapter.dispose();
   });
 
   it('injects playback and media-card queue context actions and handles commandExecutorCommand in TvCommandAdapter', () => {
@@ -703,7 +777,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     };
     const fakeDoc = { defaultView: fakeWindow } as unknown as Document;
 
-    const adapter = new TvCommandAdapter(fakeDoc, dispatcher);
+    const adapter = new TvCommandAdapter(fakeDoc, dispatcher, (key) => formatMessage('es', key));
     const popupCmd = {
       openPopupAction: {
         uniqueId: 'playback-settings',
@@ -724,6 +798,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'vireoflux.skip.undo',
       'vireoflux.settings.open',
     ]);
+    const labels = popupCmd.openPopupAction.popup.menuRenderer.items.map(
+      (i) => (i['menuNavigationItemRenderer'] as { text: { simpleText: string } }).text.simpleText,
+    );
+    expect(labels).toEqual(['Acelerar', 'Siguiente en la cola', 'Deshacer salto', 'VireoFlux']);
 
     // Card context menu containing a watchEndpoint videoId gets idempotent Play Next & Add to Flux Queue items.
     const cardMenuCmd = {
@@ -890,10 +968,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await new Promise((r) => setTimeout(r, 25));
     expect(cosmeticCalls).toBe(0);
 
-    // Enable cosmeticFiltering via FluxUI trigger + row 1 click.
-    const trigger = bodyChildren.find((el) => el.id === 'vireoflux-tv-settings-trigger');
-    expect(trigger).toBeDefined();
-    for (const fn of trigger?.listeners['click'] ?? []) fn();
+    // Enable cosmeticFiltering: the native Menu-key event opens FluxUI, then row 1 is clicked.
+    expect(bodyChildren.some((el) => el.id === 'vireoflux-tv-settings-overlay')).toBe(false);
+    for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bodyChildren.some((el) => el.id === 'vireoflux-tv-settings-overlay')).toBe(true);
     const cosmeticRow = created.find(
       (el) => el.className === 'vireoflux-setting-row' && el.dataset['index'] === '1',
     );

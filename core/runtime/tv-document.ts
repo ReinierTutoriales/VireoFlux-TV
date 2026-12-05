@@ -4,6 +4,7 @@ import { createSettingsStorage } from '../configuration/configuration-store.js';
 import type { CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
 import { DocumentCommandAdapter } from '../commands/document-command-adapter.js';
 import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
+import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
 import { VireoFluxRuntime } from './vireoflux-runtime.js';
 
 function watchId(url: URL): string | null {
@@ -81,7 +82,8 @@ export function activateTvDocument(view: Window): void {
       tvAdapter?.dispatchWatchVideo(item.videoId);
     },
     onManualSkipPrompt: (prompt) => {
-      runtime.ui.showSkipPrompt(`Skip ${prompt.segment.category}`, () => {
+      const category = localizeSkipCategory(runtime.ui.getLocale(), prompt.segment.category);
+      runtime.ui.showSkipPrompt(runtime.ui.text('skip.prompt', { category }), () => {
         runtime.player.seek(prompt.segment.endSec, prompt.sessionId);
       });
     },
@@ -419,7 +421,9 @@ export function activateTvDocument(view: Window): void {
     }
     if (signal.aborted) return;
     runtime.commands.resolveAdapter(doc, 'document', (d) => new DocumentCommandAdapter(d as Document, runtime.commands));
-    tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) => new TvCommandAdapter(d as Document, runtime.commands));
+    tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) =>
+      new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key)),
+    );
     syncClearViewObserver();
     runtime.config.onChange(({ previous, current }) => {
       syncClearViewObserver();

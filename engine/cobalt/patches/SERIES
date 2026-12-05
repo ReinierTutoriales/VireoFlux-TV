@@ -21,7 +21,8 @@
 
 # Purpose: Restrict JavascriptInjector to https://www.youtube.com, disable inspection in release builds,
 #          verify SHA-256 and inject the local module bundle into authorized top-level TV documents,
-#          and expose least-privilege VireoFluxNativeBridge settings methods.
+#          expose least-privilege VireoFluxNativeBridge settings methods, and hand the remote Menu key
+#          to the injected settings panel with a fixed, data-free script (native dialog as fallback).
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
 # Removal condition: Upstream removes wildcard "*" originAllowlist and provides embedder bundle injection.
 0004-vireoflux-runtime-bridge.patch

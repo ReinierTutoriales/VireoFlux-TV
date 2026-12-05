@@ -3,9 +3,9 @@ import { ConfigurationStore } from '../../core/configuration/configuration-store
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import {
   FluxPictureInPicture,
-  describePictureInPictureResult,
 } from '../../modules/display/flux-picture-in-picture.js';
 import { FluxUIModule, actionItem } from '../../modules/interface/flux-ui.js';
+import { formatMessage } from '../../modules/interface/flux-strings.js';
 
 interface FakeVideo {
   isConnected: boolean;
@@ -105,9 +105,13 @@ describe('FluxDisplay picture-in-picture', () => {
     expect(video.requestPictureInPicture).toHaveBeenCalledTimes(1);
   });
 
-  it('describes every outcome for the user', () => {
+  it('describes every outcome for the user in English and Spanish', () => {
     for (const result of ['entered', 'exited', 'unsupported', 'no-video', 'failed'] as const) {
-      expect(describePictureInPictureResult(result).length).toBeGreaterThan(0);
+      const english = formatMessage('en', `pip.${result}`);
+      const spanish = formatMessage('es', `pip.${result}`);
+      expect(english.length).toBeGreaterThan(0);
+      expect(spanish.length).toBeGreaterThan(0);
+      expect(spanish).not.toBe(english);
     }
   });
 });

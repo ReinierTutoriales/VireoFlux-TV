@@ -206,10 +206,10 @@ export const DEFAULT_SETTINGS: VireoFluxSettings = {
   ui: {
     enabled: true,
     theme: 'amoled',
-    showClock: true,
+    showClock: false,
     clock24Hour: false,
     reduceMotion: false,
-    locale: 'en',
+    locale: 'auto',
   },
   connect: {
     enabled: false,

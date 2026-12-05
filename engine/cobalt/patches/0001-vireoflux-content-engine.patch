@@ -2368,7 +2368,7 @@ index 0000000..d809aed
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="vireoflux_settings_title">Ajustes de VireoFlux TV</string>
-+    <string name="vireoflux_content_engine_toggle">Content Engine (filtro de red Brave)</string>
++    <string name="vireoflux_content_engine_toggle">FluxShield (bloqueo de anuncios)</string>
 +    <string name="vireoflux_settings_close">Cerrar</string>
 +</resources>
 diff --git a/cobalt/shell/android/java/res/values/strings.xml b/cobalt/shell/android/java/res/values/strings.xml
@@ -2380,6 +2380,6 @@ index 58dd9d4..36f6b79 100644
      <!-- Toast message shown when the user has denied permission to get device accounts. -->
      <string name="starboard_accounts_permission">Sign in requires Contacts permission to be granted in system settings.</string>
 +    <string name="vireoflux_settings_title">VireoFlux TV Settings</string>
-+    <string name="vireoflux_content_engine_toggle">Content Engine (Brave network filter)</string>
++    <string name="vireoflux_content_engine_toggle">FluxShield (ad blocking)</string>
 +    <string name="vireoflux_settings_close">Close</string>
  </resources>

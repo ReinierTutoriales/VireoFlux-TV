@@ -18,7 +18,6 @@ import {
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import {
   FluxPictureInPicture,
-  describePictureInPictureResult,
   type PictureInPictureResult,
 } from '../../modules/display/flux-picture-in-picture.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
@@ -185,9 +184,9 @@ export class VireoFluxRuntime {
         actionItem(
           'display.pictureInPicture',
           'Display',
-          'Picture-in-Picture',
-          'Keep the current video in a small window while you use the TV',
-          async () => describePictureInPictureResult(await this.pictureInPicture.toggle()),
+          'Picture-in-picture',
+          'Keeps the video in a small window',
+          async () => this.ui.text(`pip.${await this.pictureInPicture.toggle()}`),
         ),
       ],
     });
@@ -232,7 +231,7 @@ export class VireoFluxRuntime {
       description: 'Enter or leave picture-in-picture for the active video',
       execute: async () => {
         const result = await this.pictureInPicture.toggle();
-        this.ui.showActionToast(describePictureInPictureResult(result));
+        this.ui.showActionToast(this.ui.text(`pip.${result}`));
         return result;
       },
     });
@@ -268,7 +267,7 @@ export class VireoFluxRuntime {
       execute: async () => {
         const rate = await this.smartSpeed.stepPreset(1);
         this.syncPlayerHud();
-        this.ui.showActionToast(`Speed: ${Number(rate.toFixed(2))}x`);
+        this.ui.showActionToast(this.ui.text('toast.speed', { rate: Number(rate.toFixed(2)) }));
         return rate;
       },
     });
@@ -279,7 +278,7 @@ export class VireoFluxRuntime {
       execute: async () => {
         const rate = await this.smartSpeed.stepPreset(-1);
         this.syncPlayerHud();
-        this.ui.showActionToast(`Speed: ${Number(rate.toFixed(2))}x`);
+        this.ui.showActionToast(this.ui.text('toast.speed', { rate: Number(rate.toFixed(2)) }));
         return rate;
       },
     });
@@ -290,7 +289,7 @@ export class VireoFluxRuntime {
       execute: async () => {
         const rate = await this.smartSpeed.setPlaybackRate(1);
         this.syncPlayerHud();
-        this.ui.showActionToast('Speed: 1x');
+        this.ui.showActionToast(this.ui.text('toast.speed', { rate: 1 }));
         return rate;
       },
     });
@@ -301,7 +300,7 @@ export class VireoFluxRuntime {
       execute: () => {
         const undone = this.smartSkip.undoLastSkip();
         if (undone) {
-          this.ui.showActionToast('Restored skipped segment');
+          this.ui.showActionToast(this.ui.text('toast.skipRestored'));
         }
         return undone;
       },
@@ -370,7 +369,9 @@ export class VireoFluxRuntime {
         const added = this.queue.add(item);
         if (added) {
           this.syncPlayerHud();
-          this.ui.showActionToast(`Added to Flux Queue (${this.queue.getItems().length})`);
+          this.ui.showActionToast(
+            this.ui.text('toast.queueAdded', { count: this.queue.getItems().length }),
+          );
         }
         return added;
       },
@@ -384,7 +385,7 @@ export class VireoFluxRuntime {
         const added = this.queue.insertNext(item);
         if (added) {
           this.syncPlayerHud();
-          this.ui.showActionToast('Playing next in Flux Queue');
+          this.ui.showActionToast(this.ui.text('toast.queueNext'));
         }
         return added;
       },
@@ -396,7 +397,7 @@ export class VireoFluxRuntime {
       execute: () => {
         this.queue.clear();
         this.syncPlayerHud();
-        this.ui.showActionToast('Cleared Flux Queue');
+        this.ui.showActionToast(this.ui.text('toast.queueCleared'));
         return true;
       },
     });
@@ -431,7 +432,7 @@ export class VireoFluxRuntime {
       execute: async () => {
         const res = await this.update.checkForUpdate();
         if (res.status === 'update_available' && res.update?.version) {
-          this.ui.showActionToast(`VireoFlux TV ${res.update.version} available`);
+          this.ui.showActionToast(this.ui.text('toast.update', { version: res.update.version }));
         }
         return res.status;
       },

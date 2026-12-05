@@ -1,6 +1,12 @@
 import type { CompatibilityAdapter, FluxCommandDispatcher } from './flux-command.js';
 
 /**
+ * Event the native shell dispatches on the TV window when the remote Menu/Settings key is pressed
+ * and the verified local module bundle is active in the authorized document.
+ */
+export const OPEN_SETTINGS_EVENT = 'vireoflux:open-settings';
+
+/**
  * Isolated per-document adapter connecting TV remote / media keys to FluxCommandDispatcher
  * without polling or stealing unknown keys from the underlying TV document.
  */
@@ -34,6 +40,14 @@ export class DocumentCommandAdapter implements CompatibilityAdapter {
       },
       { signal: this.controller.signal },
     );
+    // Opening the panel is the only effect, so a page-dispatched event grants nothing extra.
+    view.addEventListener(
+      OPEN_SETTINGS_EVENT,
+      () => {
+        void this.dispatcher.execute('ui.toggleSettings', undefined, { source: 'ui' });
+      },
+      { signal: this.controller.signal },
+    );
   }
 
   public dispose(): void {
@@ -54,6 +68,7 @@ function mapKeyToCommand(key: string): { readonly id: string; readonly args?: un
     case 'Escape':
     case 'Backspace':
     case 'GoBack':
+    case 'BrowserBack':
       return { id: 'ui.back' };
     default:
       return null;

@@ -77,9 +77,22 @@ Remaining gates: a passing Cobalt engine workflow run on the revision under test
 
 Status: host-verified; not validated on Android TV hardware.
 
-The pinned engine implements the standard HTMLVideoElement Picture-in-Picture API on Android TV through its native `CobaltPictureInPictureActivity` (`cobalt/shell/browser/picture_in_picture/README.md` at the pinned revision). `FluxPictureInPicture` (`modules/display/flux-picture-in-picture.ts`) calls only that API, so no native bridge method is added. It is offered as the FluxUI **Display → Picture-in-Picture** action and the `display.togglePictureInPicture` command, both started by a remote key press as the API requires. It checks `document.pictureInPictureEnabled`, the video's `disablePictureInPicture` flag and metadata readiness, shares one request across repeated presses, and reports unsupported devices instead of failing.
+The pinned engine implements the standard HTMLVideoElement Picture-in-Picture API on Android TV through its native `CobaltPictureInPictureActivity` (`cobalt/shell/browser/picture_in_picture/README.md` at the pinned revision). `FluxPictureInPicture` (`modules/display/flux-picture-in-picture.ts`) calls only that API, so no native bridge method is added. It is offered as the FluxUI **Display → Picture-in-picture** action and the `display.togglePictureInPicture` command, both started by a remote key press as the API requires. It checks `document.pictureInPictureEnabled`, the video's `disablePictureInPicture` flag and metadata readiness, shares one request across repeated presses, and reports unsupported devices instead of failing.
 
 Host evidence: `tests/regression/picture-in-picture.test.ts` covers enter and exit, unsupported engines and videos, missing or unloaded videos, contained rejections, deduplicated presses, the overlay closing before the action runs, contiguous menu grouping and the runtime command. Device gates: PiP entry from the menu during playback, return to full screen, Home while in PiP, and behavior on devices without PiP support.
+
+## FluxUI settings panel
+
+`FluxUI` (`modules/interface/flux-ui.ts`) draws a right-side panel over the TV client and styles only its own elements; it no longer restyles TV client tiles, navigation or backgrounds and mounts no permanently visible button. The panel is one scrolling list with section headings, switches and value steppers. Up and Down move without wrapping, Left and Right change steppers, OK toggles, and Back (`Escape`, `Backspace`, `GoBack`, `BrowserBack`) closes and restores the previous focus. While open, a window capture listener consumes navigation keys so they never reach the client underneath. Text comes from `modules/interface/flux-strings.ts`, in English or Spanish. An explicit `ui.locale` of `en` or `es` sets the language; the default `auto` follows the TV system language. The clock is off by default.
+
+Entry points:
+
+- The remote Menu or Settings key. `MainActivity` calls `CobaltActivity.requestVireoFluxSettingsPanel()` (patch 0004), which evaluates one fixed script that dispatches `vireoflux:open-settings`. It does so only when the verified bundle was injected into the current primary page of an authorized TV URL. Otherwise the native FluxShield dialog opens as a fallback.
+- The VireoFlux entry injected into the in-player playback-settings menu.
+
+The event carries no data and only toggles the panel. A page that dispatches it gains nothing beyond opening the panel.
+
+Host-verified: unit tests cover panel structure, focus movement, steppers, Back focus restoration, Spanish rendering, locale resolution, localized menu labels and the native open event. Chromium screenshots at 1920×1080 show no console errors. Physical-remote focus, Menu key delivery, font rendering and low-memory behavior on a TV are pending device validation.
 
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
