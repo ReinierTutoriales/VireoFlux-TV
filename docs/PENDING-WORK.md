@@ -1,6 +1,6 @@
 # Pending work and implementation plan
 
-Status: plan, not implemented. Updated 2026-12-05. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
+Status: plan, not implemented. Updated 2026-12-05. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
 
 ## 1. Open gates on delivered work
 
@@ -9,6 +9,7 @@ Status: plan, not implemented. Updated 2026-12-05. Statements marked **hypothesi
 | Engine build of #94 (patches 0001 and 0004) | Dispatched on `6ad2063`: full APK [run 47547709820](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547709820), engine GTests [run 47547746342](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547746342) | Record the result in VALIDATION. On failure, fix the cause in the same PR and dispatch once | Maintainer |
 | Merge order | #92, #93, #94 (FluxShield) and #95 (player tools) are open | Review and merge in that order; #95 targets the #94 branch | Owner |
 | Signed rule channel activation | No trust anchor yet | Key generation, `RULES_SIGNING_KEY` secret and first release ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md#activation-owner)) | Owner |
+| Backup exposure | The pinned manifest leaves `allowBackup` at its default (true) with no rules, so Auto Backup may include the browser profile | Restrict backup to the settings file (FluxVault section below); verify with `adb shell bmgr` | Maintainer |
 | Device validation | Nothing validated on Android TV hardware | Run the device gates below on one target TV and record the device, OS and APK digest | Owner with maintainer |
 
 Device gates, in this order:
@@ -58,14 +59,36 @@ Device gates, in this order:
 - **Evidence first.** A device check of the client's long-press menu on home, search and watch-next tiles.
 - **Build impact.** Bundle only.
 
-### FluxVault export and import between devices
+### FluxVault: settings carried to a new or reset TV (Android backup)
 - **Delivered.** Consistent writes (CFG-01), backup, restore and reset (#95).
-- **Pending.** Moving settings to another TV.
-- **Options**, for the owner to decide:
-  1. **File.** Export and import through the Android storage picker (`ACTION_CREATE_DOCUMENT` / `ACTION_OPEN_DOCUMENT`), offered only when the device resolves those intents, since many TVs ship no document picker. Patch 0004 bridge methods; the schema is validated by the existing migration; bounded at 64 KiB. Needs an engine build.
-  2. **QR export only.** Extend the FluxShare encoder to multi-block versions. Import would still need a channel, so this alone does not move settings.
-  3. **Phone pairing.** A phone sends settings over the existing local pairing. It needs an authenticated local protocol and its own security review. Not recommended for v1.
-- **Recommendation.** Option 1, with capability detection.
+- **Decision.** Use the platform's own backup and transfer, Auto Backup, instead of a custom export and import.
+- **Why this channel.**
+  - It needs no input on the TV.
+  - It restores with the user's Google account when they set up a new or reset device.
+  - On Android 12 and later it covers both cloud backup and device-to-device transfer through `dataExtractionRules` ([Auto Backup](https://developer.android.com/identity/data/autobackup), [Android 12 backup changes](https://developer.android.com/about/versions/12/behavior-changes-12#backup-restore)).
+- **Security finding (pre-existing, fix first).** The pinned manifest (`cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2` at `a71a19c`) sets no backup attributes, and `android:allowBackup` defaults to true ([`<application>`](https://developer.android.com/guide/topics/manifest/application-element)).
+  - Auto Backup can therefore include the whole app data directory, including the browser profile with cookies and the YouTube session (**hypothesis** on the exact files; confirm with `adb shell bmgr`).
+  - Google recommends setting backup rules explicitly ([backup security recommendations](https://developer.android.com/privacy-and-security/risks/backup-best-practices)).
+- **Design.**
+  1. **Manifest, in patch 0002 with the product identity.**
+     - Set `android:allowBackup="true"`.
+     - Add `android:dataExtractionRules` (Android 12 and later; the target SDK is 36). Its `cloud-backup` (with `disableIfNoEncryptionCapabilities="true"`) and `device-transfer` sections each include only `sharedpref/vireoflux_settings.xml`.
+     - Add `android:fullBackupContent` with the same single include, for Android 11 and earlier.
+     - Because only that file is included, the browser profile, cookies, tokens, caches and rule-channel files are excluded by construction.
+  2. **Native settings copy, in patch 0004.**
+     - A bridge method `storeSettingsSnapshot(String)` keeps the bundle's settings JSON in that SharedPreferences file. It accepts a JSON object of at most 64 KiB.
+     - Every successful FluxVault write calls it.
+     - `settings.read` returns the snapshot.
+  3. **Bundle.** `createSettingsStorage` seeds the Web Storage settings from the native snapshot only when Web Storage has none, which is the restored-device case. The existing migration validates it.
+- **Rejected.**
+  - **Storage picker files (`ACTION_OPEN_DOCUMENT`).** File browsing in DocumentsUI is disabled from Android 12 ([AOSP DocumentsUI](https://source.android.com/docs/core/ota/modular-system/documentsui)), and TVs often ship no usable picker.
+  - **Phone pairing.** It needs a new authenticated local protocol.
+  - **QR export.** It has no import path.
+- **Evidence first, on the device.**
+  - `adb shell bmgr backupnow com.reiniertutoriales.vireofluxtv`, then uninstall, reinstall and `bmgr restore`, to confirm the TV has an active backup transport and that a sideloaded install restores (**hypothesis**).
+  - The Android Studio [backup and restore test](https://developer.android.com/studio/preview/backup-restore-testing) in device-to-device mode.
+  - Confirm with `bmgr` that the backup set holds only `vireoflux_settings.xml`.
+- **Build impact.** Engine patches 0002 and 0004, so one engine build. The manifest fix also closes the data exposure.
 
 ### Native screen brightness (dropped from FluxDim)
 FluxDim uses a black layer in the page. Native window brightness would need an engine patch and gives no measured benefit, so it is not planned. Reconsider only if the device check shows that the layer cannot cover the video.
@@ -74,6 +97,10 @@ FluxDim uses a black layer in the page. Native window brightness would need an e
 1. Close the open gates (section 1) on delivered work.
 2. Run one device capture session that collects the evidence for FluxGuide, FluxActions, FluxCodec and the FluxShield rule paths.
 3. Make the bundle-only and rule changes (FluxGuide hiding, missing FluxActions entries) in one PR.
-4. Make the native changes (FluxCodec, the `guide.hide-*` allow-list pattern and, if approved, settings file export and import) in one PR, with a single engine build.
+4. Make the native changes in one PR, with a single engine build:
+   - the backup rules manifest fix, first, because it closes the data exposure;
+   - FluxVault settings carried by Android backup;
+   - FluxCodec;
+   - the `guide.hide-*` allow-list pattern.
 
 Each step follows the workflow in [AGENTS.md](../AGENTS.md): one coherent PR, local checks, one engine dispatch per native batch, and evidence recorded in VALIDATION.
