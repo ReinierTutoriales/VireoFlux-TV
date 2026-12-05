@@ -617,7 +617,7 @@ mod tests {
     }
 
     #[test]
-    fn bundled_default_rules_verify_sha256_and_enforce_exceptions() {
+    fn bundled_production_rules_verify_sha256_and_keep_playback_allowed() {
         let rules = include_bytes!("../lists/default-rules.txt");
         let sha_hex = include_str!("../lists/default-rules.sha256").trim();
         assert_eq!(sha_hex.len(), 64);
@@ -634,6 +634,11 @@ mod tests {
             "bundled default-rules.txt must pass SHA-256 verification"
         );
         assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
+        let text = std::str::from_utf8(rules).expect("UTF-8 rules");
+        assert!(
+            !text.contains(".invalid") && !text.contains("vireoflux-"),
+            "verification fixtures must stay in tests/fixtures, not the packaged rules"
+        );
 
         let check = |url: &str, source: &str, kind: &str| -> bool {
             let c_url = CString::new(url).unwrap();
@@ -651,31 +656,6 @@ mod tests {
             }
         };
 
-        assert!(check(
-            "https://tracker.vireoflux.invalid/collect.js",
-            "https://app.example.com/",
-            "script",
-        ));
-        assert!(!check(
-            "https://tracker.vireoflux.invalid/allowed/bootstrap.js",
-            "https://app.example.com/",
-            "script",
-        ));
-        assert!(check(
-            "https://telemetry-beacon.vireoflux.invalid/event",
-            "https://app.example.com/",
-            "xmlhttprequest",
-        ));
-        assert!(!check(
-            "https://telemetry-beacon.vireoflux.invalid/healthcheck.json",
-            "https://app.example.com/",
-            "xmlhttprequest",
-        ));
-        assert!(check(
-            "https://redirect-hop.vireoflux.invalid/landing",
-            "https://app.example.com/",
-            "subdocument",
-        ));
         assert!(check(
             "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
             "https://www.youtube.com/tv",
@@ -734,18 +714,6 @@ mod tests {
             );
         }
 
-        // Scoped `$denyallow=` fixture: blocks third-party ad beacon except on allowed host.
-        assert!(check(
-            "https://scoped-ad.vireoflux.invalid/pixel.js",
-            "https://www.youtube.com/tv",
-            "script",
-        ));
-        assert!(!check(
-            "https://cdn-allowed.vireoflux.invalid/ad-sdk/pixel.js",
-            "https://www.youtube.com/tv",
-            "script",
-        ));
-
         let mut bad_digest = digest;
         bad_digest[0] ^= 0xff;
         assert!(!unsafe {
@@ -779,47 +747,6 @@ mod tests {
         assert!(css_str.contains("ytlr-ad-slot-renderer"));
         assert!(css_str.contains("ytlr-masthead-ad-renderer"));
         assert!(!css_str.contains("ytlr-feed-nudge-renderer"));
-
-        // Verify cosmetic exception (#@#) excludes `.vireoflux-exempted-slot`.
-        let cosmetic_url = CString::new("https://cosmetic.vireoflux.invalid/watch").unwrap();
-        let status_ex = unsafe {
-            vireoflux_content_filter_cosmetic_selectors(
-                handle,
-                cosmetic_url.as_ptr(),
-                css_buf.as_mut_ptr(),
-                css_buf.len(),
-                &mut out_len,
-            )
-        };
-        assert_eq!(status_ex, super::VireofluxCosmeticStatus::Ok);
-        let ex_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
-            .to_str()
-            .unwrap();
-        assert!(ex_str.contains(".vireoflux-ad-slot"));
-        assert!(!ex_str.contains(".vireoflux-exempted-slot"));
-
-        // Verify generic `##.class` / `###id` hidden selectors and `#@#.class` page exception.
-        let classes =
-            CString::new("vireoflux-generic-ad vireoflux-generic-exempt safe-card").unwrap();
-        let ids = CString::new("vireoflux-generic-banner-id").unwrap();
-        let status_gen = unsafe {
-            vireoflux_content_filter_hidden_selectors(
-                handle,
-                cosmetic_url.as_ptr(),
-                classes.as_ptr(),
-                ids.as_ptr(),
-                css_buf.as_mut_ptr(),
-                css_buf.len(),
-                &mut out_len,
-            )
-        };
-        assert_eq!(status_gen, super::VireofluxCosmeticStatus::Ok);
-        let gen_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
-            .to_str()
-            .unwrap();
-        assert!(gen_str.contains(".vireoflux-generic-ad"));
-        assert!(gen_str.contains("#vireoflux-generic-banner-id"));
-        assert!(!gen_str.contains(".vireoflux-generic-exempt"));
 
         // Verify Empty on unmatched domain, BufferTooSmall on tiny buffer, InvalidInput on null.
         let other_url = CString::new("https://example.org/").unwrap();
@@ -861,6 +788,123 @@ mod tests {
             },
             super::VireofluxCosmeticStatus::InvalidInput
         );
+
+        unsafe { vireoflux_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn verification_fixtures_cover_exceptions_scopes_and_cosmetics() {
+        let rules = include_bytes!("../tests/fixtures/verification-rules.txt");
+        let sha_hex = include_str!("../tests/fixtures/verification-rules.sha256").trim();
+        let digest = Sha256::digest(rules);
+        assert_eq!(
+            sha_hex,
+            digest
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+            "fixture SHA-256 file is stale"
+        );
+        let handle = unsafe {
+            vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
+        };
+        assert!(!handle.is_null());
+
+        let check = |url: &str, source: &str, kind: &str| -> bool {
+            let c_url = CString::new(url).unwrap();
+            let c_source = CString::new(source).unwrap();
+            let c_kind = CString::new(kind).unwrap();
+            let c_method = CString::new("GET").unwrap();
+            unsafe {
+                vireoflux_content_filter_blocks(
+                    handle,
+                    c_url.as_ptr(),
+                    c_source.as_ptr(),
+                    c_kind.as_ptr(),
+                    c_method.as_ptr(),
+                )
+            }
+        };
+
+        assert!(check(
+            "https://tracker.vireoflux.invalid/collect.js",
+            "https://app.example.com/",
+            "script",
+        ));
+        assert!(!check(
+            "https://tracker.vireoflux.invalid/allowed/bootstrap.js",
+            "https://app.example.com/",
+            "script",
+        ));
+        assert!(check(
+            "https://telemetry-beacon.vireoflux.invalid/event",
+            "https://app.example.com/",
+            "xmlhttprequest",
+        ));
+        assert!(!check(
+            "https://telemetry-beacon.vireoflux.invalid/healthcheck.json",
+            "https://app.example.com/",
+            "xmlhttprequest",
+        ));
+        assert!(check(
+            "https://redirect-hop.vireoflux.invalid/landing",
+            "https://app.example.com/",
+            "subdocument",
+        ));
+        // Scoped `$denyallow=` fixture: blocks third-party ad beacon except on allowed host.
+        assert!(check(
+            "https://scoped-ad.vireoflux.invalid/pixel.js",
+            "https://www.youtube.com/tv",
+            "script",
+        ));
+        assert!(!check(
+            "https://cdn-allowed.vireoflux.invalid/ad-sdk/pixel.js",
+            "https://www.youtube.com/tv",
+            "script",
+        ));
+
+        let mut css_buf = vec![0 as std::ffi::c_char; 2048];
+        let mut out_len = 0usize;
+        // Verify cosmetic exception (#@#) excludes `.vireoflux-exempted-slot`.
+        let cosmetic_url = CString::new("https://cosmetic.vireoflux.invalid/watch").unwrap();
+        let status_ex = unsafe {
+            vireoflux_content_filter_cosmetic_selectors(
+                handle,
+                cosmetic_url.as_ptr(),
+                css_buf.as_mut_ptr(),
+                css_buf.len(),
+                &mut out_len,
+            )
+        };
+        assert_eq!(status_ex, super::VireofluxCosmeticStatus::Ok);
+        let ex_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
+            .to_str()
+            .unwrap();
+        assert!(ex_str.contains(".vireoflux-ad-slot"));
+        assert!(!ex_str.contains(".vireoflux-exempted-slot"));
+
+        // Verify generic `##.class` / `###id` hidden selectors and `#@#.class` page exception.
+        let classes =
+            CString::new("vireoflux-generic-ad vireoflux-generic-exempt safe-card").unwrap();
+        let ids = CString::new("vireoflux-generic-banner-id").unwrap();
+        let status_gen = unsafe {
+            vireoflux_content_filter_hidden_selectors(
+                handle,
+                cosmetic_url.as_ptr(),
+                classes.as_ptr(),
+                ids.as_ptr(),
+                css_buf.as_mut_ptr(),
+                css_buf.len(),
+                &mut out_len,
+            )
+        };
+        assert_eq!(status_gen, super::VireofluxCosmeticStatus::Ok);
+        let gen_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
+            .to_str()
+            .unwrap();
+        assert!(gen_str.contains(".vireoflux-generic-ad"));
+        assert!(gen_str.contains("#vireoflux-generic-banner-id"));
+        assert!(!gen_str.contains(".vireoflux-generic-exempt"));
 
         unsafe { vireoflux_content_filter_destroy(handle) };
     }

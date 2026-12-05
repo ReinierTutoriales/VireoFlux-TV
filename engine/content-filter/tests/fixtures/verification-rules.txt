@@ -1,0 +1,19 @@
+[Adblock Plus 2.0]
+! Title: VireoFlux TV verification fixtures
+! License: GPL-3.0-only
+! Description: Test-only rules on reserved .invalid hosts (RFC 2606). Never packaged.
+! Network block and exception, typed telemetry beacon, redirect hop, scoped
+! denyallow, page cosmetic exception, generic class/id hiding and its exception.
+||tracker.vireoflux.invalid^
+@@||tracker.vireoflux.invalid/allowed^
+||telemetry-beacon.vireoflux.invalid^$script,xmlhttprequest,ping,third-party
+@@||telemetry-beacon.vireoflux.invalid/healthcheck.json$xmlhttprequest
+||redirect-hop.vireoflux.invalid^
+/pixel.js$script,domain=youtube.com,to=vireoflux.invalid,denyallow=cdn-allowed.vireoflux.invalid
+cosmetic.vireoflux.invalid##.vireoflux-ad-slot
+cosmetic.vireoflux.invalid##.vireoflux-exempted-slot
+cosmetic.vireoflux.invalid#@#.vireoflux-exempted-slot
+##.vireoflux-generic-ad
+##.vireoflux-generic-exempt
+###vireoflux-generic-banner-id
+cosmetic.vireoflux.invalid#@#.vireoflux-generic-exempt

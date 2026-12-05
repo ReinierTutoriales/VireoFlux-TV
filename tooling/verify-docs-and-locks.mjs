@@ -77,30 +77,40 @@ if (fs.existsSync(seriesPath)) {
   }
 }
 
-// 2b. Validate bundled Content Engine baseline rule snapshot and SHA-256 digest
-const defaultRulesPath = path.join(root, 'engine/content-filter/lists/default-rules.txt');
-const defaultRulesShaPath = path.join(root, 'engine/content-filter/lists/default-rules.sha256');
-assert(fs.existsSync(defaultRulesPath), 'Missing engine/content-filter/lists/default-rules.txt');
-assert(fs.existsSync(defaultRulesShaPath), 'Missing engine/content-filter/lists/default-rules.sha256');
-if (fs.existsSync(defaultRulesPath) && fs.existsSync(defaultRulesShaPath)) {
-  const rulesBytes = fs.readFileSync(defaultRulesPath);
-  const expectedHex = fs.readFileSync(defaultRulesShaPath, 'utf8').trim();
+// 2b. Validate the packaged Content Engine rules and the test-only fixtures: SHA-256
+// digests, no executable scriptlets, and no fixture rule in the packaged snapshot.
+function verifyRuleSnapshot(relativeTxt, { production }) {
+  const rulesPath = path.join(root, relativeTxt);
+  const shaPath = rulesPath.replace(/\.txt$/, '.sha256');
+  const name = path.basename(rulesPath);
+  assert(fs.existsSync(rulesPath), `Missing ${relativeTxt}`);
+  assert(fs.existsSync(shaPath), `Missing ${relativeTxt.replace(/\.txt$/, '.sha256')}`);
+  if (!fs.existsSync(rulesPath) || !fs.existsSync(shaPath)) return;
+  const rulesBytes = fs.readFileSync(rulesPath);
+  const expectedHex = fs.readFileSync(shaPath, 'utf8').trim();
   const actualHex = crypto.createHash('sha256').update(rulesBytes).digest('hex');
-  assert(/^[0-9a-f]{64}$/.test(expectedHex), 'default-rules.sha256 must be a 64-hex SHA-256');
+  assert(/^[0-9a-f]{64}$/.test(expectedHex), `${name} digest must be a 64-hex SHA-256`);
   assert(
     actualHex === expectedHex,
-    `default-rules.txt SHA-256 (${actualHex}) does not match default-rules.sha256 (${expectedHex})`,
+    `${name} SHA-256 (${actualHex}) does not match its .sha256 file (${expectedHex})`,
   );
-  const rulesText = rulesBytes.toString('utf8');
-  for (const rawLine of rulesText.split(/\r?\n/)) {
+  for (const rawLine of rulesBytes.toString('utf8').split(/\r?\n/)) {
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith('!') || trimmed.startsWith('[')) continue;
     assert(
       !trimmed.includes('+js(') && !trimmed.includes('#%#') && !trimmed.includes('scriptlet'),
-      'default-rules.txt must not contain executable scriptlet rules',
+      `${name} must not contain executable scriptlet rules`,
     );
+    if (production) {
+      assert(
+        !trimmed.includes('.invalid') && !trimmed.includes('vireoflux-'),
+        `${name} must not contain verification fixtures: ${trimmed}`,
+      );
+    }
   }
 }
+verifyRuleSnapshot('engine/content-filter/lists/default-rules.txt', { production: true });
+verifyRuleSnapshot('engine/content-filter/tests/fixtures/verification-rules.txt', { production: false });
 
 // 3. Validate Markdown internal links in README.md, AGENTS.md, THIRD_PARTY_NOTICES.md, and docs/
 function collectMarkdownFiles(dir) {

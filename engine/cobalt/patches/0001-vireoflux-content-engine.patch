@@ -358,10 +358,10 @@ index d102cfc..9fb1554 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..c389426
+index 0000000..7188d25
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,189 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -477,6 +477,32 @@ index 0000000..c389426
 +  ]
 +}
 +
++# Test-only fixtures on reserved .invalid hosts; never packaged in the APK.
++action("stage_verification_rules") {
++  testonly = true
++  script = "stage_default_rules.py"
++  _rules_src = "$vireoflux_content_filter_dir/tests/fixtures/verification-rules.txt"
++  _sha_src = "$vireoflux_content_filter_dir/tests/fixtures/verification-rules.sha256"
++  _rules_out = "$root_gen_dir/vireoflux/test/verification-rules.txt"
++  _header_out = "$root_gen_dir/cobalt/browser/vireoflux_content_engine/verification_rules_digest.h"
++
++  inputs = [
++    _rules_src,
++    _sha_src,
++  ]
++  outputs = [
++    _rules_out,
++    _header_out,
++  ]
++  args = [
++    rebase_path(_rules_src, root_build_dir),
++    rebase_path(_sha_src, root_build_dir),
++    rebase_path(_rules_out, root_build_dir),
++    rebase_path(_header_out, root_build_dir),
++    "VerificationRules",
++  ]
++}
++
 +source_set("vireoflux_content_engine") {
 +  sources = [
 +    "content_engine_service.cc",
@@ -515,6 +541,7 @@ index 0000000..c389426
 +    deps = [
 +      ":content_filter_ffi",
 +      ":stage_default_rules",
++      ":stage_verification_rules",
 +      ":vireoflux_content_engine",
 +      "//base/test:test_support",
 +      "//mojo/core/embedder",
@@ -952,10 +979,10 @@ index 0000000..66603bb
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..52ae864
+index 0000000..07a15e2
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,517 @@
+@@ -0,0 +1,549 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -966,11 +993,14 @@ index 0000000..52ae864
 +#include <vector>
 +
 +#include "base/containers/span.h"
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
 +#include "base/run_loop.h"
 +#include "base/test/task_environment.h"
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +#include "cobalt/browser/vireoflux_content_engine/default_rules_digest.h"
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
++#include "cobalt/browser/vireoflux_content_engine/verification_rules_digest.h"
 +#include "content_filter.h"
 +#include "mojo/public/cpp/base/big_buffer.h"
 +#include "mojo/public/cpp/bindings/pending_receiver.h"
@@ -1216,10 +1246,16 @@ index 0000000..52ae864
 +
 +class ContentEngineEndToEndTest : public testing::Test {
 + protected:
++  // Loads the test-only fixtures as generation 1. The packaged production
++  // snapshot is covered by LoadsBundledProductionSnapshot.
 +  void SetUp() override {
 +    auto* service = ContentEngineService::GetInstance();
 +    service->ResetForTesting();
-+    ASSERT_TRUE(service->EnsureBundledRulesLoaded());
++    std::optional<std::vector<uint8_t>> fixtures = base::ReadFileToBytes(
++        base::FilePath::FromUTF8Unsafe(kStagedVerificationRulesPath));
++    ASSERT_TRUE(fixtures.has_value());
++    ASSERT_TRUE(service->LoadOrReplaceSnapshot(1, *fixtures,
++                                               kVerificationRulesSha256));
 +    EXPECT_EQ(service->ActiveGeneration(), 1u);
 +  }
 +
@@ -1367,7 +1403,7 @@ index 0000000..52ae864
 +}
 +
 +TEST_F(ContentEngineEndToEndTest,
-+       BlocksMatchingRuleAndAllowsExceptionRuleFromBundledSnapshot) {
++       BlocksMatchingRuleAndAllowsExceptionRuleFromFixtureSnapshot) {
 +  FakeTerminalURLLoaderFactory terminal;
 +  auto factory = BuildInterceptedFactory(&terminal);
 +
@@ -1454,7 +1490,7 @@ index 0000000..52ae864
 +
 +  const std::string corrupt_candidate =
 +      "@@||tracker.vireoflux.invalid^\n||cdn.example.com^\n";
-+  std::array<uint8_t, 32> wrong_sha256 = kDefaultRulesSha256;
++  std::array<uint8_t, 32> wrong_sha256 = kVerificationRulesSha256;
 +  wrong_sha256[0] ^= 0xff;
 +
 +  EXPECT_FALSE(service->LoadOrReplaceSnapshot(
@@ -1469,6 +1505,29 @@ index 0000000..52ae864
 +  EXPECT_EQ(ExecuteRequest(factory.get(), GURL("https://cdn.example.com/ok.js"),
 +                           network::mojom::RequestDestination::kScript),
 +            net::OK);
++}
++
++TEST_F(ContentEngineEndToEndTest, LoadsBundledProductionSnapshot) {
++  auto* service = ContentEngineService::GetInstance();
++  service->ResetForTesting();
++  ASSERT_TRUE(service->EnsureBundledRulesLoaded());
++  EXPECT_EQ(service->ActiveGeneration(), 1u);
++
++  FakeTerminalURLLoaderFactory terminal;
++  auto factory = BuildInterceptedFactory(&terminal);
++  // A third-party ad host from the production list is blocked.
++  EXPECT_EQ(ExecuteRequest(
++                factory.get(),
++                GURL("https://securepubads.g.doubleclick.net/tag/js/gpt.js"),
++                network::mojom::RequestDestination::kScript),
++            net::ERR_BLOCKED_BY_CLIENT);
++  EXPECT_EQ(terminal.terminal_requests(), 0);
++  // Fixture hosts are not in the production snapshot.
++  EXPECT_EQ(ExecuteRequest(factory.get(),
++                           GURL("https://tracker.vireoflux.invalid/pixel.js"),
++                           network::mojom::RequestDestination::kScript),
++            net::OK);
++  EXPECT_EQ(terminal.terminal_requests(), 1);
 +}
 +
 +}  // namespace
@@ -2194,25 +2253,35 @@ index 0000000..abdfaa1
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/stage_default_rules.py b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
 new file mode 100644
-index 0000000..d4f23a4
+index 0000000..a2dd4e9
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,90 @@
 +#!/usr/bin/env python3
-+"""Verifies and stages VireoFlux Content Engine bundled network rules."""
++"""Verifies and stages a VireoFlux Content Engine rule snapshot.
++
++The optional fifth argument names the generated constants (k<Name>Sha256 and
++kStaged<Name>Path). It defaults to DefaultRules, the packaged snapshot; tests
++stage their own fixtures under another name.
++"""
 +
 +import hashlib
 +from pathlib import Path
++import re
 +import shutil
 +import sys
 +
 +
 +def main() -> int:
-+  if len(sys.argv) != 5:
++  if len(sys.argv) not in (5, 6):
 +    sys.stderr.write(
 +        "Usage: stage_default_rules.py <rules.txt> <rules.sha256> "
-+        "<out_rules.txt> <out_digest.h>\n"
++        "<out_rules.txt> <out_digest.h> [<Name>]\n"
 +    )
++    return 2
++  name = sys.argv[5] if len(sys.argv) == 6 else "DefaultRules"
++  if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", name):
++    sys.stderr.write(f"Invalid constant name '{name}'\n")
 +    return 2
 +
 +  rules_path = Path(sys.argv[1])
@@ -2255,17 +2324,22 @@ index 0000000..d4f23a4
 +  escaped_staged = str(out_rules_path.resolve()).replace("\\", "\\\\").replace('"', '\\"')
 +
 +  out_header_path.parent.mkdir(parents=True, exist_ok=True)
++  guard = (
++      "COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_"
++      + re.sub(r"[^A-Z0-9]", "_", out_header_path.name.upper())
++      + "_"
++  )
 +  out_header_path.write_text(
 +      "// Generated by stage_default_rules.py. Do not edit manually.\n"
-+      "#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_DEFAULT_RULES_DIGEST_H_\n"
-+      "#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_DEFAULT_RULES_DIGEST_H_\n\n"
++      f"#ifndef {guard}\n"
++      f"#define {guard}\n\n"
 +      "#include <array>\n"
 +      "#include <cstdint>\n\n"
 +      "namespace cobalt::vireoflux {\n\n"
-+      f"inline constexpr std::array<uint8_t, 32> kDefaultRulesSha256 = {{{byte_literals}}};\n"
-+      f'inline constexpr char kStagedDefaultRulesPath[] = "{escaped_staged}";\n\n'
++      f"inline constexpr std::array<uint8_t, 32> k{name}Sha256 = {{{byte_literals}}};\n"
++      f'inline constexpr char kStaged{name}Path[] = "{escaped_staged}";\n\n'
 +      "}  // namespace cobalt::vireoflux\n\n"
-+      "#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_DEFAULT_RULES_DIGEST_H_\n",
++      f"#endif  // {guard}\n",
 +      encoding="utf-8",
 +  )
 +  return 0
