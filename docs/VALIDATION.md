@@ -1,6 +1,6 @@
 # Validation and release gates
 
-Host-level automated verification is active for lock/documentation integrity, bundled rule SHA-256 verification, Cobalt sync/build tooling guards, `BridgeGuard` security invariants, `PlaybackStateMachine` session cancellation, `ConfigurationStore` schema migration, functional acceptance of `SmartSpeed`, `SmartSkip`, `ClearView`, and `ContentFilterCoordinator` (`npm run check`), standalone Rust/NDK r28 ARM64 linkage (`tooling/check-content-filter-android.sh`), and Cobalt GN/Mojo + `adblock-rust` end-to-end request/redirect/toggle/snapshot C++ GTests (`vireoflux_content_engine_unittests`). Physical Android TV playback tests and performance benchmarks have **not** been executed yet. Proposed relative targets against a reproducible hardware baseline: cold startup -20%, PSS RAM -15%, idle CPU -30%; first frame no slower; smaller APK if compatible; zero own unverified remote executable modules, zero redundant permanent polling. Targets require baseline and may be revised with documented rationale.
+Host-level automated verification is active for lock/documentation integrity, bundled rule SHA-256 verification, Cobalt sync/build tooling guards, `BridgeGuard` security invariants, `PlaybackStateMachine` session cancellation, `ConfigurationStore` schema migration, functional acceptance of `SmartSpeed`, `SmartSkip`, `ClearView`, and `ContentFilterCoordinator` (`npm run check`), standalone Rust/NDK r28 ARM64 module linkage and exported ABI (`tooling/check-content-filter-android.sh`), and Cobalt GN/Mojo + `adblock-rust` end-to-end request/redirect/toggle/snapshot C++ GTests (`vireoflux_content_engine_unittests`). Physical Android TV playback tests and performance benchmarks have **not** been executed yet. Proposed relative targets against a reproducible hardware baseline: cold startup -20%, PSS RAM -15%, idle CPU -30%; first frame no slower; smaller APK if compatible; zero own unverified remote executable modules, zero redundant permanent polling. Targets require baseline and may be revised with documented rationale.
 
 ## Integrated build validation
 
@@ -16,8 +16,46 @@ The full APK stage on `3f5a5b3` ([run 47153578909](https://github.com/ReinierTut
 The first segmented run on `d083c1c` ([run 47311685570](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47311685570)) reached the final `libchrobalt.so` link inside segment 1, with 33,134 of 33,138 steps done after 3 h 33 min. sccache served 73% of compilations. The link failed with `duplicate symbol: rust_eh_personality`:
 - Cobalt links its own Rust std, and the filter staticlib carries a second std that defines the same unmangled personality.
 - The host GTests already renamed the symbol with GNU `objcopy`. On an x86-64 host, GNU `objcopy` cannot read ARM64 members but still exits 0, so the same command would not have fixed the Android archive.
-- `build-cobalt.sh` now isolates every target archive with the pinned `llvm-objcopy`. It rejects the archive unless `llvm-nm` shows no remaining `rust_eh_personality` definition and a defined `vireoflux_rust_eh_personality`. GN links the isolated archive for all targets.
-- Locally, the ARM64 Android and x86-64 archives built with Rust 1.100.1 passed the check. A GNU `objcopy` run on the ARM64 archive was rejected. The only strong unmangled symbol shared with a Rust std is the personality; the remaining ones are compiler builtins, which the linker resolves lazily from archives.
+- [PR #84](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/84) renamed the symbol inside each archive with the pinned `llvm-objcopy` and checked the result with `llvm-nm`.
+
+With that change, [run 47355066226](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47355066226) built the first complete `cobalt_apk` within segment 1:
+- 33,135 steps; compilation took 51 min.
+- sccache served 99.56% of compilations.
+- The artifact `cobalt-android-arm64-devel-apk` contains a 230,251,843-byte APK (SHA-256 `fd9997e2d4c67a5db9a1e3d8f509400f564a94058c29511ac6291c5d05928913`, ABI `arm64-v8a`).
+- The rules and module digests were verified. It is a `devel` build signed with the debug key and has not been installed on a device.
+
+[ADR 0003](adr/0003-fluxshield-shared-module.md) replaces the archive rewrite with a separate `libvireoflux_content_filter.so` module that exports only the C ABI. Evidence from the engine workflow:
+- `content-engine-tests` on `df93fdc` ([run 47390542686](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47390542686)) passed:
+  - GN linked the source-less module (`SOLINK ./libvireoflux_content_filter.so`).
+  - The ARM64 targets and Java/JNI compiled.
+  - All 10 host GTests passed against the module.
+- `full-apk` on `89cb2b7` ([run 47391963356](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47391963356)) passed:
+  - The APK is 230,169,467 bytes (SHA-256 `302dbbeaea1a16029eb11173bfa7a9f938a4e6c7faeabf1092fa71a680deb565`).
+  - The verifier accepted the packaged module's ABI and ELF hardening.
+  - The APK is 82,376 bytes smaller than in run 47355066226. The revisions differ in several ways, so the change is not attributed to one cause.
+  - The APK has not been installed on a device.
+
+That `full-apk` run needed two segments: 5 h 33 min and 1 h 33 min. Run 47355066226 needed one segment of 1 h 18 min. The sccache hit rate fell from 99.56% to 79.94% in segment 1 and to 0.04% in segment 2. GitHub Actions lets a branch read only its own cache entries and those of the default branch. The 99.56% run wrote its entries on `feat/cobalt-resumable-apk-build`, so they were invisible to this branch. The only engine run on `main` ([run 47153578909](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47153578909)) stopped at 28,072 of 37,686 steps. After an engine change merges, dispatch one `full-apk` on `main` to seed the cache that every branch can read. Total cache size stays bounded by the 10 GB repository limit.
+
+The first `gold` build ([run 47459664184](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47459664184), `2655aa7`) produced the following:
+- Two segments, 5 h 33 min and 4 h 40 min, with a 0.00% sccache hit rate. The official flags invalidate every `devel` cache entry.
+- A 157,313,280-byte APK (SHA-256 `5ee9f3f6ae8fe6797a0ab36615cd7168d0f05f6b3b773ed07cf32f045a9c9a41`). That is 72,856,187 bytes (31.7%) smaller than the `devel` APK of run 47391963356.
+- The verifier accepted the ABI, the content filter module and its ELF hardening. The APK has not been installed on a device.
+
+`vireoflux-apk-size.json` for this build:
+
+| Component | Stored in APK | Uncompressed |
+|---|---:|---:|
+| `lib/arm64-v8a/libchrobalt.so` | 132,188,528 (84.0%) | 132,188,528 |
+| `classes*.dex` (3) | 10,282,903 (6.5%) | 29,659,340 |
+| `assets/other` (4) | 7,030,697 (4.5%) | 7,030,962 |
+| `lib/arm64-v8a/libvireoflux_content_filter.so` | 3,287,584 (2.1%) | 3,287,584 |
+| `lib/arm64-v8a/libchrome_crashpad_handler.so` | 2,369,128 (1.5%) | 2,369,128 |
+| Android resources (689) | 1,487,654 (0.9%) | 1,657,748 |
+| `*.pak` resources | 456,361 (0.3%) | 456,361 |
+| `assets/vireoflux` (3) | 31,942 (0.0%) | 106,438 |
+
+Native libraries are stored uncompressed so that the system linker can map them directly from the APK. The `gold` artifact ZIP, which compresses them, is 73,123,054 bytes.
 
 1. Build the native Content Engine and run the host Mojo suite on the revision under test. Record the run URL and exact SHA.
 2. Build `cobalt_apk` from the product revision intended for device testing and record its exact SHA. Verify the application identity, bundled modules and digest, and retain the artifact SHA-256 with the run.
@@ -31,7 +69,7 @@ Status: connected to the Cobalt request path in [0001-vireoflux-content-engine.p
 
 Engine hook (`RedirectFilteringURLLoader` in `filtering_url_loader_factory.cc`): only while FluxShield is enabled, and only for a `200` `application/json` fetch (`xmlhttprequest`) whose initiator is `https://www.youtube.com` and whose current URL, after redirects, is a prunable endpoint (player, watch-next or browse). The body is drained into a buffer of at most `vireoflux_response_max_bytes()`, pruned on the thread pool, and served through a new data pipe with `content_length` and `decoded_body_length` updated. A declared length over the limit bypasses the hook. An undeclared body that grows past the limit is streamed through unchanged, with at most 16 MiB queued. Upstream errors are forwarded as is. Every other response keeps its original pipe. No URL or body content is logged; devel builds with `DVLOG(1)` report only the number of bytes removed.
 
-Host evidence: `cargo test --locked` (pruning positions, ad tiles in any array position, nested ranges inside removed tiles, direct-member-only tile matching, nested arrays, byte preservation of large numbers and escapes, malformed and oversize input, exact key matching, endpoint scoping, FFI status codes, endpoint/limit FFI parity), `cargo clippy --all-targets -- -D warnings`, `tests/network_smoke.cc` compiled with `-Wall -Wextra -Werror` and run against the release static library, and sequential `git apply --cached` of every `SERIES` entry against `git read-tree a71a19c62e537baf44ed606dc2d71d9865c05e9d`. The C++ hook and its GTests (`PrunesAdSchedulingFromAuthorizedPlayerResponse`, `PrunesAdTilesFromAuthorizedBrowseResponse`, `LeavesResponsesOutsidePrunerScopeUnchanged`, `DeliversMalformedPlayerResponseUnchanged`, `StreamsOverBudgetPlayerResponseThroughUnchanged` in `vireoflux_content_engine_unittests`) were not compiled locally: they need the synced Chromium tree and generated Mojo bindings, so they run in the Cobalt engine workflow. Android cross-compilation (`tooling/check-content-filter-android.sh`) was not run locally because the NDK is not installed.
+Host evidence: `cargo test --locked` (pruning positions, ad tiles in any array position, nested ranges inside removed tiles, direct-member-only tile matching, nested arrays, byte preservation of large numbers and escapes, malformed and oversize input, exact key matching, endpoint scoping, FFI status codes, endpoint/limit FFI parity), `cargo clippy --all-targets -- -D warnings`, `tests/network_smoke.cc` compiled with `-Wall -Wextra -Werror` and run against `libvireoflux_content_filter.so` (`tooling/check-content-filter-module.sh`, which also proves the module exports exactly the header's 10 functions and passes the APK verifier's ELF hardening check), and sequential `git apply --cached` of every `SERIES` entry against `git read-tree a71a19c62e537baf44ed606dc2d71d9865c05e9d`. The C++ hook and its GTests (`PrunesAdSchedulingFromAuthorizedPlayerResponse`, `PrunesAdTilesFromAuthorizedBrowseResponse`, `LeavesResponsesOutsidePrunerScopeUnchanged`, `DeliversMalformedPlayerResponseUnchanged`, `StreamsOverBudgetPlayerResponseThroughUnchanged` in `vireoflux_content_engine_unittests`) were not compiled locally: they need the synced Chromium tree and generated Mojo bindings, so they run in the Cobalt engine workflow. Android cross-compilation (`tooling/check-content-filter-android.sh`) was not run locally because the NDK is not installed.
 
 Remaining gates: a passing Cobalt engine workflow run on the revision under test; capture of real player and browse responses on device to confirm member names; device comparison of playback, seek and resume with FluxShield on and off; filtering latency and memory measured under the protocol below.
 

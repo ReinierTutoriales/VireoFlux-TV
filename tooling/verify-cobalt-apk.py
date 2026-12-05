@@ -2,9 +2,112 @@
 """Validate the generated APK against its build manifest."""
 import hashlib
 import json
+import os
 from pathlib import Path
+import struct
 import sys
 import zipfile
+
+ELF_MACHINE = {"arm64-v8a": 183, "armeabi-v7a": 40, "x86": 3, "x86_64": 62}
+PT_DYNAMIC, PT_GNU_STACK, PT_GNU_RELRO, PF_X = 2, 0x6474E551, 0x6474E552, 1
+DT_NULL, DT_TEXTREL, DT_BIND_NOW, DT_FLAGS, DT_FLAGS_1 = 0, 22, 24, 30, 0x6FFFFFFB
+DF_TEXTREL, DF_BIND_NOW, DF_1_NOW = 4, 8, 1
+
+
+def check_shared_object(data: bytes, abi: str) -> None:
+    """Reject a module for another ABI or without the hardening the build sets."""
+    if data[:4] != b"\x7fELF":
+        raise ValueError("Content filter module is not an ELF shared object")
+    wide = {1: False, 2: True}.get(data[4])
+    if wide is None or data[5] != 1:
+        raise ValueError("Content filter module is not a little-endian ELF")
+    try:
+        e_type, e_machine = struct.unpack_from("<HH", data, 16)
+        phoff, phentsize, phnum = (struct.unpack_from("<Q", data, 32)[0], *struct.unpack_from("<HH", data, 54)) \
+            if wide else (struct.unpack_from("<I", data, 28)[0], *struct.unpack_from("<HH", data, 42))
+        if e_type != 3 or e_machine != ELF_MACHINE[abi]:
+            raise ValueError(f"Content filter module is not an {abi} shared object")
+        segments = []
+        for index in range(phnum):
+            at = phoff + index * phentsize
+            if wide:
+                p_type, p_flags, p_offset, _, _, p_filesz = struct.unpack_from("<IIQQQQ", data, at)
+            else:
+                p_type, p_offset, _, _, p_filesz, _, p_flags = struct.unpack_from("<IIIIIII", data, at)
+            segments.append((p_type, p_flags, p_offset, p_filesz))
+        stack = [flags for kind, flags, _, _ in segments if kind == PT_GNU_STACK]
+        if len(stack) != 1 or stack[0] & PF_X:
+            raise ValueError("Content filter module must have a non-executable stack")
+        if not any(kind == PT_GNU_RELRO for kind, _, _, _ in segments):
+            raise ValueError("Content filter module lacks RELRO")
+        dynamic = [(offset, size) for kind, _, offset, size in segments if kind == PT_DYNAMIC]
+        if len(dynamic) != 1:
+            raise ValueError("Content filter module lacks a dynamic section")
+        entry = "<qQ" if wide else "<iI"
+        step = struct.calcsize(entry)
+        offset, size = dynamic[0]
+        tags = {}
+        for at in range(offset, offset + size - step + 1, step):
+            tag, value = struct.unpack_from(entry, data, at)
+            if tag == DT_NULL:
+                break
+            tags[tag] = tags.get(tag, 0) | value if tag in (DT_FLAGS, DT_FLAGS_1) else value
+    except (struct.error, IndexError) as error:
+        raise ValueError("Content filter module has a truncated ELF header") from error
+    if DT_TEXTREL in tags or tags.get(DT_FLAGS, 0) & DF_TEXTREL:
+        raise ValueError("Content filter module has text relocations")
+    if not (DT_BIND_NOW in tags or tags.get(DT_FLAGS, 0) & DF_BIND_NOW or tags.get(DT_FLAGS_1, 0) & DF_1_NOW):
+        raise ValueError("Content filter module lacks BIND_NOW")
+
+
+def component(name: str, abi: str) -> str:
+    """Group an APK entry into the component it accounts for."""
+    if name.startswith(f"lib/{abi}/"):
+        return name
+    if name.startswith("lib/"):
+        return "lib/other ABIs"
+    if name.startswith("assets/vireoflux/"):
+        return "assets/vireoflux"
+    if name.endswith(".pak"):
+        return "*.pak resources"
+    if name.startswith("classes") and name.endswith(".dex"):
+        return "classes*.dex"
+    if name == "resources.arsc" or name.startswith("res/"):
+        return "Android resources"
+    if name.startswith("META-INF/"):
+        return "META-INF"
+    if name.startswith("assets/"):
+        return "assets/other"
+    return "other"
+
+
+def size_breakdown(archive: zipfile.ZipFile, abi: str) -> list[dict]:
+    """Return per-component entry counts, installed bytes and bytes stored in the APK."""
+    totals: dict[str, dict] = {}
+    for info in archive.infolist():
+        entry = totals.setdefault(component(info.filename, abi),
+                                  {"component": component(info.filename, abi), "files": 0,
+                                   "uncompressed_bytes": 0, "stored_bytes": 0})
+        entry["files"] += 1
+        entry["uncompressed_bytes"] += info.file_size
+        entry["stored_bytes"] += info.compress_size
+    return sorted(totals.values(), key=lambda item: (-item["stored_bytes"], item["component"]))
+
+
+def report_sizes(out: Path, apk_bytes: int, breakdown: list[dict]) -> None:
+    (out / "vireoflux-apk-size.json").write_text(
+        json.dumps({"apk_size_bytes": apk_bytes, "components": breakdown}, indent=2) + "\n")
+    lines = ["| Component | Files | Stored in APK | Uncompressed |", "|---|---:|---:|---:|"]
+    lines += [f"| `{item['component']}` | {item['files']} | {item['stored_bytes']:,} "
+              f"({item['stored_bytes'] / apk_bytes:.1%}) | {item['uncompressed_bytes']:,} |"
+              for item in breakdown]
+    table = "\n".join(lines)
+    print(table)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as stream:
+            stream.write(f"### APK size: {apk_bytes:,} bytes\n\n{table}\n")
+
 
 def verify(out: Path) -> None:
     apk = out / "apks" / "Cobalt.apk"
@@ -19,6 +122,10 @@ def verify(out: Path) -> None:
         names = archive.namelist()
         if "AndroidManifest.xml" not in names or not any(n.startswith(f"lib/{abi}/") and n.endswith(".so") for n in names):
             raise ValueError("APK manifest or expected native ABI missing")
+        content_filter = f"lib/{abi}/libvireoflux_content_filter.so"
+        if names.count(content_filter) != 1:
+            raise ValueError("Content filter module missing or duplicated")
+        check_shared_object(archive.read(content_filter), abi)
         rules_path = "assets/vireoflux/default-rules.txt"
         if names.count(rules_path) != 1:
             raise ValueError("Bundled rules missing or duplicated")
@@ -43,7 +150,13 @@ def verify(out: Path) -> None:
                 raise ValueError("Module bundle SHA-256 mismatch")
         if archive.testzip() is not None:
             raise ValueError("APK ZIP integrity check failed")
-    print(f"Verified APK integrity and native ABI: {abi}")
+        breakdown = size_breakdown(archive, abi)
+    report_sizes(out, apk.stat().st_size, breakdown)
+    print(f"Verified APK integrity, native ABI {abi} and content filter module")
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]))
+    if len(sys.argv) == 4 and sys.argv[1] == "--module":
+        check_shared_object(Path(sys.argv[2]).read_bytes(), sys.argv[3])
+        print(f"Verified {sys.argv[3]} module hardening: {sys.argv[2]}")
+    else:
+        verify(Path(sys.argv[1]))

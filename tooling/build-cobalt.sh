@@ -239,45 +239,6 @@ if [[ "$has_content_engine_gn" == true && "$configure_only" != true ]]; then
       ;;
   esac
 
-  # Cobalt links its own Rust std into libchrobalt.so and the host GTests. The
-  # filter's staticlib carries another std, and both define the unmangled
-  # rust_eh_personality. Rename it, and its references, inside the filter
-  # archive so each std keeps its own unwind personality. GNU objcopy on an
-  # x86-64 host skips foreign-architecture members yet exits 0, so use the
-  # pinned LLVM tools and verify the result instead of trusting the exit code.
-  llvm_bin="$src_dir/third_party/llvm-build/Release+Asserts/bin"
-  objcopy_tool="$llvm_bin/llvm-objcopy"
-  nm_tool="$llvm_bin/llvm-nm"
-  [[ -x "$objcopy_tool" ]] || objcopy_tool="$(command -v llvm-objcopy || true)"
-  [[ -x "$nm_tool" ]] || nm_tool="$(command -v llvm-nm || true)"
-  if [[ ! -x "$objcopy_tool" || ! -x "$nm_tool" ]]; then
-    echo "llvm-objcopy and llvm-nm are required to isolate the Content Engine archive" >&2
-    exit 1
-  fi
-
-  isolate_rust_archive() {
-    local archive="$1"
-    local isolated="${archive%.a}-cobalt.a"
-    local staged
-    staged="$(mktemp "${isolated}.XXXXXXXX")"
-    "$objcopy_tool" --redefine-sym rust_eh_personality=vireoflux_rust_eh_personality \
-      "$archive" "$staged" || { rm -f -- "$staged"; return 1; }
-    local symbols
-    symbols="$("$nm_tool" --defined-only "$staged" 2>/dev/null)" || {
-      rm -f -- "$staged"
-      echo "Cannot read symbols of $staged" >&2
-      return 1
-    }
-    if grep -qE '[[:space:]][A-Za-z][[:space:]]rust_eh_personality$' <<<"$symbols" ||
-      ! grep -qE '[[:space:]]T[[:space:]]vireoflux_rust_eh_personality$' <<<"$symbols"; then
-      rm -f -- "$staged"
-      echo "Failed to isolate rust_eh_personality in $archive" >&2
-      return 1
-    fi
-    mv -f -- "$staged" "$isolated"
-    echo "Isolated Rust unwind personality: $isolated"
-  }
-
   (
     cd "$content_filter_dir"
     if command -v rustup >/dev/null 2>&1; then
@@ -287,10 +248,8 @@ if [[ "$has_content_engine_gn" == true && "$configure_only" != true ]]; then
       fi
     fi
     cargo build --locked --release --target "$rust_target" --target-dir "$content_filter_dir/target"
-    isolate_rust_archive "$content_filter_dir/target/$rust_target/release/libvireoflux_content_filter.a"
     if [[ "$content_engine_tests" == true ]]; then
       cargo build --locked --release --target x86_64-unknown-linux-gnu --target-dir "$content_filter_dir/target"
-      isolate_rust_archive "$content_filter_dir/target/x86_64-unknown-linux-gnu/release/libvireoflux_content_filter.a"
     fi
   )
 fi

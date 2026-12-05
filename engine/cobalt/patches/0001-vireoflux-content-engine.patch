@@ -358,10 +358,10 @@ index d102cfc..9fb1554 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..06492f7
+index 0000000..c389426
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,162 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -387,10 +387,19 @@ index 0000000..06492f7
 +      "Unsupported VireoFlux Content Engine toolchain: $current_os/$current_cpu")
 +}
 +
-+# build-cobalt.sh isolates the Rust std unwind personality in every archive
-+# it links into Cobalt, which carries its own Rust std.
-+_vireoflux_archive_name = "libvireoflux_content_filter-cobalt.a"
-+_vireoflux_static_lib = "$vireoflux_content_filter_dir/target/$_vireoflux_rust_target/release/$_vireoflux_archive_name"
++_vireoflux_static_lib = "$vireoflux_content_filter_dir/target/$_vireoflux_rust_target/release/libvireoflux_content_filter.a"
++_vireoflux_exports = [
++  "vireoflux_content_filter_blocks",
++  "vireoflux_content_filter_cosmetic_selectors",
++  "vireoflux_content_filter_create",
++  "vireoflux_content_filter_destroy",
++  "vireoflux_content_filter_generation",
++  "vireoflux_content_filter_hidden_selectors",
++  "vireoflux_content_filter_replace",
++  "vireoflux_response_is_prunable_endpoint",
++  "vireoflux_response_max_bytes",
++  "vireoflux_response_prune",
++]
 +
 +config("content_filter_ffi_config") {
 +  include_dirs = [
@@ -399,12 +408,26 @@ index 0000000..06492f7
 +  ]
 +}
 +
-+source_set("content_filter_ffi") {
-+  public_configs = [ ":content_filter_ffi_config" ]
++# FluxShield module boundary: the Rust filter and its own Rust std live in
++# libvireoflux_content_filter.so, which exports only the C ABI declared in
++# content_filter.h. Cobalt's Rust std never shares a symbol namespace with it,
++# and a filter-only change relinks this module alone; dependents relink only
++# when the exported ABI (.TOC) changes.
++shared_library("content_filter") {
++  output_name = "vireoflux_content_filter"
++  _version_script = "$vireoflux_content_filter_dir/content_filter.exports"
 +  inputs = [
 +    "$vireoflux_content_filter_dir/include/content_filter.h",
++    _version_script,
 +    _vireoflux_static_lib,
 +  ]
++  ldflags =
++      [ "-Wl,--version-script=" + rebase_path(_version_script, root_build_dir) ]
++  foreach(symbol, _vireoflux_exports) {
++    # Pull each exported member out of the archive; the module has no objects.
++    # tooling/check-content-filter-module.sh keeps this list equal to the header.
++    ldflags += [ "-Wl,-u,$symbol" ]
++  }
 +  libs = [ _vireoflux_static_lib ]
 +  if (is_linux) {
 +    libs += [
@@ -413,6 +436,21 @@ index 0000000..06492f7
 +      "pthread",
 +    ]
 +  }
++  if (is_android) {
++    # The module's version script replaces the JNI-only default.
++    # Stable rustc's prebuilt aarch64-linux-android libstd does not carry
++    # GNU_PROPERTY_AARCH64_FEATURE_1_BTI; omit -z force-bti so lld neither errors
++    # under --fatal-warnings nor mislabels non-BTI Rust pages on Armv8.5+ SoCs.
++    configs -= [
++      "//build/config/android:hide_all_but_jni_onload",
++      "//build/config/android:lld_branch_target_hardening",
++    ]
++  }
++}
++
++group("content_filter_ffi") {
++  public_configs = [ ":content_filter_ffi_config" ]
++  public_deps = [ ":content_filter" ]
 +}
 +
 +action("stage_default_rules") {
@@ -466,12 +504,6 @@ index 0000000..06492f7
 +    testonly = true
 +    sources = [ "$vireoflux_content_filter_dir/tests/network_smoke.cc" ]
 +    deps = [ ":content_filter_ffi" ]
-+    if (current_cpu == "arm64") {
-+      # Stable rustc 1.100.1 prebuilt aarch64-linux-android libstd does not carry
-+      # GNU_PROPERTY_AARCH64_FEATURE_1_BTI; omit -z force-bti so lld neither errors
-+      # under --fatal-warnings nor mislabels non-BTI Rust pages on Armv8.5+ SoCs.
-+      configs -= [ "//build/config/android:lld_branch_target_hardening" ]
-+    }
 +  }
 +}
 +
@@ -479,6 +511,7 @@ index 0000000..06492f7
 +  executable("vireoflux_content_engine_unittests") {
 +    testonly = true
 +    sources = [ "content_engine_unittest.cc" ]
++    configs += [ "//build/config/gcc:rpath_for_built_shared_libraries" ]
 +    deps = [
 +      ":content_filter_ffi",
 +      ":stage_default_rules",
