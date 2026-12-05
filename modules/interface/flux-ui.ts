@@ -294,6 +294,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     }),
   ),
   boolItem(
+    'ui.theme',
+    'Interface',
+    'AMOLED black',
+    'Pure black backgrounds; saves power on OLED screens',
+    (s) => s.ui.theme === 'amoled',
+    (s) => ({ ...s, ui: { ...s.ui, theme: s.ui.theme === 'amoled' ? 'standard' : 'amoled' } }),
+  ),
+  boolItem(
     'ui.showClock',
     'Interface',
     'Clock',
@@ -705,14 +713,18 @@ export class FluxUIModule implements FeatureModule {
 
   private syncSurfaceAttributes(): void {
     if (!this.doc) return;
+    this.ensureStyles(this.doc);
     const root = this.doc.documentElement as HTMLElement | undefined;
     if (!root || typeof root.setAttribute !== 'function') return;
-    root.setAttribute('data-vireoflux-reduce-motion', String(this.config.get().ui.reduceMotion));
+    const uiSettings = this.config.get().ui;
+    root.setAttribute('data-vireoflux-theme', uiSettings.theme);
+    root.setAttribute('data-vireoflux-reduce-motion', String(uiSettings.reduceMotion));
   }
 
   private clearSurfaceAttributes(): void {
     const root = this.doc?.documentElement as HTMLElement | undefined;
     if (!root || typeof root.removeAttribute !== 'function') return;
+    root.removeAttribute('data-vireoflux-theme');
     root.removeAttribute('data-vireoflux-reduce-motion');
   }
 
@@ -976,18 +988,22 @@ const O = `#${OVERLAY_ID}`;
  * viewport-relative base so 720p, 1080p and 4K layouts keep the same proportions.
  */
 const FLUX_UI_CSS = [
-  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:"YouTube Sans","Roboto","Google Sans",system-ui,sans-serif;--vf-panel:#1c1c1c;--vf-text:#f1f1f1;--vf-muted:#aaaaaa;--vf-faint:#717171;--vf-focus-bg:#f1f1f1;--vf-focus-text:#0f0f0f;--vf-focus-muted:#4d4d4d;--vf-accent:#2fd08f;--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
-  // Settings panel
-  `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);background:linear-gradient(90deg,rgba(0,0,0,0) 35%,rgba(0,0,0,.6));-webkit-font-smoothing:antialiased}`,
-  `${O} .vf-panel{position:absolute;inset-block:4.5vh;inset-inline-end:2.5vw;width:min(25em,42vw);display:flex;flex-direction:column;background:var(--vf-panel);border-radius:1.25em;box-shadow:0 1.2em 3em rgba(0,0,0,.55);overflow:hidden;animation:vf-panel-in .2s cubic-bezier(.2,0,0,1)}`,
-  `@keyframes vf-panel-in{from{opacity:0;transform:translateX(1.2em)}to{opacity:1;transform:none}}`,
+  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:"YouTube Sans","Roboto","Google Sans",system-ui,sans-serif;--vf-panel:#1c1c1c;--vf-line:rgba(255,255,255,.08);--vf-track:#454545;--vf-text:#f1f1f1;--vf-muted:#aaaaaa;--vf-faint:#717171;--vf-focus-bg:#f1f1f1;--vf-focus-text:#0f0f0f;--vf-focus-muted:#4d4d4d;--vf-accent:#2fd08f;--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
+  // AMOLED: pure black backgrounds only. TV client layout, tiles and focus are left untouched.
+  `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-line:rgba(255,255,255,.14);--vf-track:#333}`,
+  `html[data-vireoflux-theme="amoled"],html[data-vireoflux-theme="amoled"] body,html[data-vireoflux-theme="amoled"] ytlr-app,html[data-vireoflux-theme="amoled"] ytlr-guide-response,html[data-vireoflux-theme="amoled"] ytlr-watch-page{background-color:#000!important}`,
+  // Settings panel: flat surfaces, no full-screen blending layer or blurred shadows, so each
+  // frame only repaints the panel. The single entrance animation uses opacity and transform.
+  `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none}`,
+  `${O} .vf-panel{position:absolute;inset-block:4.5vh;inset-inline-end:2.5vw;width:min(25em,42vw);display:flex;flex-direction:column;background:var(--vf-panel);border:1px solid var(--vf-line);border-radius:1.25em;overflow:hidden;pointer-events:auto;animation:vf-panel-in .16s ease-out}`,
+  `@keyframes vf-panel-in{from{opacity:0;transform:translateX(1em)}to{opacity:1;transform:none}}`,
   `${O} .vf-header{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:1.15em 1.25em .7em}`,
   `${O} .vf-brand{display:flex;align-items:center;gap:.55em}`,
-  `${O} .vf-mark{display:inline-flex;align-items:center;justify-content:center;width:1.55em;height:1.55em;border-radius:.48em;background:linear-gradient(140deg,#5ff0b5,#18a974);color:#06281b;font-weight:800;font-size:.95em}`,
+  `${O} .vf-mark{display:inline-flex;align-items:center;justify-content:center;width:1.55em;height:1.55em;border-radius:.48em;background:var(--vf-accent);color:#000;font-weight:800;font-size:.95em}`,
   `${O} .vf-title{font-size:1.2em;font-weight:600;letter-spacing:-.01em}`,
   `${O} .vf-status{display:inline-flex;align-items:center;gap:.45em;font-size:.74em;color:var(--vf-muted);white-space:nowrap}`,
   `${O} .vf-dot{width:.6em;height:.6em;border-radius:50%;background:var(--vf-faint)}`,
-  `${O} .vf-status[data-on="true"] .vf-dot{background:var(--vf-accent);box-shadow:0 0 0 .22em rgba(47,208,143,.18)}`,
+  `${O} .vf-status[data-on="true"] .vf-dot{background:var(--vf-accent)}`,
   `${O} .vf-list{flex:1;overflow-y:auto;scrollbar-width:none;padding:.2em .6em .6em}`,
   `${O} .vf-list::-webkit-scrollbar{display:none}`,
   `${O} .vireoflux-category-heading{font-size:.72em;font-weight:600;color:var(--vf-faint);letter-spacing:.02em;padding:1.3em .95em .45em}`,
@@ -1003,24 +1019,23 @@ const FLUX_UI_CSS = [
   `${O} .vf-chevron{font-size:1.15em;line-height:1;opacity:.55}`,
   `${O} .vf-control-stepper .vf-chevron{opacity:0}`,
   `${O} .vireoflux-setting-row:focus .vf-control-stepper .vf-chevron{opacity:.8}`,
-  `${O} .vf-switch{position:relative;display:inline-block;width:2.15em;height:1.2em;border-radius:1em;background:#454545;transition:background-color .15s}`,
-  `${O} .vf-knob{position:absolute;inset-block-start:.15em;inset-inline-start:.15em;width:.9em;height:.9em;border-radius:50%;background:#c4c4c4;transition:transform .15s,background-color .15s}`,
+  `${O} .vf-switch{position:relative;display:inline-block;width:2.15em;height:1.2em;border-radius:1em;background:var(--vf-track)}`,
+  `${O} .vf-knob{position:absolute;inset-block-start:.15em;inset-inline-start:.15em;width:.9em;height:.9em;border-radius:50%;background:#c4c4c4;transition:transform .12s}`,
   `${O} .vireoflux-setting-row[data-state="on"] .vf-switch{background:var(--vf-accent)}`,
   `${O} .vireoflux-setting-row[data-state="on"] .vf-knob{background:#fff;transform:translateX(.95em)}`,
   `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-switch{background:#c9c9c9}`,
   `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-knob{background:#fff}`,
-  `${O} .vf-hint{font-size:.68em;color:var(--vf-faint);padding:.95em 1.85em 1.2em;border-top:1px solid rgba(255,255,255,.07)}`,
+  `${O} .vf-hint{font-size:.68em;color:var(--vf-faint);padding:.95em 1.85em 1.2em;border-top:1px solid var(--vf-line)}`,
   // Ambient surfaces
-  `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);color:rgba(255,255,255,.82);text-shadow:0 1px 6px rgba(0,0,0,.6);letter-spacing:.02em;pointer-events:none}`,
-  `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:rgba(28,28,28,.92);border:0;border-radius:2em;padding:.6em 1.2em;box-shadow:0 .5em 1.5em rgba(0,0,0,.4)}`,
+  `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);color:rgba(255,255,255,.82);letter-spacing:.02em;pointer-events:none}`,
+  `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border:1px solid var(--vf-line);border-radius:2em;padding:.6em 1.2em}`,
   `#${HUD_ID}{inset-block-end:var(--vf-safe-y);inset-inline-start:var(--vf-safe-x);color:var(--vf-muted);pointer-events:none}`,
-  `#${ACTION_TOAST_ID}{inset-block-start:var(--vf-safe-y);left:50%;transform:translateX(-50%);pointer-events:none;animation:vf-fade-in .18s ease-out}`,
+  `#${ACTION_TOAST_ID}{inset-block-start:calc(var(--vf-safe-y) + 2.2em);inset-inline-end:var(--vf-safe-x);pointer-events:none}`,
   `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);font-weight:600;padding:.7em 1.4em;outline:none}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text)}`,
-  `@keyframes vf-fade-in{from{opacity:0}to{opacity:1}}`,
   // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoFlux surfaces.
   `html[data-vireoflux-reduce-motion="true"] *{transition:none!important;animation:none!important}`,
-  `@media (prefers-reduced-motion:reduce){${O} *,${O} .vf-panel,#${ACTION_TOAST_ID}{transition:none!important;animation:none!important}}`,
+  `@media (prefers-reduced-motion:reduce){${O} *,${O} .vf-panel{transition:none!important;animation:none!important}}`,
 ].join('');
 
 export function formatClockText(date: Date, use24Hour: boolean): string {

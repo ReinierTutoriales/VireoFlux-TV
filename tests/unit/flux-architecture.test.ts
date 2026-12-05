@@ -120,6 +120,16 @@ describe('FluxSettings v3 migration', () => {
     expect(loaded.display.autoFrameRate).toBe(false);
     expect(loaded.captions.fontSizePercent).toBe(100);
     expect(loaded.ui.theme).toBe('amoled');
+    storage.writeAtomic(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION, ui: { theme: 'standard' } }),
+    );
+    expect((await new ConfigurationStore(storage).load()).ui.theme).toBe('standard');
+    storage.writeAtomic(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION, ui: { theme: 'neon' } }),
+    );
+    expect((await new ConfigurationStore(storage).load()).ui.theme).toBe('amoled');
     expect(loaded.connect.dialEnabled).toBe(false);
     expect(loaded.update.autoCheck).toBe(true);
   });
@@ -593,7 +603,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const ui = new FluxUIModule({ config: store, document: fakeDoc });
     ui.enable();
     expect(ui.getLocale()).toBe('en');
-    expect(rootEl.getAttribute('data-vireoflux-theme')).toBeNull();
+    expect(rootEl.getAttribute('data-vireoflux-theme')).toBe('amoled');
     expect(rootEl.getAttribute('data-vireoflux-reduce-motion')).toBe('false');
     // No permanently visible button and no clock by default: the TV client stays untouched.
     expect(body.children).toHaveLength(0);
@@ -683,6 +693,13 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.activateRow(clockRowIdx);
     const remountedClock = body.children.filter((c) => c.id === 'vireoflux-tv-clock').at(-1);
     expect(remountedClock?.removed).toBe(false);
+
+    // AMOLED is on by default and can be switched to the standard dark surfaces.
+    await ui.activateRow(ui.getItemIndex('ui.theme'));
+    expect(store.get().ui.theme).toBe('standard');
+    expect(rootEl.getAttribute('data-vireoflux-theme')).toBe('standard');
+    await ui.activateRow(ui.getItemIndex('ui.theme'));
+    expect(rootEl.getAttribute('data-vireoflux-theme')).toBe('amoled');
 
     // Toggle reduceMotion and verify root attribute updates immediately.
     await ui.activateRow(ui.getItemIndex('ui.reduceMotion'));

@@ -142,6 +142,10 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
     label: 'Tamaño de subtítulos',
     description: 'Para leer cómodamente a distancia',
   },
+  'ui.theme': {
+    label: 'Negro AMOLED',
+    description: 'Fondos negro puro; ahorra energía en pantallas OLED',
+  },
   'ui.showClock': { label: 'Reloj', description: 'Muestra la hora en una esquina' },
   'ui.clock24Hour': { label: 'Formato de 24 horas', description: '13:00 en lugar de 1:00 p. m.' },
   'ui.reduceMotion': { label: 'Reducir movimiento', description: 'Desactiva las animaciones' },
