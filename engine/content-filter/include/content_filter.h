@@ -99,6 +99,22 @@ VireofluxResponseStatus vireoflux_response_prune(const char* url,
                                                  size_t out_cap,
                                                  size_t* out_len);
 
+// Returns true when the module carries at least one trust anchor for the signed
+// rule channel (keys/rules-signing.pub). Without one, every manifest is rejected.
+bool vireoflux_rules_channel_available(void);
+
+// Verifies a signed rule manifest (at most 256 bytes) and its detached 64-byte
+// Ed25519 signature against the packaged trust anchors. On success writes the
+// rule generation, the exact rule byte length and the rule SHA-256 digest; the
+// caller downloads exactly that many bytes and passes them with the digest to
+// vireoflux_content_filter_replace. On failure the outputs are zeroed.
+bool vireoflux_rules_manifest_verify(const uint8_t* manifest,
+                                     size_t length,
+                                     const uint8_t signature[64],
+                                     uint64_t* out_generation,
+                                     size_t* out_size,
+                                     uint8_t out_sha256[32]);
+
 // The caller must wait for readers and updates before destruction. NULL is valid.
 void vireoflux_content_filter_destroy(VireofluxContentFilter* filter);
 
