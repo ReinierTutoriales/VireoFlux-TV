@@ -367,9 +367,9 @@ dependencies = [
 
 [[package]]
 name = "psl"
-version = "2.1.267"
+version = "2.1.272"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41badd9c120917987e15fc27477d50af1a0b906c856ac270ea7bcaf4f04fb0b1"
+checksum = "70b928ade224b9bfe37560c36d45ebbb2bfc8aaa4dcd408b3fa7dbf1ad13cb9f"
 dependencies = [
  "psl-types",
 ]
@@ -420,9 +420,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rustc-hash"
-version = "2.1.3"
+version = "2.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d"
+checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
 
 [[package]]
 name = "rustc_version"
