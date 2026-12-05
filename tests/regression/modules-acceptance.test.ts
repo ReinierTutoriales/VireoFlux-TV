@@ -497,7 +497,7 @@ describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
     await config.load();
     await config.update((s) => ({
       ...s,
-      contentFilter: { enabled: true, cosmeticFiltering: false },
+      contentFilter: { ...s.contentFilter, enabled: true, cosmeticFiltering: false },
     }));
 
     const coordinator = new ContentFilterCoordinator({ config });

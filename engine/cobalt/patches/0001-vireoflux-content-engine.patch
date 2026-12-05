@@ -469,10 +469,10 @@ index 0000000..f5d9144
 +  }
 +}
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-index 9e4cefe..9f13c4a 100644
+index 9e4cefe..680e577 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-@@ -31,6 +31,22 @@ public class CobaltContentBrowserClient {
+@@ -31,6 +31,24 @@ public class CobaltContentBrowserClient {
      boolean isFreezeOnBackgroundEnabled();
  
      int getFreezeOnBackgroundDelayMs();
@@ -480,6 +480,8 @@ index 9e4cefe..9f13c4a 100644
 +    boolean isContentEngineEnabled();
 +
 +    void setContentEngineEnabled(boolean enabled);
++
++    void setContentEngineResponseOptions(String options);
 +
 +    long getContentEngineGeneration();
 +
@@ -495,10 +497,18 @@ index 9e4cefe..9f13c4a 100644
    }
  
    public static void flushCookiesAndLocalStorage() {
-@@ -60,4 +76,38 @@ public class CobaltContentBrowserClient {
+@@ -60,4 +78,46 @@ public class CobaltContentBrowserClient {
    public static int getFreezeOnBackgroundDelayMs() {
      return CobaltContentBrowserClientJni.get().getFreezeOnBackgroundDelayMs();
    }
++
++  /**
++   * Sets the user's FluxShield response options, e.g. "feed.shorts,feed.watched=80". Callers pass
++   * a list already validated against the known option names.
++   */
++  public static void setContentEngineResponseOptions(String options) {
++    CobaltContentBrowserClientJni.get().setContentEngineResponseOptions(options);
++  }
 +
 +  public static boolean isContentEngineEnabled() {
 +    return CobaltContentBrowserClientJni.get().isContentEngineEnabled();
@@ -567,7 +577,7 @@ index 90a4e2d..1f096fa 100644
    LogStabilityMetricsCapacity("PreMainMessageLoopRun");
  
 diff --git a/cobalt/browser/cobalt_content_browser_client.cc b/cobalt/browser/cobalt_content_browser_client.cc
-index d102cfc..e8484d3 100644
+index d102cfc..731c342 100644
 --- a/cobalt/browser/cobalt_content_browser_client.cc
 +++ b/cobalt/browser/cobalt_content_browser_client.cc
 @@ -16,6 +16,7 @@
@@ -589,7 +599,7 @@ index d102cfc..e8484d3 100644
  #include "cobalt/build/configs/buildflags.h"
  #include "cobalt/common/features/starboard_features_initialization.h"
  #include "cobalt/media/service/platform_window_provider_service.h"
-@@ -237,6 +242,91 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
+@@ -237,6 +242,98 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
      JNIEnv*) {
    return std::max(0, features::kCobaltFreezeOnBackgroundDelayMs.Get());
  }
@@ -603,6 +613,13 @@ index d102cfc..e8484d3 100644
 +    jboolean enabled) {
 +  vireoflux::ContentEngineService::GetInstance()->SetEnabled(
 +      static_cast<bool>(enabled));
++}
++
++static void JNI_CobaltContentBrowserClient_SetContentEngineResponseOptions(
++    JNIEnv* env,
++    const jni_zero::JavaParamRef<jstring>& j_options) {
++  vireoflux::ContentEngineService::GetInstance()->SetResponseOptions(
++      base::android::ConvertJavaStringToUTF8(env, j_options));
 +}
 +
 +static jlong JNI_CobaltContentBrowserClient_GetContentEngineGeneration(
@@ -681,7 +698,7 @@ index d102cfc..e8484d3 100644
  #endif  // BUILDFLAG(IS_ANDROID)
  
  std::string GetCobaltUserAgent() {
-@@ -755,6 +845,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
+@@ -755,6 +852,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
      bool* disable_secure_dns,
      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner) {
@@ -693,7 +710,7 @@ index d102cfc..e8484d3 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..624e557
+index 0000000..90d98a0
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 @@ -0,0 +1,191 @@
@@ -731,9 +748,9 @@ index 0000000..624e557
 +  "vireoflux_content_filter_generation",
 +  "vireoflux_content_filter_hidden_selectors",
 +  "vireoflux_content_filter_replace",
-+  "vireoflux_response_is_prunable_endpoint",
++  "vireoflux_content_filter_prune_response",
++  "vireoflux_content_filter_response_applies",
 +  "vireoflux_response_max_bytes",
-+  "vireoflux_response_prune",
 +  "vireoflux_rules_channel_available",
 +  "vireoflux_rules_manifest_verify",
 +]
@@ -890,10 +907,10 @@ index 0000000..624e557
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..f733bd3
+index 0000000..1410d0c
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,371 @@
+@@ -0,0 +1,420 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1156,6 +1173,54 @@ index 0000000..f733bd3
 +      method.empty() ? "GET" : method.c_str());
 +}
 +
++void ContentEngineService::SetResponseOptions(std::string options) {
++  base::AutoLock auto_lock(lock_);
++  response_options_ = std::move(options);
++}
++
++bool ContentEngineService::ShouldPruneResponse(const GURL& url) const {
++  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid()) {
++    return false;
++  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  std::string options;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++    options = response_options_;
++  }
++  return handle && vireoflux_content_filter_response_applies(
++                       handle->get(), url.spec().c_str(), options.c_str());
++}
++
++std::string ContentEngineService::PruneResponse(const std::string& url,
++                                                std::string body) const {
++  scoped_refptr<RefCountedFilterHandle> handle;
++  std::string options;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++    options = response_options_;
++  }
++  if (!handle || !enabled_.load(std::memory_order_acquire)) {
++    return body;
++  }
++  std::string rewritten(body.size(), '\0');
++  size_t rewritten_length = 0;
++  VireofluxResponseStatus status = vireoflux_content_filter_prune_response(
++      handle->get(), url.c_str(), options.c_str(),
++      reinterpret_cast<const uint8_t*>(body.data()), body.size(),
++      reinterpret_cast<uint8_t*>(rewritten.data()), rewritten.size(),
++      &rewritten_length);
++  if (status != VIREOFLUX_RESPONSE_PRUNED || rewritten_length > body.size()) {
++    return body;
++  }
++  rewritten.resize(rewritten_length);
++  DVLOG(1) << "VireoFlux ContentEngine: pruned "
++           << (body.size() - rewritten_length) << " bytes from a TV response";
++  return rewritten;
++}
++
 +std::string ContentEngineService::GetCosmeticSelectorsJson(
 +    const GURL& document_url) const {
 +  auto make_payload = [](const char* status_str, uint64_t generation,
@@ -1259,6 +1324,7 @@ index 0000000..f733bd3
 +    base::AutoLock auto_lock(lock_);
 +    old_handle = std::move(active_handle_);
 +    active_generation_ = 0;
++    response_options_.clear();
 +  }
 +  enabled_.store(true, std::memory_order_release);
 +  async_init_scheduled_.store(false, std::memory_order_release);
@@ -1267,10 +1333,10 @@ index 0000000..f733bd3
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..126682d
+index 0000000..d3f9a61
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,119 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1346,6 +1412,20 @@ index 0000000..126682d
 +                   const std::string& resource_type,
 +                   const std::string& method) const;
 +
++  // Sets the user's response options (see !vf-prune rules), e.g.
++  // "feed.shorts,feed.watched=80". The value is validated by the caller and
++  // again by the Rust parser, which enables no option on malformed input.
++  void SetResponseOptions(std::string options);
++
++  // Returns true when enabled and the active snapshot has a prune rule for
++  // `url` under the current options, so only those bodies are buffered.
++  bool ShouldPruneResponse(const GURL& url) const;
++
++  // Applies the active snapshot's prune rules to `body`. Returns `body`
++  // unchanged when no rule applies or pruning fails (fail open). Blocking:
++  // call on a worker thread.
++  std::string PruneResponse(const std::string& url, std::string body) const;
++
 +  // Returns structured JSON CSS hide selectors from adblock-rust for `url`.
 +  std::string GetCosmeticSelectorsJson(const GURL& document_url) const;
 +
@@ -1370,6 +1450,7 @@ index 0000000..126682d
 +  mutable base::Lock lock_;
 +  scoped_refptr<RefCountedFilterHandle> active_handle_ GUARDED_BY(lock_);
 +  uint64_t active_generation_ GUARDED_BY(lock_) = 0;
++  std::string response_options_ GUARDED_BY(lock_);
 +};
 +
 +}  // namespace cobalt::vireoflux
@@ -1377,10 +1458,10 @@ index 0000000..126682d
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..d05783c
+index 0000000..93d830b
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,585 @@
+@@ -0,0 +1,604 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1776,6 +1857,25 @@ index 0000000..d05783c
 +  EXPECT_EQ(error, net::OK);
 +}
 +
++TEST_F(ContentEngineEndToEndTest, AppliesOptionGatedRulesOnlyWhenEnabled) {
++  const std::string original =
++      R"({"contents":[{"shelfRenderer":{"tvhtml5ShelfRendererType":)"
++      R"("TVHTML5_SHELF_RENDERER_TYPE_SHORTS"}},{"tileRenderer":{"id":"a"}}]})";
++  const GURL browse("https://www.youtube.com/youtubei/v1/browse");
++  auto* service = ContentEngineService::GetInstance();
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    EXPECT_EQ(FetchJson(&terminal, browse, kTvOrigin, original), original);
++  }
++  service->SetResponseOptions("feed.shorts");
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    EXPECT_EQ(FetchJson(&terminal, browse, kTvOrigin, original),
++              R"({"contents":[{"tileRenderer":{"id":"a"}}]})");
++  }
++  service->SetResponseOptions("");
++}
++
 +TEST_F(ContentEngineEndToEndTest, DeliversMalformedPlayerResponseUnchanged) {
 +  FakeTerminalURLLoaderFactory terminal;
 +  const std::string malformed = R"({"playerAds":[1],"videoDetails":)";
@@ -1968,10 +2068,10 @@ index 0000000..d05783c
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000..fabeaa2
+index 0000000..273d5de
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,677 @@
+@@ -0,0 +1,665 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <cstdint>
@@ -2065,26 +2165,14 @@ index 0000000..fabeaa2
 +// Runs on the thread pool. Returns the rewritten body, or |body| unchanged when
 +// pruning does not apply or fails (fail open).
 +std::string PruneResponseBody(const std::string& url_spec, std::string body) {
-+  std::string rewritten(body.size(), '\0');
-+  size_t rewritten_length = 0;
-+  VireofluxResponseStatus status = vireoflux_response_prune(
-+      url_spec.c_str(), reinterpret_cast<const uint8_t*>(body.data()),
-+      body.size(), reinterpret_cast<uint8_t*>(rewritten.data()),
-+      rewritten.size(), &rewritten_length);
-+  if (status != VIREOFLUX_RESPONSE_PRUNED || rewritten_length > body.size()) {
-+    return body;
-+  }
-+  rewritten.resize(rewritten_length);
-+  DVLOG(1) << "VireoFlux ContentEngine: pruned "
-+           << (body.size() - rewritten_length)
-+           << " bytes of ads from a TV response";
-+  return rewritten;
++  return ContentEngineService::GetInstance()->PruneResponse(url_spec,
++                                                            std::move(body));
 +}
 +
 +// Self-owned per-request proxy instantiated only when Content Engine is enabled
 +// and an HTTP(S) request passed the initial load check, so redirect hops are
-+// re-evaluated before FollowRedirect can proceed. Authorized TV player,
-+// watch-next and browse responses are buffered up to
++// re-evaluated before FollowRedirect can proceed. Authorized TV API responses
++// with a prune rule for the current options are buffered up to
 +// vireoflux_response_max_bytes(), pruned off the calling sequence and re-served
 +// through a new data pipe; every other response keeps its original pipe.
 +class RedirectFilteringURLLoader final
@@ -2299,11 +2387,11 @@ index 0000000..fabeaa2
 +        head.mime_type != "application/json" ||
 +        head.content_length >
 +            static_cast<int64_t>(vireoflux_response_max_bytes()) ||
-+        !IsAuthorizedTvInitiator(source_url_) ||
-+        !vireoflux_response_is_prunable_endpoint(current_url_.spec().c_str())) {
++        !IsAuthorizedTvInitiator(source_url_)) {
 +      return false;
 +    }
-+    return ContentEngineService::GetInstance()->IsEnabled();
++    return ContentEngineService::GetInstance()->ShouldPruneResponse(
++        current_url_);
 +  }
 +
 +  void MaybeFinishBody() {

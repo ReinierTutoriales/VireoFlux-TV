@@ -1,7 +1,7 @@
 import { TypedEventBus, type DisposeFn } from '../events/typed-event-bus.js';
 
 export const SETTINGS_STORAGE_KEY = 'vireoflux.settings';
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 3;
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 4;
 
 export type SkipPolicy = 'auto' | 'manual' | 'off';
 
@@ -47,7 +47,17 @@ export interface ClearViewSettings {
 export interface ContentFilterSettings {
   readonly enabled: boolean;
   readonly cosmeticFiltering: boolean;
+  readonly hidePaidPromotionOverlay: boolean;
+  readonly hideEndScreens: boolean;
+  readonly hideSignInReminders: boolean;
+  readonly suppressStillWatching: boolean;
+  readonly hideShorts: boolean;
+  /** Hides feed items watched at least this percent; 0 keeps every item. */
+  readonly hideWatchedAtPercent: number;
 }
+
+/** Steps offered for hiding watched feed items; 0 means off. */
+export const WATCHED_PERCENT_STEPS: readonly number[] = [0, 50, 75, 90, 100];
 
 export interface FluxDisplaySettings {
   readonly enabled: boolean;
@@ -191,6 +201,12 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
   contentFilter: {
     enabled: false,
     cosmeticFiltering: false,
+    hidePaidPromotionOverlay: false,
+    hideEndScreens: false,
+    hideSignInReminders: false,
+    suppressStillWatching: false,
+    hideShorts: false,
+    hideWatchedAtPercent: 0,
   },
   display: {
     enabled: false,
@@ -329,7 +345,8 @@ function migrateSettings(raw: unknown): {
   }
 
   // Schema 3 is the first schema any build persisted: the runtime bridge and schema 3 landed
-  // together. Another version or a missing field is sanitized field by field to defaults.
+  // together. Schema 4 adds the FluxShield response options, which default to off. Another
+  // version or a missing field is sanitized field by field to defaults.
   const didMigrate = raw['schemaVersion'] !== CURRENT_SETTINGS_SCHEMA_VERSION;
 
   const smartSpeedRaw = isObjectRecord(raw['smartSpeed']) ? raw['smartSpeed'] : {};
@@ -401,6 +418,31 @@ function migrateSettings(raw: unknown): {
         contentFilterRaw['cosmeticFiltering'],
         DEFAULT_SETTINGS.contentFilter.cosmeticFiltering,
       ),
+      hidePaidPromotionOverlay: readBoolean(
+        contentFilterRaw['hidePaidPromotionOverlay'],
+        DEFAULT_SETTINGS.contentFilter.hidePaidPromotionOverlay,
+      ),
+      hideEndScreens: readBoolean(
+        contentFilterRaw['hideEndScreens'],
+        DEFAULT_SETTINGS.contentFilter.hideEndScreens,
+      ),
+      hideSignInReminders: readBoolean(
+        contentFilterRaw['hideSignInReminders'],
+        DEFAULT_SETTINGS.contentFilter.hideSignInReminders,
+      ),
+      suppressStillWatching: readBoolean(
+        contentFilterRaw['suppressStillWatching'],
+        DEFAULT_SETTINGS.contentFilter.suppressStillWatching,
+      ),
+      hideShorts: readBoolean(
+        contentFilterRaw['hideShorts'],
+        DEFAULT_SETTINGS.contentFilter.hideShorts,
+      ),
+      hideWatchedAtPercent: WATCHED_PERCENT_STEPS.includes(
+        contentFilterRaw['hideWatchedAtPercent'] as number,
+      )
+        ? (contentFilterRaw['hideWatchedAtPercent'] as number)
+        : DEFAULT_SETTINGS.contentFilter.hideWatchedAtPercent,
     },
     display: {
       enabled: readBoolean(displayRaw['enabled'], DEFAULT_SETTINGS.display.enabled),

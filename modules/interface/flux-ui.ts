@@ -1,8 +1,9 @@
-import type {
-  ConfigurationStore,
-  PreferredVideoQuality,
-  SkipPolicy,
-  VireoFluxSettings,
+import {
+  WATCHED_PERCENT_STEPS,
+  type ConfigurationStore,
+  type PreferredVideoQuality,
+  type SkipPolicy,
+  type VireoFluxSettings,
 } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
@@ -163,6 +164,67 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     (s) => ({
       ...s,
       contentFilter: { ...s.contentFilter, cosmeticFiltering: !s.contentFilter.cosmeticFiltering },
+    }),
+  ),
+  boolItem(
+    'contentFilter.hideShorts',
+    'Protection',
+    'Hide Shorts',
+    'Removes Shorts shelves and tiles from feeds and search',
+    (s) => s.contentFilter.hideShorts,
+    (s) => ({ ...s, contentFilter: { ...s.contentFilter, hideShorts: !s.contentFilter.hideShorts } }),
+  ),
+  boolItem(
+    'contentFilter.hidePaidPromotionOverlay',
+    'Protection',
+    'Hide paid promotion notice',
+    'Removes the paid promotion label shown over videos',
+    (s) => s.contentFilter.hidePaidPromotionOverlay,
+    (s) => ({ ...s, contentFilter: { ...s.contentFilter, hidePaidPromotionOverlay: !s.contentFilter.hidePaidPromotionOverlay } }),
+  ),
+  boolItem(
+    'contentFilter.hideEndScreens',
+    'Protection',
+    'Hide end screens',
+    'Removes the cards shown over the last seconds of a video',
+    (s) => s.contentFilter.hideEndScreens,
+    (s) => ({ ...s, contentFilter: { ...s.contentFilter, hideEndScreens: !s.contentFilter.hideEndScreens } }),
+  ),
+  boolItem(
+    'contentFilter.hideSignInReminders',
+    'Protection',
+    'Hide sign-in reminders',
+    'Removes prompts that ask you to sign in',
+    (s) => s.contentFilter.hideSignInReminders,
+    (s) => ({ ...s, contentFilter: { ...s.contentFilter, hideSignInReminders: !s.contentFilter.hideSignInReminders } }),
+  ),
+  boolItem(
+    'contentFilter.suppressStillWatching',
+    'Protection',
+    'Skip idle prompt',
+    'Keeps playback going without asking if you are still watching',
+    (s) => s.contentFilter.suppressStillWatching,
+    (s) => ({ ...s, contentFilter: { ...s.contentFilter, suppressStillWatching: !s.contentFilter.suppressStillWatching } }),
+  ),
+  stepItem(
+    'contentFilter.hideWatchedAtPercent',
+    'Protection',
+    'Hide watched videos',
+    'Removes feed videos watched at least this much',
+    (s) => s.contentFilter.hideWatchedAtPercent > 0,
+    (s) =>
+      s.contentFilter.hideWatchedAtPercent > 0 ? `${s.contentFilter.hideWatchedAtPercent}%` : 'off',
+    (s, dir) => ({
+      ...s,
+      contentFilter: {
+        ...s.contentFilter,
+        hideWatchedAtPercent: cycleArray(
+          WATCHED_PERCENT_STEPS,
+          s.contentFilter.hideWatchedAtPercent,
+          dir,
+          0,
+        ),
+      },
     }),
   ),
   boolItem(
