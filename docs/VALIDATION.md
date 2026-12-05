@@ -146,6 +146,17 @@ Device gates:
 - the QR scanned by a phone camera from viewing distance;
 - settings restore and reset after an app restart.
 
+## Community data contracts
+
+Checked on 2026-12-05 against the official sources: SponsorBlockServer `src/config.ts` and `src/types/branding.model.ts`, and the DeArrow client `src/dataFetching.ts` and `src/titles/titleFormatter.ts`.
+- **Top entry only (fixed).** The official client uses only the server's top-ranked title and thumbnail. It shows them when they are locked or not voted down, and keeps the creator's version when the top entry is the original. ClearView used to skip original entries and show a lower-ranked replacement.
+- **Formatting markers (fixed).** A `>` before a word marks capitalization to keep. The official client removes these markers before display; ClearView now does too.
+- **Segment categories (updated).** The server `categoryList` includes `hook`. FluxSkip now handles all nine skip categories in the server's order, with `hook` off by default. Each category has its own FluxSkip row (automatic, ask, off) in English and Spanish. The daily freshness report compares this list with the server and flags new categories.
+- **Installed version (fixed).** FluxUpdate compared releases with a fixed placeholder version. It now offers no release until native reports the installed version ([pending work](PENDING-WORK.md#installed-version-for-fluxupdate)).
+- **Tests.**
+  - `tests/regression/community-contracts.test.ts` fails on the previous implementation (3 of 6) and passes now.
+  - FluxSkip page rendering was checked at 1920×1080: nine category rows, scrolling, the focused stepper, and no console errors.
+
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
 

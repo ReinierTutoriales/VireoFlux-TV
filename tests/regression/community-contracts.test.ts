@@ -1,0 +1,108 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ALL_SPONSOR_CATEGORIES, ConfigurationStore, InMemoryStorageAdapter, SETTINGS_STORAGE_KEY } from '../../core/configuration/configuration-store.js';
+import { cleanTitleMarkers, ClearViewModule } from '../../modules/interface/clear-view.js';
+import { FluxUIModule, type FluxUISettingItem } from '../../modules/interface/flux-ui.js';
+import { localizeItemText, localizeSkipCategory } from '../../modules/interface/flux-strings.js';
+import { FluxUpdateModule } from '../../modules/update/flux-update.js';
+
+const VIDEO = 'contractVid1';
+
+async function resolveWith(entry: Record<string, unknown>): Promise<{ title: string; thumbnailUrl: string }> {
+  const config = new ConfigurationStore();
+  await config.load();
+  await config.update((s) => ({
+    ...s,
+    clearView: { ...s.clearView, enabled: true, replaceTitles: true, replaceThumbnails: true },
+  }));
+  const clearView = new ClearViewModule({
+    config,
+    fetchFn: async () => new Response(JSON.stringify({ [VIDEO]: entry }), { status: 200 }),
+  });
+  clearView.enable();
+  const card = await clearView.resolveCard({
+    videoId: VIDEO,
+    originalTitle: 'Creator title',
+    originalThumbnailUrl: 'https://i.ytimg.com/vi/contractVid1/hqdefault.jpg',
+  });
+  return { title: card.title, thumbnailUrl: card.thumbnailUrl };
+}
+
+describe('community titles and thumbnails follow the official client contract', () => {
+  it('keeps the creator title and thumbnail when the top-ranked entry is the original', async () => {
+    // Regression: a lower-ranked replacement used to win over the community's original choice.
+    const card = await resolveWith({
+      titles: [
+        { title: 'Creator title', original: true, votes: 9, locked: false },
+        { title: 'Lower ranked rewrite', original: false, votes: 2, locked: false },
+      ],
+      thumbnails: [
+        { original: true, votes: 4, locked: false },
+        { timestamp: 30, original: false, votes: 1, locked: false },
+      ],
+    });
+    expect(card.title).toBe('Creator title');
+    expect(card.thumbnailUrl).toBe('https://i.ytimg.com/vi/contractVid1/hqdefault.jpg');
+  });
+
+  it('applies the top entry only when it is locked or not voted down', async () => {
+    expect((await resolveWith({ titles: [{ title: 'Downvoted', original: false, votes: -1, locked: false }] })).title).toBe(
+      'Creator title',
+    );
+    expect((await resolveWith({ titles: [{ title: 'Locked', original: false, votes: -1, locked: true }] })).title).toBe('Locked');
+  });
+
+  it('removes formatting markers before display', async () => {
+    // Regression: titles were shown with the raw `>` markers.
+    expect(cleanTitleMarkers('>iPhone 17 >PRO review')).toBe('iPhone 17 PRO review');
+    expect(cleanTitleMarkers('Score > 10 points')).toBe('Score > 10 points');
+    const card = await resolveWith({ titles: [{ title: 'How >NASA builds rockets', original: false, votes: 3, locked: false }] });
+    expect(card.title).toBe('How NASA builds rockets');
+  });
+});
+
+describe('segment categories follow the official server list', () => {
+  it('offers every skip category, with hook off by default, and keeps stored choices', async () => {
+    expect(ALL_SPONSOR_CATEGORIES).toEqual([
+      'sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'preview', 'hook', 'music_offtopic', 'filler',
+    ]);
+    const storage = new InMemoryStorageAdapter();
+    storage.writeAtomic(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({ schemaVersion: 5, smartSkip: { categoryPolicies: { sponsor: 'manual', hook: 'auto' } } }),
+    );
+    const loaded = await new ConfigurationStore(storage).load();
+    expect(loaded.smartSkip.categoryPolicies.sponsor).toBe('manual');
+    expect(loaded.smartSkip.categoryPolicies.hook).toBe('auto');
+    expect((await new ConfigurationStore().load()).smartSkip.categoryPolicies.hook).toBe('off');
+  });
+
+  it('lists one row per category in FluxSkip with Spanish text and prompt names', () => {
+    const config = new ConfigurationStore();
+    const ui = new FluxUIModule({ config, document: null });
+    // The item list is private; the page structure is what this contract checks.
+    const { items } = ui as unknown as { items: readonly FluxUISettingItem[] };
+    const ids = items.filter((item) => item.category === 'Skip').map((item) => item.id);
+    expect(ids).toEqual(['smartSkip.enabled', ...ALL_SPONSOR_CATEGORIES.map((c) => `smartSkip.policy.${c}`)]);
+    for (const category of ALL_SPONSOR_CATEGORIES) {
+      const fallback = { label: 'x', description: 'x' };
+      expect(localizeItemText('es', `smartSkip.policy.${category}`, fallback)).not.toBe(fallback);
+      expect(localizeSkipCategory('es', category).length).toBeGreaterThan(0);
+    }
+    expect(localizeSkipCategory('en', 'music_offtopic')).toBe('non-music');
+    expect(localizeSkipCategory('es', 'hook')).toBe('gancho');
+  });
+});
+
+describe('update checks need the installed version', () => {
+  it('offers no release and makes no request until native reports the installed version', async () => {
+    // Regression: the runtime compared every release against a fixed placeholder version.
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
+    const fetchFn = vi.fn(async () => new Response('{}', { status: 200 }));
+    const update = new FluxUpdateModule({ config, fetchFn });
+    update.enable();
+    expect(await update.checkForUpdate()).toEqual({ status: 'error', reason: 'Installed version unknown' });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+});

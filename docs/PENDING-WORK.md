@@ -96,6 +96,31 @@ Device gates, in this order:
   - Confirm with `bmgr` that the backup set holds only `vireoflux_settings.xml`.
 - **Build impact.** Engine patches 0002 and 0004, so one engine build. The manifest fix also closes the data exposure.
 
+### Installed version for FluxUpdate
+The runtime never received the installed version, so FluxUpdate compared releases with a fixed placeholder. Since 2026-12-05 it offers no release while the version is unknown ([VALIDATION](VALIDATION.md#community-data-contracts)).
+- **Native.** Add `appVersion` (the package `versionName`) to the capabilities JSON that `CobaltActivity.queryHardwareCapabilitiesJson()` builds in patch 0004.
+- **Bundle.** Validate it as a semantic version in `NativeCapabilities` and pass it to FluxUpdate. Add an Updates row that shows the installed version and checks now.
+
+### VireoFlux entry in the TV client's settings page
+On remotes without a Menu or Settings key, the panel opens only from the in-player menu. An entry in the client's own settings list would make it reachable from every screen.
+- **Evidence first.** Capture on a device, signed in and signed out, how the settings page is built: response renderer or commands.
+- **Design.** If the list arrives as data, add one entry that dispatches the existing `flux.ui.toggleSettings` action through the command hook. Do not patch `JSON.parse`. If the entry needs response insertion, extend ADR 0005 with a reviewed insertion rule instead of using page scripts.
+
+### Cobalt 27.lts.22 and Android build tools
+The daily freshness run of 2026-12-05 reports these candidates:
+
+| Component | Pinned | Candidate |
+|---|---|---|
+| Cobalt | 27.lts.21 | 27.lts.22 |
+| Build Tools | 36.0.0 | 37.0.0 |
+| NDK | r28 | 30.0.16248370 |
+
+Before adopting them:
+1. Verify the release notes and the dereferenced tag commit.
+2. Rebase and apply the patch series.
+3. Take Build Tools and NDK only as Cobalt's DEPS pins them.
+4. Run one engine build.
+
 ### Native screen brightness (dropped from FluxDim)
 FluxDim uses a black layer in the page. Native window brightness would need an engine patch and gives no measured benefit, so it is not planned. Reconsider only if the device check shows that the layer cannot cover the video.
 
@@ -104,9 +129,12 @@ FluxDim uses a black layer in the page. Native window brightness would need an e
 2. Run one device capture session that collects the evidence for FluxGuide, FluxActions, FluxCodec and the FluxShield rule paths.
 3. Make the bundle-only and rule changes (FluxGuide hiding, missing FluxActions entries) in one PR.
 4. Make the native changes in one PR, with a single engine build:
-   - the backup rules manifest fix, first, because it closes the data exposure;
+   - the Cobalt 27.lts.22 migration, if its release notes and patch series check pass;
+   - the backup rules manifest fix, first among features, because it closes the data exposure;
+   - the installed version for FluxUpdate;
    - FluxVault settings carried by Android backup;
    - FluxCodec;
-   - the `guide.hide-*` allow-list pattern.
+   - the `guide.hide-*` allow-list pattern;
+   - the settings-page entry, if the capture shows a data path.
 
 Each step follows the workflow in [AGENTS.md](../AGENTS.md): one coherent PR, local checks, one engine dispatch per native batch, and evidence recorded in VALIDATION.

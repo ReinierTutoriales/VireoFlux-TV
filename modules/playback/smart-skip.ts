@@ -1,7 +1,8 @@
-import type {
-  ConfigurationStore,
-  SkipPolicy,
-  SponsorCategory,
+import {
+  ALL_SPONSOR_CATEGORIES,
+  type ConfigurationStore,
+  type SkipPolicy,
+  type SponsorCategory,
 } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
@@ -60,16 +61,7 @@ interface RawValidatedSegment {
   readonly endSec: number;
 }
 
-const SUPPORTED_CATEGORIES: ReadonlySet<string> = new Set<SponsorCategory>([
-  'sponsor',
-  'selfpromo',
-  'interaction',
-  'intro',
-  'outro',
-  'preview',
-  'music_offtopic',
-  'filler',
-]);
+const SUPPORTED_CATEGORIES: ReadonlySet<string> = new Set<SponsorCategory>(ALL_SPONSOR_CATEGORIES);
 
 const POSITIVE_TTL_MS = 10 * 60 * 1000;
 const NEGATIVE_TTL_MS = 2 * 60 * 1000;

@@ -1,9 +1,11 @@
 import {
+  ALL_SPONSOR_CATEGORIES,
   DIM_AFTER_MINUTES_STEPS,
   WATCHED_PERCENT_STEPS,
   type ConfigurationStore,
   type PreferredVideoQuality,
   type SkipPolicy,
+  type SponsorCategory,
   type VireoFluxSettings,
 } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
@@ -105,6 +107,19 @@ const QUALITY_CYCLE: readonly PreferredVideoQuality[] = [
 
 const CAPTION_SIZE_CYCLE: readonly number[] = [75, 100, 125, 150, 175, 200];
 const SKIP_POLICY_CYCLE: readonly SkipPolicy[] = ['auto', 'manual', 'off'];
+
+/** English row text per skip category; Spanish lives in flux-strings. */
+const SKIP_CATEGORY_TEXT: Readonly<Record<SponsorCategory, { label: string; description: string }>> = {
+  sponsor: { label: 'Sponsors', description: 'Paid promotion inside the video' },
+  selfpromo: { label: 'Self-promotion', description: 'Merch, other channels and unpaid shout-outs' },
+  interaction: { label: 'Interaction reminders', description: 'Requests to like, subscribe or comment' },
+  intro: { label: 'Intros', description: 'Opening animations and title cards' },
+  outro: { label: 'Endings', description: 'End cards and credits' },
+  preview: { label: 'Previews and recaps', description: 'What is coming up or what happened before' },
+  hook: { label: 'Hooks and greetings', description: 'Teasers of the video, greetings and goodbyes' },
+  music_offtopic: { label: 'Non-music sections', description: 'Talking or scenes in music videos' },
+  filler: { label: 'Filler', description: 'Tangents and jokes off the main topic' },
+};
 
 function cycleArray<T>(list: readonly T[], current: T, direction: 1 | -1, fallback: T): T {
   if (list.length === 0) return fallback;
@@ -298,23 +313,25 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     (s) => s.smartSkip.enabled,
     (s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }),
   ),
-  stepItem(
-    'smartSkip.sponsorPolicy',
-    'Skip',
-    'Sponsors',
-    'Skip automatically, ask, or ignore',
-    (s) => s.smartSkip.categoryPolicies.sponsor !== 'off',
-    (s) => s.smartSkip.categoryPolicies.sponsor,
-    (s, dir) => ({
-      ...s,
-      smartSkip: {
-        ...s.smartSkip,
-        categoryPolicies: {
-          ...s.smartSkip.categoryPolicies,
-          sponsor: cycleArray(SKIP_POLICY_CYCLE, s.smartSkip.categoryPolicies.sponsor, dir, 'auto'),
+  ...ALL_SPONSOR_CATEGORIES.map((category) =>
+    stepItem(
+      `smartSkip.policy.${category}`,
+      'Skip',
+      SKIP_CATEGORY_TEXT[category].label,
+      SKIP_CATEGORY_TEXT[category].description,
+      (s) => s.smartSkip.categoryPolicies[category] !== 'off',
+      (s) => s.smartSkip.categoryPolicies[category],
+      (s, dir) => ({
+        ...s,
+        smartSkip: {
+          ...s.smartSkip,
+          categoryPolicies: {
+            ...s.smartSkip.categoryPolicies,
+            [category]: cycleArray(SKIP_POLICY_CYCLE, s.smartSkip.categoryPolicies[category], dir, 'off'),
+          },
         },
-      },
-    }),
+      }),
+    ),
   ),
   boolItem(
     'clearView.enabled',

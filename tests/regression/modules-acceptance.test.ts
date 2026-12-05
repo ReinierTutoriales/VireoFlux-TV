@@ -234,6 +234,7 @@ describe('SmartSkipModule acceptance', () => {
       intro: 'auto',
       outro: 'off',
       preview: 'off',
+      hook: 'off',
       music_offtopic: 'off',
       filler: 'off',
     } as const;

@@ -240,7 +240,7 @@ export class VireoFluxRuntime {
     });
     this.update = new FluxUpdateModule({
       config: this.config,
-      currentVersion: options?.appVersion ?? '0.1.0',
+      ...(options?.appVersion !== undefined ? { currentVersion: options.appVersion } : {}),
       ...(options?.abi !== undefined ? { abi: options.abi } : {}),
       ...(options?.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
     });
