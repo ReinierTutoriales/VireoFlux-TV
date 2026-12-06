@@ -46,6 +46,12 @@ const EN = {
   'vault.restored': 'Previous settings restored',
   'vault.noBackup': 'No previous settings saved',
   'vault.reset': 'Settings reset. Restore brings them back',
+  'channel.unknown': 'Start a video to choose this channel',
+  'skip.channelExempt': 'No segments skipped on this channel',
+  'skip.channelIncluded': 'Segments skipped on this channel again',
+  'skip.savedTime': '{minutes} min {seconds} s saved since the app started',
+  'speed.channelSaved': '{rate}x remembered for this channel',
+  'speed.channelCleared': 'This channel uses the default speed again',
   'menu.speed': 'Speed up',
   'menu.next': 'Next in queue',
   'menu.undoSkip': 'Undo skip',
@@ -98,6 +104,12 @@ const ES: Record<FluxMessageKey, string> = {
   'vault.restored': 'Ajustes anteriores restaurados',
   'vault.noBackup': 'No hay ajustes anteriores guardados',
   'vault.reset': 'Ajustes restablecidos. Restaurar los recupera',
+  'channel.unknown': 'Reproduce un video para elegir este canal',
+  'skip.channelExempt': 'Sin saltos en este canal',
+  'skip.channelIncluded': 'Este canal vuelve a saltar segmentos',
+  'skip.savedTime': '{minutes} min {seconds} s ahorrados desde que se abrió la app',
+  'speed.channelSaved': '{rate}x recordada para este canal',
+  'speed.channelCleared': 'Este canal vuelve a la velocidad predeterminada',
   'menu.speed': 'Acelerar',
   'menu.next': 'Siguiente en la cola',
   'menu.undoSkip': 'Deshacer salto',
@@ -120,7 +132,27 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'contentFilter.hideShorts': {
     label: 'Ocultar Shorts',
-    description: 'Quita estantes y mosaicos de Shorts del inicio y la búsqueda',
+    description: 'Quita estantes, mosaicos y la entrada del menú lateral de Shorts',
+  },
+  'contentFilter.hideGuide.music': {
+    label: 'Ocultar Música en el menú',
+    description: 'Quita la entrada Música del menú lateral',
+  },
+  'contentFilter.hideGuide.live': {
+    label: 'Ocultar En vivo en el menú',
+    description: 'Quita la entrada En vivo del menú lateral',
+  },
+  'contentFilter.hideGuide.gaming': {
+    label: 'Ocultar Videojuegos en el menú',
+    description: 'Quita la entrada Videojuegos del menú lateral',
+  },
+  'contentFilter.hideGuide.news': {
+    label: 'Ocultar Noticias en el menú',
+    description: 'Quita la entrada Noticias del menú lateral',
+  },
+  'contentFilter.hideGuide.sports': {
+    label: 'Ocultar Deportes en el menú',
+    description: 'Quita la entrada Deportes del menú lateral',
   },
   'contentFilter.hidePaidPromotionOverlay': {
     label: 'Ocultar aviso de promoción pagada',
@@ -224,6 +256,18 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   'playback.share': {
     label: 'Compartir este video',
     description: 'Muestra un código QR para abrirlo en el teléfono',
+  },
+  'smartSkip.channelExemption': {
+    label: 'Saltos en este canal',
+    description: 'Activa o quita los saltos para el canal del video actual',
+  },
+  'smartSkip.savedTime': {
+    label: 'Tiempo ahorrado',
+    description: 'Tiempo saltado desde que se abrió la app',
+  },
+  'smartSpeed.channelRate': {
+    label: 'Velocidad de este canal',
+    description: 'Recuerda la velocidad actual para este canal, o la quita',
   },
   'ui.restoreSettings': {
     label: 'Restaurar ajustes anteriores',

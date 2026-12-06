@@ -6,7 +6,7 @@ Next-generation video streaming client for Android TV and Google TV. Engineered 
 
 Independent project by ReinierTutoriales.
 
-**Status:** official Cobalt source sync/build tooling pinned to `27.lts.21`, reproducible container, path-aware CI, native `adblock-rust` + `sha2@0.11.3` Content Engine, and local TypeScript Flux runtime (`FluxCore`, `FluxCommand`, `FluxSettings` v3, `FluxBridge`, `FluxShield`, `FluxPlayback`, `FluxSkip`, `FluxClarity`, `FluxDisplay`, `FluxCaptions`, `FluxConnect`, `FluxUI`, `FluxUpdate`) implemented and tested on host; full Chromium/Cobalt `cobalt_apk` C++ compilation and physical Android TV validation pending.
+**Status:** official Cobalt source sync/build tooling pinned to `27.lts.21`, reproducible container, path-aware CI, native `adblock-rust` + `sha2@0.11.3` Content Engine, and local TypeScript Flux runtime (`FluxCore`, `FluxCommand`, `FluxSettings` v3, `FluxBridge`, `FluxShield`, `FluxPlayback`, `FluxSkip`, `FluxClarity`, `FluxDisplay`, `FluxCaptions`, `FluxUI`, `FluxUpdate`) implemented and tested on host; full Chromium/Cobalt `cobalt_apk` C++ compilation and physical Android TV validation pending.
 
 ## Engineering
 - [Master engineering directive](docs/DIRECTIVE.md)

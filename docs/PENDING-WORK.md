@@ -1,6 +1,6 @@
 # Pending work and implementation plan
 
-Status: plan, not implemented. Updated 2026-12-05. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
+Status: plan; items marked implemented are host-verified only. Updated 2026-12-06. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
 
 ## 1. Open gates on delivered work
 
@@ -45,19 +45,22 @@ Device gates, in this order:
   - A device check per codec.
 
 ### FluxGuide: side menu (guide) visibility
-- **Goal.** Hide side-menu entries the user does not want.
-- **Design.**
-  - **Hiding.** Option-gated `!vf-prune guide element ...` rules that match entries by their stable browse identifier. One option per known entry, named `guide.hide-<entry>`, added to `RESPONSE_OPTION_NAMES`, the native allow-list and FluxUI together; the existing drift test enforces this. No new engine code.
-  - **Reordering.** Not planned. Prune rules only remove data, and reordering the rendered menu would mean moving focusable nodes the TV client owns, which risks broken D-pad focus. Reconsider only with a supported data-level ordering mechanism.
-- **Evidence first.** Capture the `guide` response on the device. The exact entry structure and identifiers are not yet observed (**hypothesis**).
-- **Build impact.** Rules and bundle only, after the identifiers are confirmed. The native option allow-list is in patch 0004, so new option names need one engine build. To avoid one build per future entry, allow `guide.hide-*` names by pattern in that same change.
+- **Implemented 2026-12-06, host-verified only.** See [VALIDATION](VALIDATION.md#fluxguide-and-per-channel-actions).
+  - Five `!vf-prune guide element ...` rules match entries by the `browseId` each one opens: Music, Live, Gaming, News and Sports. Each is gated by its own option, `guide.hide-<entry>`.
+  - The Shorts entry opens the Shorts player rather than a browse page. It follows the existing Hide Shorts option.
+  - The option names were added to `RESPONSE_OPTION_NAMES`, to the exact Java allow-list in patch 0004 and to FluxUI together. The drift test enforces this. The exact list is kept instead of a pattern, so the native bridge still rejects unknown names.
+  - Home, Search, Subscriptions, Library and Settings cannot be hidden.
+- **Reordering.** Not planned. Prune rules only remove data, and reordering the rendered menu would mean moving focusable nodes the TV client owns, which risks broken D-pad focus.
+- **Device gates.**
+  - Confirm on the device that the signed-in guide uses the same `browseId` values.
+  - Confirm that D-pad focus stays valid with entries removed.
 
 ### FluxActions: long-press menu
-- **Already present.** "Play next" and "Add to queue", injected by `TvCommandAdapter` (`core/commands/tv-command-adapter.ts`).
-- **Pending.** "Not interested" and "Open channel".
-- **Design.** Add an entry only when the TV client's own long-press menu lacks it (**hypothesis** that it already offers both). A missing entry reuses `makeMenuActionItem` and dispatches the client's own command for that item. VireoFlux sends no feedback request of its own.
-- **Evidence first.** A device check of the client's long-press menu on home, search and watch-next tiles.
-- **Build impact.** Bundle only.
+- **Already present.**
+  - "Play next" and "Add to queue", injected by `TvCommandAdapter` (`core/commands/tv-command-adapter.ts`).
+  - "Go to channel": the TV client's own long-press menu has it. Signed-out capture, 2026-12-05.
+- **Not interested.** Absent from the signed-out menu. It is probably an account feature (**hypothesis**). No VireoFlux entry is added: it would need a feedback request that VireoFlux does not send.
+- **Device gate.** Check the signed-in long-press menu on home, search and watch-next tiles.
 
 ### FluxVault: settings carried to a new or reset TV (Android backup)
 - **Delivered.** Consistent writes (CFG-01), backup, restore and reset (#95).
@@ -126,15 +129,14 @@ FluxDim uses a black layer in the page. Native window brightness would need an e
 
 ## 3. Sequencing
 1. Close the open gates (section 1) on delivered work.
-2. Run one device capture session that collects the evidence for FluxGuide, FluxActions, FluxCodec and the FluxShield rule paths.
-3. Make the bundle-only and rule changes (FluxGuide hiding, missing FluxActions entries) in one PR.
+2. Run one device capture session that collects the evidence for FluxCodec, the signed-in guide and long-press menu, and the FluxShield rule paths.
+3. FluxGuide hiding, per-channel actions and the FluxConnect removal are implemented (2026-12-06). They need one engine build for the guide option names in patch 0004.
 4. Make the native changes in one PR, with a single engine build:
    - the Cobalt 27.lts.22 migration, if its release notes and patch series check pass;
    - the backup rules manifest fix, first among features, because it closes the data exposure;
    - the installed version for FluxUpdate;
    - FluxVault settings carried by Android backup;
    - FluxCodec;
-   - the `guide.hide-*` allow-list pattern;
    - the settings-page entry, if the capture shows a data path.
 
 Each step follows the workflow in [AGENTS.md](../AGENTS.md): one coherent PR, local checks, one engine dispatch per native batch, and evidence recorded in VALIDATION.

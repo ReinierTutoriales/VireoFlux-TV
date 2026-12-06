@@ -76,7 +76,7 @@ index 5f04631..1802678 100644
  
  /* Abstract activity used by AndroidTV. Extends the base with the Chromium content-shell wiring. */
  public abstract class CobaltActivity extends BaseCobaltActivity {
-@@ -83,6 +103,42 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -83,6 +103,47 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
    private static final String YOUTUBE_URL = "https://www.youtube.com/tv";
    private static final String COBALT_USING_ANDROID_OVERLAY = "cobalt-using-android-overlay";
  
@@ -104,7 +104,12 @@ index 5f04631..1802678 100644
 +                  "clarity.signin-reminder",
 +                  "presence.still-watching",
 +                  "feed.shorts",
-+                  "feed.watched")));
++                  "feed.watched",
++                  "guide.hide-music",
++                  "guide.hide-live",
++                  "guide.hide-gaming",
++                  "guide.hide-news",
++                  "guide.hide-sports")));
 +  private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
 +  @Nullable private WebContentsObserver mVireoFluxObserver;
 +  @Nullable private WebContents mVireoFluxObservedWebContents;
@@ -119,7 +124,7 @@ index 5f04631..1802678 100644
    // How many seconds before the app exits if it fails to land YouTube home page.
    private static final int DEFAULT_HANG_APP_CRASH_TIMEOUT_SECONDS = 120;
  
-@@ -502,6 +558,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -502,6 +563,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      super.onCreate(savedInstanceState);
  
      setupStartupGuard();
@@ -129,7 +134,7 @@ index 5f04631..1802678 100644
      createContent(savedInstanceState);
  
      NetworkChangeNotifier.init();
-@@ -550,7 +609,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -550,7 +614,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      //    This makes the annotated methods in these objects accessible from JavaScript.
      JavascriptInjector javascriptInjector = JavascriptInjector.fromWebContents(webContents);
  
@@ -139,7 +144,7 @@ index 5f04631..1802678 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +619,485 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +624,485 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -629,7 +634,7 @@ index 5f04631..1802678 100644
    }
  
    /**
-@@ -641,6 +1174,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1179,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -638,7 +643,7 @@ index 5f04631..1802678 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1232,16 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1237,16 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }

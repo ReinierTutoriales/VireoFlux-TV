@@ -24,8 +24,9 @@ export const CLEAR_VIEW_ORDERED_TITLE_SELECTORS = [
   'ytlr-tile-metadata-renderer [id*="title"]',
   '[id*="title"]',
   'h3',
-  'span',
 ] as const;
+/** Playlists and mixes show one video's artwork, but their title is not that video's title. */
+const COLLECTION_THUMBNAIL_SELECTOR = 'yt-collection-thumbnail-view-model';
 const CLEAR_VIEW_BG_THUMB_SELECTOR =
   'thumbnail image, ytlr-thumbnail-details, [style*="ytimg.com/vi"], [style*="videoID="]';
 
@@ -285,6 +286,9 @@ function extractCssUrl(bgImage: string): string {
 }
 
 export function extractVideoIdFromElement(el: Element): string | null {
+  if (el.querySelector(COLLECTION_THUMBNAIL_SELECTOR)) {
+    return null;
+  }
   const attr = el.getAttribute('data-video-id');
   if (attr && VIDEO_ID_RE.test(attr)) {
     return attr;

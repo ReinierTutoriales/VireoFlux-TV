@@ -16,7 +16,6 @@ import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machin
 import { activateTvDocument } from '../../core/runtime/tv-document.js';
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
-import { FluxConnectModule } from '../../modules/connect/flux-connect.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import { FluxUIModule, formatClockText } from '../../modules/interface/flux-ui.js';
@@ -130,7 +129,6 @@ describe('FluxSettings v3 migration', () => {
       JSON.stringify({ schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION, ui: { theme: 'neon' } }),
     );
     expect((await new ConfigurationStore(storage).load()).ui.theme).toBe('amoled');
-    expect(loaded.connect.dialEnabled).toBe(false);
     expect(loaded.update.autoCheck).toBe(true);
   });
 });
@@ -239,34 +237,6 @@ describe('FluxCaptionsModule', () => {
     expect(tracks[1]?.mode).toBe('showing');
     expect(styledSize).toBe(125);
     captions.dispose();
-  });
-});
-
-describe('FluxConnectModule', () => {
-  it('bounds pairing sessions and clears state on disable without polling', async () => {
-    const store = new ConfigurationStore();
-    await store.update((s) => ({
-      ...s,
-      connect: { enabled: true, dialEnabled: false, tvCodeLinkingEnabled: true },
-    }));
-    const connect = new FluxConnectModule({ config: store, nowMs: () => 1000 });
-    connect.enable();
-
-    for (let i = 1; i <= 5; i += 1) {
-      expect(connect.registerPairingSession(`pair-${i}`)).toBe(true);
-    }
-    expect(connect.getActiveSessionCount()).toBe(4);
-
-    let lastOnline = true;
-    connect.on('networkChanged', ({ online }) => {
-      lastOnline = online;
-    });
-    connect.handleNetworkChange(false);
-    expect(lastOnline).toBe(false);
-
-    connect.disable();
-    expect(connect.getActiveSessionCount()).toBe(0);
-    connect.dispose();
   });
 });
 
@@ -671,6 +641,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'contentFilter.hideSignInReminders',
       'contentFilter.suppressStillWatching',
       'contentFilter.hideWatchedAtPercent',
+      'contentFilter.hideGuide.music',
+      'contentFilter.hideGuide.live',
+      'contentFilter.hideGuide.gaming',
+      'contentFilter.hideGuide.news',
+      'contentFilter.hideGuide.sports',
     ]);
     expect(textOf(livePanel(), 'vf-title')).toBe('FluxShield');
     expect(fakeDoc.activeElement).toBe(shieldRows[0]);
@@ -691,8 +666,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.handleKeyDown('ArrowLeft');
     expect(store.get().contentFilter.hideWatchedAtPercent).toBe(0);
     // Up/Down stop at the ends instead of wrapping.
-    await ui.handleKeyDown('ArrowDown');
-    expect(ui.getFocusedIndex()).toBe(7);
+    for (let i = 0; i < 6; i += 1) await ui.handleKeyDown('ArrowDown');
+    expect(ui.getFocusedIndex()).toBe(12);
 
     // Back returns to the menu with focus on the page just left; Left on a switch does the same.
     await ui.handleKeyDown('BrowserBack');

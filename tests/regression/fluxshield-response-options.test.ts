@@ -46,11 +46,26 @@ describe('FluxShield response options', () => {
         suppressStillWatching: true,
         hideShorts: true,
         hideWatchedAtPercent: 75,
+        hiddenGuideEntries: ['music', 'sports'],
       }),
     ).toBe(
       'clarity.paid-overlay,clarity.end-screen,clarity.signin-reminder,' +
-        'presence.still-watching,feed.shorts,feed.watched=75',
+        'presence.still-watching,feed.shorts,feed.watched=75,guide.hide-music,guide.hide-sports',
     );
+  });
+
+  it('keeps only known side menu entries, once each and in menu order', async () => {
+    const storage = new InMemoryStorageAdapter();
+    storage.writeAtomic(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
+        contentFilter: { hiddenGuideEntries: ['sports', 'home', 'music', 'sports', 7] },
+      }),
+    );
+    const loaded = await new ConfigurationStore(storage).load();
+    expect(loaded.contentFilter.hiddenGuideEntries).toEqual(['music', 'sports']);
+    expect(isValidResponseOptions(encodeResponseOptions(loaded.contentFilter))).toBe(true);
   });
 
   it('keeps the option names identical in the bundle, the native bridge and the packaged rules', () => {
@@ -124,6 +139,7 @@ describe('FluxShield response options', () => {
       suppressStillWatching: false,
       hideShorts: false,
       hideWatchedAtPercent: 0,
+      hiddenGuideEntries: [],
     });
   });
 });

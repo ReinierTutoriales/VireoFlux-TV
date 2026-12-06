@@ -133,6 +133,17 @@ export class SmartSpeedModule implements FeatureModule {
     return isValidRate(settings.defaultRate) ? normalizeRate(settings.defaultRate) : 1;
   }
 
+  /** Removes a channel's remembered speed; returns false when it had none. */
+  public async clearChannelRate(channelId: string): Promise<boolean> {
+    const key = channelId.trim();
+    if (!key || this.config.get().smartSpeed.channelRates[key] === undefined) return false;
+    await this.config.update((current) => {
+      const { [key]: _removed, ...rest } = current.smartSpeed.channelRates;
+      return { ...current, smartSpeed: { ...current.smartSpeed, channelRates: rest } };
+    });
+    return true;
+  }
+
   public async setPlaybackRate(rate: number, forChannelId?: string): Promise<number> {
     if (!isValidRate(rate)) {
       throw new RangeError(

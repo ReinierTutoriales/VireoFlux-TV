@@ -11,6 +11,11 @@ export const RESPONSE_OPTION_NAMES = [
   'presence.still-watching',
   'feed.shorts',
   'feed.watched',
+  'guide.hide-music',
+  'guide.hide-live',
+  'guide.hide-gaming',
+  'guide.hide-news',
+  'guide.hide-sports',
 ] as const;
 
 export type ResponseOptionName = (typeof RESPONSE_OPTION_NAMES)[number];
@@ -31,6 +36,7 @@ export function encodeResponseOptions(settings: ContentFilterSettings): string {
   if (settings.hideWatchedAtPercent > 0) {
     entries.push(`feed.watched=${settings.hideWatchedAtPercent}`);
   }
+  for (const entry of settings.hiddenGuideEntries) entries.push(`guide.hide-${entry}`);
   return entries.join(',');
 }
 

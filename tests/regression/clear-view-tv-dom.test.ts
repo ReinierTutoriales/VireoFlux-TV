@@ -404,4 +404,15 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     ).toBe('If Steal a Brainrots Had Jobs!');
     clearView.dispose();
   });
+
+  it('leaves playlist and mix cards alone even though they show a video thumbnail', () => {
+    // Regression: a mix card carries its first video's ytimg artwork, so ClearView took it for
+    // that video and would have replaced the mix title with the video's community title.
+    const mixHtml = readFixture('tile-search-mix.html');
+    expect(mixHtml).toMatch(/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\//);
+    const root = parseHtmlFragment(mixHtml);
+    const [mixCard] = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
+    if (!mixCard) throw new Error('Expected the mix card');
+    expect(extractVideoIdFromElement(mixCard as unknown as Element)).toBeNull();
+  });
 });

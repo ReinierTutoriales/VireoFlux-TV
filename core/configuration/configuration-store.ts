@@ -58,7 +58,13 @@ export interface ContentFilterSettings {
   readonly hideShorts: boolean;
   /** Hides feed items watched at least this percent; 0 keeps every item. */
   readonly hideWatchedAtPercent: number;
+  /** Side menu entries to hide; Shorts follows `hideShorts`. */
+  readonly hiddenGuideEntries: readonly GuideEntry[];
 }
+
+/** Side menu entries that can be hidden, as observed in the TV client's guide response. */
+export const GUIDE_ENTRIES = ['music', 'live', 'gaming', 'news', 'sports'] as const;
+export type GuideEntry = (typeof GUIDE_ENTRIES)[number];
 
 /** Steps offered for hiding watched feed items; 0 means off. */
 export const WATCHED_PERCENT_STEPS: readonly number[] = [0, 50, 75, 90, 100];
@@ -100,12 +106,6 @@ export interface FluxUISettings {
   readonly numberKeySeek: boolean;
 }
 
-export interface FluxConnectSettings {
-  readonly enabled: boolean;
-  readonly dialEnabled: boolean;
-  readonly tvCodeLinkingEnabled: boolean;
-}
-
 export interface FluxUpdateSettings {
   readonly enabled: boolean;
   readonly autoCheck: boolean;
@@ -121,7 +121,6 @@ export interface VireoFluxSettings {
   readonly display: FluxDisplaySettings;
   readonly captions: FluxCaptionsSettings;
   readonly ui: FluxUISettings;
-  readonly connect: FluxConnectSettings;
   readonly update: FluxUpdateSettings;
 }
 
@@ -219,6 +218,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     suppressStillWatching: false,
     hideShorts: false,
     hideWatchedAtPercent: 0,
+    hiddenGuideEntries: [],
   },
   display: {
     enabled: false,
@@ -243,11 +243,6 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     reduceMotion: false,
     locale: 'auto',
     numberKeySeek: false,
-  },
-  connect: {
-    enabled: false,
-    dialEnabled: false,
-    tvCodeLinkingEnabled: true,
   },
   update: {
     enabled: true,
@@ -435,7 +430,6 @@ function migrateSettings(raw: unknown): {
   const displayRaw = isObjectRecord(raw['display']) ? raw['display'] : {};
   const captionsRaw = isObjectRecord(raw['captions']) ? raw['captions'] : {};
   const uiRaw = isObjectRecord(raw['ui']) ? raw['ui'] : {};
-  const connectRaw = isObjectRecord(raw['connect']) ? raw['connect'] : {};
   const updateRaw = isObjectRecord(raw['update']) ? raw['update'] : {};
 
   const settings: VireoFluxSettings = {
@@ -520,6 +514,7 @@ function migrateSettings(raw: unknown): {
         WATCHED_PERCENT_STEPS,
         DEFAULT_SETTINGS.contentFilter.hideWatchedAtPercent,
       ),
+      hiddenGuideEntries: readGuideEntries(contentFilterRaw['hiddenGuideEntries']),
     },
     display: {
       enabled: readBoolean(displayRaw['enabled'], DEFAULT_SETTINGS.display.enabled),
@@ -576,14 +571,6 @@ function migrateSettings(raw: unknown): {
       locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
       numberKeySeek: readBoolean(uiRaw['numberKeySeek'], DEFAULT_SETTINGS.ui.numberKeySeek),
     },
-    connect: {
-      enabled: readBoolean(connectRaw['enabled'], DEFAULT_SETTINGS.connect.enabled),
-      dialEnabled: readBoolean(connectRaw['dialEnabled'], DEFAULT_SETTINGS.connect.dialEnabled),
-      tvCodeLinkingEnabled: readBoolean(
-        connectRaw['tvCodeLinkingEnabled'],
-        DEFAULT_SETTINGS.connect.tvCodeLinkingEnabled,
-      ),
-    },
     update: {
       enabled: readBoolean(updateRaw['enabled'], DEFAULT_SETTINGS.update.enabled),
       autoCheck: readBoolean(updateRaw['autoCheck'], DEFAULT_SETTINGS.update.autoCheck),
@@ -603,6 +590,11 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
 
 function readStep(value: unknown, steps: readonly number[], fallback: number): number {
   return typeof value === 'number' && steps.includes(value) ? value : fallback;
+}
+
+function readGuideEntries(value: unknown): readonly GuideEntry[] {
+  if (!Array.isArray(value)) return [];
+  return GUIDE_ENTRIES.filter((entry) => value.includes(entry));
 }
 
 function readBoolean(value: unknown, fallback: boolean): boolean {

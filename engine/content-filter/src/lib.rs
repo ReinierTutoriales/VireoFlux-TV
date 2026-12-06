@@ -1607,4 +1607,66 @@ mod tests {
         // SAFETY: The handle is live and owned by this test.
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
+
+    #[test]
+    fn captured_guide_entries_follow_their_own_options() {
+        let handle = default_handle();
+        let url = "https://www.youtube.com/youtubei/v1/guide?prettyPrint=false";
+        let raw = include_bytes!("../../../tests/fixtures/tv-client/guide.json");
+        let entries = [
+            ("feed.shorts", "\"reelWatchEndpoint\""),
+            ("guide.hide-music", "\"FEtopics_music\""),
+            ("guide.hide-live", "\"FEtopics_live\""),
+            ("guide.hide-gaming", "\"FEtopics_gaming\""),
+            ("guide.hide-news", "\"FEtopics_news\""),
+            ("guide.hide-sports", "\"FEtopics_sports\""),
+        ];
+        let kept = [
+            "\"SEARCH\"",
+            "\"FEtopics\"",
+            "\"FEsubscriptions\"",
+            "\"FElibrary\"",
+            "\"applicationSettingsEndpoint\"",
+            "\"SIGN_IN\"",
+        ];
+        let text = std::str::from_utf8(raw).unwrap();
+        assert_eq!(text.matches("guideEntryRenderer").count(), 12);
+        for (_, marker) in entries {
+            assert!(text.contains(marker), "fixture lacks {marker}");
+        }
+
+        // Without options the guide is left as the client sent it.
+        let (status, _) = prune(handle, url, "", raw);
+        assert_ne!(status, VireofluxResponseStatus::Pruned);
+
+        // Each option removes its own entry and nothing else.
+        for (option, marker) in entries {
+            let (status, out) = prune(handle, url, option, raw);
+            assert_eq!(status, VireofluxResponseStatus::Pruned, "{option}");
+            let out = String::from_utf8(out).unwrap();
+            assert_eq!(out.matches("guideEntryRenderer").count(), 11, "{option}");
+            assert!(!out.contains(marker), "{option}: {out}");
+            for (other, other_marker) in entries {
+                if other != option {
+                    assert!(out.contains(other_marker), "{option} removed {other}");
+                }
+            }
+            for keep in kept {
+                assert!(out.contains(keep), "{option} removed {keep}");
+            }
+        }
+
+        // All options together leave the fixed entries only.
+        let all = entries.map(|(option, _)| option).join(",");
+        let (_, out) = prune(handle, url, &all, raw);
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(out.matches("guideEntryRenderer").count(), 6, "{out}");
+        assert!(
+            !out.contains(",]") && !out.contains("[,") && !out.contains(",,"),
+            "{out}"
+        );
+
+        // SAFETY: The handle is live and owned by this test.
+        unsafe { vireoflux_content_filter_destroy(handle) };
+    }
 }
