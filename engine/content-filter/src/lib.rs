@@ -1458,9 +1458,7 @@ mod tests {
                 open = src[..open].rfind('{').unwrap();
                 let line_start = src[..open].rfind('\n').map_or(0, |i| i + 1);
                 let indent = open - line_start;
-                if indent == element_indent
-                    && bytes[line_start..open].iter().all(|b| *b == b' ')
-                {
+                if indent == element_indent && bytes[line_start..open].iter().all(|b| *b == b' ') {
                     break;
                 }
             }
@@ -1554,8 +1552,12 @@ mod tests {
         assert_eq!(out_shorts, expected_shorts);
 
         // 4. browse.json with BOTH feed.shorts and feed.watched=80: leaves only vidKeep0001.
-        let (status_both, out_both) =
-            prune(handle, browse_url, "feed.shorts,feed.watched=80", browse_raw);
+        let (status_both, out_both) = prune(
+            handle,
+            browse_url,
+            "feed.shorts,feed.watched=80",
+            browse_raw,
+        );
         assert_eq!(status_both, VireofluxResponseStatus::Pruned);
         let out_both_str = std::str::from_utf8(&out_both).unwrap();
         assert!(out_both_str.contains("\"vidKeep0001\""));
@@ -1592,8 +1594,7 @@ mod tests {
         let search_short_item = extract_element_obj(search_str, "\"vidShortS01\"", 18);
         let search_short_shelf =
             extract_element_obj(search_str, "\"TVHTML5_SHELF_RENDERER_TYPE_SHORTS\"", 8);
-        let (status_s_shorts, out_s_shorts) =
-            prune(handle, search_url, "feed.shorts", search_raw);
+        let (status_s_shorts, out_s_shorts) = prune(handle, search_url, "feed.shorts", search_raw);
         assert_eq!(status_s_shorts, VireofluxResponseStatus::Pruned);
         assert_eq!(
             out_s_shorts,
@@ -1607,4 +1608,3 @@ mod tests {
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
 }
-
