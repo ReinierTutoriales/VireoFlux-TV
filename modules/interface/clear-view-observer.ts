@@ -9,9 +9,30 @@ interface StoredCardState {
   readonly originalTitle: string;
   readonly imgEl: HTMLImageElement | null;
   readonly originalSrc: string;
+  readonly bgThumbEl: HTMLElement | null;
+  readonly originalBgImage: string;
 }
 
 const MAX_PENDING_CARDS = 24;
+
+export const CLEAR_VIEW_ROOT_SELECTOR = 'ytlr-app, ytlr-browse-renderer, #browse-page, main';
+export const CLEAR_VIEW_CARD_SELECTOR =
+  'yt-lockup-view-model, ytlr-tile-renderer, a[href*="v="], [data-video-id]';
+export const CLEAR_VIEW_ORDERED_TITLE_SELECTORS = [
+  'yt-lockup-metadata-view-model > yt-core-attributed-string',
+  'ytlr-tile-metadata-renderer > div > yt-formatted-string',
+  'ytlr-tile-metadata-renderer [id*="title"]',
+  '[id*="title"]',
+  'h3',
+  'span',
+] as const;
+const CLEAR_VIEW_BG_THUMB_SELECTOR =
+  'thumbnail image, ytlr-thumbnail-details, [style*="ytimg.com/vi"], [style*="videoID="]';
+
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const YTIMG_VIDEO_ID_RE = /ytimg\.com\/vi(?:_webp)?\/([A-Za-z0-9_-]{11})\//;
+const DEARROW_VIDEO_ID_RE = /[?&]videoID=([A-Za-z0-9_-]{11})(?:[&#]|$)/;
+const CSS_URL_RE = /url\(\s*(['"]?)(.*?)\1\s*\)/i;
 
 /**
  * Bounded IntersectionObserver + MutationObserver for ClearViewModule.
@@ -30,7 +51,7 @@ export class ClearViewDomObserver {
   public constructor(
     private readonly doc: Document,
     private readonly clearView: ClearViewModule,
-    private readonly rootSelector = 'ytlr-browse-renderer, #browse-page, main',
+    private readonly rootSelector = CLEAR_VIEW_ROOT_SELECTOR,
   ) {
     if (typeof IntersectionObserver !== 'undefined') {
       this.intersection = new IntersectionObserver(
@@ -51,6 +72,22 @@ export class ClearViewDomObserver {
       this.mutations = new MutationObserver((records) => {
         if (this.disposed) return;
         for (const record of records) {
+          if (record.type === 'attributes' && record.target instanceof Element) {
+            if (
+              record.attributeName === 'style' &&
+              !record.target.matches('image, ytlr-thumbnail-details')
+            ) {
+              continue;
+            }
+            const card = record.target.closest(CLEAR_VIEW_CARD_SELECTOR);
+            if (card) {
+              const prev = this.originals.get(card);
+              if (!this.modifiedElements.has(card) || extractVideoIdFromElement(card) !== prev?.videoId) {
+                this.enqueueCard(card);
+              }
+            }
+            continue;
+          }
           if (record.removedNodes.length > 0) {
             this.pruneDisconnected();
           }
@@ -61,7 +98,12 @@ export class ClearViewDomObserver {
           }
         }
       });
-      this.mutations.observe(root, { childList: true, subtree: true });
+      this.mutations.observe(root, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['style', 'src', 'data-video-id', 'href'],
+      });
       this.observeCandidateSubtree(root);
     }
   }
@@ -90,6 +132,8 @@ export class ClearViewDomObserver {
         stored.titleEl.textContent = stored.originalTitle;
         if (stored.imgEl && stored.originalSrc) {
           stored.imgEl.src = stored.originalSrc;
+        } else if (stored.bgThumbEl && stored.originalBgImage) {
+          stored.bgThumbEl.style.backgroundImage = stored.originalBgImage;
         }
       }
     }
@@ -105,7 +149,10 @@ export class ClearViewDomObserver {
   }
 
   private observeCandidateSubtree(root: Element): void {
-    const cards = root.querySelectorAll('a[href*="v="], [data-video-id]');
+    if (typeof root.matches === 'function' && root.matches(CLEAR_VIEW_CARD_SELECTOR)) {
+      this.intersection?.observe(root);
+    }
+    const cards = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
     for (const card of cards) {
       this.intersection?.observe(card);
     }
@@ -134,16 +181,22 @@ export class ClearViewDomObserver {
     if (!videoId) {
       return null;
     }
-    const titleEl = el.querySelector<HTMLElement>('[id*="title"], h3, span');
+    const titleEl = findTitleElement(el);
     if (!titleEl || !titleEl.textContent) {
       return null;
     }
     const imgEl = el.querySelector<HTMLImageElement>('img');
+    const bgThumbEl = imgEl ? null : el.querySelector<HTMLElement>(CLEAR_VIEW_BG_THUMB_SELECTOR);
+    const bgImage = bgThumbEl ? readBackgroundImageProperty(bgThumbEl) : '';
+    const liveThumbUrl = imgEl ? imgEl.src : extractCssUrl(bgImage);
+
     const existing = this.originals.get(el);
     const originalTitle =
       existing && existing.videoId === videoId ? existing.originalTitle : titleEl.textContent.trim();
     const originalSrc =
-      existing && existing.videoId === videoId ? existing.originalSrc : imgEl?.src ?? '';
+      existing && existing.videoId === videoId ? existing.originalSrc : liveThumbUrl;
+    const originalBgImage =
+      existing && existing.videoId === videoId ? existing.originalBgImage : bgImage;
 
     if (!existing || existing.videoId !== videoId) {
       this.originals.set(el, {
@@ -152,6 +205,8 @@ export class ClearViewDomObserver {
         originalTitle,
         imgEl,
         originalSrc,
+        bgThumbEl,
+        originalBgImage,
       });
     }
 
@@ -191,22 +246,72 @@ export class ClearViewDomObserver {
       if (stored.imgEl && resolved.thumbnailUrl && stored.imgEl.src !== resolved.thumbnailUrl) {
         stored.imgEl.src = resolved.thumbnailUrl;
         this.modifiedElements.add(el);
+      } else if (stored.bgThumbEl && resolved.thumbnailUrl) {
+        const currentUrl = extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl));
+        if (currentUrl !== resolved.thumbnailUrl) {
+          stored.bgThumbEl.style.backgroundImage = `url("${resolved.thumbnailUrl.replace(/"/g, '%22')}")`;
+          this.modifiedElements.add(el);
+        }
       }
     });
   }
 }
 
-function extractVideoIdFromElement(el: Element): string | null {
-  const attr = el.getAttribute('data-video-id');
-  if (attr && /^[A-Za-z0-9_-]{11}$/.test(attr)) {
-    return attr;
-  }
-  const href = el.getAttribute('href');
-  if (href) {
-    const match = href.match(/[?&]v=([A-Za-z0-9_-]{11})/);
-    if (match?.[1]) {
-      return match[1];
+function findTitleElement(el: Element): HTMLElement | null {
+  for (const selector of CLEAR_VIEW_ORDERED_TITLE_SELECTORS) {
+    const found = el.querySelector<HTMLElement>(selector);
+    if (found && found.textContent) {
+      return found;
     }
   }
   return null;
 }
+
+function readBackgroundImageProperty(el: HTMLElement): string {
+  if (el.style?.backgroundImage) {
+    return el.style.backgroundImage;
+  }
+  const styleAttr = el.getAttribute('style') ?? '';
+  const match = styleAttr.match(/background-image\s*:\s*([^;]+)/i);
+  return match?.[1]?.trim() ?? '';
+}
+
+function extractCssUrl(bgImage: string): string {
+  const match = bgImage.match(CSS_URL_RE);
+  if (!match?.[2]) {
+    return '';
+  }
+  return match[2].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+}
+
+export function extractVideoIdFromElement(el: Element): string | null {
+  const attr = el.getAttribute('data-video-id');
+  if (attr && VIDEO_ID_RE.test(attr)) {
+    return attr;
+  }
+  const href = el.getAttribute('href');
+  if (href) {
+    const match = href.match(/[?&]v=([A-Za-z0-9_-]{11})(?:[&#]|$)/);
+    if (match?.[1]) {
+      return match[1];
+    }
+  }
+  const img = el.querySelector<HTMLImageElement>('img');
+  if (img) {
+    const imgSrc = img.getAttribute('src') || img.src || '';
+    const imgMatch = imgSrc.match(YTIMG_VIDEO_ID_RE) ?? imgSrc.match(DEARROW_VIDEO_ID_RE);
+    if (imgMatch?.[1]) {
+      return imgMatch[1];
+    }
+  }
+  const bgThumb = el.querySelector<HTMLElement>(CLEAR_VIEW_BG_THUMB_SELECTOR);
+  if (bgThumb) {
+    const rawStyle = bgThumb.style?.backgroundImage || bgThumb.getAttribute('style') || '';
+    const bgMatch = rawStyle.match(YTIMG_VIDEO_ID_RE) ?? rawStyle.match(DEARROW_VIDEO_ID_RE);
+    if (bgMatch?.[1]) {
+      return bgMatch[1];
+    }
+  }
+  return null;
+}
+

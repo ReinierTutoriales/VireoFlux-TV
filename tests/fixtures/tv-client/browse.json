@@ -1,0 +1,130 @@
+{
+  "responseContext": {
+    "maxAgeSeconds": 0
+  },
+  "contents": {
+    "tvBrowseRenderer": {
+      "content": {
+        "tvSurfaceContentRenderer": {
+          "content": {
+            "sectionListRenderer": {
+              "contents": [
+                {
+                  "shelfRenderer": {
+                    "title": {
+                      "simpleText": "Recommended"
+                    },
+                    "content": {
+                      "horizontalListRenderer": {
+                        "items": [
+                          {
+                            "adSlotRenderer": {
+                              "adSlotMetadata": {
+                                "slotId": "SLOT_PLACEHOLDER_1"
+                              }
+                            }
+                          },
+                          {
+                            "tileRenderer": {
+                              "contentId": "vidKeep0001",
+                              "header": {
+                                "tileHeaderRenderer": {
+                                  "thumbnailOverlays": [
+                                    {
+                                      "thumbnailOverlayTimeStatusRenderer": {
+                                        "text": {
+                                          "simpleText": "10:00"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "thumbnailOverlayResumePlaybackRenderer": {
+                                        "percentDurationWatched": 25
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "onSelectCommand": {
+                                "watchEndpoint": {
+                                  "videoId": "vidKeep0001"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "tileRenderer": {
+                              "contentId": "vidWatch090",
+                              "header": {
+                                "tileHeaderRenderer": {
+                                  "thumbnailOverlays": [
+                                    {
+                                      "thumbnailOverlayResumePlaybackRenderer": {
+                                        "percentDurationWatched": 90
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "onSelectCommand": {
+                                "watchEndpoint": {
+                                  "videoId": "vidWatch090"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "tileRenderer": {
+                              "contentId": "vidShort001",
+                              "onSelectCommand": {
+                                "reelWatchEndpoint": {
+                                  "videoId": "vidShort001"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "feedNudgeRenderer": {
+                    "title": {
+                      "runs": [
+                        {
+                          "text": "Placeholder Nudge"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "shelfRenderer": {
+                    "tvhtml5ShelfRendererType": "TVHTML5_SHELF_RENDERER_TYPE_SHORTS",
+                    "content": {
+                      "horizontalListRenderer": {
+                        "items": [
+                          {
+                            "tileRenderer": {
+                              "contentId": "vidShort002",
+                              "onSelectCommand": {
+                                "reelWatchEndpoint": {
+                                  "videoId": "vidShort002"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1397,4 +1397,214 @@ mod tests {
         // SAFETY: The handle is live and owned by this test.
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
+
+    #[test]
+    fn real_tv_client_fixtures_prune_only_targeted_elements_and_preserve_kept_bytes() {
+        let handle = default_handle();
+        let browse_url = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false";
+        let search_url = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
+        let browse_raw = include_bytes!("../../../tests/fixtures/tv-client/browse.json");
+        let search_raw = include_bytes!("../../../tests/fixtures/tv-client/search.json");
+
+        // Helper proving that `out` is formed strictly by concatenating non-overlapping byte slices
+        // of `original` around the exact removed object spans (zero re-serialization or mutation).
+        let drop_spans = |original: &[u8], spans_to_drop: &[(&[u8], bool)]| -> Vec<u8> {
+            let text = std::str::from_utf8(original).unwrap();
+            let mut cuts = Vec::new();
+            for &(needle, trailing_comma) in spans_to_drop {
+                let needle_str = std::str::from_utf8(needle).unwrap();
+                let pos = text
+                    .find(needle_str)
+                    .unwrap_or_else(|| panic!("missing span: {needle_str}"));
+                if trailing_comma {
+                    // Inner span: drop from `{` of this element up to `{` of the next element.
+                    let after = pos + needle_str.len();
+                    let comma = text[after..].find(',').unwrap() + after + 1;
+                    let next_obj = text[comma..].find('{').unwrap() + comma;
+                    cuts.push((pos, next_obj));
+                } else {
+                    // Trailing span: drop from the end `}` of the preceding kept element through `}` of this span.
+                    let prev_close = text[..pos].rfind('}').unwrap() + 1;
+                    cuts.push((prev_close, pos + needle_str.len()));
+                }
+            }
+            cuts.sort_by_key(|c| c.0);
+            let mut merged: Vec<(usize, usize)> = Vec::new();
+            for (s, e) in cuts {
+                if let Some(last) = merged.last_mut()
+                    && s <= last.1
+                {
+                    last.1 = last.1.max(e);
+                    continue;
+                }
+                merged.push((s, e));
+            }
+            let mut expected = Vec::with_capacity(original.len());
+            let mut cursor = 0usize;
+            for (s, e) in merged {
+                expected.extend_from_slice(&original[cursor..s]);
+                cursor = e;
+            }
+            expected.extend_from_slice(&original[cursor..]);
+            expected
+        };
+
+        let browse_str = std::str::from_utf8(browse_raw).unwrap();
+        fn extract_element_obj<'a>(src: &'a str, marker: &str, element_indent: usize) -> &'a [u8] {
+            let m = src.find(marker).unwrap();
+            let mut open = m;
+            let bytes = src.as_bytes();
+            loop {
+                open = src[..open].rfind('{').unwrap();
+                let line_start = src[..open].rfind('\n').map_or(0, |i| i + 1);
+                let indent = open - line_start;
+                if indent == element_indent && bytes[line_start..open].iter().all(|b| *b == b' ') {
+                    break;
+                }
+            }
+            let mut depth = 0usize;
+            let mut i = open;
+            let mut in_str = false;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'"' => in_str = !in_str,
+                    b'\\' if in_str => {
+                        i += 1;
+                    }
+                    b'{' if !in_str => depth += 1,
+                    b'}' if !in_str => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return &bytes[open..=i];
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            panic!("unclosed object for {marker}");
+        }
+
+        let ad_slot_span = extract_element_obj(browse_str, "\"adSlotRenderer\"", 26);
+        let nudge_span = extract_element_obj(browse_str, "\"feedNudgeRenderer\"", 16);
+        let watched90_span = extract_element_obj(browse_str, "\"vidWatch090\"", 26);
+        let short_tile_span = extract_element_obj(browse_str, "\"vidShort001\"", 26);
+        let short_shelf_span =
+            extract_element_obj(browse_str, "\"TVHTML5_SHELF_RENDERER_TYPE_SHORTS\"", 16);
+
+        // 1. browse.json with all options OFF: removes adSlotRenderer and feedNudgeRenderer;
+        //    keeps vidKeep0001, vidWatch090, vidShort001 and the Shorts shelf byte-for-byte.
+        let (status_off, out_off) = prune(handle, browse_url, "", browse_raw);
+        assert_eq!(status_off, VireofluxResponseStatus::Pruned);
+        let expected_off = drop_spans(browse_raw, &[(ad_slot_span, true), (nudge_span, true)]);
+        assert_eq!(out_off, expected_off);
+
+        // Threshold 95 leaves vidWatch090 (90%) untouched and produces the exact same bytes as OFF.
+        let (status_w95, out_w95) = prune(handle, browse_url, "feed.watched=95", browse_raw);
+        assert_eq!(status_w95, VireofluxResponseStatus::Pruned);
+        assert_eq!(out_w95, expected_off);
+
+        // 2. browse.json with feed.watched=80: also removes vidWatch090 (inner span before vidShort001).
+        let (status_w80, out_w80) = prune(handle, browse_url, "feed.watched=80", browse_raw);
+        assert_eq!(status_w80, VireofluxResponseStatus::Pruned);
+        assert_eq!(
+            out_w80,
+            drop_spans(
+                browse_raw,
+                &[
+                    (ad_slot_span, true),
+                    (watched90_span, true),
+                    (nudge_span, true),
+                ]
+            )
+        );
+
+        // 3. browse.json with feed.shorts: removes adSlotRenderer, vidShort001 (trailing in shelf 0),
+        //    feedNudgeRenderer, and the trailing Shorts shelf (leaving shelf 0 as the sole section).
+        let (status_shorts, out_shorts) = prune(handle, browse_url, "feed.shorts", browse_raw);
+        assert_eq!(status_shorts, VireofluxResponseStatus::Pruned);
+        let nudge_and_shorts_tail = {
+            let shelf0_end = browse_str[..browse_str.find("\"feedNudgeRenderer\"").unwrap()]
+                .rfind('}')
+                .unwrap()
+                + 1;
+            let shorts_end = browse_str
+                .find("\"TVHTML5_SHELF_RENDERER_TYPE_SHORTS\"")
+                .map(|_| {
+                    let s = short_shelf_span.as_ptr() as usize - browse_raw.as_ptr() as usize;
+                    s + short_shelf_span.len()
+                })
+                .unwrap();
+            (shelf0_end, shorts_end)
+        };
+        let mut expected_shorts = drop_spans(
+            browse_raw,
+            &[(ad_slot_span, true), (short_tile_span, false)],
+        );
+        // Also drop the trailing [feedNudgeRenderer, Shorts shelf] tail from sectionListRenderer.contents.
+        let tail_len = nudge_and_shorts_tail.1 - nudge_and_shorts_tail.0;
+        let tail_needle = &browse_raw[nudge_and_shorts_tail.0..nudge_and_shorts_tail.1];
+        let tail_pos = expected_shorts
+            .windows(tail_len)
+            .position(|w| w == tail_needle)
+            .unwrap();
+        expected_shorts.drain(tail_pos..tail_pos + tail_len);
+        assert_eq!(out_shorts, expected_shorts);
+
+        // 4. browse.json with BOTH feed.shorts and feed.watched=80: leaves only vidKeep0001.
+        let (status_both, out_both) = prune(
+            handle,
+            browse_url,
+            "feed.shorts,feed.watched=80",
+            browse_raw,
+        );
+        assert_eq!(status_both, VireofluxResponseStatus::Pruned);
+        let out_both_str = std::str::from_utf8(&out_both).unwrap();
+        assert!(out_both_str.contains("\"vidKeep0001\""));
+        for removed_key in [
+            "adSlotRenderer",
+            "feedNudgeRenderer",
+            "vidWatch090",
+            "vidShort001",
+            "vidShort002",
+            "TVHTML5_SHELF_RENDERER_TYPE_SHORTS",
+        ] {
+            assert!(!out_both_str.contains(removed_key), "{removed_key}");
+        }
+
+        // 5. search.json with all options OFF: nothing matches, so Unchanged (100% byte-identical).
+        assert_eq!(
+            prune(handle, search_url, "", search_raw).0,
+            VireofluxResponseStatus::Unchanged
+        );
+        assert_eq!(
+            prune(
+                handle,
+                search_url,
+                "clarity.paid-overlay,clarity.end-screen,clarity.signin-reminder,presence.still-watching,feed.watched=50",
+                search_raw,
+            )
+            .0,
+            VireofluxResponseStatus::Unchanged
+        );
+
+        // 6. search.json with feed.shorts ON: removes LOCKUP_CONTENT_TYPE_SHORT item and Shorts shelf;
+        //    keeps UC_PLACEHOLDER_01 and vidSearch01 byte-for-byte.
+        let search_str = std::str::from_utf8(search_raw).unwrap();
+        let search_short_item = extract_element_obj(search_str, "\"vidShortS01\"", 18);
+        let search_short_shelf =
+            extract_element_obj(search_str, "\"TVHTML5_SHELF_RENDERER_TYPE_SHORTS\"", 8);
+        let (status_s_shorts, out_s_shorts) = prune(handle, search_url, "feed.shorts", search_raw);
+        assert_eq!(status_s_shorts, VireofluxResponseStatus::Pruned);
+        assert_eq!(
+            out_s_shorts,
+            drop_spans(
+                search_raw,
+                &[(search_short_item, false), (search_short_shelf, false)]
+            )
+        );
+
+        // SAFETY: The handle is live and owned by this test.
+        unsafe { vireoflux_content_filter_destroy(handle) };
+    }
 }

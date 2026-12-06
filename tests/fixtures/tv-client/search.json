@@ -1,0 +1,56 @@
+{
+  "responseContext": {
+    "maxAgeSeconds": 0
+  },
+  "contents": {
+    "sectionListRenderer": {
+      "contents": [
+        {
+          "shelfRenderer": {
+            "content": {
+              "horizontalListRenderer": {
+                "items": [
+                  {
+                    "lockupViewModel": {
+                      "contentId": "UC_PLACEHOLDER_01",
+                      "contentType": "LOCKUP_CONTENT_TYPE_CHANNEL"
+                    }
+                  },
+                  {
+                    "lockupViewModel": {
+                      "contentId": "vidSearch01",
+                      "contentType": "LOCKUP_CONTENT_TYPE_VIDEO"
+                    }
+                  },
+                  {
+                    "lockupViewModel": {
+                      "contentId": "vidShortS01",
+                      "contentType": "LOCKUP_CONTENT_TYPE_SHORT"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "shelfRenderer": {
+            "tvhtml5ShelfRendererType": "TVHTML5_SHELF_RENDERER_TYPE_SHORTS",
+            "content": {
+              "horizontalListRenderer": {
+                "items": [
+                  {
+                    "lockupViewModel": {
+                      "contentId": "vidShortS02",
+                      "contentType": "LOCKUP_CONTENT_TYPE_SHORT"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
