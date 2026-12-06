@@ -2,6 +2,8 @@ import {
   ALL_SPONSOR_CATEGORIES,
   DIM_AFTER_MINUTES_STEPS,
   WATCHED_PERCENT_STEPS,
+  GUIDE_ENTRIES,
+  type GuideEntry,
   type ConfigurationStore,
   type PreferredVideoQuality,
   type SkipPolicy,
@@ -129,6 +131,15 @@ function cycleArray<T>(list: readonly T[], current: T, direction: 1 | -1, fallba
   return list[next] ?? fallback;
 }
 
+/** Entry names as the TV client's side menu shows them in English. */
+const GUIDE_ENTRY_LABELS: Readonly<Record<GuideEntry, string>> = {
+  music: 'Music',
+  live: 'Live',
+  gaming: 'Gaming',
+  news: 'News',
+  sports: 'Sports',
+};
+
 function boolItem(
   id: string,
   category: FluxUISettingCategory,
@@ -186,7 +197,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'contentFilter.hideShorts',
     'Protection',
     'Hide Shorts',
-    'Removes Shorts shelves and tiles from feeds and search',
+    'Removes Shorts shelves, tiles and the side menu entry',
     (s) => s.contentFilter.hideShorts,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, hideShorts: !s.contentFilter.hideShorts } }),
   ),
@@ -242,6 +253,24 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
         ),
       },
     }),
+  ),
+  ...GUIDE_ENTRIES.map((entry) =>
+    boolItem(
+      `contentFilter.hideGuide.${entry}`,
+      'Protection',
+      `Hide ${GUIDE_ENTRY_LABELS[entry]} in menu`,
+      `Removes the ${GUIDE_ENTRY_LABELS[entry]} entry from the side menu`,
+      (s) => s.contentFilter.hiddenGuideEntries.includes(entry),
+      (s) => ({
+        ...s,
+        contentFilter: {
+          ...s.contentFilter,
+          hiddenGuideEntries: GUIDE_ENTRIES.filter(
+            (e) => (e === entry) !== s.contentFilter.hiddenGuideEntries.includes(e),
+          ),
+        },
+      }),
+    ),
   ),
   boolItem(
     'smartSpeed.enabled',

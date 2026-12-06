@@ -119,3 +119,16 @@ Counts below reflect the primary clean capture (`player`: 1, `next`: 1, `browse`
 | `Escape` returns to menu, second `Escape` closes panel and restores exact prior focus | **PASS** | First `Escape` returns to main menu focused on `Clarity`; second `Escape` removes `#vireoflux-tv-settings-overlay` and restores `document.activeElement` to the exact underlying `YTLR-PLAYBACK-PREVIEW` element (`focusRestoredToExactElement = true`). |
 | FluxClarity live network `fetch("https://sponsor.ajay.app/api/branding/*")` under real `/tv` CSP | **FAIL (CSP `connect-src` blocker found)** | Live `https://www.youtube.com/tv` enforces a strict HTTP `Content-Security-Policy` `connect-src` allowlist (`'self'`, Google/YouTube domains, and `localhost`), which blocks renderer `window.fetch` to `https://sponsor.ajay.app` (affecting `FluxSkip` and `FluxClarity`) and `https://api.github.com` (affecting `FluxUpdate`). `ClearViewModule` fails open cleanly (`0` page errors, original titles kept). **Next native batch requirement:** route optional provider GET requests through an allowlisted browser-process `FluxBridge` method without weakening page CSP. |
 | FluxClarity with stubbed branding response at the `fetch` boundary on live `/tv` (full page CSP active) | **PASS** | With `https://sponsor.ajay.app/api/branding/*` stubbed at the JS `fetch` boundary (`2ca9`, `300b`, `7e7f`, `d71e`), 4 visible `<ytlr-tile-renderer>` tiles on the live Gaming surface updated to `ClearView Verified Title [<videoId>]` while keeping duration badges (`42:34`, `1:11:23`, `14:20`, `43:51`), channel labels, and non-video game cards untouched (`pageErrors = []`). |
+
+---
+
+## 6. Follow-up capture: guide entries, player channel and long-press menu
+
+Same setup: signed-out `TVHTML5` 7.20261202.16.00 in Chromium with the Cobalt user agent through the session proxy. Observation only; no `youtubei` request was sent by the probe itself.
+
+| Check | Result |
+|---|---|
+| `guide` response entries | Each entry is a `guideEntryRenderer` with `icon.iconType` and `navigationEndpoint`. Main section: Search (`searchEndpoint`), Home (`FEtopics`), Shorts (`reelWatchEndpoint`), Subscriptions (`FEsubscriptions`), Library (`FElibrary`), Music (`FEtopics_music`), Live (`FEtopics_live`), Gaming (`FEtopics_gaming`), News (`FEtopics_news`), Sports (`FEtopics_sports`). Footer: Settings (`applicationSettingsEndpoint`). Top bar: Sign in. Minimized copy: `tests/fixtures/tv-client/guide.json`. |
+| Player element | `#ytlr-player__player-container-player` exposes `getVideoData()` and `getPlayerResponse()`. The `player` network response carries `videoDetails.channelId`. Playback did not start headless, so `getPlayerResponse()` returned null; population during playback is a device gate. |
+| Long-press menu on a tile | Repeated Enter opens `ytlr-overlay-panel-renderer` with "Play" and "Go to channel". "Not interested" is absent signed out. |
+| Search mix lockup | `yt-collection-thumbnail-view-model` with a `i.ytimg.com/vi/<id>` background, while the title is the mix title. Copy: `tests/fixtures/tv-client/tile-search-mix.html`. |

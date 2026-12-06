@@ -12,7 +12,6 @@ import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine } from '../lifecycle/playback-state-machine.js';
 import { BridgeGuard, redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
 import { FluxBridgeClient, type NativeBridgeTransport } from '../security/flux-bridge.js';
-import { FluxConnectModule } from '../../modules/connect/flux-connect.js';
 import {
   ContentFilterCoordinator,
   type FilterCompilerFactory,
@@ -43,7 +42,6 @@ const featureKeys = [
   'contentFilter',
   'display',
   'captions',
-  'connect',
   'ui',
   'update',
 ] as const;
@@ -94,7 +92,6 @@ export class VireoFluxRuntime {
   public readonly dim: FluxDim;
   public readonly share: FluxShareOverlay;
   public readonly captions: FluxCaptionsModule;
-  public readonly connect: FluxConnectModule;
   public readonly ui: FluxUIModule;
   public readonly update: FluxUpdateModule;
 
@@ -167,9 +164,6 @@ export class VireoFluxRuntime {
       config: this.config,
       playback: this.playback,
     });
-    this.connect = new FluxConnectModule({
-      config: this.config,
-    });
     const doc =
       options?.document !== undefined
         ? options.document
@@ -216,6 +210,52 @@ export class VireoFluxRuntime {
             if (!videoId) return Promise.resolve(this.ui.text('share.noVideo'));
             const shown = this.share.show(videoId, this.ui.text('share.caption'));
             return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
+          },
+        ),
+        actionItem(
+          'smartSpeed.channelRate',
+          'Playback',
+          'Speed for this channel',
+          'Remembers the current speed for this channel, or removes it',
+          async () => {
+            const { channelId, playbackRate } = this.playback.getSnapshot();
+            if (!channelId) return this.ui.text('channel.unknown');
+            if (await this.smartSpeed.clearChannelRate(channelId)) return this.ui.text('speed.channelCleared');
+            const saved = await this.smartSpeed.setPlaybackRate(playbackRate, channelId);
+            return this.ui.text('speed.channelSaved', { rate: saved });
+          },
+        ),
+        actionItem(
+          'smartSkip.channelExemption',
+          'Skip',
+          'Skips on this channel',
+          "Turns segment skipping on or off for the current video's channel",
+          async () => {
+            const { channelId } = this.playback.getSnapshot();
+            if (!channelId) return this.ui.text('channel.unknown');
+            const exempt = this.config.get().smartSkip.channelAllowlist.includes(channelId);
+            await this.config.update((current) => ({
+              ...current,
+              smartSkip: {
+                ...current.smartSkip,
+                channelAllowlist: exempt
+                  ? current.smartSkip.channelAllowlist.filter((id) => id !== channelId)
+                  : [...current.smartSkip.channelAllowlist, channelId],
+              },
+            }));
+            return this.ui.text(exempt ? 'skip.channelIncluded' : 'skip.channelExempt');
+          },
+        ),
+        actionItem(
+          'smartSkip.savedTime',
+          'Skip',
+          'Time saved',
+          'Time skipped since the app started',
+          () => {
+            const total = Math.floor(this.smartSkip.getSavedSeconds());
+            return Promise.resolve(
+              this.ui.text('skip.savedTime', { minutes: Math.floor(total / 60), seconds: total % 60 }),
+            );
           },
         ),
         actionItem(
@@ -595,7 +635,6 @@ export {
   FluxBridgeClient,
   FluxCaptionsModule,
   FluxCommandDispatcher,
-  FluxConnectModule,
   FluxDisplayModule,
   FluxPictureInPicture,
   FluxUIModule,

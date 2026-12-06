@@ -131,6 +131,37 @@ Live TV client check, 2026-12-05. The live TV document (`https://www.youtube.com
 
 Host-verified: unit tests cover panel structure, focus movement, steppers, Back focus restoration, Spanish rendering, locale resolution, localized menu labels and the native open event. Chromium screenshots at 1920×1080 show no console errors. Physical-remote focus, Menu key delivery, font rendering and low-memory behavior on a TV are pending device validation.
 
+## FluxGuide and per-channel actions
+
+Status: host-verified, 2026-12-06. Not validated on Android TV hardware. The guide option names change patch 0004, so this needs one engine build.
+
+Evidence comes from the signed-out live TV client capture of 2026-12-05 (`TVHTML5` 7.20261202.16.00), recorded in [the cloud evidence note](evidence/2026-12-05-tv-client-cloud.md#6-follow-up-capture-guide-entries-player-channel-and-long-press-menu).
+
+- **FluxGuide.** The `guide` response lists each side-menu entry as a `guideEntryRenderer` with a `navigationEndpoint`.
+  - Music, Live, Gaming, News and Sports open `browseEndpoint.browseId` values `FEtopics_music`, `FEtopics_live`, `FEtopics_gaming`, `FEtopics_news` and `FEtopics_sports`. The Shorts entry opens a `reelWatchEndpoint`.
+  - **FluxShield → Hide <entry> in menu** removes that entry. **Hide Shorts** now also removes the Shorts entry.
+  - FluxShield must be on, as for every option.
+  - The fixture `tests/fixtures/tv-client/guide.json` is the captured response, with tracking fields and the response context removed. The Rust test `captured_guide_entries_follow_their_own_options` checks that:
+    - with no option, nothing changes;
+    - each option removes only its own entry;
+    - with all options, the six fixed entries remain.
+- **Channel of the playing video.** The TV player element `#ytlr-player__player-container-player` exposes `getPlayerResponse()`, whose `videoDetails` carries `videoId` and `channelId`. `readPlayerChannelId` (`core/runtime/tv-document.ts`) accepts the channel only when `videoId` matches the bound video and the id has the `UC` + 22 character form; any error returns no channel.
+  - In headless Chromium playback did not start and the method returned null. Whether it is populated during playback on a TV is a device gate.
+- **Actions that use the channel.**
+  - **Playback → Speed for this channel** saves the current speed for the channel, or removes a saved one.
+  - **Skip → Skips on this channel** adds the channel to, or removes it from, the exempt list that FluxSkip already honoured but nothing could fill.
+  - **Skip → Time saved** shows the time skipped since the app started.
+  - Without a known channel, both channel actions report it and change nothing.
+  - Tests: `tests/unit/channel-actions.test.ts`.
+- **FluxConnect removed.** No component read its network or pairing state. Phone pairing with a TV code is the TV client's own feature ([below](#youtube-account-activation-and-phone-pairing-on-tv)). Stored `connect` settings are dropped on the next save.
+
+## ClearView collection cards
+
+Playlist and mix lockups (`yt-collection-thumbnail-view-model`) show one video's artwork, but their title is the collection's. ClearView used to take the video id from that artwork and could replace the collection title with a video title. It now skips such cards. The ordered title selectors no longer fall back to the first `span`, which could be a duration or a badge.
+
+- Fixture: `tests/fixtures/tv-client/tile-search-mix.html`, a captured search mix lockup.
+- Test: `tests/regression/clear-view-tv-dom.test.ts` fails on the previous observer and passes now.
+
 ## Player tools: FluxSeek, FluxDim, FluxShare and FluxVault
 
 Status: host-verified; not validated on Android TV hardware. Bundle only, so no engine patch changes.

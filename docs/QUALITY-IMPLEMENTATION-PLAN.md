@@ -19,7 +19,6 @@ One repository, one APK, one integrated TV experience. Preserve the reference im
 | FluxPlayback | Single media session, speed, quality, codec, queue and mini-player |
 | FluxDisplay | Display capabilities and refresh-rate hints |
 | FluxCaptions | Caption languages and persistent style |
-| FluxConnect | Authorized discovery and pairing |
 | FluxUI | Integrated TV menus, focus, localization and accessibility |
 | FluxUpdate | Verified release discovery |
 
@@ -43,7 +42,6 @@ These are implementation requirements, not measured results. Reuse existing modu
 | FluxPlayback | One media session; existing Cobalt/Starboard decoding and adaptive streaming; event-driven state; no extra player; capability-based quality/codec selection | Seek, audio focus, resume, dropped frames and first frame |
 | FluxDisplay | Native surface frame-rate hints only on meaningful changes; capability check and restore on exit | Mode switches, unsupported devices, black-screen duration |
 | FluxCaptions | Native text-track APIs where supported; persist validated preferences; update on track/style changes only | Language switch, video replacement, subtitle timing |
-| FluxConnect | Reuse authorized discovery/pairing mechanisms; bounded sockets, lifecycle ownership and no needless polling | Pairing, network change, background/foreground, idle CPU |
 | FluxUI | Reuse TV navigation and menus via isolated adapter; native DOM/CSS, batched changes, focus preservation; no extra UI framework by default | Remote-only interaction, focus traps, input-to-frame latency |
 | FluxUpdate | Conditional release requests, backoff, cached metadata, owner signature and digest verification; no periodic hot-path work | Offline, tampered metadata/artifact, downgrade rejection |
 

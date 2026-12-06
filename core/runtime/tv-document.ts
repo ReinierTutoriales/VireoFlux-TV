@@ -17,6 +17,32 @@ function watchId(url: URL): string | null {
   return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
 }
 
+/** Element id of the TV client's player; it exposes the client's own player API. */
+const TV_PLAYER_ELEMENT_ID = 'ytlr-player__player-container-player';
+
+/**
+ * Channel of the video that is playing, read from the TV player's own response object. The
+ * page calls no API for this and patches nothing; a missing or mismatched response gives null.
+ */
+export function readPlayerChannelId(doc: Pick<Document, 'getElementById'>, videoId: string): string | null {
+  try {
+    const player = doc.getElementById(TV_PLAYER_ELEMENT_ID) as unknown as
+      | { getPlayerResponse?: () => unknown }
+      | null;
+    const response = typeof player?.getPlayerResponse === 'function' ? player.getPlayerResponse() : null;
+    const details = isPlainRecord(response) ? response['videoDetails'] : null;
+    if (!isPlainRecord(details) || details['videoId'] !== videoId) return null;
+    const channelId = details['channelId'];
+    return typeof channelId === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(channelId) ? channelId : null;
+  } catch {
+    return null;
+  }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Marks a document as owned by one runtime. The bundle can be evaluated twice in the same
  * document (registered at document start, then the load-time fallback), and each evaluation has
@@ -337,7 +363,7 @@ function startTvRuntime(view: Window, doc: Document): void {
       }
     }
     if (id && video && video.readyState > 0) {
-      runtime.player.bind(video, { videoId: id });
+      runtime.player.bind(video, { videoId: id, channelId: readPlayerChannelId(doc, id) });
       const nextSession = runtime.playback.getSnapshot().sessionId;
       applyPreferredVideoQuality(video, nextSession);
       const tracks = Array.from(video.textTracks ?? []) as unknown as CaptionTrackInfo[];
@@ -489,8 +515,6 @@ function startTvRuntime(view: Window, doc: Document): void {
     };
     view.addEventListener('hashchange', onRouteChange, { signal });
     view.addEventListener('popstate', onRouteChange, { signal });
-    view.addEventListener('online', () => runtime.connect.handleNetworkChange(true), { signal });
-    view.addEventListener('offline', () => runtime.connect.handleNetworkChange(false), { signal });
     sync();
   }).catch(() => {
     fpsProbeController?.abort();

@@ -59,3 +59,11 @@ www.youtube.com##ytlr-ad-slot-renderer
 !vf-prune browse,search,next element lockupViewModel.contentType="LOCKUP_CONTENT_TYPE_SHORT" if feed.shorts
 !vf-prune browse,search,next element tileRenderer.header.tileHeaderRenderer.thumbnailOverlays[].thumbnailOverlayResumePlaybackRenderer.percentDurationWatched>=@ if feed.watched
 !vf-prune browse,search,next element lockupViewModel.contentImage.thumbnailViewModel.overlays[].thumbnailBottomOverlayViewModel.progressBar.thumbnailOverlayProgressBarViewModel.startPercent>=@ if feed.watched
+! FluxGuide options: side menu entries, matched by the destination each entry opens.
+! The Shorts entry opens the Shorts player instead of a browse page, so it follows the Shorts option.
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.reelWatchEndpoint if feed.shorts
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_music" if guide.hide-music
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_live" if guide.hide-live
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_gaming" if guide.hide-gaming
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_news" if guide.hide-news
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_sports" if guide.hide-sports
