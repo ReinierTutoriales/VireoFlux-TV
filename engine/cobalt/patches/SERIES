@@ -36,3 +36,14 @@
 # Removal condition: The pinned upstream release compiles Crashpad UUID generation
 #                    against the span-only RandBytes API in the Cobalt toolchain.
 0005-crashpad-randbytes-api.patch
+
+# Purpose: Native services for the local modules: cookie-free GET of community data and the
+#          VireoFlux TV latest release to allowlisted hosts and paths only (the page CSP refuses
+#          them), returned to the injected bundle as an event; installed version and hardware video
+#          codecs in the capabilities; the user's preferred video codec honoured by the Starboard
+#          video support gate; a settings snapshot kept for Android backup, whose rules include only
+#          that file.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md, docs/adr/0007-native-services.md
+# Removal condition: Upstream offers an embedder network service for allowlisted page data, a codec
+#                    preference hook in Starboard, and embedder backup rules in cobalt_apk.
+0006-vireoflux-native-services.patch

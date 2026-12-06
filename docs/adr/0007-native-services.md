@@ -1,0 +1,28 @@
+# ADR 0007 — Native services: community fetch, codec preference, backup and installed version
+
+Status: accepted. Host-verified 2026-12-06; engine build and device validation pending.
+
+## Context
+- The TV page Content Security Policy blocks `connect-src` to `sponsor.ajay.app` and `api.github.com`, and `img-src` to `dearrow-thumb.ajay.app`. FluxSkip, ClearView and FluxUpdate therefore cannot reach their providers from page scripts. Weakening the CSP is not allowed ([ADR 0002](0002-cobalt-androidtv-integration-and-security.md)).
+- The TV client chooses video formats from what the engine reports as supported. A page-level override of `MediaSource.isTypeSupported` would be a global monkey-patch that page scripts can bypass.
+- The pinned manifest left `android:allowBackup` at its default (true) with no rules, so Auto Backup could include the browser profile.
+- The engine reported a non-semantic default `versionName`, so FluxUpdate could not compare releases.
+
+## Decision
+Patch `0006-vireoflux-native-services.patch`, applied after 0001 to 0005 on Cobalt `27.lts.22`.
+- **Community fetch.** The bridge method `requestCommunityData(token, url, etag)` starts an asynchronous GET on a two-thread daemon executor and returns at once.
+  - Allowed URLs only: `https://sponsor.ajay.app/api/skipSegments/<hex prefix>` and `/api/branding/<hex prefix>` (4 to 32 lower-case hex characters), `https://dearrow-thumb.ajay.app/api/v1/getThumbnail?…`, and `https://api.github.com/repos/ReinierTutoriales/VireoFlux-TV/releases/latest`. No userinfo, port, fragment, redirect or cache.
+  - Bounds: URL 2048 characters, 8 requests in flight, JSON 512 KiB, image 768 KiB, connect 10 s, read 15 s.
+  - The result is dispatched on the UI thread as the `vireoflux:community-data` event, only to the observed web contents on its primary page with an authorized URL. Images become `data:` URLs of WebP, JPEG or PNG. Tokens carry a per-document random prefix.
+  - Page scripts can also call the bridge, but only for these fixed read-only endpoints; the response reaches the page, as a page fetch would.
+- **Codec preference.** `setVideoCodecPreference` stores `auto`, `av1`, `vp9` or `avc`. `MediaIsVideoSupported` reads it over JNI and rejects another selectable codec only when the preferred codec has a decoder for the same requirements. Capabilities list the hardware decoders from `MediaCodecList`; FluxUI offers only those.
+- **Backup.** `allowBackup="true"` with `fullBackupContent` and `dataExtractionRules` that include only `sharedpref/vireoflux_backup.xml`. Cloud backup requires encryption capability. `storeSettingsSnapshot` keeps a JSON object of at most 64 KiB in that file; the bundle mirrors every settings write and seeds from it only when Web Storage is empty. `vireoflux_settings.xml` stays out, because restoring the rule-channel generation would block rule updates.
+- **Installed version.** `build-cobalt.sh` sets the version GN args from `package.json`; capabilities report `appVersion`.
+
+## Consequences
+- One engine build covers the batch. Provider traffic remains off by default; SponsorBlock and DeArrow data are CC BY-NC-SA 4.0 ([THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES.md)).
+- Resolutions offered only in a non-preferred codec may be lost when the client queries support without a size; this is a device gate.
+- Tests: `tooling/test-native-java-logic.py`, `tests/regression/native-services.test.ts`, `tooling/test-cobalt-node-scope.sh`.
+
+## Removal condition
+Remove the community fetch if the engine page policy allows these providers directly; remove the codec gate if the TV client offers a codec preference; remove the backup rules if upstream ships equivalent restrictive rules.

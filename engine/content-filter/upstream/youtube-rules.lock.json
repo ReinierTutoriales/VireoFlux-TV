@@ -210,7 +210,8 @@
     "||youtube.com/youtubei/v1/player/ad_break": {
       "source": "easylist/easylist_specific_block.txt",
       "decision": "adopted",
-      "as": "||youtube.com/youtubei/v1/player/ad_break"
+      "as": "||youtube.com/youtubei/v1/player/ad_break",
+      "note": "own rule for the endpoint confirmed in the TV player script; no EasyList text is reused beyond the endpoint address"
     },
     "||youtube.com^$removeparam=pp": {
       "source": "ubo/privacy.txt",

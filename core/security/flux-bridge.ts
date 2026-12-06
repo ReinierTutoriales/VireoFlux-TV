@@ -7,6 +7,7 @@ import {
   type BridgeGuardOptions,
   type BridgeValidationResult,
 } from './bridge-guard.js';
+import type { VideoCodecPreference } from '../configuration/configuration-store.js';
 
 export interface NativeBridgeTransport {
   invoke(
@@ -22,6 +23,10 @@ export interface NativeCapabilities {
   readonly supportsSeamlessFrameRate: boolean;
   readonly supportsHdr: boolean;
   readonly contentEngineAvailable: boolean;
+  /** Installed package version, when native reports it. */
+  readonly appVersion?: string;
+  /** Codecs with a hardware decoder on this TV, in the order FluxUI offers them. */
+  readonly hardwareVideoCodecs?: readonly string[];
 }
 
 const DEFAULT_CAPABILITIES: NativeCapabilities = {
@@ -170,6 +175,17 @@ export class FluxBridgeClient {
     });
   }
 
+  /** Stores the preferred video codec natively; true once native accepted it. */
+  public setVideoCodecPreference(
+    context: BridgeCallContext,
+    codec: VideoCodecPreference,
+  ): Promise<BridgeInvokeResult<boolean>> {
+    return this.invoke<boolean>(context, {
+      operation: 'playback.setVideoCodecPreference',
+      payload: { codec },
+    });
+  }
+
   public recordDiagnosticEvent(
     context: BridgeCallContext,
     eventName: string,
@@ -195,6 +211,7 @@ export class FluxBridgeClient {
         return { status: 'empty', generation: 0, selectors: [] };
       case 'settings.write':
       case 'content.setResponseOptions':
+      case 'playback.setVideoCodecPreference':
       case 'display.setFrameRateHint':
       case 'display.restoreFrameRate':
         return false;

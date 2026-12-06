@@ -21,6 +21,10 @@ export type SponsorCategory =
 
 export type PreferredVideoQuality = 'auto' | '2160p' | '1440p' | '1080p' | '720p' | '480p';
 
+/** Video codec the user prefers; native applies it only where this TV decodes it in hardware. */
+export const VIDEO_CODEC_PREFERENCES = ['auto', 'av1', 'vp9', 'avc'] as const;
+export type VideoCodecPreference = (typeof VIDEO_CODEC_PREFERENCES)[number];
+
 export interface SmartSpeedSettings {
   readonly enabled: boolean;
   readonly defaultRate: number;
@@ -28,6 +32,7 @@ export interface SmartSpeedSettings {
   readonly presets: readonly number[];
   readonly channelRates: Readonly<Record<string, number>>;
   readonly preferredQuality?: PreferredVideoQuality;
+  readonly preferredCodec: VideoCodecPreference;
 }
 
 export interface SmartSkipSettings {
@@ -158,7 +163,54 @@ export class WebStorageAdapter implements StorageAdapter {
  * Returns a persistent adapter when Web Storage is usable; otherwise falls back to memory so the
  * runtime still starts (for example when the WebView denies storage access).
  */
-export function createSettingsStorage(view: { readonly localStorage?: Storage } | null): StorageAdapter {
+/** Native copy of the settings that Android backup carries to a new or reset TV. */
+export interface SettingsSnapshotMirror {
+  read(): string;
+  write(json: string): boolean;
+}
+
+/**
+ * Keeps the native backup copy of the current settings in step with the primary storage.
+ * The copy seeds settings only when the primary storage has none, which is the restored-TV case;
+ * the store's normal migration and validation then apply to it.
+ */
+export class MirroredSettingsStorage implements StorageAdapter {
+  public constructor(
+    private readonly primary: StorageAdapter,
+    private readonly mirror: SettingsSnapshotMirror,
+  ) {}
+
+  public async read(key: string): Promise<string | null> {
+    const value = await this.primary.read(key);
+    if (value !== null || key !== SETTINGS_STORAGE_KEY) return value;
+    try {
+      const snapshot = this.mirror.read();
+      return snapshot !== '' ? snapshot : null;
+    } catch {
+      return null;
+    }
+  }
+
+  public async writeAtomic(key: string, value: string): Promise<void> {
+    await this.primary.writeAtomic(key, value);
+    if (key !== SETTINGS_STORAGE_KEY) return;
+    try {
+      this.mirror.write(value);
+    } catch {
+      // The backup copy is best effort; the primary write already succeeded.
+    }
+  }
+}
+
+export function createSettingsStorage(
+  view: { readonly localStorage?: Storage } | null,
+  mirror?: SettingsSnapshotMirror,
+): StorageAdapter {
+  const primary = createPrimarySettingsStorage(view);
+  return mirror ? new MirroredSettingsStorage(primary, mirror) : primary;
+}
+
+function createPrimarySettingsStorage(view: { readonly localStorage?: Storage } | null): StorageAdapter {
   try {
     const area = view?.localStorage;
     if (area) {
@@ -182,6 +234,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     presets: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
     channelRates: {},
     preferredQuality: 'auto',
+    preferredCodec: 'auto',
   },
   // External community providers default to disabled (`enabled: false`) per ENGINEERING-GUIDE.md & FEATURES.md.
   smartSkip: {
@@ -444,6 +497,7 @@ function migrateSettings(raw: unknown): {
       presets: sanitizePresets(smartSpeedRaw['presets'], DEFAULT_SETTINGS.smartSpeed.presets),
       channelRates: sanitizeChannelRates(smartSpeedRaw['channelRates']),
       preferredQuality: sanitizePreferredQuality(smartSpeedRaw['preferredQuality']),
+      preferredCodec: VIDEO_CODEC_PREFERENCES.find((c) => c === smartSpeedRaw['preferredCodec']) ?? 'auto',
     },
     smartSkip: {
       enabled: readBoolean(smartSkipRaw['enabled'], DEFAULT_SETTINGS.smartSkip.enabled),

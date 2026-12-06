@@ -287,6 +287,20 @@ if [[ "$resumable" == true ]]; then
   echo "Pinned source timestamps in $((SECONDS - started)) s"
 fi
 
+# The product version comes from package.json, the single version source. versionCode is
+# major*10000 + minor*100 + patch, so Android refuses installing an older release over a newer one.
+read -r version_name version_code < <(python3 - "$root/package.json" <<'PY'
+import json, re, sys
+version = json.load(open(sys.argv[1]))["version"]
+match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version)
+if not match or any(int(part) > 99 for part in match.groups()[1:]):
+    sys.exit(f"package.json version must be MAJOR.MINOR.PATCH with MINOR and PATCH <= 99: {version}")
+major, minor, patch = (int(part) for part in match.groups())
+print(version, max(1, major * 10000 + minor * 100 + patch))
+PY
+)
+[[ -n "$version_name" && -n "$version_code" ]] || { echo "Could not read the product version from package.json" >&2; exit 1; }
+
 out_rel="out/${platform}_${build_type}"
 gn_flags=(-p "$platform" -C "$build_type" --no-rbe)
 if [[ "$use_sccache" == true ]]; then
@@ -296,7 +310,11 @@ fi
 (
   cd "$src_dir"
   python3 cobalt/build/gn.py "${gn_flags[@]}"
-  need_regen=false
+  mkdir -p "$out_rel" && touch "$out_rel/args.gn"
+  sed -i -E '/^android_override_version_(name|code) = /d' "$out_rel/args.gn"
+  printf 'android_override_version_name = "%s"\nandroid_override_version_code = "%s"\n' \
+    "$version_name" "$version_code" >> "$out_rel/args.gn"
+  need_regen=true
   if [[ -n "$symbol_level" ]]; then
     sed -i -E "s/^symbol_level = [0-9]+/symbol_level = ${symbol_level}/" "$out_rel/args.gn"
     need_regen=true

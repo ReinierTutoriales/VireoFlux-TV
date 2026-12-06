@@ -42,6 +42,9 @@ export class ClearViewModule implements FeatureModule {
 
   private readonly config: ConfigurationStore;
   private readonly fetchFn: FetchLike;
+  private readonly resolveThumbnail:
+    | ((url: string, signal?: AbortSignal) => Promise<string | null>)
+    | undefined;
   private readonly nowMs: () => number;
 
   private readonly cache = new Map<string, ValidatedBrandingEntry>();
@@ -53,10 +56,16 @@ export class ClearViewModule implements FeatureModule {
   public constructor(deps: {
     readonly config: ConfigurationStore;
     readonly fetchFn?: FetchLike;
+    /**
+     * Turns a replacement thumbnail URL into one the page may load, or null to keep the original.
+     * The TV page's `img-src` refuses the thumbnail host, so native loads it as a `data:` URL.
+     */
+    readonly resolveThumbnail?: (url: string, signal?: AbortSignal) => Promise<string | null>;
     readonly nowMs?: () => number;
   }) {
     this.config = deps.config;
     this.fetchFn = deps.fetchFn ?? globalThis.fetch.bind(globalThis);
+    this.resolveThumbnail = deps.resolveThumbnail;
     this.nowMs = deps.nowMs ?? (() => Date.now());
   }
 
@@ -142,7 +151,7 @@ export class ClearViewModule implements FeatureModule {
         ? branding.replacementTitle
         : item.originalTitle;
 
-    const nextThumb =
+    let nextThumb =
       settings.replaceThumbnails && branding.thumbnailTimestampSec !== null
         ? buildBrandingThumbnailUrl(
             settings.thumbnailBaseUrl,
@@ -151,6 +160,10 @@ export class ClearViewModule implements FeatureModule {
             item.originalThumbnailUrl,
           )
         : item.originalThumbnailUrl;
+    if (nextThumb !== item.originalThumbnailUrl && this.resolveThumbnail) {
+      nextThumb = (await this.resolveThumbnail(nextThumb, callerSignal)) ?? item.originalThumbnailUrl;
+      if (callerSignal?.aborted || !this.enabled) return passthroughPresentation(item);
+    }
 
     return {
       videoId: item.videoId,

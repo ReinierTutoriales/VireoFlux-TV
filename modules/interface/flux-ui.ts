@@ -123,7 +123,7 @@ const SKIP_CATEGORY_TEXT: Readonly<Record<SponsorCategory, { label: string; desc
   filler: { label: 'Filler', description: 'Tangents and jokes off the main topic' },
 };
 
-function cycleArray<T>(list: readonly T[], current: T, direction: 1 | -1, fallback: T): T {
+export function cycleArray<T>(list: readonly T[], current: T, direction: 1 | -1, fallback: T): T {
   if (list.length === 0) return fallback;
   const idx = list.indexOf(current);
   const start = idx >= 0 ? idx : 0;
@@ -151,7 +151,7 @@ function boolItem(
   return { id, category, label, description, getValue, toggle };
 }
 
-function stepItem(
+export function stepItem(
   id: string,
   category: FluxUISettingCategory,
   label: string,

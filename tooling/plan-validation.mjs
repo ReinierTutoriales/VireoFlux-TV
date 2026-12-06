@@ -44,10 +44,17 @@ const CHECKS = [
   {
     id: 'patches',
     pattern: /^engine\/cobalt\/(patches\/|upstream\.lock$)/,
-    commands: ['apply every patch in SERIES with `git apply --cached` against the locked upstream commit (see build-audit skill)'],
+    commands: [
+      'apply every patch in SERIES with `git apply --cached` against the locked upstream commit (see build-audit skill)',
+      'python3 tooling/test-native-java-logic.py',
+    ],
   },
   { id: 'shell', pattern: /\.sh$/, commands: ['bash -n <script>', 'shellcheck <script>'] },
-  { id: 'python', pattern: /\.py$/, commands: ['python3 tooling/test-verify-cobalt-apk.py'] },
+  {
+    id: 'python',
+    pattern: /\.py$/,
+    commands: ['python3 tooling/test-verify-cobalt-apk.py', 'python3 tooling/test-native-java-logic.py'],
+  },
   { id: 'workflows', pattern: /^\.github\/workflows\//, commands: ['actionlint'] },
 ];
 

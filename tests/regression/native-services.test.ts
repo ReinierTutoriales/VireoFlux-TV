@@ -1,0 +1,304 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  ConfigurationStore,
+  CURRENT_SETTINGS_SCHEMA_VERSION,
+  InMemoryStorageAdapter,
+  MirroredSettingsStorage,
+  SETTINGS_STORAGE_KEY,
+} from '../../core/configuration/configuration-store.js';
+import {
+  COMMUNITY_DATA_EVENT,
+  createNativeCommunityFetch,
+  loadThumbnailDataUrl,
+} from '../../core/runtime/native-community-fetch.js';
+import { readStartupCapabilities } from '../../core/runtime/tv-document.js';
+import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { BridgeGuard } from '../../core/security/bridge-guard.js';
+import { ClearViewModule } from '../../modules/interface/clear-view.js';
+
+const CTX = { origin: 'https://www.youtube.com', isTopFrame: true, documentVisibilityState: 'visible' as const };
+const SEGMENTS = 'https://sponsor.ajay.app/api/skipSegments/1a2b';
+
+function nativeHarness() {
+  const view = new EventTarget() as unknown as Window;
+  const requests: { token: string; url: string; etag: string }[] = [];
+  let accept = true;
+  const bridge = {
+    requestCommunityData: vi.fn((token: string, url: string, etag: string) => {
+      requests.push({ token, url, etag });
+      return accept;
+    }),
+  };
+  const lifetime = new AbortController();
+  const fetchFn = createNativeCommunityFetch(view, bridge, lifetime.signal, () => 'doc');
+  const answer = (detail: Record<string, unknown>): void => {
+    view.dispatchEvent(new CustomEvent(COMMUNITY_DATA_EVENT, { detail }));
+  };
+  return {
+    fetchFn,
+    requests,
+    answer,
+    lifetime,
+    refuse: () => {
+      accept = false;
+    },
+  };
+}
+
+describe('community data through the native bridge', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('matches each answer to its own request and builds a Response from it', async () => {
+    const { fetchFn, requests, answer } = nativeHarness();
+    const first = fetchFn(SEGMENTS, { headers: { 'If-None-Match': 'W/"1"' } });
+    const second = fetchFn('https://sponsor.ajay.app/api/branding/0f9e');
+    expect(requests.map((r) => r.token)).toEqual(['doc-1', 'doc-2']);
+    expect(requests[0]?.etag).toBe('W/"1"');
+    expect(requests[1]?.etag).toBe('');
+
+    // An answer for another document's token is ignored.
+    answer({ token: 'other-1', status: 200, body: '[]' });
+    answer({ token: 'doc-2', status: 404 });
+    answer({ token: 'doc-1', status: 200, body: '[{"videoID":"x"}]', etag: 'W/"2"' });
+
+    const firstResponse = await first;
+    expect(firstResponse.status).toBe(200);
+    expect(firstResponse.headers.get('etag')).toBe('W/"2"');
+    expect(await firstResponse.json()).toEqual([{ videoID: 'x' }]);
+    expect((await second).status).toBe(404);
+  });
+
+  it('fails when native refuses, reports no response, or the caller aborts', async () => {
+    const { fetchFn, answer, lifetime } = nativeHarness();
+    const noResponse = fetchFn(SEGMENTS);
+    answer({ token: 'doc-1', status: 0 });
+    await expect(noResponse).rejects.toThrow('Network request failed');
+
+    const caller = new AbortController();
+    const aborted = fetchFn(SEGMENTS, { signal: caller.signal });
+    caller.abort();
+    await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+    // A late answer for the aborted request changes nothing.
+    answer({ token: 'doc-2', status: 200, body: '[]' });
+
+    await expect(fetchFn(SEGMENTS, { method: 'POST' })).rejects.toThrow('Request not allowed');
+
+    const pendingAtTeardown = fetchFn(SEGMENTS);
+    lifetime.abort();
+    await expect(pendingAtTeardown).rejects.toMatchObject({ name: 'AbortError' });
+
+    const second = nativeHarness();
+    second.refuse();
+    await expect(second.fetchFn(SEGMENTS)).rejects.toThrow('Request refused by native');
+  });
+
+  it('bounds pending requests and times out a request native never answers', async () => {
+    vi.useFakeTimers();
+    const { fetchFn } = nativeHarness();
+    const pending = Array.from({ length: 8 }, () => fetchFn(SEGMENTS));
+    await expect(fetchFn(SEGMENTS)).rejects.toThrow('Request not allowed');
+    const settled = Promise.allSettled(pending);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await settled).every((result) => result.status === 'rejected')).toBe(true);
+  });
+
+  it('accepts only image data URLs as thumbnails', async () => {
+    const { fetchFn, answer } = nativeHarness();
+    const image = loadThumbnailDataUrl(fetchFn, 'https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=a');
+    answer({ token: 'doc-1', status: 200, body: 'data:image/webp;base64,UklGRg==' });
+    expect(await image).toBe('data:image/webp;base64,UklGRg==');
+
+    const rejected = ['data:text/html;base64,PGI+', 'https://dearrow-thumb.ajay.app/x.webp', 'data:image/svg+xml;base64,PHN2Zz4='];
+    for (const [index, body] of rejected.entries()) {
+      const next = loadThumbnailDataUrl(fetchFn, 'https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=a');
+      // Tokens are sequential per document; doc-1 was the accepted image above.
+      answer({ token: `doc-${index + 2}`, status: 200, body });
+      expect(await next).toBeNull();
+    }
+  });
+});
+
+describe('ClearView thumbnails on the TV page', () => {
+  it('shows the resolved data URL, and keeps the original artwork when it cannot be loaded', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({
+      ...s,
+      clearView: { ...s.clearView, enabled: true, replaceTitles: true, replaceThumbnails: true },
+    }));
+    const video = 'thumbVideo1';
+    const branding = {
+      [video]: {
+        titles: [{ title: 'Clear title', original: false, votes: 3, locked: false }],
+        thumbnails: [{ timestamp: 42, original: false, votes: 3, locked: false }],
+      },
+    };
+    const original = 'https://i.ytimg.com/vi/thumbVideo1/hqdefault.jpg';
+    const resolveThumbnail = vi.fn(async (url: string) =>
+      url.includes('time=42') ? 'data:image/webp;base64,UklGRg==' : null,
+    );
+    const clearView = new ClearViewModule({
+      config,
+      fetchFn: async () => new Response(JSON.stringify(branding), { status: 200 }),
+      resolveThumbnail,
+    });
+    clearView.enable();
+    const card = await clearView.resolveCard({ videoId: video, originalTitle: 'Old', originalThumbnailUrl: original });
+    expect(card.thumbnailUrl).toBe('data:image/webp;base64,UklGRg==');
+    expect(resolveThumbnail.mock.calls[0]?.[0]).toContain('https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=thumbVideo1');
+
+    resolveThumbnail.mockResolvedValue(null);
+    const fallback = new ClearViewModule({
+      config,
+      fetchFn: async () => new Response(JSON.stringify(branding), { status: 200 }),
+      resolveThumbnail,
+    });
+    fallback.enable();
+    const kept = await fallback.resolveCard({ videoId: video, originalTitle: 'Old', originalThumbnailUrl: original });
+    expect(kept.thumbnailUrl).toBe(original);
+    expect(kept.title).toBe('Clear title');
+  });
+});
+
+describe('startup capabilities', () => {
+  it('reads the installed version, ABI and hardware codecs, ignoring anything else', () => {
+    const json = JSON.stringify({
+      appVersion: '0.1.0',
+      abi: 'arm64-v8a',
+      hardwareVideoCodecs: ['avc', 'hevc', 'vp9', 7],
+    });
+    expect(readStartupCapabilities({ getDeviceCapabilitiesJson: () => json })).toEqual({
+      appVersion: '0.1.0',
+      abi: 'arm64-v8a',
+      hardwareVideoCodecs: ['vp9', 'avc'],
+    });
+    expect(
+      readStartupCapabilities({
+        getDeviceCapabilitiesJson: () => JSON.stringify({ appVersion: 'Developer Build', abi: 'mips' }),
+      }),
+    ).toEqual({ hardwareVideoCodecs: [] });
+    expect(readStartupCapabilities({ getDeviceCapabilitiesJson: () => 'not json' })).toEqual({
+      hardwareVideoCodecs: [],
+    });
+    expect(readStartupCapabilities(undefined)).toEqual({ hardwareVideoCodecs: [] });
+  });
+});
+
+describe('settings carried by Android backup', () => {
+  it('seeds a restored TV from the native copy and keeps the copy in step with saved settings', async () => {
+    const primary = new InMemoryStorageAdapter();
+    let nativeCopy = JSON.stringify({
+      schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
+      ui: { theme: 'standard' },
+    });
+    const writes: string[] = [];
+    const storage = new MirroredSettingsStorage(primary, {
+      read: () => nativeCopy,
+      write: (json) => {
+        writes.push(json);
+        nativeCopy = json;
+        return true;
+      },
+    });
+    const store = new ConfigurationStore(storage);
+    expect((await store.load()).ui.theme).toBe('standard');
+
+    await store.update((s) => ({ ...s, ui: { ...s.ui, showClock: true } }));
+    expect(JSON.parse(writes.at(-1) ?? '{}')).toMatchObject({ ui: { showClock: true } });
+    // Once the primary storage holds settings, it wins over the native copy.
+    nativeCopy = JSON.stringify({ schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION, ui: { theme: 'standard', showClock: false } });
+    expect((await new ConfigurationStore(storage).load()).ui.showClock).toBe(true);
+    // The backup key used before migrations and resets is not mirrored.
+    await storage.writeAtomic('vireoflux.settings.backup', '{}');
+    expect(writes.every((json) => json !== '{}')).toBe(true);
+    expect(primary.read(SETTINGS_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it('keeps working when the native copy fails', async () => {
+    const storage = new MirroredSettingsStorage(new InMemoryStorageAdapter(), {
+      read: () => {
+        throw new Error('bridge gone');
+      },
+      write: () => {
+        throw new Error('bridge gone');
+      },
+    });
+    const store = new ConfigurationStore(storage);
+    await store.load();
+    await store.update((s) => ({ ...s, ui: { ...s.ui, showClock: true } }));
+    expect(store.get().ui.showClock).toBe(true);
+  });
+});
+
+describe('preferred video codec', () => {
+  it('accepts only known codec names at the bridge boundary', () => {
+    const guard = new BridgeGuard();
+    const call = (payload: Record<string, unknown>) =>
+      guard.validate(CTX, { operation: 'playback.setVideoCodecPreference', payload });
+    expect(call({ codec: 'av1' }).ok).toBe(true);
+    expect(call({ codec: 'auto' }).ok).toBe(true);
+    for (const payload of [{ codec: 'hevc' }, { codec: 'av1', extra: 1 }, {}, { codec: 1 }]) {
+      expect(call(payload).ok).toBe(false);
+    }
+    expect(guard.validate(CTX, { operation: 'playback.setVideoCodecPreference' }).ok).toBe(false);
+  });
+
+  it('offers only the hardware codecs native reports, and no row without them', async () => {
+    const withCodecs = new VireoFluxRuntime({ hardwareVideoCodecs: ['vp9', 'avc'] });
+    const without = new VireoFluxRuntime();
+    try {
+      await withCodecs.start();
+      await without.start();
+      expect(without.ui.getItemIndex('smartSpeed.preferredCodec')).toBe(-1);
+      await withCodecs.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
+      withCodecs.ui.enable();
+      const index = withCodecs.ui.getItemIndex('smartSpeed.preferredCodec');
+      expect(index).toBeGreaterThanOrEqual(0);
+      const seen: string[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        await withCodecs.ui.stepRow(index, 1);
+        seen.push(withCodecs.config.get().smartSpeed.preferredCodec);
+      }
+      expect(seen).toEqual(['vp9', 'avc', 'auto']);
+    } finally {
+      await withCodecs.dispose();
+      await without.dispose();
+    }
+  });
+});
+
+describe('manual update check', () => {
+  it('reports the installed version, and says when it is unknown', async () => {
+    const release = {
+      tag_name: 'v0.1.0',
+      draft: false,
+      prerelease: false,
+      body: '',
+      assets: [],
+    };
+    const known = new VireoFluxRuntime({
+      appVersion: '0.1.0',
+      fetchFn: async () => new Response(JSON.stringify(release), { status: 200 }),
+    });
+    const unknown = new VireoFluxRuntime();
+    try {
+      for (const runtime of [known, unknown]) {
+        await runtime.start();
+        await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
+        runtime.ui.enable();
+      }
+      const toast = (runtime: VireoFluxRuntime) => vi.spyOn(runtime.ui, 'showActionToast').mockImplementation(() => undefined);
+      const knownToast = toast(known);
+      await known.ui.activateRow(known.ui.getItemIndex('update.checkNow'));
+      expect(knownToast.mock.calls[0]?.[0]).toBe(known.ui.text('update.upToDate', { version: '0.1.0' }));
+      const unknownToast = toast(unknown);
+      await unknown.ui.activateRow(unknown.ui.getItemIndex('update.checkNow'));
+      expect(unknownToast.mock.calls[0]?.[0]).toBe(unknown.ui.text('update.unknownVersion'));
+    } finally {
+      await known.dispose();
+      await unknown.dispose();
+    }
+  });
+});
