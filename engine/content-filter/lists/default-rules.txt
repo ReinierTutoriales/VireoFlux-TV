@@ -22,8 +22,8 @@
 ||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xmlhttprequest,important,domain=youtube.com
 ! Client telemetry batches (filters/privacy.txt).
 ||youtube.com/youtubei/v1/log_event
-! Adapted from EasyList (https://github.com/easylist/easylist, licence https://easylist.to/pages/licence.html), checked 2026-12-05:
-! Ad-break requests of the TV player for mid-roll ads (easylist/easylist_specific_block.txt).
+! Mid-roll ad-break requests. The endpoint was confirmed in the TV player script (player 05692067,
+! 2026-12-05). The rule states only that endpoint address; EasyList lists the same endpoint.
 ||youtube.com/youtubei/v1/player/ad_break
 @@||googlevideo.com^
 @@||accounts.google.com^

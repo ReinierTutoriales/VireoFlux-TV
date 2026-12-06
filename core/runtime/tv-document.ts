@@ -1,6 +1,12 @@
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { ClearViewDomObserver } from '../../modules/interface/clear-view-observer.js';
-import { createSettingsStorage } from '../configuration/configuration-store.js';
+import {
+  createSettingsStorage,
+  type SettingsSnapshotMirror,
+  type VideoCodecPreference,
+} from '../configuration/configuration-store.js';
+import type { SupportedAbi } from '../../modules/update/flux-update.js';
+import { createNativeCommunityFetch, loadThumbnailDataUrl } from './native-community-fetch.js';
 import type { CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
 import { DocumentCommandAdapter } from '../commands/document-command-adapter.js';
 import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
@@ -71,6 +77,52 @@ interface WindowWithNativeBridge extends Window {
     getCosmeticSelectors?: () => string;
     getGenericCosmeticSelectors?: (classes: string, ids: string) => string;
     setResponseOptions?: (options: string) => boolean;
+    requestCommunityData?: (token: string, url: string, etag: string) => boolean;
+    setVideoCodecPreference?: (preference: string) => boolean;
+    storeSettingsSnapshot?: (json: string) => boolean;
+    readSettingsSnapshot?: () => string;
+  };
+}
+
+type NativeBridgeObject = NonNullable<WindowWithNativeBridge['VireoFluxNativeBridge']>;
+
+const SUPPORTED_ABIS: readonly SupportedAbi[] = ['arm64-v8a', 'armeabi-v7a', 'x86'];
+const HARDWARE_CODECS: readonly VideoCodecPreference[] = ['av1', 'vp9', 'avc'];
+/** First automatic update check after start, once the TV client has settled. */
+const STARTUP_UPDATE_CHECK_DELAY_MS = 60_000;
+
+/** Facts native reports once per process: installed version, ABI and hardware video codecs. */
+export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDeviceCapabilitiesJson'> | undefined): {
+  readonly appVersion?: string;
+  readonly abi?: SupportedAbi;
+  readonly hardwareVideoCodecs: readonly VideoCodecPreference[];
+} {
+  try {
+    const raw: unknown = JSON.parse(bridge?.getDeviceCapabilitiesJson?.() ?? '{}');
+    if (!isPlainRecord(raw)) return { hardwareVideoCodecs: [] };
+    const version = raw['appVersion'];
+    const abi = SUPPORTED_ABIS.find((value) => value === raw['abi']);
+    const codecs = Array.isArray(raw['hardwareVideoCodecs']) ? raw['hardwareVideoCodecs'] : [];
+    return {
+      ...(typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? { appVersion: version } : {}),
+      ...(abi ? { abi } : {}),
+      hardwareVideoCodecs: HARDWARE_CODECS.filter((codec) => codecs.includes(codec)),
+    };
+  } catch {
+    return { hardwareVideoCodecs: [] };
+  }
+}
+
+function snapshotMirror(bridge: NativeBridgeObject | undefined): SettingsSnapshotMirror | undefined {
+  const read = bridge?.readSettingsSnapshot;
+  const write = bridge?.storeSettingsSnapshot;
+  if (typeof read !== 'function' || typeof write !== 'function') return undefined;
+  return {
+    read: () => {
+      const value: unknown = read.call(bridge);
+      return typeof value === 'string' ? value : '';
+    },
+    write: (json) => write.call(bridge, json) === true,
   };
 }
 
@@ -125,9 +177,27 @@ function startTvRuntime(view: Window, doc: Document): void {
   let fpsProbeController: AbortController | null = null;
   let lastFpsSessionId = 0;
 
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  const startup = readStartupCapabilities(nativeBridge);
+  const communityFetch =
+    nativeBridge && typeof nativeBridge.requestCommunityData === 'function'
+      ? createNativeCommunityFetch(view, nativeBridge, signal)
+      : undefined;
+
   const runtime = new VireoFluxRuntime({
     document: doc,
-    storage: createSettingsStorage(view),
+    storage: createSettingsStorage(view, snapshotMirror(nativeBridge)),
+    ...(startup.appVersion !== undefined ? { appVersion: startup.appVersion } : {}),
+    ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
+    hardwareVideoCodecs: startup.hardwareVideoCodecs,
+    ...(communityFetch
+      ? {
+          fetchFn: communityFetch,
+          resolveThumbnail: (url: string, thumbSignal?: AbortSignal) =>
+            loadThumbnailDataUrl(communityFetch, url, thumbSignal),
+        }
+      : {}),
     getBridgeContext: bridgeContext,
     onOpenQueuedVideo: (item) => {
       tvAdapter?.dispatchWatchVideo(item.videoId);
@@ -185,6 +255,13 @@ function startTvRuntime(view: Window, doc: Document): void {
                 }
                 return JSON.parse(raw) as Record<string, unknown>;
               }
+              if (operation === 'playback.setVideoCodecPreference') {
+                const parsed = JSON.parse(payloadJson) as { codec?: unknown };
+                if (typeof parsed.codec === 'string') {
+                  return nativeBridge.setVideoCodecPreference?.(parsed.codec) ?? false;
+                }
+                return false;
+              }
               if (operation === 'content.setResponseOptions') {
                 const parsed = JSON.parse(payloadJson) as { options?: unknown };
                 if (typeof parsed.options === 'string') {
@@ -208,9 +285,6 @@ function startTvRuntime(view: Window, doc: Document): void {
         }
       : {}),
   });
-
-  const lifetime = new AbortController();
-  const { signal } = lifetime;
 
   cosmeticShield.setGenericResolver(async (classes, ids) => {
     if (signal.aborted) return [];
@@ -491,12 +565,27 @@ function startTvRuntime(view: Window, doc: Document): void {
       if (!signal.aborted && result.ok && result.data === true) appliedResponseOptions = options;
     };
     void syncResponseOptions();
+    let appliedVideoCodec: VideoCodecPreference | null = null;
+    const syncVideoCodec = async (): Promise<void> => {
+      const codec = runtime.config.get().smartSpeed.preferredCodec;
+      if (!nativeBridge?.setVideoCodecPreference || signal.aborted || codec === appliedVideoCodec) return;
+      const result = await runtime.bridge.setVideoCodecPreference(bridgeContext(), codec);
+      if (!signal.aborted && result.ok && result.data === true) appliedVideoCodec = codec;
+    };
+    void syncVideoCodec();
     runtime.config.onChange(({ previous, current }) => {
       syncClearViewObserver();
       if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) sync();
       // Deduplicated by the encoded option string; unrelated changes send nothing.
       void syncResponseOptions();
+      void syncVideoCodec();
     });
+    // One automatic update check per document; FluxUpdate itself caches results for hours.
+    const updateTimer = setTimeout(() => {
+      const update = runtime.config.get().update;
+      if (!signal.aborted && update.enabled && update.autoCheck) void runtime.commands.execute('update.check');
+    }, STARTUP_UPDATE_CHECK_DELAY_MS);
+    signal.addEventListener('abort', () => clearTimeout(updateTimer), { once: true });
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
     }

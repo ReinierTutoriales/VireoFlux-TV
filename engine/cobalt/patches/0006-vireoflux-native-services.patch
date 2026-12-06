@@ -1,0 +1,602 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
+index ddca090c43..06609033b4 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
+@@ -1087,6 +1087,19 @@ public class BaseStarboardBridge {
+     return Build.FINGERPRINT;
+   }
+ 
++  /**
++   * VireoFlux TV codec preference ("auto", "av1", "vp9" or "avc"), stored by the settings bridge
++   * in CobaltActivity and read by the Starboard video support gate.
++   */
++  @CalledByNative
++  protected String getVideoCodecPreference() {
++    String value =
++        mAppContext
++            .getSharedPreferences("vireoflux_settings", Context.MODE_PRIVATE)
++            .getString("video_codec_preference", "auto");
++    return value != null ? value : "auto";
++  }
++
+   @CalledByNative
+   protected long getPlayServicesVersion() {
+     try {
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+index ce5875eeac..7cabf3a41a 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+@@ -20,6 +20,9 @@ import android.content.Context;
+ import android.content.Intent;
+ import android.content.SharedPreferences;
+ import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.media.MediaCodecInfo;
++import android.media.MediaCodecList;
+ import android.net.Uri;
+ import android.os.Build;
+ import android.os.Bundle;
+@@ -27,6 +30,7 @@ import android.os.Handler;
+ import android.os.Looper;
+ import android.os.SystemClock;
+ import android.text.TextUtils;
++import android.util.Base64;
+ import android.view.Display;
+ import android.view.KeyEvent;
+ import android.view.Surface;
+@@ -56,6 +60,10 @@ import dev.cobalt.util.Log;
+ import java.io.ByteArrayOutputStream;
+ import java.io.IOException;
+ import java.io.InputStream;
++import java.net.HttpURLConnection;
++import java.net.URI;
++import java.net.URISyntaxException;
++import java.net.URL;
+ import java.nio.charset.StandardCharsets;
+ import java.security.MessageDigest;
+ import java.security.NoSuchAlgorithmException;
+@@ -68,6 +76,9 @@ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
+ import java.util.Set;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.RejectedExecutionException;
+ import java.util.concurrent.atomic.AtomicInteger;
+ import org.chromium.base.ActivityState;
+ import org.chromium.base.ApplicationStatus;
+@@ -133,6 +144,36 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+                   "guide.hide-gaming",
+                   "guide.hide-news",
+                   "guide.hide-sports")));
++  // Settings snapshot kept for Android backup; the only file the backup rules include.
++  private static final String VIREOFLUX_BACKUP_PREFS_NAME = "vireoflux_backup";
++  private static final String VIREOFLUX_PREF_SETTINGS_SNAPSHOT = "settings_snapshot";
++  private static final int VIREOFLUX_MAX_SETTINGS_SNAPSHOT_CHARS = 64 * 1024;
++  // Read by BaseStarboardBridge.getVideoCodecPreference() for the Starboard codec gate.
++  private static final String VIREOFLUX_PREF_VIDEO_CODEC = "video_codec_preference";
++  @VisibleForTesting
++  static final Set<String> VIREOFLUX_VIDEO_CODEC_PREFERENCES =
++      Collections.unmodifiableSet(new HashSet<>(Arrays.asList("auto", "av1", "vp9", "avc")));
++  // Community data and release requests carried for the page, whose CSP refuses these hosts.
++  @VisibleForTesting static final int VIREOFLUX_COMMUNITY_REJECTED = 0;
++  @VisibleForTesting static final int VIREOFLUX_COMMUNITY_JSON = 1;
++  @VisibleForTesting static final int VIREOFLUX_COMMUNITY_IMAGE = 2;
++  private static final int VIREOFLUX_MAX_COMMUNITY_URL_CHARS = 2048;
++  private static final int VIREOFLUX_MAX_COMMUNITY_REQUESTS = 8;
++  private static final int VIREOFLUX_MAX_COMMUNITY_JSON_BYTES = 512 * 1024;
++  private static final int VIREOFLUX_MAX_COMMUNITY_IMAGE_BYTES = 768 * 1024;
++  private static final int VIREOFLUX_COMMUNITY_CONNECT_TIMEOUT_MS = 10_000;
++  private static final int VIREOFLUX_COMMUNITY_READ_TIMEOUT_MS = 15_000;
++  private static final String VIREOFLUX_RELEASES_PATH =
++      "/repos/ReinierTutoriales/VireoFlux-TV/releases/latest";
++  private final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();
++  private final ExecutorService mVireoFluxCommunityExecutor =
++      Executors.newFixedThreadPool(
++          2,
++          runnable -> {
++            Thread thread = new Thread(runnable, "VireoFluxCommunityData");
++            thread.setDaemon(true);
++            return thread;
++          });
+   private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
+   @Nullable private WebContentsObserver mVireoFluxObserver;
+   @Nullable private WebContents mVireoFluxObservedWebContents;
+@@ -975,12 +1016,252 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       caps.put("supportsHdr", supportsHdr);
+       caps.put("supportedRefreshRates", rates);
+       caps.put("contentEngineAvailable", contentEngineAvailable);
++      caps.put("hardwareVideoCodecs", queryHardwareVideoCodecs());
++      try {
++        String versionName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
++        if (versionName != null) {
++          caps.put("appVersion", versionName);
++        }
++      } catch (PackageManager.NameNotFoundException ignored) {
++      }
+     } catch (JSONException ignored) {
+     }
+     mCachedCapabilitiesJson = caps.toString();
+     return mCachedCapabilitiesJson;
+   }
+ 
++  /** Codecs with a hardware decoder, in the order FluxUI offers them. */
++  private static JSONArray queryHardwareVideoCodecs() {
++    boolean av1 = false;
++    boolean vp9 = false;
++    boolean avc = false;
++    for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
++      if (info.isEncoder() || !isHardwareDecoder(info)) {
++        continue;
++      }
++      for (String type : info.getSupportedTypes()) {
++        av1 |= "video/av01".equalsIgnoreCase(type);
++        vp9 |= "video/x-vnd.on2.vp9".equalsIgnoreCase(type);
++        avc |= "video/avc".equalsIgnoreCase(type);
++      }
++    }
++    JSONArray codecs = new JSONArray();
++    if (av1) codecs.put("av1");
++    if (vp9) codecs.put("vp9");
++    if (avc) codecs.put("avc");
++    return codecs;
++  }
++
++  private static boolean isHardwareDecoder(MediaCodecInfo info) {
++    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++      return info.isHardwareAccelerated();
++    }
++    String name = info.getName().toLowerCase(Locale.ROOT);
++    return !name.startsWith("omx.google.") && !name.startsWith("c2.android.");
++  }
++
++  /**
++   * Classifies a community data URL: JSON from the segment and branding endpoints or the
++   * VireoFlux TV latest release, an image from the thumbnail service, otherwise rejected. Only
++   * HTTPS on the default port, without user info or fragment, to these exact hosts and paths.
++   */
++  @VisibleForTesting
++  static int classifyCommunityUrl(@Nullable String url) {
++    if (url == null || url.length() > VIREOFLUX_MAX_COMMUNITY_URL_CHARS) {
++      return VIREOFLUX_COMMUNITY_REJECTED;
++    }
++    URI uri;
++    try {
++      uri = new URI(url);
++    } catch (URISyntaxException e) {
++      return VIREOFLUX_COMMUNITY_REJECTED;
++    }
++    String host = uri.getHost();
++    String path = uri.getRawPath();
++    if (!"https".equals(uri.getScheme())
++        || uri.getRawUserInfo() != null
++        || uri.getPort() != -1
++        || uri.getRawFragment() != null
++        || host == null
++        || path == null) {
++      return VIREOFLUX_COMMUNITY_REJECTED;
++    }
++    switch (host) {
++      case "sponsor.ajay.app":
++        return path.matches("/api/(skipSegments|branding)/[0-9a-f]{4,32}")
++            ? VIREOFLUX_COMMUNITY_JSON
++            : VIREOFLUX_COMMUNITY_REJECTED;
++      case "dearrow-thumb.ajay.app":
++        return "/api/v1/getThumbnail".equals(path) && uri.getRawQuery() != null
++            ? VIREOFLUX_COMMUNITY_IMAGE
++            : VIREOFLUX_COMMUNITY_REJECTED;
++      case "api.github.com":
++        return VIREOFLUX_RELEASES_PATH.equals(path) && uri.getRawQuery() == null
++            ? VIREOFLUX_COMMUNITY_JSON
++            : VIREOFLUX_COMMUNITY_REJECTED;
++      default:
++        return VIREOFLUX_COMMUNITY_REJECTED;
++    }
++  }
++
++  @VisibleForTesting
++  static boolean isValidCommunityToken(@Nullable String token) {
++    return token != null && token.matches("[A-Za-z0-9-]{1,40}");
++  }
++
++  @VisibleForTesting
++  static boolean isValidEtag(@Nullable String etag) {
++    return etag != null && etag.matches("[\\x21-\\x7e]{1,256}");
++  }
++
++  /** Image MIME type for a data URL, or null when the response is not an accepted image. */
++  @VisibleForTesting
++  @Nullable
++  static String acceptedImageMime(@Nullable String contentType) {
++    if (contentType == null) {
++      return null;
++    }
++    String mime = contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
++    switch (mime) {
++      case "image/webp":
++      case "image/jpeg":
++      case "image/png":
++        return mime;
++      default:
++        return null;
++    }
++  }
++
++  boolean startCommunityRequest(String token, String url, String etag, int kind) {
++    if (isFinishing() || isDestroyed()) {
++      return false;
++    }
++    if (mVireoFluxCommunityInFlight.incrementAndGet() > VIREOFLUX_MAX_COMMUNITY_REQUESTS) {
++      mVireoFluxCommunityInFlight.decrementAndGet();
++      return false;
++    }
++    try {
++      mVireoFluxCommunityExecutor.execute(
++          () -> {
++            try {
++              String detail = performCommunityRequest(token, url, etag, kind);
++              runOnUiThread(() -> deliverCommunityResult(detail));
++            } finally {
++              mVireoFluxCommunityInFlight.decrementAndGet();
++            }
++          });
++      return true;
++    } catch (RejectedExecutionException e) {
++      mVireoFluxCommunityInFlight.decrementAndGet();
++      return false;
++    }
++  }
++
++  /**
++   * Performs one bounded GET without cookies or redirects and returns the event detail. Status 0
++   * means no usable response; the body is the text, or a data: URL for images, for status 200.
++   */
++  private static String performCommunityRequest(String token, String url, String etag, int kind) {
++    JSONObject detail = new JSONObject();
++    HttpURLConnection connection = null;
++    try {
++      detail.put("token", token);
++      detail.put("status", 0);
++      connection = (HttpURLConnection) new URL(url).openConnection();
++      connection.setRequestMethod("GET");
++      connection.setInstanceFollowRedirects(false);
++      connection.setUseCaches(false);
++      connection.setConnectTimeout(VIREOFLUX_COMMUNITY_CONNECT_TIMEOUT_MS);
++      connection.setReadTimeout(VIREOFLUX_COMMUNITY_READ_TIMEOUT_MS);
++      connection.setRequestProperty(
++          "Accept",
++          kind == VIREOFLUX_COMMUNITY_IMAGE
++              ? "image/webp,image/jpeg,image/png"
++              : "application/json");
++      if (!etag.isEmpty()) {
++        connection.setRequestProperty("If-None-Match", etag);
++      }
++      int status = connection.getResponseCode();
++      String responseEtag = connection.getHeaderField("ETag");
++      if (isValidEtag(responseEtag)) {
++        detail.put("etag", responseEtag);
++      }
++      if (status != 200) {
++        detail.put("status", status);
++        return detail.toString();
++      }
++      int limit =
++          kind == VIREOFLUX_COMMUNITY_IMAGE
++              ? VIREOFLUX_MAX_COMMUNITY_IMAGE_BYTES
++              : VIREOFLUX_MAX_COMMUNITY_JSON_BYTES;
++      byte[] body;
++      try (InputStream in = connection.getInputStream()) {
++        body = readBounded(in, limit);
++      }
++      if (body == null) {
++        return detail.toString();
++      }
++      if (kind == VIREOFLUX_COMMUNITY_IMAGE) {
++        String mime = acceptedImageMime(connection.getContentType());
++        if (mime == null) {
++          return detail.toString();
++        }
++        String encoded = Base64.encodeToString(body, Base64.NO_WRAP);
++        detail.put("body", "data:" + mime + ";base64," + encoded);
++      } else {
++        detail.put("body", new String(body, StandardCharsets.UTF_8));
++      }
++      detail.put("status", 200);
++    } catch (IOException | ClassCastException | JSONException e) {
++      try {
++        detail.put("status", 0);
++        detail.remove("body");
++      } catch (JSONException ignored) {
++      }
++    } finally {
++      if (connection != null) {
++        connection.disconnect();
++      }
++    }
++    return detail.toString();
++  }
++
++  @Nullable
++  private static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
++    ByteArrayOutputStream out = new ByteArrayOutputStream();
++    byte[] buf = new byte[8192];
++    int total = 0;
++    int read;
++    while ((read = in.read(buf)) != -1) {
++      total += read;
++      if (total > maxBytes) {
++        return null;
++      }
++      out.write(buf, 0, read);
++    }
++    return out.toByteArray();
++  }
++
++  /** Hands a result to the injected bundle, only on the primary page it was injected into. */
++  private void deliverCommunityResult(String detailJson) {
++    WebContents webContents = getActiveWebContents();
++    if (isFinishing()
++        || isDestroyed()
++        || webContents == null
++        || webContents.isDestroyed()
++        || webContents != mVireoFluxObservedWebContents
++        || mVireoFluxLastInjectedPage == null
++        || mVireoFluxLastInjectedPage != mVireoFluxPrimaryPage
++        || !isAuthorizedTvUrl(webContents.getLastCommittedUrl())) {
++      return;
++    }
++    webContents.evaluateJavaScript(
++        "window.dispatchEvent(new CustomEvent('vireoflux:community-data',{detail:"
++            + detailJson
++            + "}));",
++        null);
++  }
++
+   private static final class VireoFluxBridgeObject implements CobaltJavaScriptAndroidObject {
+     private final CobaltActivity mActivity;
+     private final Context mContext;
+@@ -1103,6 +1384,68 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       return CobaltContentBrowserClient.getHiddenClassIdSelectors(
+           committed.getSpec(), classes, ids);
+     }
++
++    @CobaltJavaScriptInterface
++    public boolean requestCommunityData(String token, String url, String etag) {
++      if (!isCallerAuthorized()
++          || !isValidCommunityToken(token)
++          || etag == null
++          || (!etag.isEmpty() && !isValidEtag(etag))) {
++        return false;
++      }
++      int kind = classifyCommunityUrl(url);
++      if (kind == VIREOFLUX_COMMUNITY_REJECTED) {
++        return false;
++      }
++      return mActivity.startCommunityRequest(token, url, etag, kind);
++    }
++
++    @CobaltJavaScriptInterface
++    public boolean setVideoCodecPreference(String preference) {
++      if (!isCallerAuthorized()
++          || preference == null
++          || !VIREOFLUX_VIDEO_CODEC_PREFERENCES.contains(preference)) {
++        return false;
++      }
++      mContext
++          .getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE)
++          .edit()
++          .putString(VIREOFLUX_PREF_VIDEO_CODEC, preference)
++          .apply();
++      return true;
++    }
++
++    @CobaltJavaScriptInterface
++    public boolean storeSettingsSnapshot(String json) {
++      if (!isCallerAuthorized()
++          || json == null
++          || json.length() > VIREOFLUX_MAX_SETTINGS_SNAPSHOT_CHARS) {
++        return false;
++      }
++      try {
++        new JSONObject(json);
++      } catch (JSONException e) {
++        return false;
++      }
++      mContext
++          .getSharedPreferences(VIREOFLUX_BACKUP_PREFS_NAME, Context.MODE_PRIVATE)
++          .edit()
++          .putString(VIREOFLUX_PREF_SETTINGS_SNAPSHOT, json)
++          .apply();
++      return true;
++    }
++
++    @CobaltJavaScriptInterface
++    public String readSettingsSnapshot() {
++      if (!isCallerAuthorized()) {
++        return "";
++      }
++      String json =
++          mContext
++              .getSharedPreferences(VIREOFLUX_BACKUP_PREFS_NAME, Context.MODE_PRIVATE)
++              .getString(VIREOFLUX_PREF_SETTINGS_SNAPSHOT, "");
++      return json != null && json.length() <= VIREOFLUX_MAX_SETTINGS_SNAPSHOT_CHARS ? json : "";
++    }
+   }
+ 
+   /**
+@@ -1238,6 +1581,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       unregisterDisplayListener();
+     }
+     mVireoFluxDisplayGeneration.incrementAndGet();
++    mVireoFluxCommunityExecutor.shutdownNow();
+     if (mVireoFluxObserver != null) {
+       mVireoFluxObserver.observe(null);
+       mVireoFluxObserver = null;
+diff --git a/cobalt/shell/android/BUILD.gn b/cobalt/shell/android/BUILD.gn
+index 4ca0cc6b06..d95fdf13fd 100644
+--- a/cobalt/shell/android/BUILD.gn
++++ b/cobalt/shell/android/BUILD.gn
+@@ -40,6 +40,8 @@ android_resources("cobalt_shell_java_resources") {
+     "java/res/values/strings.xml",
+     "java/res/values/styles.xml",
+     "java/res/values-es/strings.xml",
++    "java/res/xml/vireoflux_backup_rules.xml",
++    "java/res/xml/vireoflux_data_extraction_rules.xml",
+   ]
+ 
+   deps = [ "//third_party/androidx:androidx_leanback_leanback_java" ]
+diff --git a/cobalt/shell/android/java/res/xml/vireoflux_backup_rules.xml b/cobalt/shell/android/java/res/xml/vireoflux_backup_rules.xml
+new file mode 100644
+index 0000000000..41d5b1bfa2
+--- /dev/null
++++ b/cobalt/shell/android/java/res/xml/vireoflux_backup_rules.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 11 and earlier: back up only the VireoFlux TV settings snapshot. -->
++<full-backup-content>
++    <include domain="sharedpref" path="vireoflux_backup.xml" />
++</full-backup-content>
+diff --git a/cobalt/shell/android/java/res/xml/vireoflux_data_extraction_rules.xml b/cobalt/shell/android/java/res/xml/vireoflux_data_extraction_rules.xml
+new file mode 100644
+index 0000000000..40795fe3ce
+--- /dev/null
++++ b/cobalt/shell/android/java/res/xml/vireoflux_data_extraction_rules.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Android 12 and later: cloud backup and device transfer include only the VireoFlux TV
++     settings snapshot. Browser profile, cookies, caches and rule files are never included. -->
++<data-extraction-rules>
++    <cloud-backup disableIfNoEncryptionCapabilities="true">
++        <include domain="sharedpref" path="vireoflux_backup.xml" />
++    </cloud-backup>
++    <device-transfer>
++        <include domain="sharedpref" path="vireoflux_backup.xml" />
++    </device-transfer>
++</data-extraction-rules>
+diff --git a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2 b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
+index 6bfe26582f..9cd253a605 100644
+--- a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
++++ b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
+@@ -57,6 +57,9 @@
+             android:zygotePreloadName="org.chromium.content_public.app.ZygotePreload"
+             android:debuggable="{{ debuggable }}"
+             android:enableOnBackInvokedCallback="true"
++            android:allowBackup="true"
++            android:fullBackupContent="@xml/vireoflux_backup_rules"
++            android:dataExtractionRules="@xml/vireoflux_data_extraction_rules"
+             android:label="{% block application_label %}{{ launcher_label | default('Cobalt Shell') }}{% endblock %}">
+         {% if debuggable == 'true' %}
+         <profileable android:shell="true" android:enabled="true" />
+diff --git a/starboard/android/shared/base_starboard_bridge.cc b/starboard/android/shared/base_starboard_bridge.cc
+index 9eb227d38d..b8511cbaef 100644
+--- a/starboard/android/shared/base_starboard_bridge.cc
++++ b/starboard/android/shared/base_starboard_bridge.cc
+@@ -453,6 +453,13 @@ std::string StarboardBridge::GetBuildFingerprint(JNIEnv* env) const {
+       Java_BaseStarboardBridge_getBuildFingerprint(env, j_starboard_bridge_));
+ }
+ 
++std::string StarboardBridge::GetVideoCodecPreference(JNIEnv* env) const {
++  SB_DCHECK(env);
++  return ConvertJavaStringToUTF8(
++      env, Java_BaseStarboardBridge_getVideoCodecPreference(env,
++                                                            j_starboard_bridge_));
++}
++
+ int64_t StarboardBridge::GetPlayServicesVersion(JNIEnv* env) const {
+   SB_DCHECK(env);
+   return static_cast<int64_t>(Java_BaseStarboardBridge_getPlayServicesVersion(
+diff --git a/starboard/android/shared/media_is_video_supported.cc b/starboard/android/shared/media_is_video_supported.cc
+index d0d981a1fa..2080e3ec78 100644
+--- a/starboard/android/shared/media_is_video_supported.cc
++++ b/starboard/android/shared/media_is_video_supported.cc
+@@ -18,15 +18,45 @@
+ 
+ #include <android/api-level.h>
+ 
++#include <string>
++
+ #include "starboard/android/shared/media_capabilities_cache.h"
+ #include "starboard/android/shared/media_common.h"
++#include "starboard/android/shared/starboard_bridge.h"
+ #include "starboard/common/size.h"
+ #include "starboard/configuration.h"
+ #include "starboard/media.h"
+ #include "starboard/shared/starboard/media/media_util.h"
++#include "third_party/jni_zero/jni_zero.h"
+ 
+ namespace starboard {
+ 
++namespace {
++
++// VireoFlux TV: the codec the user prefers, or kSbMediaVideoCodecNone for automatic.
++SbMediaVideoCodec GetVireoFluxPreferredVideoCodec() {
++  const std::string preference =
++      StarboardBridge::GetInstance()->GetVideoCodecPreference(
++          jni_zero::AttachCurrentThread());
++  if (preference == "av1") {
++    return kSbMediaVideoCodecAv1;
++  }
++  if (preference == "vp9") {
++    return kSbMediaVideoCodecVp9;
++  }
++  if (preference == "avc") {
++    return kSbMediaVideoCodecH264;
++  }
++  return kSbMediaVideoCodecNone;
++}
++
++bool IsVireoFluxSelectableVideoCodec(SbMediaVideoCodec codec) {
++  return codec == kSbMediaVideoCodecAv1 || codec == kSbMediaVideoCodecVp9 ||
++         codec == kSbMediaVideoCodecH264;
++}
++
++}  // namespace
++
+ bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
+                            const MimeType* mime_type,
+                            int profile,
+@@ -89,6 +119,22 @@ bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
+   // profiles.
+   const bool needs_hdr_capable_decoder =
+       !Is8BitSDRVideo(bit_depth, primary_id, transfer_id, matrix_id);
++
++  // VireoFlux TV: while the user prefers another selectable codec and this
++  // device has a decoder for it with the same requirements, report this codec
++  // as unsupported so the player picks the preferred one. When the preferred
++  // codec cannot play this stream, nothing changes.
++  if (IsVireoFluxSelectableVideoCodec(video_codec)) {
++    const SbMediaVideoCodec preferred = GetVireoFluxPreferredVideoCodec();
++    if (preferred != kSbMediaVideoCodecNone && preferred != video_codec &&
++        MediaCapabilitiesCache::GetInstance()->HasVideoDecoderFor(
++            SupportedVideoCodecToMimeType(preferred), require_secure_playback,
++            needs_hdr_capable_decoder, must_support_tunnel_mode,
++            Size(frame_width, frame_height), bitrate, fps)) {
++      return false;
++    }
++  }
++
+   return MediaCapabilitiesCache::GetInstance()->HasVideoDecoderFor(
+       mime, require_secure_playback, needs_hdr_capable_decoder,
+       must_support_tunnel_mode, Size(frame_width, frame_height), bitrate, fps);
+diff --git a/starboard/android/shared/starboard_bridge.h b/starboard/android/shared/starboard_bridge.h
+index e43fa4a771..20ef128dd3 100644
+--- a/starboard/android/shared/starboard_bridge.h
++++ b/starboard/android/shared/starboard_bridge.h
+@@ -18,6 +18,7 @@
+ #include <jni.h>
+ 
+ #include <optional>
++#include <string>
+ 
+ #include "base/memory/singleton.h"
+ #include "starboard/common/size.h"
+@@ -110,6 +111,9 @@ class StarboardBridge {
+ 
+   int64_t GetPlayServicesVersion(JNIEnv* env) const;
+ 
++  // VireoFlux TV codec preference: "auto", "av1", "vp9" or "avc".
++  std::string GetVideoCodecPreference(JNIEnv* env) const;
++
+   jni_zero::ScopedJavaLocalRef<jobject> OpenCobaltService(
+       JNIEnv* env,
+       jlong native_service,

@@ -100,7 +100,7 @@ Deliver an independently branded, secure, responsive Android TV app built on off
 ## Dependency renewal and security policy
 
 - Daily stable-version monitoring is only **discovery**. The weekly resolver currently exports candidate npm/Cargo patches; it does not integrate them into `main`. Promote exact updated `package-lock.json`/`Cargo.lock` only after peer/API/ABI checks, affected tests and reviewed PR.
-- Advance Cobalt + Chromium + V8 + DEPS + Android NDK + GN/Ninja/depot_tools as **one coordinated upgrade**. Current release candidate `27.lts.21` needs rebase, full source compile and documented changes before adoption.
+- Advance Cobalt + Chromium + V8 + DEPS + Android NDK + GN/Ninja/depot_tools as **one coordinated upgrade**. `27.lts.22` is pinned (2026-12-06; patch series applies, engine build pending). Build Tools and NDK follow Cobalt DEPS only.
 - Revisit the disabled ARM64 BTI setting with verified compiler/libstd notes and linker output; **do not reduce security as a permanent compatibility workaround**.
 - Require a security-reviewed, signed rule-data channel only after offline rule validation. No remotely sourced executable scripts or MITM trust anchors.
 

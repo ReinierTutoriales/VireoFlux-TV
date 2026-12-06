@@ -2,6 +2,7 @@ import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
   type StorageAdapter,
+  type VideoCodecPreference,
   type VireoFluxSettings,
 } from '../configuration/configuration-store.js';
 import type { DisposeFn } from '../events/typed-event-bus.js';
@@ -22,7 +23,7 @@ import {
   type PictureInPictureResult,
 } from '../../modules/display/flux-picture-in-picture.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
-import { FluxUIModule, actionItem } from '../../modules/interface/flux-ui.js';
+import { FluxUIModule, actionItem, cycleArray, stepItem } from '../../modules/interface/flux-ui.js';
 import { FluxCaptionsModule } from '../../modules/playback/flux-captions.js';
 import {
   SmartSkipModule,
@@ -51,6 +52,8 @@ export interface VireoFluxRuntimeOptions {
   readonly storage?: StorageAdapter;
   readonly allowedOrigins?: readonly string[];
   readonly fetchFn?: FetchLike;
+  /** Loads a replacement thumbnail as a URL the page may show, or null to keep the original. */
+  readonly resolveThumbnail?: (url: string, signal?: AbortSignal) => Promise<string | null>;
   readonly scheduler?: Scheduler;
   readonly contentFilterCompiler?: FilterCompilerFactory;
   readonly bridgeTransport?: NativeBridgeTransport;
@@ -58,6 +61,8 @@ export interface VireoFluxRuntimeOptions {
   readonly document?: Document | null;
   readonly appVersion?: string;
   readonly abi?: SupportedAbi;
+  /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
+  readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => void;
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
@@ -147,6 +152,7 @@ export class VireoFluxRuntime {
     this.clearView = new ClearViewModule({
       config: this.config,
       ...(options?.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
+      ...(options?.resolveThumbnail !== undefined ? { resolveThumbnail: options.resolveThumbnail } : {}),
     });
     this.contentFilter = new ContentFilterCoordinator({
       config: this.config,
@@ -186,6 +192,32 @@ export class VireoFluxRuntime {
       getContext,
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
+        ...codecItems(options?.hardwareVideoCodecs ?? []),
+        actionItem(
+          'update.checkNow',
+          'Updates',
+          'Check for updates',
+          'Shows the installed version and looks for a newer official release',
+          async () => {
+            const version = options?.appVersion;
+            const result = await this.update.checkForUpdate(undefined, true);
+            switch (result.status) {
+              case 'update_available':
+              case 'not_modified':
+                return result.update
+                  ? this.ui.text('toast.update', { version: result.update.version })
+                  : this.ui.text('update.upToDate', { version: version ?? '' });
+              case 'up_to_date':
+                return this.ui.text('update.upToDate', { version: version ?? '' });
+              case 'disabled':
+                return this.ui.text('update.disabled');
+              default:
+                return version
+                  ? this.ui.text('update.failed', { version })
+                  : this.ui.text('update.unknownVersion');
+            }
+          },
+        ),
         actionItem(
           'display.pictureInPicture',
           'Display',
@@ -645,3 +677,34 @@ export {
   SmartSpeedModule,
   redactSensitiveText,
 };
+
+/** English names of the selectable codecs; the stepper shows these, and Auto is localized. */
+const CODEC_LABELS: Readonly<Record<VideoCodecPreference, string>> = {
+  auto: 'auto',
+  av1: 'AV1',
+  vp9: 'VP9',
+  avc: 'AVC',
+};
+
+/** Codec row, offered only when native reports at least one hardware codec. */
+function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeof stepItem>[] {
+  const choices: readonly VideoCodecPreference[] = ['auto', ...hardware.filter((codec) => codec !== 'auto')];
+  if (choices.length < 2) return [];
+  return [
+    stepItem(
+      'smartSpeed.preferredCodec',
+      'Playback',
+      'Preferred codec',
+      'Used when this TV decodes it in hardware; otherwise Auto',
+      (s) => s.smartSpeed.preferredCodec !== 'auto',
+      (s) => CODEC_LABELS[choices.includes(s.smartSpeed.preferredCodec) ? s.smartSpeed.preferredCodec : 'auto'],
+      (s, dir) => ({
+        ...s,
+        smartSpeed: {
+          ...s.smartSpeed,
+          preferredCodec: cycleArray(choices, s.smartSpeed.preferredCodec, dir, 'auto'),
+        },
+      }),
+    ),
+  ];
+}

@@ -82,9 +82,10 @@ export class FluxUpdateModule implements FeatureModule {
     this.cachedEtag = null;
   }
 
-  public async checkForUpdate(callerSignal?: AbortSignal): Promise<UpdateCheckResult> {
+  /** `manual` is a check the user asked for; it does not need automatic checks to be on. */
+  public async checkForUpdate(callerSignal?: AbortSignal, manual = false): Promise<UpdateCheckResult> {
     const settings = this.config.get().update;
-    if (!this.enabled || !settings.enabled || !settings.autoCheck) {
+    if (!this.enabled || !settings.enabled || (!manual && !settings.autoCheck)) {
       return { status: 'disabled' };
     }
     const currentVersion = this.currentVersion;

@@ -1,3 +1,4 @@
+import { VIDEO_CODEC_PREFERENCES } from '../configuration/configuration-store.js';
 import { isValidResponseOptions } from '../../modules/content/response-options.js';
 
 export type AllowedBridgeOperation =
@@ -9,6 +10,7 @@ export type AllowedBridgeOperation =
   | 'content.getCosmeticSelectors'
   | 'content.getGenericCosmeticSelectors'
   | 'content.setResponseOptions'
+  | 'playback.setVideoCodecPreference'
   | 'diagnostics.recordEvent';
 
 const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>([
@@ -20,6 +22,7 @@ const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>(
   'content.getCosmeticSelectors',
   'content.getGenericCosmeticSelectors',
   'content.setResponseOptions',
+  'playback.setVideoCodecPreference',
   'diagnostics.recordEvent',
 ]);
 
@@ -159,6 +162,7 @@ export class BridgeGuard {
         envelope.operation === 'display.setFrameRateHint' ||
         envelope.operation === 'content.getGenericCosmeticSelectors' ||
         envelope.operation === 'content.setResponseOptions' ||
+        envelope.operation === 'playback.setVideoCodecPreference' ||
         envelope.operation === 'diagnostics.recordEvent') &&
       envelope.payload === undefined
     ) {
@@ -213,6 +217,16 @@ export class BridgeGuard {
           ok: false,
           code: 'INVALID_PAYLOAD',
           reason: 'Invalid FluxShield response options payload',
+        };
+      }
+      if (
+        envelope.operation === 'playback.setVideoCodecPreference' &&
+        !isValidVideoCodecPayload(envelope.payload)
+      ) {
+        return {
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          reason: 'Invalid video codec preference payload',
         };
       }
       if (
@@ -352,6 +366,14 @@ function isValidResponseOptionsPayload(payload: Readonly<Record<string, unknown>
   const options = payload['options'];
   return (
     keys.length === 1 && typeof options === 'string' && isValidResponseOptions(options)
+  );
+}
+
+function isValidVideoCodecPayload(payload: Readonly<Record<string, unknown>>): boolean {
+  const codec = payload['codec'];
+  return (
+    Object.keys(payload).length === 1 &&
+    VIDEO_CODEC_PREFERENCES.some((name) => name === codec)
   );
 }
 

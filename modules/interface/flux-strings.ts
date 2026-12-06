@@ -51,6 +51,10 @@ const EN = {
   'skip.channelIncluded': 'Segments skipped on this channel again',
   'skip.savedTime': '{minutes} min {seconds} s saved since the app started',
   'speed.channelSaved': '{rate}x remembered for this channel',
+  'update.upToDate': 'VireoFlux TV {version} is up to date',
+  'update.failed': 'Could not check for updates. Installed version {version}',
+  'update.unknownVersion': 'The installed version is unknown, so updates cannot be checked',
+  'update.disabled': 'Turn on update notices to check for updates',
   'speed.channelCleared': 'This channel uses the default speed again',
   'menu.speed': 'Speed up',
   'menu.next': 'Next in queue',
@@ -109,6 +113,10 @@ const ES: Record<FluxMessageKey, string> = {
   'skip.channelIncluded': 'Este canal vuelve a saltar segmentos',
   'skip.savedTime': '{minutes} min {seconds} s ahorrados desde que se abrió la app',
   'speed.channelSaved': '{rate}x recordada para este canal',
+  'update.upToDate': 'VireoFlux TV {version} está actualizado',
+  'update.failed': 'No se pudo buscar actualizaciones. Versión instalada {version}',
+  'update.unknownVersion': 'La versión instalada es desconocida, así que no se pueden buscar actualizaciones',
+  'update.disabled': 'Activa los avisos de actualización para buscar actualizaciones',
   'speed.channelCleared': 'Este canal vuelve a la velocidad predeterminada',
   'menu.speed': 'Acelerar',
   'menu.next': 'Siguiente en la cola',
@@ -260,6 +268,14 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   'smartSkip.channelExemption': {
     label: 'Saltos en este canal',
     description: 'Activa o quita los saltos para el canal del video actual',
+  },
+  'update.checkNow': {
+    label: 'Buscar actualizaciones',
+    description: 'Muestra la versión instalada y busca una versión oficial más reciente',
+  },
+  'smartSpeed.preferredCodec': {
+    label: 'Códec preferido',
+    description: 'Se usa si este TV lo decodifica por hardware; si no, Automático',
   },
   'smartSkip.savedTime': {
     label: 'Tiempo ahorrado',
