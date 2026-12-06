@@ -3,3 +3,4 @@
 #   node tooling/rules-release.mjs keygen --private-out <file outside the repository>
 # and add the printed line below. Keep the private key owner-controlled.
 # With no key, the channel is unavailable and only the bundled rules apply.
+7d25c8ecea5b35c26f7c179d7b72a548a526d9958312fb2e7d020d560c76bd47
