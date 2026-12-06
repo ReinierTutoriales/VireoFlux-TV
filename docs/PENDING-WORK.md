@@ -8,7 +8,7 @@ Status: plan; items marked implemented are host-verified only. Updated 2026-12-0
 |---|---|---|---|
 | Engine build of #94 (patches 0001 and 0004) | Dispatched on `6ad2063`: full APK [run 47547709820](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547709820), engine GTests [run 47547746342](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547746342) | Record the result in VALIDATION. On failure, fix the cause in the same PR and dispatch once | Maintainer |
 | Merge order | #92, #93, #94 (FluxShield) and #95 (player tools) are open | Review and merge in that order; #95 targets the #94 branch | Owner |
-| Signed rule channel activation | No trust anchor yet | Key generation, `RULES_SIGNING_KEY` secret and first release ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md#activation-owner)) | Owner |
+| Signed rule channel activation | Owner anchor on `main` (`bbc4225`); `fluxshield-rules` environment with required owner review, `main` only, and `RULES_SIGNING_KEY` set (2026-12-06) | First run of the `fluxshield-rules` workflow, then one engine build that packages the anchor ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md#activation-owner)) | Owner |
 | Backup exposure | Fixed in patch 0006 (host-verified): backup includes only `vireoflux_backup.xml` | Engine build, then verify with `adb shell bmgr` | Maintainer |
 | Device validation | Nothing validated on Android TV hardware | Run the device gates below on one target TV and record the device, OS and APK digest | Owner with maintainer |
 

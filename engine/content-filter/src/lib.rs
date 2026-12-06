@@ -735,8 +735,18 @@ mod tests {
     use std::ptr;
 
     #[test]
-    fn rules_channel_ffi_rejects_everything_without_a_packaged_anchor() {
-        assert!(!vireoflux_rules_channel_available());
+    fn rules_channel_ffi_rejects_releases_not_signed_by_a_packaged_anchor() {
+        // Every key line in keys/rules-signing.pub must parse: a malformed line would be
+        // skipped silently and leave TVs without the owner's trust anchor.
+        let key_lines = include_str!("../keys/rules-signing.pub")
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .count();
+        assert!(key_lines > 0, "the owner trust anchor is missing");
+        assert_eq!(crate::channel::packaged_anchors().len(), key_lines);
+        assert!(vireoflux_rules_channel_available());
+        // The fixture is signed with a test key that is not packaged, so it must be rejected.
         let manifest = include_bytes!("../tests/fixtures/channel/rules.manifest");
         let signature = include_bytes!("../tests/fixtures/channel/rules.manifest.sig");
         let (mut generation, mut size, mut sha) = (7u64, 7usize, [7u8; 32]);
