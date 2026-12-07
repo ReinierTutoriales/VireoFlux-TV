@@ -1,14 +1,20 @@
 //! Signed FluxShield rule channel: manifest format and Ed25519 verification.
 //!
 //! A release publishes the rule text, a manifest and a detached Ed25519 signature over the exact
-//! manifest bytes. The manifest is canonical ASCII with four LF-terminated lines:
+//! manifest bytes. The manifest is canonical ASCII with four LF-terminated lines, plus a fifth
+//! when the rule text needs a newer rule syntax:
 //!
 //! ```text
 //! vireoflux-rules 1
 //! generation <decimal, 1..=u64::MAX, no leading zeros>
 //! size <decimal byte length of the rule text, 1..=MAX_RULES_BYTES>
 //! sha256 <64 lowercase hex digits of the rule text digest>
+//! grammar <decimal, 2..=RULES_GRAMMAR; omitted for grammar 1>
 //! ```
+//!
+//! A manifest whose grammar is newer than this engine reads is rejected before the rule text is
+//! downloaded, so an older engine keeps its active rules. Engines older than the `grammar` line
+//! reject such a manifest as non-canonical, which has the same effect.
 //!
 //! Only keys listed in `keys/rules-signing.pub` are trusted. Without a key the channel is
 //! unavailable and every manifest is rejected.
@@ -16,6 +22,10 @@
 use ed25519_dalek::{Signature, VerifyingKey};
 
 const HEADER: &str = "vireoflux-rules 1";
+/// Highest rule syntax this engine reads. Grammar 2 adds list-valued options and the `=@`
+/// prune test (ADR 0005). Raise it with every syntax extension, together with
+/// `requiredGrammar` in `tooling/rules-release.mjs`.
+pub(crate) const RULES_GRAMMAR: u64 = 2;
 pub(crate) const MAX_MANIFEST_BYTES: usize = 256;
 
 /// Trust anchors packaged with the module: one 64-digit hex public key per line, `#` comments.
@@ -26,6 +36,7 @@ pub(crate) struct Manifest {
     pub generation: u64,
     pub size: usize,
     pub sha256: [u8; 32],
+    pub grammar: u64,
 }
 
 pub(crate) fn packaged_anchors() -> Vec<VerifyingKey> {
@@ -75,6 +86,12 @@ fn parse_manifest(manifest: &[u8], max_rules_bytes: usize) -> Option<Manifest> {
     let generation = parse_decimal(lines.next()?.strip_prefix("generation ")?)?;
     let size = usize::try_from(parse_decimal(lines.next()?.strip_prefix("size ")?)?).ok()?;
     let sha256 = decode_hex::<32>(lines.next()?.strip_prefix("sha256 ")?)?;
+    // Grammar 1 is written by omission, so every manifest has exactly one form.
+    let grammar = match lines.next() {
+        None => 1,
+        Some(line) => parse_decimal(line.strip_prefix("grammar ")?)
+            .filter(|grammar| (2..=RULES_GRAMMAR).contains(grammar))?,
+    };
     if lines.next().is_some() || size > max_rules_bytes {
         return None;
     }
@@ -82,6 +99,7 @@ fn parse_manifest(manifest: &[u8], max_rules_bytes: usize) -> Option<Manifest> {
         generation,
         size,
         sha256,
+        grammar,
     })
 }
 
@@ -149,6 +167,31 @@ mod tests {
     }
 
     #[test]
+    fn verifies_the_release_tool_grammar_2_fixture() {
+        // Signed by the release tool with the same test-only key; the tool announces grammar 2
+        // because the list uses an `=@` prune test.
+        let anchors = parse_anchors(FIXTURE_ANCHOR);
+        let manifest = include_bytes!("../tests/fixtures/channel/rules-grammar2.manifest");
+        let signature: [u8; 64] =
+            include_bytes!("../tests/fixtures/channel/rules-grammar2.manifest.sig")
+                .as_slice()
+                .try_into()
+                .unwrap();
+        let rules = include_bytes!("../tests/fixtures/channel/rules-grammar2.txt");
+        let parsed = verify(manifest, &signature, &anchors, LIMIT).unwrap();
+        assert_eq!(parsed.grammar, 2);
+        assert_eq!(parsed.size, rules.len());
+        assert_eq!(
+            parsed.sha256.as_slice(),
+            sha2::Sha256::digest(rules).as_slice()
+        );
+        let required = crate::response::PruneRules::parse(std::str::from_utf8(rules).unwrap())
+            .unwrap()
+            .required_grammar();
+        assert_eq!(required, parsed.grammar);
+    }
+
+    #[test]
     fn accepts_only_trusted_signatures_over_exact_bytes() {
         let signer = key(7);
         let anchors = vec![signer.verifying_key()];
@@ -157,12 +200,40 @@ mod tests {
         let parsed = verify(&bytes, &signature, &anchors, LIMIT).unwrap();
         assert_eq!(parsed.generation, 42);
         assert_eq!(parsed.size, 10);
+        assert_eq!(parsed.grammar, 1);
 
         assert!(verify(&bytes, &key(8).sign(&bytes).to_bytes(), &anchors, LIMIT).is_none());
         assert!(verify(&bytes, &signature, &[], LIMIT).is_none());
         let mut altered = bytes.clone();
         altered[20] ^= 1;
         assert!(verify(&altered, &signature, &anchors, LIMIT).is_none());
+    }
+
+    #[test]
+    fn reads_a_supported_grammar_and_rejects_newer_or_non_canonical_ones() {
+        let signer = key(5);
+        let anchors = vec![signer.verifying_key()];
+        let with = |line: &str| [manifest("4", "10", SHA), line.as_bytes().to_vec()].concat();
+        let bytes = with("grammar 2\n");
+        let parsed = verify(&bytes, &signer.sign(&bytes).to_bytes(), &anchors, LIMIT).unwrap();
+        assert_eq!(parsed.grammar, 2);
+        let newer = format!("grammar {}\n", RULES_GRAMMAR + 1);
+        for line in [
+            newer.as_str(),
+            "grammar 1\n",
+            "grammar 0\n",
+            "grammar 02\n",
+            "grammar 2",
+            "grammar 2\ngrammar 2\n",
+            "grammar  2\n",
+        ] {
+            let bytes = with(line);
+            let signature = signer.sign(&bytes).to_bytes();
+            assert!(
+                verify(&bytes, &signature, &anchors, LIMIT).is_none(),
+                "{line:?}"
+            );
+        }
     }
 
     #[test]
