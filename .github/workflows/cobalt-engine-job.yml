@@ -174,7 +174,7 @@ jobs:
           set -euo pipefail
           bash tooling/build-cobalt.sh --platform "$PLATFORM" --build-type "$BUILD_TYPE" --symbol-level 0 --smoke-targets
 
-      - name: Build Content Engine ARM64 targets and execute host Mojo/adblock-rust GTests
+      - name: Build Content Engine targets and execute host Mojo/adblock-rust GTests
         if: inputs.environment != 'container' && (inputs.stage == 'content-engine-tests')
         env:
           SCCACHE_GHA_ENABLED: 'true'
