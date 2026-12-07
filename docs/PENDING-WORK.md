@@ -63,10 +63,9 @@ Device gates, in this order:
 - **Implemented 2026-12-06, host-verified only.** `build-cobalt.sh` sets `android_override_version_name` and `android_override_version_code` from `package.json` (versionCode = major × 10000 + minor × 100 + patch). Capabilities carry `appVersion`; the bundle accepts only `x.y.z`. The Updates panel has a "Check now" row, and one automatic check runs 60 s after start when enabled.
 - **Release fetch.** The TV page CSP blocks `api.github.com`, so release, segment, branding and thumbnail requests go through the native community fetch (patch 0006): fixed HTTPS endpoints, GET only, no redirects, bounded size and concurrency, results delivered as a page event.
 
-### VireoFlux entry in the TV client's settings page
-On remotes without a Menu or Settings key, the panel opens only from the in-player menu. An entry in the client's own settings list would make it reachable from every screen.
-- **Evidence first.** Capture on a device, signed in and signed out, how the settings page is built: response renderer or commands.
-- **Design.** If the list arrives as data, add one entry that dispatches the existing `flux.ui.toggleSettings` action through the command hook. Do not patch `JSON.parse`. If the entry needs response insertion, extend ADR 0005 with a reviewed insertion rule instead of using page scripts.
+### VireoFlux TV section in Settings for remotes without a Menu key
+- **Implemented 2026-12-07, host and live-client verified.** The Settings page comes from the `account/get_setting` response. The native engine adds a fixed category as its first item, with one "VireoFlux TV settings" action in the system language (Spanish or English), an icon, a summary and an "Open settings" button; OK on it opens the panel. See [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md).
+- **Device gates.** The entry appears signed in and signed out, with FluxShield on and off, in the system language; the icon loads; OK opens the panel and Back returns focus to the entry.
 
 ### Cobalt 27.lts.22 and Android build tools
 - **Adopted 2026-12-06.** Tag `27.lts.22` dereferences to `5b112bd0155049c22771f98910d8c207dc94cd18` (build 1041506, Evergreen 7.22.2). It descends from `27.lts.21` with 23 cherry-picks and no DEPS change. Patches 0001 to 0006 apply. The engine build is pending.

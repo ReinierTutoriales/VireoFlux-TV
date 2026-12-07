@@ -287,7 +287,6 @@ function injectFluxPlaybackMenuEntries(cmd: Record<string, unknown>, label: Flux
   const existingIds = collectExistingFluxIds(items);
 
   const entries: readonly [string, FluxMessageKey, string][] = [
-    ['vireoflux.speed.step', 'menu.speed', 'flux.speed.stepUp'],
     ['vireoflux.playback.next', 'menu.next', 'flux.playback.next'],
     ['vireoflux.skip.undo', 'menu.undoSkip', 'flux.skip.undo'],
     ['vireoflux.settings.open', 'menu.settings', 'flux.ui.toggleSettings'],

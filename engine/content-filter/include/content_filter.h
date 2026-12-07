@@ -108,6 +108,27 @@ VireofluxResponseStatus vireoflux_content_filter_prune_response(
     size_t out_cap,
     size_t* out_len);
 
+// Returns true when `url` is https://www.youtube.com/youtubei/v1/account/get_setting, the
+// Settings page response that receives the fixed VireoFlux TV category. Independent of rule
+// snapshots and of the FluxShield switch. NULL or non-UTF-8 input returns false.
+bool vireoflux_settings_entry_applies(const char* url);
+
+// Most bytes vireoflux_settings_entry_insert adds to a body.
+size_t vireoflux_settings_entry_max_growth(void);
+
+// Adds the fixed VireoFlux TV category as the first item of the TV Settings page, in the
+// language of `locale` (a system locale such as "es-US"; NULL or unknown means English). On
+// VIREOFLUX_RESPONSE_PRUNED (rewritten), `out_buf` holds the new body and `*out_len` its
+// length, at most `length + vireoflux_settings_entry_max_growth()`. Any other status means the
+// caller must deliver the original body unchanged. `out_buf` must not overlap `body`.
+VireofluxResponseStatus vireoflux_settings_entry_insert(const char* url,
+                                                        const char* locale,
+                                                        const uint8_t* body,
+                                                        size_t length,
+                                                        uint8_t* out_buf,
+                                                        size_t out_cap,
+                                                        size_t* out_len);
+
 // Returns true when the module carries at least one trust anchor for the signed
 // rule channel (keys/rules-signing.pub). Without one, every manifest is rejected.
 bool vireoflux_rules_channel_available(void);

@@ -391,9 +391,9 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
       },
     };
     expect(instance.resolveCommand(popupCmd)).toBe('orig-ok');
-    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(5);
+    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(4);
     expect(instance.resolveCommand(popupCmd)).toBe('orig-ok');
-    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(5);
+    expect(popupCmd.openPopupAction.popup.menuRenderer.items).toHaveLength(4);
 
     instance.resolveCommand({ signalAction: { customAction: { action: 'flux.ui.toggleSettings' } } });
     expect(toggled).toHaveBeenCalledTimes(1);
@@ -911,7 +911,6 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
 
     const ids = popupCmd.openPopupAction.popup.menuRenderer.items.map((i) => i['vireofluxId']);
     expect(ids).toEqual([
-      'vireoflux.speed.step',
       'vireoflux.playback.next',
       'vireoflux.skip.undo',
       'vireoflux.settings.open',
@@ -919,7 +918,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const labels = popupCmd.openPopupAction.popup.menuRenderer.items.map(
       (i) => (i['menuNavigationItemRenderer'] as { text: { simpleText: string } }).text.simpleText,
     );
-    expect(labels).toEqual(['Acelerar', 'Siguiente en la cola', 'Deshacer salto', 'VireoFlux']);
+    expect(labels).toEqual(['Siguiente en la cola', 'Deshacer salto', 'VireoFlux TV']);
 
     // Card context menu containing a watchEndpoint videoId gets idempotent Play Next & Add to Flux Queue items.
     const cardMenuCmd = {
