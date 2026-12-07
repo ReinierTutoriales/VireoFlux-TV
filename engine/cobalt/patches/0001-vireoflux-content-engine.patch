@@ -913,7 +913,7 @@ new file mode 100644
 index 0000000..1410d0c
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,448 @@
+@@ -0,0 +1,461 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -938,6 +938,7 @@ index 0000000..1410d0c
 +
 +#if BUILDFLAG(IS_ANDROID)
 +#include "base/android/apk_assets.h"
++#include "base/android/locale_utils.h"
 +#include "base/files/scoped_file.h"
 +#endif
 +
@@ -948,6 +949,16 @@ index 0000000..1410d0c
 +#if BUILDFLAG(IS_ANDROID)
 +constexpr char kBundledApkAssetPath[] = "assets/vireoflux/default-rules.txt";
 +#endif
++
++// The system locale. The VireoFlux TV panel follows the same system language,
++// so the Settings entry and the panel it opens always match.
++std::string SystemLocale() {
++#if BUILDFLAG(IS_ANDROID)
++  return base::android::GetDefaultLocaleString();
++#else
++  return std::string();
++#endif
++}
 +
 +bool LoadBundledRuleBytes(ContentEngineService* service) {
 +  base::ScopedBlockingCall scoped_blocking_call(FROM_HERE,
@@ -1228,12 +1239,13 @@ index 0000000..1410d0c
 +      body.resize(rewritten_length);
 +    }
 +  }
-+  return AddSettingsEntry(url, std::move(body));
++  return AddSettingsEntry(url, SystemLocale(), std::move(body));
 +}
 +
 +// static
 +std::string ContentEngineService::AddSettingsEntry(const std::string& url,
-+                                                std::string body) {
++                                                   const std::string& locale,
++                                                   std::string body) {
 +  if (body.empty() || !vireoflux_settings_entry_applies(url.c_str())) {
 +    return body;
 +  }
@@ -1241,7 +1253,8 @@ index 0000000..1410d0c
 +                        '\0');
 +  size_t rewritten_length = 0;
 +  VireofluxResponseStatus status = vireoflux_settings_entry_insert(
-+      url.c_str(), reinterpret_cast<const uint8_t*>(body.data()), body.size(),
++      url.c_str(), locale.c_str(),
++      reinterpret_cast<const uint8_t*>(body.data()), body.size(),
 +      reinterpret_cast<uint8_t*>(rewritten.data()), rewritten.size(),
 +      &rewritten_length);
 +  if (status != VIREOFLUX_RESPONSE_PRUNED ||
@@ -1367,7 +1380,7 @@ new file mode 100644
 index 0000000..d3f9a61
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,134 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1465,9 +1478,12 @@ index 0000000..d3f9a61
 +  // on a worker thread.
 +  std::string PruneResponse(const std::string& url, std::string body) const;
 +
-+  // Adds the VireoFlux TV category when `url` is the TV Settings page;
-+  // otherwise, or on any failure, returns `body` unchanged.
-+  static std::string AddSettingsEntry(const std::string& url, std::string body);
++  // Adds the VireoFlux TV category, in the language of `locale` (a system
++  // locale such as "es-US"; empty or unknown means English), when `url` is the
++  // TV Settings page; otherwise, or on any failure, returns `body` unchanged.
++  static std::string AddSettingsEntry(const std::string& url,
++                                      const std::string& locale,
++                                      std::string body);
 +
 +  // Returns structured JSON CSS hide selectors from adblock-rust for `url`.
 +  std::string GetCosmeticSelectorsJson(const GURL& document_url) const;
@@ -1504,7 +1520,7 @@ new file mode 100644
 index 0000000..93d830b
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,643 @@
+@@ -0,0 +1,655 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1955,6 +1971,18 @@ index 0000000..93d830b
 +    FakeTerminalURLLoaderFactory terminal;
 +    const std::string malformed = R"({"items":[)";
 +    EXPECT_EQ(FetchJson(&terminal, settings, kTvOrigin, malformed), malformed);
++  }
++
++  // The entry follows the system language; unknown languages get English.
++  const std::string spanish = ContentEngineService::AddSettingsEntry(
++      settings.spec(), "es-US", original);
++  EXPECT_NE(spanish.find("Ajustes de VireoFlux TV"), std::string::npos);
++  for (const char* locale : {"en-US", "fr-FR", ""}) {
++    const std::string english = ContentEngineService::AddSettingsEntry(
++        settings.spec(), locale, original);
++    EXPECT_NE(english.find("VireoFlux TV settings"), std::string::npos)
++        << locale;
++    EXPECT_EQ(english.find("Ajustes de VireoFlux TV"), std::string::npos);
 +  }
 +}
 +

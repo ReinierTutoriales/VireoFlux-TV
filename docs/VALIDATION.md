@@ -128,7 +128,7 @@ Host evidence: `tests/regression/picture-in-picture.test.ts` covers enter and ex
 Entry points:
 
 - The remote Menu or Settings key. `MainActivity` calls `CobaltActivity.requestVireoFluxSettingsPanel()` (patch 0004), which evaluates one fixed script that dispatches `vireoflux:open-settings`. It does so only when the verified bundle was injected into the current primary page of an authorized TV URL. Otherwise the native FluxShield dialog opens as a fallback.
-- The **VireoFlux TV** section, first in the TV client's Settings page, added by the native engine to the settings response (see [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md)). It works with any remote: Settings, then OK on "VireoFlux TV". Host evidence: `tests/regression/settings-entry.test.ts`, the Rust `settings_entry` tests and the C smoke test.
+- The **VireoFlux TV** section, first in the TV client's Settings page, added by the native engine to the settings response (see [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md)). It works with any remote: Settings, then OK on "VireoFlux TV settings" ("Ajustes de VireoFlux TV" in Spanish), the first row, with an icon, a summary and an "Open settings" button. Host evidence: `tests/regression/settings-entry.test.ts`, the Rust `settings_entry` tests and the C smoke test.
 - The **VireoFlux TV** entry in the in-player playback-settings menu, next to "Next in queue" and "Undo skip". The former "Speed up" item was removed because speed is in the panel.
 
 The event carries no data and only toggles the panel. A page that dispatches it gains nothing beyond opening the panel.

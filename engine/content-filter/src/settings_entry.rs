@@ -1,8 +1,8 @@
 //! VireoFlux TV section in the TV client's Settings page.
 //!
 //! The Settings page is built from the `youtubei/v1/account/get_setting` response, whose
-//! top-level `items` array lists the setting categories. One fixed category, "VireoFlux TV", is
-//! added as the first item, so the VireoFlux TV settings panel is reachable with the D-pad on
+//! top-level `items` array lists the setting categories. One fixed category holding a "VireoFlux TV
+//! settings" action is added as the first item, so the VireoFlux TV settings panel is reachable with the D-pad on
 //! every remote, including those without a Menu key.
 //!
 //! The category is fixed data compiled into the module: it is not read from rule lists, and its
@@ -19,8 +19,66 @@ const SETTINGS_URL_PREFIX: &str = "https://www.youtube.com/youtubei/v1/account/g
 const MAX_DEPTH: usize = 128;
 /// Category id of the inserted category; also marks a body that already holds it.
 const CATEGORY_ID: &[u8] = b"SETTING_CAT_VIREOFLUX_TV";
-/// The inserted category: one action that opens the VireoFlux TV settings panel.
-pub(crate) const ENTRY_JSON: &[u8] = br#"{"settingCategoryCollectionRenderer":{"title":{"runs":[{"text":"VireoFlux TV"}]},"categoryId":"SETTING_CAT_VIREOFLUX_TV","focused":false,"items":[{"settingActionRenderer":{"title":{"runs":[{"text":"VireoFlux TV"}]},"itemId":"VIREOFLUX_TV_SETTINGS","serviceEndpoint":{"signalAction":{"customAction":{"action":"flux.ui.toggleSettings"}}}}}]}}"#;
+/// The entry icon: an original 240x240 PNG, inline so the page loads no extra resource.
+macro_rules! icon_png_base64 {
+    () => {
+        "iVBORw0KGgoAAAANSUhEUgAAAPAAAADwCAMAAAAJixmgAAAASFBMVEUv1JIw05Ev0I8x2JX///80snv///9VqqoAf38Aqqop1XIAAAD///////8v0I////////8uzo4A//8txIdV/6r///////8A/3+/pfMcAAAAGHRSTlOgWyPiLwVrAwIDBgD9Bv5BvP0BEQPPjgIB0KDLAAAE0UlEQVR42u3d7XaiMBAG4GhTdDdGoha8/ztdQLcWlBBChs6YN+fs2faHPTwOiZMPHGUyawpggAEGGGCAAQYYYIABBhhggAEGGGCAAQYYYIABBhhggAEGGGCAAQYY4PcBW+4tIXjO3/u9FniRKuAPyYlwgFkFcG1Zu+rAvFWuLu0jPpHg9tVlfRDTXGu28eCW6w6iWlVYv1h5vVYYtyNr722tfN7yILIVPrHyeIuD0FZ7xOoNvV6xekdvJ54HFtt/J8VqLE07CG/liHgEbJx0cDWSZqq3vKE9N7UKC7ArNPO5w3MG/DrEKiTATkuY2tv6Kf8IBrvBK/lPDrtwlsNeHAZuUujwTI3VCoDRvQvXr0KsJu9oJ8T7nC3VweB68n1iu8rzc6HC2VCw6wdYzpLkIMSvpsavwL23qbSiwHo+eDBmaUkRHgYrBmxlgXvdEWCAAQYYYIABBhhggAEGGGAu4P01L/DOmK9zPuCz2aqtMZ/nfMCfx6O6NFHOBnw5HjvyfpcT+ONjY8z1mgv4dDo1Qd6sM3qxALfmhrxdoyszAa9HZgO+/bf5pO7KjMDdD+3o9bXPBfx9XxMmIrzAK3RlbuDbb23utcsF3P7eJCJUoxdHcHtfd7kXRSLCEvxj9MoFTDd6sQU/EpFdLmCaRIQ1+Ph/GpUwEeENJujK3MEP8p9cwF0ikm4aJQHcBTlVIiICnDIREQK+kxOs54oBfyci510u4Ecics0FfEywnisLnCARkQZ+kHe5gO+j11+TD/ieiPw9ZwPuXqIu+2xu6XsvzmnQ2kSP0+LA9+QjeuokDLw8vZSVWiaYQEiaPCSZIsoBJ1oEkAJOtlsuA5xwIU/EIl7KjSYhy7TpthLZg1OscggCp99Q472ZRrBlynm7lGRTnPOGOMmxB67gpPtJ/MHd0aUtydEllseWKA+nMTyYRnv8kB2Y+oApMzD9EWJex4dXOCTO6YD4KmfiOT0CQHa+kiOY9AQtPzDxGWl24NOKj+MxeRRvvQcuGTxsucpYxQe8/dhcVnrskAPYmO06YxUf8IqPDjMBn01mYAMwwAADDDDAAAMMMMAAAwwwA3DMV6aL/lL8ye+3nyx7UIsqe2DLmLIH/cIWVlCI+7GqbFTpEkEhDrnygOI0pZRiLS8uPAj8VH5IB5V9/fXu23j7JWVtOHhQYKq4lX3lXo23DKkhpl6/WdWwBKpmH+GnsrI6GPyySFzlWLfn+shuTpG4pxALbHpGGcBhGR+hJWpNOFh66VJPXazxYq21ZG81+jk6ChYtruzc6rSyxR6vr8K02H7sfHN4Xw3x5uNY4qdTYUxc0fQuGxd3W9f+IvF+cPtO2bqSxZ2YzaqpOUjzTxciyi9XdWnN5FRWTU+77msnzJu2j6tdBL7NC2UsaIVcpwr/Y/zrD4c0ZTJrAAMMMMAAAwwwwG8DpsoQmYJjLp/YrIi5URG2MsHNZcesHFQ16TkaRdl7IxdKKk0opgTHLwwR9mNFd0MvWNV2RiB40Y4rXTdWZAG2izZ3cwOX4sDZ3dLLNpgriaP0khBrgaP0knMihcjEI3rv0WmZqeVt71HP3iSyYicPJvJQqtzpoYnbk8ISD8AAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAA/0r7BwBz/Lni6z6GAAAAAElFTkSuQmCC"
+    };
+}
+
+/// The inserted category, shaped like the client's first native category: no heading, one
+/// action with a title, a summary, an icon and a button label. Its only command is the
+/// `flux.ui.toggleSettings` custom action.
+macro_rules! entry_json {
+    ($title:literal, $summary:literal, $action:literal) => {
+        concat!(
+            r#"{"settingCategoryCollectionRenderer":{"categoryId":"SETTING_CAT_VIREOFLUX_TV","focused":false,"items":[{"settingActionRenderer":{"title":{"runs":[{"text":""#,
+            $title,
+            r#""}]},"summary":{"runs":[{"text":""#,
+            $summary,
+            r#""}]},"actionLabel":{"runs":[{"text":""#,
+            $action,
+            r#""}]},"itemId":"VIREOFLUX_TV_SETTINGS","thumbnail":{"thumbnails":[{"url":"data:image/png;base64,"#,
+            icon_png_base64!(),
+            r#""}]},"serviceEndpoint":{"signalAction":{"customAction":{"action":"flux.ui.toggleSettings"}}}}}]}}"#
+        )
+    };
+}
+
+/// English entry; the default for every language without its own entry.
+pub(crate) const ENTRY_EN: &[u8] = entry_json!(
+    "VireoFlux TV settings",
+    "Ad blocking, segment skipping, playback, captions and appearance",
+    "Open settings"
+)
+.as_bytes();
+/// Spanish entry.
+pub(crate) const ENTRY_ES: &[u8] = entry_json!(
+    "Ajustes de VireoFlux TV",
+    "Bloqueo de anuncios, salto de segmentos, reproducción, subtítulos y apariencia",
+    "Abrir ajustes"
+)
+.as_bytes();
+/// Longest entry, for buffer sizing.
+pub(crate) const MAX_ENTRY_LEN: usize = if ENTRY_EN.len() > ENTRY_ES.len() {
+    ENTRY_EN.len()
+} else {
+    ENTRY_ES.len()
+};
+
+/// The entry for a BCP 47 or POSIX locale such as `es-US` or `es_ES`; English otherwise. The
+/// VireoFlux TV panel resolves its own language from the same system locale.
+pub(crate) fn entry(locale: &str) -> &'static [u8] {
+    let language = locale.trim().as_bytes();
+    if language.len() >= 2
+        && language[..2].eq_ignore_ascii_case(b"es")
+        && matches!(language.get(2), None | Some(b'-' | b'_'))
+    {
+        ENTRY_ES
+    } else {
+        ENTRY_EN
+    }
+}
 
 /// Reports whether `url` is the settings endpoint that receives the category.
 pub(crate) fn applies(url: &str) -> bool {
@@ -50,17 +108,17 @@ pub(crate) fn insertion_point(url: &str, body: &[u8]) -> Option<(usize, bool)> {
     scanner.found
 }
 
-/// Length of the body with the entry inserted at `point`.
-pub(crate) fn output_len(body_len: usize, non_empty: bool) -> usize {
-    body_len + ENTRY_JSON.len() + usize::from(non_empty)
+/// Length of the body with `entry` inserted at `point`.
+pub(crate) fn output_len(body_len: usize, entry: &[u8], non_empty: bool) -> usize {
+    body_len + entry.len() + usize::from(non_empty)
 }
 
-/// Writes `body` with the entry inserted at `point` into `out`, which holds exactly
+/// Writes `body` with `entry` inserted at `point` into `out`, which holds exactly
 /// [`output_len`] bytes.
-pub(crate) fn write(body: &[u8], point: usize, non_empty: bool, out: &mut [u8]) {
+pub(crate) fn write(body: &[u8], entry: &[u8], point: usize, non_empty: bool, out: &mut [u8]) {
     let (head, tail) = body.split_at(point);
     let mut at = 0;
-    for part in [head, ENTRY_JSON, if non_empty { b"," } else { b"" }, tail] {
+    for part in [head, entry, if non_empty { b"," } else { b"" }, tail] {
         out[at..at + part.len()].copy_from_slice(part);
         at += part.len();
     }
@@ -240,13 +298,13 @@ mod tests {
 
     fn insert(url: &str, body: &str) -> Option<String> {
         let (point, non_empty) = insertion_point(url, body.as_bytes())?;
-        let mut out = vec![0; output_len(body.len(), non_empty)];
-        write(body.as_bytes(), point, non_empty, &mut out);
+        let mut out = vec![0; output_len(body.len(), ENTRY_EN, non_empty)];
+        write(body.as_bytes(), ENTRY_EN, point, non_empty, &mut out);
         Some(String::from_utf8(out).unwrap())
     }
 
-    fn entry() -> &'static str {
-        std::str::from_utf8(ENTRY_JSON).unwrap()
+    fn english() -> &'static str {
+        std::str::from_utf8(ENTRY_EN).unwrap()
     }
 
     #[test]
@@ -257,7 +315,7 @@ mod tests {
             r#"},"items":[{"settingCategoryCollectionRenderer""#,
             &format!(
                 r#"}},"items":[{},{{"settingCategoryCollectionRenderer""#,
-                entry()
+                english()
             ),
         );
         assert_eq!(out, expected);
@@ -270,7 +328,7 @@ mod tests {
         let body = r#"{"items":[ ]}"#;
         assert_eq!(
             insert(URL, body).unwrap(),
-            format!(r#"{{"items":[{} ]}}"#, entry())
+            format!(r#"{{"items":[{} ]}}"#, english())
         );
     }
 
@@ -278,7 +336,7 @@ mod tests {
     fn keeps_every_other_byte_including_whitespace_and_escapes() {
         let body = "{ \"a\" : \"x\\\"]}\" ,\n \"items\" : [ 1 , 2 ] }";
         let out = insert(URL, body).unwrap();
-        assert_eq!(out.replacen(&format!("{},", entry()), "", 1), body);
+        assert_eq!(out.replacen(&format!("{},", english()), "", 1), body);
     }
 
     #[test]
@@ -318,6 +376,41 @@ mod tests {
         let once = insert(URL, body).unwrap();
         assert_eq!(insert(URL, &once), None);
         assert_eq!(insert(URL, r#"{"items":[],"items":[]}"#), None);
+    }
+
+    #[test]
+    fn picks_the_entry_language_from_the_system_locale() {
+        for locale in ["es", "es-US", "es_ES", "ES-mx", " es-419 "] {
+            assert_eq!(entry(locale), ENTRY_ES, "{locale}");
+        }
+        for locale in ["", "en-US", "e", "est", "fr-FR", "pt_BR"] {
+            assert_eq!(entry(locale), ENTRY_EN, "{locale}");
+        }
+        assert_eq!(MAX_ENTRY_LEN, ENTRY_EN.len().max(ENTRY_ES.len()));
+    }
+
+    #[test]
+    fn every_entry_is_one_json_object_with_the_settings_action() {
+        for entry in [ENTRY_EN, ENTRY_ES] {
+            let mut scanner = Scanner {
+                bytes: entry,
+                pos: 0,
+                found: None,
+            };
+            assert_eq!(scanner.value(0, Want::Nothing), Some(()));
+            assert_eq!(scanner.pos, entry.len());
+            assert_eq!(entry.iter().filter(|&&b| b == b'"').count() % 2, 0);
+            for part in [
+                &b"\"categoryId\":\"SETTING_CAT_VIREOFLUX_TV\""[..],
+                b"\"itemId\":\"VIREOFLUX_TV_SETTINGS\"",
+                b"\"url\":\"data:image/png;base64,iVBORw0KGgo",
+                b"{\"signalAction\":{\"customAction\":{\"action\":\"flux.ui.toggleSettings\"}}}",
+            ] {
+                assert!(contains(entry, part));
+            }
+            // No heading: the action sits at the top of the list like the first native category.
+            assert!(!entry.starts_with(b"{\"settingCategoryCollectionRenderer\":{\"title\""));
+        }
     }
 
     #[test]

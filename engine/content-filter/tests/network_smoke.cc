@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -146,14 +147,26 @@ int main() {
   std::vector<uint8_t> with_entry(sizeof(settings_body) - 1 +
                                   vireoflux_settings_entry_max_growth());
   size_t with_entry_len = 0;
+  for (const char* locale : {"es-US", "en-US", static_cast<const char*>(nullptr)}) {
+    require(vireoflux_settings_entry_insert(
+                settings_url, locale,
+                reinterpret_cast<const uint8_t*>(settings_body),
+                sizeof(settings_body) - 1, with_entry.data(),
+                with_entry.size(), &with_entry_len) ==
+            VIREOFLUX_RESPONSE_PRUNED);
+    require(with_entry_len > sizeof(settings_body) - 1 &&
+            with_entry_len <= with_entry.size());
+    const std::string text(reinterpret_cast<const char*>(with_entry.data()),
+                           with_entry_len);
+    const bool spanish = locale != nullptr && std::strcmp(locale, "es-US") == 0;
+    require((text.find("Ajustes de VireoFlux TV") != std::string::npos) ==
+            spanish);
+    require((text.find("VireoFlux TV settings") != std::string::npos) ==
+            !spanish);
+  }
   require(vireoflux_settings_entry_insert(
-              settings_url, reinterpret_cast<const uint8_t*>(settings_body),
-              sizeof(settings_body) - 1, with_entry.data(), with_entry.size(),
-              &with_entry_len) == VIREOFLUX_RESPONSE_PRUNED);
-  require(with_entry_len > sizeof(settings_body) - 1 &&
-          with_entry_len <= with_entry.size());
-  require(vireoflux_settings_entry_insert(
-              browse_url, reinterpret_cast<const uint8_t*>(settings_body),
+              browse_url, nullptr,
+              reinterpret_cast<const uint8_t*>(settings_body),
               sizeof(settings_body) - 1, with_entry.data(), with_entry.size(),
               &with_entry_len) == VIREOFLUX_RESPONSE_UNCHANGED);
 

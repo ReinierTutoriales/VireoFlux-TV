@@ -64,8 +64,8 @@ Device gates, in this order:
 - **Release fetch.** The TV page CSP blocks `api.github.com`, so release, segment, branding and thumbnail requests go through the native community fetch (patch 0006): fixed HTTPS endpoints, GET only, no redirects, bounded size and concurrency, results delivered as a page event.
 
 ### VireoFlux TV section in Settings for remotes without a Menu key
-- **Implemented 2026-12-07, host and live-client verified.** The Settings page comes from the `account/get_setting` response. The native engine adds a fixed "VireoFlux TV" category as its first item; OK on it opens the panel. See [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md).
-- **Device gates.** The section appears signed in and signed out, with FluxShield on and off; OK opens the panel and Back returns focus to the section.
+- **Implemented 2026-12-07, host and live-client verified.** The Settings page comes from the `account/get_setting` response. The native engine adds a fixed category as its first item, with one "VireoFlux TV settings" action in the system language (Spanish or English), an icon, a summary and an "Open settings" button; OK on it opens the panel. See [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md).
+- **Device gates.** The entry appears signed in and signed out, with FluxShield on and off, in the system language; the icon loads; OK opens the panel and Back returns focus to the entry.
 
 ### Cobalt 27.lts.22 and Android build tools
 - **Adopted 2026-12-06.** Tag `27.lts.22` dereferences to `5b112bd0155049c22771f98910d8c207dc94cd18` (build 1041506, Evergreen 7.22.2). It descends from `27.lts.21` with 23 cherry-picks and no DEPS change. Patches 0001 to 0006 apply. The engine build is pending.

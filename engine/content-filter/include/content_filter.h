@@ -116,11 +116,13 @@ bool vireoflux_settings_entry_applies(const char* url);
 // Most bytes vireoflux_settings_entry_insert adds to a body.
 size_t vireoflux_settings_entry_max_growth(void);
 
-// Adds the fixed VireoFlux TV category as the first item of the TV Settings page. On
+// Adds the fixed VireoFlux TV category as the first item of the TV Settings page, in the
+// language of `locale` (a system locale such as "es-US"; NULL or unknown means English). On
 // VIREOFLUX_RESPONSE_PRUNED (rewritten), `out_buf` holds the new body and `*out_len` its
 // length, at most `length + vireoflux_settings_entry_max_growth()`. Any other status means the
 // caller must deliver the original body unchanged. `out_buf` must not overlap `body`.
 VireofluxResponseStatus vireoflux_settings_entry_insert(const char* url,
+                                                        const char* locale,
                                                         const uint8_t* body,
                                                         size_t length,
                                                         uint8_t* out_buf,

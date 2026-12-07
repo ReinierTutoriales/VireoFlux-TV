@@ -694,21 +694,24 @@ pub unsafe extern "C" fn vireoflux_settings_entry_applies(url: *const c_char) ->
 /// Most bytes [`vireoflux_settings_entry_insert`] adds to a body.
 #[unsafe(no_mangle)]
 pub extern "C" fn vireoflux_settings_entry_max_growth() -> usize {
-    settings_entry::ENTRY_JSON.len() + 1
+    settings_entry::MAX_ENTRY_LEN + 1
 }
 
-/// Adds the fixed VireoFlux TV category as the first item of the TV Settings page.
+/// Adds the fixed VireoFlux TV category as the first item of the TV Settings page, in the
+/// language of `locale` (a system locale such as `es-US`; NULL or unknown means English).
 ///
 /// On `Pruned` (rewritten), `out_buf` holds the new body and `*out_len` its length, at most
 /// `length + vireoflux_settings_entry_max_growth()`. Every other status means the caller must
 /// deliver the original body unchanged.
 ///
 /// # Safety
-/// `url` must be a NUL-terminated string, `body` readable for `length` bytes, `out_len`
+/// `url` must be a NUL-terminated string, `locale` NULL or a NUL-terminated string, `body`
+/// readable for `length` bytes, `out_len`
 /// writable, and `out_buf` writable for `out_cap` bytes without overlapping `body`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vireoflux_settings_entry_insert(
     url: *const c_char,
+    locale: *const c_char,
     body: *const u8,
     length: usize,
     out_buf: *mut u8,
@@ -742,7 +745,9 @@ pub unsafe extern "C" fn vireoflux_settings_entry_insert(
         let Some((point, non_empty)) = settings_entry::insertion_point(url, input) else {
             return VireofluxResponseStatus::Unchanged;
         };
-        let rewritten_len = settings_entry::output_len(length, non_empty);
+        // SAFETY: locale is NULL or NUL-terminated per the contract.
+        let entry = settings_entry::entry(unsafe { optional_str(locale) }.unwrap_or(""));
+        let rewritten_len = settings_entry::output_len(length, entry, non_empty);
         // SAFETY: out_len is non-null and writable.
         unsafe { *out_len = rewritten_len };
         if rewritten_len > out_cap {
@@ -750,7 +755,7 @@ pub unsafe extern "C" fn vireoflux_settings_entry_insert(
         }
         // SAFETY: out_buf is writable for out_cap >= rewritten_len bytes and does not overlap.
         let out = unsafe { slice::from_raw_parts_mut(out_buf, rewritten_len) };
-        settings_entry::write(input, point, non_empty, out);
+        settings_entry::write(input, entry, point, non_empty, out);
         VireofluxResponseStatus::Pruned
     }))
     .unwrap_or(VireofluxResponseStatus::InternalError)
