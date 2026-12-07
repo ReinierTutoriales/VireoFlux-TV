@@ -279,22 +279,24 @@ export class VireoFluxRuntime {
           async () => {
             const { channelId } = this.playback.getSnapshot();
             if (!channelId) return this.ui.text('channel.unknown');
-            const { hiddenChannels, enabled } = this.config.get().contentFilter;
-            const hidden = hiddenChannels.includes(channelId);
-            if (!hidden && hiddenChannels.length >= MAX_HIDDEN_CHANNELS) {
-              return this.ui.text('channel.hiddenLimit', { max: MAX_HIDDEN_CHANNELS });
-            }
-            await this.config.update((current) => ({
-              ...current,
-              contentFilter: {
-                ...current.contentFilter,
-                hiddenChannels: hidden
-                  ? current.contentFilter.hiddenChannels.filter((id) => id !== channelId)
-                  : [...current.contentFilter.hiddenChannels, channelId],
-              },
-            }));
-            if (hidden) return this.ui.text('channel.shown');
-            return this.ui.text(enabled ? 'channel.hidden' : 'channel.hiddenNeedsShield');
+            // Decided inside the queued update, so repeated presses toggle from the stored list.
+            let outcome: 'shown' | 'hidden' | 'full' = 'full';
+            const saved = await this.config.update((current) => {
+              const list = current.contentFilter.hiddenChannels;
+              if (list.includes(channelId)) {
+                outcome = 'shown';
+                return {
+                  ...current,
+                  contentFilter: { ...current.contentFilter, hiddenChannels: list.filter((id) => id !== channelId) },
+                };
+              }
+              if (list.length >= MAX_HIDDEN_CHANNELS) return current;
+              outcome = 'hidden';
+              return { ...current, contentFilter: { ...current.contentFilter, hiddenChannels: [...list, channelId] } };
+            });
+            if (outcome === 'full') return this.ui.text('channel.hiddenLimit', { max: MAX_HIDDEN_CHANNELS });
+            if (outcome === 'shown') return this.ui.text('channel.shown');
+            return this.ui.text(saved.contentFilter.enabled ? 'channel.hidden' : 'channel.hiddenNeedsShield');
           },
         ),
         actionItem(
@@ -303,13 +305,16 @@ export class VireoFluxRuntime {
           'Show hidden channels',
           'Shows every hidden channel again',
           async () => {
-            const count = this.config.get().contentFilter.hiddenChannels.length;
-            if (count === 0) return this.ui.text('channel.noneHidden');
-            await this.config.update((current) => ({
-              ...current,
-              contentFilter: { ...current.contentFilter, hiddenChannels: [] },
-            }));
-            return this.ui.text('channel.hiddenCleared', { count });
+            let count = 0;
+            await this.config.update((current) => {
+              count = current.contentFilter.hiddenChannels.length;
+              return count === 0
+                ? current
+                : { ...current, contentFilter: { ...current.contentFilter, hiddenChannels: [] } };
+            });
+            return count === 0
+              ? this.ui.text('channel.noneHidden')
+              : this.ui.text('channel.hiddenCleared', { count });
           },
         ),
         actionItem(
@@ -320,16 +325,19 @@ export class VireoFluxRuntime {
           async () => {
             const { channelId } = this.playback.getSnapshot();
             if (!channelId) return this.ui.text('channel.unknown');
-            const exempt = this.config.get().smartSkip.channelAllowlist.includes(channelId);
-            await this.config.update((current) => ({
-              ...current,
-              smartSkip: {
-                ...current.smartSkip,
-                channelAllowlist: exempt
-                  ? current.smartSkip.channelAllowlist.filter((id) => id !== channelId)
-                  : [...current.smartSkip.channelAllowlist, channelId],
-              },
-            }));
+            // Decided inside the queued update, so repeated presses toggle from the stored list.
+            let exempt = false;
+            await this.config.update((current) => {
+              const list = current.smartSkip.channelAllowlist;
+              exempt = list.includes(channelId);
+              return {
+                ...current,
+                smartSkip: {
+                  ...current.smartSkip,
+                  channelAllowlist: exempt ? list.filter((id) => id !== channelId) : [...list, channelId],
+                },
+              };
+            });
             return this.ui.text(exempt ? 'skip.channelIncluded' : 'skip.channelExempt');
           },
         ),

@@ -233,6 +233,7 @@ Host-verified 2026-12-07; no engine build or device run yet. Evidence: a passive
 - Java: `sanitizeResponseOptions` extracted from patch 0004 and compiled with the host JDK: 1 and 200 ids accepted; 201 ids, missing or empty values, short ids, trailing separators and numbers rejected. 200 ids encode to 5013 characters.
 - Patch series 0001-0006 applies to the Cobalt 27.lts.22 tree (`git apply --cached`).
 - TypeScript: `fluxshield-response-options.test.ts` (sanitizing, bound, encoding, guard grammar) and `channel-actions.test.ts` (hide, show, clear, limit, unknown channel).
+- Review 2026-12-07: the per-channel toggles (hide channel, segment-skip exemption) read the list before the queued settings update, so two overlapping presses both added the channel. They now decide inside the update; regression test `toggles from the stored list when presses overlap` failed before the fix and passes after it.
 
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.

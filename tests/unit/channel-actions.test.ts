@@ -96,6 +96,16 @@ describe('per-channel actions', () => {
     expect(rt.config.get().contentFilter.hiddenChannels).toEqual([]);
   });
 
+  it('toggles from the stored list when presses overlap (regression: stale read before update)', async () => {
+    const { rt } = await start(CHANNEL);
+    const index = rt.ui.getItemIndex('contentFilter.hideChannel');
+    const skipIndex = rt.ui.getItemIndex('smartSkip.channelExemption');
+    await Promise.all([rt.ui.activateRow(index), rt.ui.activateRow(index)]);
+    expect(rt.config.get().contentFilter.hiddenChannels).toEqual([]);
+    await Promise.all([rt.ui.activateRow(skipIndex), rt.ui.activateRow(skipIndex)]);
+    expect(rt.config.get().smartSkip.channelAllowlist).toEqual([]);
+  });
+
   it('refuses to hide another channel past the limit', async () => {
     const { rt, run } = await start(CHANNEL);
     const full = Array.from({ length: MAX_HIDDEN_CHANNELS }, (_, n) => `UC${String(n).padStart(22, 'x')}`);
