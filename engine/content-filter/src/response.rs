@@ -213,6 +213,21 @@ impl PruneRules {
             })
     }
 
+    /// Rule syntax these rules need, as the release tool computes it for the manifest.
+    #[cfg(test)]
+    pub(crate) fn required_grammar(&self) -> u64 {
+        let uses_lists = self.rules.iter().any(|rule| {
+            matches!(
+                rule.action,
+                Action::Element {
+                    test: Test::EqualsOption,
+                    ..
+                }
+            )
+        });
+        if uses_lists { 2 } else { 1 }
+    }
+
     /// Returns true when at least one rule applies to `url` with these options.
     pub(crate) fn applies(&self, url: &str, options: &Options<'_>) -> bool {
         self.active(url, options).next().is_some()

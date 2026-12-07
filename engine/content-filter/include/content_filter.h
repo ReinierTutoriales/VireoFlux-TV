@@ -114,7 +114,9 @@ bool vireoflux_rules_channel_available(void);
 // Ed25519 signature against the packaged trust anchors. On success writes the
 // rule generation, the exact rule byte length and the rule SHA-256 digest; the
 // caller downloads exactly that many bytes and passes them with the digest to
-// vireoflux_content_filter_replace. On failure the outputs are zeroed.
+// vireoflux_content_filter_replace. A manifest that announces a rule grammar
+// newer than this module reads is rejected before any rule download, so the
+// active rules stay in place. On failure the outputs are zeroed.
 bool vireoflux_rules_manifest_verify(const uint8_t* manifest,
                                      size_t length,
                                      const uint8_t signature[64],

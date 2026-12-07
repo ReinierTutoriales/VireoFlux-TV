@@ -16,6 +16,12 @@ FluxShield rules change whenever YouTube changes its ad and telemetry endpoints 
   - There is no polling while the app is idle.
 - **Publishing.** [rules-release.yml](../../.github/workflows/rules-release.yml) runs on rule-list changes on `main` or manual dispatch, in the protected `fluxshield-rules` environment. It signs with the `RULES_SIGNING_KEY` secret, checks the result against the committed anchors, uploads the rules before the manifest, and keeps the three newest rule files. The release is a prerelease that is never marked latest, so FluxUpdate's app-release check ignores it. [rules-release.mjs](../../tooling/rules-release.mjs) implements keygen, sign and verify with Node's built-in Ed25519.
 - **Generation.** The release tool uses the Unix time of signing, so generations always grow. The bundled list is generation 1, so any channel release supersedes it until the next APK.
+- **Rule grammar (2026-12-07).** A list that needs a newer rule syntax announces it with a fifth manifest line, `grammar <n>`. Grammar 1 is written by omission, so lists every engine reads keep the four-line format.
+  - The release tool derives the grammar from the rules and refuses to verify a release whose manifest understates it. Grammar 2 means an `=@` prune test (ADR 0005).
+  - The module accepts grammars up to `RULES_GRAMMAR` (2). It rejects a newer one in `vireoflux_rules_manifest_verify`, before the rules are downloaded, and the active rules stay in place.
+  - Engines older than the `grammar` line reject such a manifest as non-canonical, with the same effect.
+  - Reason: generation 1796641576 published the first `=@` rule in a four-line manifest. Engines built before grammar 2 downloaded it every 12 hours and rejected it only when compiling it.
+  - The fluxshield-rules workflow also runs when `tooling/rules-release.mjs` changes, so a manifest format change reaches the published channel.
 
 ## Activation (owner)
 1. On a trusted computer: `node tooling/rules-release.mjs keygen --private-out <file outside the repository>`. Keep a backup of the private key.

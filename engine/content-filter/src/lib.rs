@@ -1358,6 +1358,17 @@ mod tests {
     }
 
     #[test]
+    fn packaged_rules_need_a_grammar_this_engine_reads() {
+        let text = include_str!("../lists/default-rules.txt");
+        let grammar = crate::response::PruneRules::parse(text)
+            .unwrap()
+            .required_grammar();
+        // The hidden-channel rule uses `=@`; tooling/rules-release.mjs announces grammar 2.
+        assert_eq!(grammar, 2);
+        assert!(grammar <= crate::channel::RULES_GRAMMAR);
+    }
+
+    #[test]
     fn packaged_rule_drops_tiles_of_hidden_channels_only() {
         // Tile and menu structure as observed in the TV client's browse response (2026-12-07);
         // ids are placeholders in the observed form.
