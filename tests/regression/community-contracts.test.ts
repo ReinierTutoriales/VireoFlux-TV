@@ -105,6 +105,22 @@ describe('update checks need the installed version', () => {
     expect(await update.checkForUpdate()).toEqual({ status: 'error', reason: 'Installed version unknown' });
     expect(fetchFn).not.toHaveBeenCalled();
   });
+
+  it('reports up to date, without backoff, while the repository has no stable release', async () => {
+    // Regression: GitHub answers 404 for releases/latest when only prereleases exist (the signed
+    // rule channel is one). FluxUpdate reported a failure and entered its backoff window.
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
+    let now = 0;
+    const fetchFn = vi.fn(async () => new Response('{"message":"Not Found"}', { status: 404 }));
+    const update = new FluxUpdateModule({ config, fetchFn, currentVersion: '0.1.0', nowMs: () => now });
+    update.enable();
+    expect(await update.checkForUpdate()).toEqual({ status: 'up_to_date' });
+    now += 7 * 60 * 60 * 1000;
+    expect(await update.checkForUpdate()).toEqual({ status: 'up_to_date' });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('FluxClarity exposes every stored choice', () => {

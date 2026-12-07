@@ -131,6 +131,16 @@ export class FluxUpdateModule implements FeatureModule {
         return { status: 'not_modified', ...(this.cachedResult.update ? { update: this.cachedResult.update } : {}) };
       }
 
+      // GitHub answers 404 for releases/latest while the repository has no stable release; only
+      // prereleases such as the signed rule channel exist. There is nothing to offer.
+      if (response.status === 404) {
+        const none: UpdateCheckResult = { status: 'up_to_date' };
+        this.consecutiveFailures = 0;
+        this.cachedResult = none;
+        this.cacheExpiresAtMs = this.nowMs() + CACHE_TTL_MS;
+        return none;
+      }
+
       if (!response.ok) {
         this.recordFailure();
         return { status: 'error', reason: `HTTP ${response.status}` };
