@@ -90,7 +90,7 @@ fi
 mkdir -p "$dest"
 git -c init.defaultBranch=main -C "$dest" init
 git -C "$dest" remote add origin "$repo"
-git -C "$dest" fetch --depth=1 --filter=blob:none origin "refs/tags/$tag"
+git -C "$dest" fetch --depth=1 origin "refs/tags/$tag"
 [[ "$(git -C "$dest" rev-parse 'FETCH_HEAD^{commit}')" == "$commit" ]] || {
   echo "Tag/commit mismatch" >&2
   exit 1
