@@ -52,6 +52,10 @@ const EN = {
   'skip.savedTime': '{minutes} min {seconds} s saved since the app started',
   'speed.channelSaved': '{rate}x remembered for this channel',
   'update.upToDate': 'VireoFlux TV {version} is up to date',
+  'playback.infoShown': 'Playback info shown',
+  'toast.originalAudio': 'Original audio',
+  'playback.infoHidden': 'Playback info hidden',
+  'playback.infoUnavailable': 'Playback info is available during playback',
   'update.failed': 'Could not check for updates. Installed version {version}',
   'update.unknownVersion': 'The installed version is unknown, so updates cannot be checked',
   'update.disabled': 'Turn on update notices to check for updates',
@@ -114,6 +118,10 @@ const ES: Record<FluxMessageKey, string> = {
   'skip.savedTime': '{minutes} min {seconds} s ahorrados desde que se abrió la app',
   'speed.channelSaved': '{rate}x recordada para este canal',
   'update.upToDate': 'VireoFlux TV {version} está actualizado',
+  'playback.infoShown': 'Información de reproducción visible',
+  'toast.originalAudio': 'Audio original',
+  'playback.infoHidden': 'Información de reproducción oculta',
+  'playback.infoUnavailable': 'La información está disponible durante la reproducción',
   'update.failed': 'No se pudo buscar actualizaciones. Versión instalada {version}',
   'update.unknownVersion': 'La versión instalada es desconocida, así que no se pueden buscar actualizaciones',
   'update.disabled': 'Activa los avisos de actualización para buscar actualizaciones',
@@ -197,6 +205,14 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   'smartSpeed.preservesPitch': {
     label: 'Mantener el tono',
     description: 'Voces naturales a otras velocidades',
+  },
+  'smartSpeed.preferOriginalAudio': {
+    label: 'Audio original',
+    description: 'Reproduce la voz original en lugar del doblaje automático',
+  },
+  'playback.info': {
+    label: 'Información de reproducción',
+    description: 'Muestra u oculta el panel del reproductor: códec, resolución y fotogramas',
   },
   'smartSkip.enabled': {
     label: 'Saltar segmentos',

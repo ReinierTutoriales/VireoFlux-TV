@@ -209,6 +209,20 @@ Host-verified 2026-12-06; no engine build or device run yet. Design: [ADR 0007](
 - **Static audit (2026-12-07).** Cobalt Android forces `--single-process` (`cobalt/app/cobalt_switch_defaults_android.cc`), so the codec gate's `StarboardBridge` JNI call runs in the process that initialized the bridge, as the existing audio output and ExoPlayer paths do. Found and fixed: FluxUpdate treated GitHub's 404 for `releases/latest` (no stable release, only the rule channel prerelease) as a failure and entered backoff; it now reports up to date (`tests/regression/community-contracts.test.ts`).
 - **Pending device gates.** Release check through the native fetch; SponsorBlock segments and DeArrow titles and thumbnails with the features enabled; codec preference changes the selected format; `bmgr` backup set holds only `vireoflux_backup.xml`; `versionName` shown in the Updates panel.
 
+## Original audio and playback info
+
+Host-verified 2026-12-07; no device run yet. Evidence: the TV player script (`tv-player-es6`, player 05692067) registers `getAudioTrack`, `setAudioTrack`, `getAvailableAudioTracks`, `showVideoInfo`, `hideVideoInfo`, `isVideoInfoVisible` and `getStatsForNerds` as public player methods, and its audio track objects expose `getId`, `getIsDefault` and `getIsAutoDubbed`.
+- `tests/regression/player-api.test.ts` (7 tests):
+  - a dubbed track is replaced by the single original track;
+  - a non-dubbed track, including another language the user chose, is never changed;
+  - unknown tracks are retried;
+  - several or no original tracks give up;
+  - hostile shapes and throwing APIs are rejected without errors;
+  - the API is found only on an ancestor of the video;
+  - the information panel toggles;
+  - the runtime acts once per session and follows the setting.
+- Pending device gates: the methods are present on the TV player element; the audio switch is audible without restarting playback; the information panel opens over the TV player and closes with the same row.
+
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
 

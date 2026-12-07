@@ -33,6 +33,8 @@ export interface SmartSpeedSettings {
   readonly channelRates: Readonly<Record<string, number>>;
   readonly preferredQuality?: PreferredVideoQuality;
   readonly preferredCodec: VideoCodecPreference;
+  /** Replace an automatically dubbed audio track with the original one. */
+  readonly preferOriginalAudio: boolean;
 }
 
 export interface SmartSkipSettings {
@@ -235,6 +237,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     channelRates: {},
     preferredQuality: 'auto',
     preferredCodec: 'auto',
+    preferOriginalAudio: true,
   },
   // External community providers default to disabled (`enabled: false`) per ENGINEERING-GUIDE.md & FEATURES.md.
   smartSkip: {
@@ -498,6 +501,10 @@ function migrateSettings(raw: unknown): {
       channelRates: sanitizeChannelRates(smartSpeedRaw['channelRates']),
       preferredQuality: sanitizePreferredQuality(smartSpeedRaw['preferredQuality']),
       preferredCodec: VIDEO_CODEC_PREFERENCES.find((c) => c === smartSpeedRaw['preferredCodec']) ?? 'auto',
+      preferOriginalAudio: readBoolean(
+        smartSpeedRaw['preferOriginalAudio'],
+        DEFAULT_SETTINGS.smartSpeed.preferOriginalAudio,
+      ),
     },
     smartSkip: {
       enabled: readBoolean(smartSkipRaw['enabled'], DEFAULT_SETTINGS.smartSkip.enabled),

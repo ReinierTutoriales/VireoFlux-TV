@@ -35,6 +35,7 @@ import { SmartSpeedModule } from '../../modules/playback/smart-speed.js';
 import { FluxUpdateModule, type SupportedAbi } from '../../modules/update/flux-update.js';
 
 import { MediaSessionBinding } from './media-session-binding.js';
+import { findPlayerApi, selectOriginalAudio, togglePlaybackInfo, type OriginalAudioResult } from './player-api.js';
 
 const featureKeys = [
   'smartSpeed',
@@ -96,6 +97,7 @@ export class VireoFluxRuntime {
   public readonly pictureInPicture: FluxPictureInPicture;
   public readonly dim: FluxDim;
   public readonly share: FluxShareOverlay;
+  private originalAudioSessionId = 0;
   public readonly captions: FluxCaptionsModule;
   public readonly ui: FluxUIModule;
   public readonly update: FluxUpdateModule;
@@ -193,6 +195,17 @@ export class VireoFluxRuntime {
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
         ...codecItems(options?.hardwareVideoCodecs ?? []),
+        actionItem(
+          'playback.info',
+          'Playback',
+          'Playback info',
+          "Shows or hides the player's panel: codec, resolution and frames",
+          async () => {
+            const visible = togglePlaybackInfo(findPlayerApi(this.player.getActiveVideo()));
+            if (visible === null) return this.ui.text('playback.infoUnavailable');
+            return this.ui.text(visible ? 'playback.infoShown' : 'playback.infoHidden');
+          },
+        ),
         actionItem(
           'update.checkNow',
           'Updates',
@@ -577,6 +590,20 @@ export class VireoFluxRuntime {
         return res.status;
       },
     });
+  }
+
+  /**
+   * Replaces automatic dubbing with the original audio, at most once per playback session, so a
+   * track the user then chooses in the player is kept. Returns null when there is nothing to do.
+   */
+  public applyOriginalAudio(): OriginalAudioResult | null {
+    if (!this.config.get().smartSpeed.preferOriginalAudio) return null;
+    const sessionId = this.playback.getSnapshot().sessionId;
+    if (sessionId === 0 || sessionId === this.originalAudioSessionId) return null;
+    const result = selectOriginalAudio(findPlayerApi(this.player.getActiveVideo()));
+    if (result !== 'pending') this.originalAudioSessionId = sessionId;
+    if (result === 'switched') this.ui.showActionToast(this.ui.text('toast.originalAudio'));
+    return result;
   }
 
   public syncPlayerHud(): void {

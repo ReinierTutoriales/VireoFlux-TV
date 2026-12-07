@@ -81,17 +81,14 @@ Ideas reviewed against the current TV client and player script (`tv-player-es6`,
 
 **Recommended**
 
-1. **Prefer original audio.**
-   - Problem: automatic dubbing replaces the creator's voice.
-   - Evidence: the player script carries `isAutoDubbed`, `getAvailableAudioTracks` and `setAudioTrack`.
-   - Design: one FluxSpeed option "Original audio". When a session starts with an automatically dubbed track, select the original track through the player's own API.
-   - Must not: patch responses or write to page globals.
-   - Device gate: confirm that the player element exposes these methods on TV (**hypothesis**).
-2. **Local playback diagnostics.**
-   - Problem: device validation has no quick way to see the active codec, resolution, dropped frames, stalls or errors. It is also the evidence FluxCodec needs.
-   - Evidence: the script uses `getVideoPlaybackQuality` and `droppedVideoFrames`.
-   - Design: a FluxUI overlay, off by default, that counts per session in memory.
-   - Constraints: no network, no persistence, no timers while hidden. This closes the "Local diagnostics" roadmap item.
+1. **Prefer original audio.** Implemented 2026-12-07, host-verified only.
+   - `core/runtime/player-api.ts` calls the player's own `getAudioTrack`, `getAvailableAudioTracks` and `setAudioTrack` after validating each function and track object.
+   - When the current track reports `getIsAutoDubbed()`, it selects the single track that reports `getIsDefault()` and is not dubbed. It acts once per playback session, so a track the user then picks is kept.
+   - FluxSpeed row "Original audio", default on.
+   - Device gate: confirm that the player element exposes these methods on TV and that the switch is audible without a playback restart.
+2. **Playback info.** Implemented 2026-12-07, host-verified only.
+   - The player already has its own information panel (`showVideoInfo`, `hideVideoInfo`, `isVideoInfoVisible`, `getStatsForNerds`) with codec, resolution, dropped frames and buffer health.
+   - A FluxSpeed action row toggles that panel instead of adding a second diagnostics engine. It is the quickest way to confirm FluxCodec on a device.
 3. **Hide a channel everywhere.**
    - Problem: today a channel can only be skipped per feature.
    - Design:
