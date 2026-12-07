@@ -8,7 +8,7 @@ Authoritative upstream revision and pins live in [upstream.lock](../upstream.loc
 - **Effective Android TV flavor flags:** `is_androidtv = true`, `use_starboard_media = true`, `use_evergreen = false`, `is_starboard = false`.
 - **Supported build types:** `devel`, `qa`, `gold`. Upstream disables `debug` on Android (`.github/workflows/main.yaml` skips `android` + `debug`).
 - **Mandatory non-Google flag:** `--no-rbe` must be passed to `cobalt/build/gn.py`; without it, `gn.py` enables `use_remoteexec = true` and `use_siso = true` against Google's internal RBE instance.
-- **Primary targets:** `cobalt_apk` (`out/<platform>_<type>/apks/Cobalt.apk`) and `cobalt_coat_junit_tests` (host Robolectric suite).
+- **Primary targets:** `cobalt_apk` (`out/<platform>_<type>/apks/Cobalt.apk`, published as `VireoFlux-TV-<version>-<abi>-<type>.apk`) and `cobalt_coat_junit_tests` (host Robolectric suite).
 
 ## Workflow commands
 1. Fetch and verify pinned Cobalt source blobs:
