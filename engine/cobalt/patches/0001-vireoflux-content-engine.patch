@@ -262,7 +262,7 @@ index 0000000..f5d9144
 +  private static final String TAG = "VireoFluxRules";
 +  @VisibleForTesting
 +  static final String CHANNEL_URL =
-+      "https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/fluxshield-rules/";
++      "https://reiniertutoriales.github.io/VireoFlux-TV/fluxshield/";
 +  @VisibleForTesting static final long CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000;
 +  private static final int MAX_MANIFEST_BYTES = 256;
 +  private static final int SIGNATURE_BYTES = 64;

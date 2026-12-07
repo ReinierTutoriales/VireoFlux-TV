@@ -1,7 +1,8 @@
 name: fluxshield-rules
 
-# Publishes the FluxShield rule list as a signed channel release (ADR 0004). TVs verify the
-# Ed25519 signature, size, SHA-256 digest and generation natively before activating it.
+# Publishes the FluxShield rule list as a signed static channel on GitHub Pages (ADR 0004), at
+# https://reiniertutoriales.github.io/VireoFlux-TV/fluxshield/. TVs verify the Ed25519 signature,
+# size, SHA-256 digest and generation natively before activating it.
 on:
   workflow_dispatch:
   push:
@@ -11,6 +12,7 @@ on:
       - engine/content-filter/lists/default-rules.sha256
       # The tool writes the manifest; a format change must reach the published channel.
       - tooling/rules-release.mjs
+      - .github/workflows/rules-release.yml
 
 permissions:
   contents: read
@@ -20,16 +22,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  sign:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: fluxshield-rules
-    permissions:
-      contents: write
+    outputs:
+      ready: ${{ steps.sign.outputs.ready }}
     env:
-      TAG: fluxshield-rules
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
+      CHANNEL_URL: https://reiniertutoriales.github.io/VireoFlux-TV/fluxshield
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,30 +53,38 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          out="$RUNNER_TEMP/release"
+          site="$RUNNER_TEMP/site"
+          out="$site/fluxshield"
           node tooling/rules-release.mjs sign --rules engine/content-filter/lists/default-rules.txt --out "$out"
-          # The secret must match a committed anchor, or TVs would reject the release.
+          # The secret must match a committed anchor, or TVs would reject the channel.
           node tooling/rules-release.mjs verify --dir "$out" --anchors engine/content-filter/keys/rules-signing.pub
-          {
-            echo "ready=true"
-            echo "dir=$out"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Publish to the channel release
-        if: steps.sign.outputs.ready == 'true'
-        env:
-          OUT: ${{ steps.sign.outputs.dir }}
-        run: |
-          set -euo pipefail
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "FluxShield rules" --prerelease --latest=false \
-              --notes "Signed FluxShield rule channel. Not an app release; see docs/adr/0004-fluxshield-signed-rule-channel.md."
+          # A deployment replaces the whole site. Keep the rules of the generation published until
+          # now, so a TV that read that manifest just before this deployment can still fetch them.
+          previous=$(curl -fsS --max-time 20 "$CHANNEL_URL/rules.manifest" | sed -n 's/^generation \([0-9]\{1,20\}\)$/\1/p' || true)
+          if [[ -n "$previous" && ! -e "$out/rules-$previous.txt" ]]; then
+            curl -fsS --max-time 20 --max-filesize 2097152 -o "$out/rules-$previous.txt" "$CHANNEL_URL/rules-$previous.txt" ||
+              rm -f "$out/rules-$previous.txt"
           fi
-          # Rules first, then the manifest that points to them, so readers never see a dangling manifest.
-          gh release upload "$TAG" "$OUT"/rules-*.txt --clobber
-          gh release upload "$TAG" "$OUT/rules.manifest" "$OUT/rules.manifest.sig" --clobber
-          # Keep the three newest rule files for clients that fetched an older manifest.
-          gh release view "$TAG" --json assets --jq '.assets[].name' |
-            grep -E '^rules-[0-9]+\.txt$' | sort -t- -k2 -n -r | tail -n +4 |
-            while read -r stale; do gh release delete-asset "$TAG" "$stale" --yes; done
-          { echo '```'; cat "$OUT/rules.manifest"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          { echo '```'; cat "$out/rules.manifest"; echo '```'; ls -l "$out"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the channel as the Pages artifact
+        if: steps.sign.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: sign
+    if: needs.sign.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the channel to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

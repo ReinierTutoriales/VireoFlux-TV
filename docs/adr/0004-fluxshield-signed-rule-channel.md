@@ -10,11 +10,11 @@ FluxShield rules change whenever YouTube changes its ad and telemetry endpoints 
 - **Verification in the owned module.** `vireoflux_rules_manifest_verify` uses `ed25519-dalek` 3.0.0 `verify_strict` against the keys in [rules-signing.pub](../../engine/content-filter/keys/rules-signing.pub). Weak keys are skipped. The existing `vireoflux_content_filter_replace` then checks the SHA-256 digest and the generation, compiles the rules off the request path and swaps them atomically. A failure keeps the active rules.
 - **Android adapter.** `VireoFluxRulesUpdater` (patch 0001) runs on one low-priority daemon thread, started from `MainActivity.onStart`:
   - It restores the last verified release from app-private storage once per process, re-verifying it natively.
-  - Only while FluxShield is on, at most every 12 hours, it downloads the manifest and signature over HTTPS from the `fluxshield-rules` release of this repository. Each response is bounded; timeouts are 10 s to connect and 20 s to read.
+  - Only while FluxShield is on, at most every 12 hours, it downloads the manifest and signature over HTTPS from the project's GitHub Pages site, `https://reiniertutoriales.github.io/VireoFlux-TV/fluxshield/`. Each response is bounded; timeouts are 10 s to connect and 20 s to read.
   - It downloads the rules only for a generation newer than the active one and not older than the highest generation ever activated (rollback protection).
   - After native activation it stores the three files with `AtomicFile`, rules first.
   - There is no polling while the app is idle.
-- **Publishing.** [rules-release.yml](../../.github/workflows/rules-release.yml) runs on rule-list changes on `main` or manual dispatch, in the protected `fluxshield-rules` environment. It signs with the `RULES_SIGNING_KEY` secret, checks the result against the committed anchors, uploads the rules before the manifest, and keeps the three newest rule files. The release is a prerelease that is never marked latest, so FluxUpdate's app-release check ignores it. [rules-release.mjs](../../tooling/rules-release.mjs) implements keygen, sign and verify with Node's built-in Ed25519.
+- **Publishing.** [rules-release.yml](../../.github/workflows/rules-release.yml) runs on rule-list changes on `main` or manual dispatch, in the protected `fluxshield-rules` environment. It signs with the `RULES_SIGNING_KEY` secret, checks the result against the committed anchors, and deploys `fluxshield/` to GitHub Pages (`actions/upload-pages-artifact`, `actions/deploy-pages`, `github-pages` environment). A deployment replaces the site as a whole, so a TV never sees a manifest without its rules; the deployment also keeps the rules of the generation published until then, for a TV that read that manifest just before. The channel is not a GitHub release, so it does not appear among the repository's releases and FluxUpdate never sees it. [rules-release.mjs](../../tooling/rules-release.mjs) implements keygen, sign and verify with Node's built-in Ed25519.
 - **Generation.** The release tool uses the Unix time of signing, so generations always grow. The bundled list is generation 1, so any channel release supersedes it until the next APK.
 - **Rule grammar (2026-12-07).** A list that needs a newer rule syntax announces it with a fifth manifest line, `grammar <n>`. Grammar 1 is written by omission, so lists every engine reads keep the four-line format.
   - The release tool derives the grammar from the rules and refuses to verify a release whose manifest understates it. Grammar 2 means an `=@` prune test (ADR 0005).
@@ -40,7 +40,11 @@ Rotation: add the new key line, ship an APK, switch the secret, then remove the 
 ## Consequences
 - The stripped x86-64 module grows from 3,233,280 to 3,307,016 bytes (+73,736 bytes, +2.3%), measured with `tooling/check-content-filter-module.sh` on the same host and toolchain. The ARM64 size is not yet measured.
 - New Rust dependencies: `ed25519-dalek` 3.0.0, `curve25519-dalek` 5.1.0, `ed25519` 3.0.0, `signature` 3.0.0 and `subtle` 2.6.1 (see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)). `sha2` is shared.
-- Each TV contacts `github.com` and the GitHub release asset host at most every 12 hours while FluxShield is on. Requests carry no account data; GitHub sees the IP address.
+- Each TV contacts `reiniertutoriales.github.io` at most every 12 hours while FluxShield is on. Requests carry no account data; GitHub sees the IP address.
 - A rule change still updates the bundled copy only with the next APK.
 
 Removal condition: replace when FluxShield moves to a different signed distribution mechanism with equal or stronger guarantees.
+
+## Change (2026-12-07): GitHub Pages instead of a release
+
+The channel was first published as the `fluxshield-rules` prerelease. The owner did not want rule data among the repository's releases. From patch 0001 at the next APK, TVs read the channel from GitHub Pages. APKs built before that read the release; it is removed once the new APK is on the target TV. Owner setup: Settings → Pages → Source: GitHub Actions.
