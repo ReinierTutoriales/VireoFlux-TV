@@ -578,6 +578,7 @@ export class FluxUIModule implements FeatureModule {
   private readonly items: readonly FluxUISettingItem[];
   private readonly pages: readonly FluxUIPage[];
   private readonly inflightWork = new Set<Promise<void>>();
+  private shieldToggle: Promise<void> = Promise.resolve();
 
   private enabled = false;
   private isOpenState = false;
@@ -837,19 +838,32 @@ export class FluxUIModule implements FeatureModule {
       if (feedback) this.showActionToast(feedback);
       return true;
     }
-    const previous = this.config.get();
-    const updated = await this.config.update((current) => item.toggle(current));
     if (item.id === 'contentFilter.enabled' && this.bridge && this.getContext) {
-      const native = await this.bridge.writeSettings(this.getContext(), {
-        contentEngineEnabled: updated.contentFilter.enabled,
+      const bridge = this.bridge;
+      const getContext = this.getContext;
+      // One press at a time: each press reads the state the previous press left, so a rejected
+      // native write restores the value the engine still has.
+      const press = this.shieldToggle.then(async () => {
+        let before = false;
+        const updated = await this.config.update((current) => {
+          before = current.contentFilter.enabled;
+          return item.toggle(current);
+        });
+        const native = await bridge.writeSettings(getContext(), {
+          contentEngineEnabled: updated.contentFilter.enabled,
+        });
+        // Native is authoritative for FluxShield: keep the UI in step with what was actually applied.
+        if (!native.ok || native.data !== true) {
+          await this.config.update((current) => ({
+            ...current,
+            contentFilter: { ...current.contentFilter, enabled: before },
+          }));
+        }
       });
-      // Native is authoritative for FluxShield: keep the UI in step with what was actually applied.
-      if (!native.ok || native.data !== true) {
-        await this.config.update((current) => ({
-          ...current,
-          contentFilter: { ...current.contentFilter, enabled: previous.contentFilter.enabled },
-        }));
-      }
+      this.shieldToggle = press.catch(() => undefined);
+      await press;
+    } else {
+      await this.config.update((current) => item.toggle(current));
     }
     this.refreshRows();
     return true;

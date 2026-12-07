@@ -287,6 +287,32 @@ describe('FluxUIModule', () => {
     expect(ui.isOpen()).toBe(false);
     ui.dispose();
   });
+  it('keeps FluxShield in step with native when overlapping presses get different answers', async () => {
+    const store = new ConfigurationStore();
+    let nativeEnabled = false;
+    const answers = [true, false];
+    const bridge = new FluxBridgeClient({
+      transport: {
+        invoke: (op, payload) => {
+          if (op !== 'settings.write') return true;
+          const accepted = answers.shift() ?? false;
+          if (accepted) nativeEnabled = (JSON.parse(payload) as { contentEngineEnabled: boolean }).contentEngineEnabled;
+          return accepted;
+        },
+      },
+    });
+    const ui = new FluxUIModule({ config: store, bridge, getContext: () => TRUSTED_CTX, document: null });
+    ui.enable();
+    ui.open();
+    expect(await ui.handleKeyDown('Enter')).toBe(true);
+    expect(ui.getView()).toBe('Protection');
+
+    await Promise.all([ui.activateRow(0), ui.activateRow(0)]);
+
+    expect(nativeEnabled).toBe(true);
+    expect(store.get().contentFilter.enabled).toBe(nativeEnabled);
+    ui.dispose();
+  });
 });
 
 describe('FluxUpdateModule', () => {

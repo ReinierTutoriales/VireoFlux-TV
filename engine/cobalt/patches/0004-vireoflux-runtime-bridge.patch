@@ -76,7 +76,7 @@ index 5f04631..1802678 100644
  
  /* Abstract activity used by AndroidTV. Extends the base with the Chromium content-shell wiring. */
  public abstract class CobaltActivity extends BaseCobaltActivity {
-@@ -83,6 +103,52 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -83,6 +103,54 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
    private static final String YOUTUBE_URL = "https://www.youtube.com/tv";
    private static final String COBALT_USING_ANDROID_OVERLAY = "cobalt-using-android-overlay";
  
@@ -95,6 +95,8 @@ index 5f04631..1802678 100644
 +  // Comma-separated FluxShield response options; names are checked against the known set.
 +  // The bound leaves room for up to 200 hidden channel ids.
 +  private static final int VIREOFLUX_MAX_RESPONSE_OPTIONS_CHARS = 8192;
++  // Same entry cap as the content engine, which enables no option past it.
++  private static final int VIREOFLUX_MAX_RESPONSE_OPTIONS = 32;
 +  private static final String VIREOFLUX_HIDDEN_CHANNELS_OPTION = "channel.hidden";
 +  private static final String VIREOFLUX_CHANNEL_LIST_PATTERN =
 +      "UC[A-Za-z0-9_-]{22}(\\|UC[A-Za-z0-9_-]{22}){0,199}";
@@ -149,7 +151,7 @@ index 5f04631..1802678 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +624,490 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +624,495 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -231,9 +233,10 @@ index 5f04631..1802678 100644
 +  }
 +
 +  /**
-+   * Returns {@code options} when every entry is a known option name, optionally with an integer
-+   * value from 0 to 100, or for hidden channels a {@code |}-separated list of up to 200 channel
-+   * ids; otherwise an empty list, which enables no option.
++   * Returns {@code options} when it has at most 32 entries and every entry is a known option
++   * name, optionally with an integer value from 0 to 100, or for hidden channels a
++   * {@code |}-separated list of up to 200 channel ids; otherwise an empty list, which enables no
++   * option.
 +   */
 +  @VisibleForTesting
 +  static String sanitizeResponseOptions(@Nullable String options) {
@@ -243,7 +246,11 @@ index 5f04631..1802678 100644
 +    if (options.length() > VIREOFLUX_MAX_RESPONSE_OPTIONS_CHARS) {
 +      return "";
 +    }
-+    for (String entry : options.split(",", -1)) {
++    String[] entries = options.split(",", -1);
++    if (entries.length > VIREOFLUX_MAX_RESPONSE_OPTIONS) {
++      return "";
++    }
++    for (String entry : entries) {
 +      int eq = entry.indexOf('=');
 +      String name = eq < 0 ? entry : entry.substring(0, eq);
 +      if (!VIREOFLUX_RESPONSE_OPTIONS.contains(name)) {

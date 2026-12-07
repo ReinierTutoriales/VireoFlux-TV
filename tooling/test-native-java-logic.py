@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compiles and checks the pure validation logic that patch 0006 adds to CobaltActivity.
+"""Compiles and checks the pure validation logic that patches 0004 and 0006 add to CobaltActivity.
 
 The methods are copied verbatim from the patch's added lines, so the test exercises the code that
 ships. Android and Chromium classes are not needed: these methods use only java.net and java.util.
@@ -15,10 +15,18 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PATCH = ROOT / "engine/cobalt/patches/0006-vireoflux-native-services.patch"
+PATCHES = (
+    ROOT / "engine/cobalt/patches/0004-vireoflux-runtime-bridge.patch",
+    ROOT / "engine/cobalt/patches/0006-vireoflux-native-services.patch",
+)
 TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java"
-METHODS = ("classifyCommunityUrl", "isValidCommunityToken", "isValidEtag", "acceptedImageMime")
+METHODS = ("sanitizeResponseOptions", "classifyCommunityUrl", "isValidCommunityToken", "isValidEtag", "acceptedImageMime")
 CONSTANTS = (
+    "VIREOFLUX_MAX_RESPONSE_OPTIONS_CHARS",
+    "VIREOFLUX_MAX_RESPONSE_OPTIONS",
+    "VIREOFLUX_HIDDEN_CHANNELS_OPTION",
+    "VIREOFLUX_CHANNEL_LIST_PATTERN",
+    "VIREOFLUX_RESPONSE_OPTIONS",
     "VIREOFLUX_COMMUNITY_REJECTED",
     "VIREOFLUX_COMMUNITY_JSON",
     "VIREOFLUX_COMMUNITY_IMAGE",
@@ -93,6 +101,24 @@ HARNESS_MAIN = r"""
     check(VIREOFLUX_VIDEO_CODEC_PREFERENCES.equals(Set.of("auto", "av1", "vp9", "avc")),
         "codec preference names");
 
+    String channel = "UC" + "a".repeat(22);
+    check("feed.shorts,feed.watched=90".equals(sanitizeResponseOptions("feed.shorts,feed.watched=90")),
+        "known options");
+    String hidden = "channel.hidden=" + String.join("|", Collections.nCopies(200, channel));
+    check(hidden.equals(sanitizeResponseOptions(hidden)), "200 hidden channels");
+    String thirtyTwo = String.join(",", Collections.nCopies(32, "feed.shorts"));
+    check(thirtyTwo.equals(sanitizeResponseOptions(thirtyTwo)), "32 entries");
+    for (String options : new String[] {
+      thirtyTwo + ",feed.shorts",
+      "channel.hidden=" + String.join("|", Collections.nCopies(201, channel)),
+      "feed.watched=101",
+      "unknown.option",
+      "channel.hidden",
+      "feed.shorts," + "x".repeat(8192),
+    }) {
+      check(sanitizeResponseOptions(options).isEmpty(), "rejects options " + options.length());
+    }
+
     if (failures > 0) {
       System.exit(1);
     }
@@ -102,15 +128,17 @@ HARNESS_MAIN = r"""
 
 
 def added_source() -> str:
-    text = PATCH.read_text()
-    section = re.search(
-        rf"^diff --git a/{re.escape(TARGET)} .*?(?=^diff --git |\Z)", text, re.M | re.S
-    )
-    if not section:
-        sys.exit(f"{TARGET} not found in {PATCH.name}")
-    return "\n".join(
-        line[1:] for line in section.group(0).splitlines() if line.startswith("+") and not line.startswith("+++")
-    )
+    parts = []
+    for patch in PATCHES:
+        section = re.search(
+            rf"^diff --git a/{re.escape(TARGET)} .*?(?=^diff --git |\Z)", patch.read_text(), re.M | re.S
+        )
+        if not section:
+            sys.exit(f"{TARGET} not found in {patch.name}")
+        parts.extend(
+            line[1:] for line in section.group(0).splitlines() if line.startswith("+") and not line.startswith("+++")
+        )
+    return "\n".join(parts)
 
 
 def extract_method(source: str, name: str) -> str:
