@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -135,6 +136,26 @@ int main() {
               pruned, sizeof(pruned), &pruned_len) ==
           VIREOFLUX_RESPONSE_INVALID_INPUT);
   vireoflux_content_filter_destroy(pruner);
+
+  constexpr char guide_url[] = "https://www.youtube.com/youtubei/v1/guide";
+  constexpr char guide_body[] =
+      "{\"footer\":{\"guideSectionRenderer\":{\"items\":[]}}}";
+  require(vireoflux_guide_entry_applies(guide_url));
+  require(!vireoflux_guide_entry_applies(browse_url));
+  require(!vireoflux_guide_entry_applies(nullptr));
+  std::vector<uint8_t> with_entry(sizeof(guide_body) - 1 +
+                                  vireoflux_guide_entry_max_growth());
+  size_t with_entry_len = 0;
+  require(vireoflux_guide_entry_insert(
+              guide_url, reinterpret_cast<const uint8_t*>(guide_body),
+              sizeof(guide_body) - 1, with_entry.data(), with_entry.size(),
+              &with_entry_len) == VIREOFLUX_RESPONSE_PRUNED);
+  require(with_entry_len > sizeof(guide_body) - 1 &&
+          with_entry_len <= with_entry.size());
+  require(vireoflux_guide_entry_insert(
+              browse_url, reinterpret_cast<const uint8_t*>(guide_body),
+              sizeof(guide_body) - 1, with_entry.data(), with_entry.size(),
+              &with_entry_len) == VIREOFLUX_RESPONSE_UNCHANGED);
 
   vireoflux_content_filter_destroy(filter);
   vireoflux_content_filter_destroy(nullptr);

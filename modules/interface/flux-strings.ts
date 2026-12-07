@@ -69,10 +69,9 @@ const EN = {
   'update.unknownVersion': 'The installed version is unknown, so updates cannot be checked',
   'update.disabled': 'Turn on update notices to check for updates',
   'speed.channelCleared': 'This channel uses the default speed again',
-  'menu.speed': 'Speed up',
   'menu.next': 'Next in queue',
   'menu.undoSkip': 'Undo skip',
-  'menu.settings': 'VireoFlux',
+  'menu.settings': 'VireoFlux TV',
   'menu.playNext': 'Play next',
   'menu.enqueue': 'Add to queue',
 } as const;
@@ -144,10 +143,9 @@ const ES: Record<FluxMessageKey, string> = {
   'update.unknownVersion': 'La versión instalada es desconocida, así que no se pueden buscar actualizaciones',
   'update.disabled': 'Activa los avisos de actualización para buscar actualizaciones',
   'speed.channelCleared': 'Este canal vuelve a la velocidad predeterminada',
-  'menu.speed': 'Acelerar',
   'menu.next': 'Siguiente en la cola',
   'menu.undoSkip': 'Deshacer salto',
-  'menu.settings': 'VireoFlux',
+  'menu.settings': 'VireoFlux TV',
   'menu.playNext': 'Reproducir a continuación',
   'menu.enqueue': 'Añadir a la cola',
 };

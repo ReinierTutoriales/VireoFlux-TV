@@ -1,4 +1,5 @@
 mod channel;
+mod guide_entry;
 mod response;
 mod scoped;
 
@@ -668,6 +669,88 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
             let out = unsafe { slice::from_raw_parts_mut(out_buf, rewritten_len) };
             removals.write_kept(input, out);
         }
+        VireofluxResponseStatus::Pruned
+    }))
+    .unwrap_or(VireofluxResponseStatus::InternalError)
+}
+
+/// Reports whether `url` is the TV guide endpoint that receives the VireoFlux TV side menu entry.
+/// Independent of rule snapshots and of the FluxShield switch.
+///
+/// # Safety
+/// `url` must be NULL or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_guide_entry_applies(url: *const c_char) -> bool {
+    if url.is_null() {
+        return false;
+    }
+    // SAFETY: url is non-null and NUL-terminated per the contract.
+    let Some(url) = (unsafe { optional_str(url) }) else {
+        return false;
+    };
+    catch_unwind(|| guide_entry::applies(url)).unwrap_or(false)
+}
+
+/// Most bytes [`vireoflux_guide_entry_insert`] adds to a body.
+#[unsafe(no_mangle)]
+pub extern "C" fn vireoflux_guide_entry_max_growth() -> usize {
+    guide_entry::ENTRY_JSON.len() + 1
+}
+
+/// Adds the fixed VireoFlux TV entry at the start of the guide's footer section.
+///
+/// On `Pruned` (rewritten), `out_buf` holds the new body and `*out_len` its length, at most
+/// `length + vireoflux_guide_entry_max_growth()`. Every other status means the caller must
+/// deliver the original body unchanged.
+///
+/// # Safety
+/// `url` must be a NUL-terminated string, `body` readable for `length` bytes, `out_len`
+/// writable, and `out_buf` writable for `out_cap` bytes without overlapping `body`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_guide_entry_insert(
+    url: *const c_char,
+    body: *const u8,
+    length: usize,
+    out_buf: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> VireofluxResponseStatus {
+    if out_len.is_null() {
+        return VireofluxResponseStatus::InvalidInput;
+    }
+    // SAFETY: out_len is non-null and writable.
+    unsafe { *out_len = 0 };
+    if url.is_null() || body.is_null() || length == 0 || out_buf.is_null() {
+        return VireofluxResponseStatus::InvalidInput;
+    }
+    // SAFETY: url is non-null and NUL-terminated per the contract.
+    let Some(url) = (unsafe { optional_str(url) }) else {
+        return VireofluxResponseStatus::InvalidInput;
+    };
+    if length > response::MAX_RESPONSE_BYTES {
+        return VireofluxResponseStatus::Unchanged;
+    }
+    // SAFETY: body is non-null and readable for length bytes.
+    let input = unsafe { slice::from_raw_parts(body, length) };
+    if ptr::eq(out_buf.cast_const(), body)
+        || (out_buf.cast_const() < body.wrapping_add(length)
+            && body < out_buf.cast_const().wrapping_add(out_cap))
+    {
+        return VireofluxResponseStatus::InvalidInput;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some((point, non_empty)) = guide_entry::insertion_point(url, input) else {
+            return VireofluxResponseStatus::Unchanged;
+        };
+        let rewritten_len = guide_entry::output_len(length, non_empty);
+        // SAFETY: out_len is non-null and writable.
+        unsafe { *out_len = rewritten_len };
+        if rewritten_len > out_cap {
+            return VireofluxResponseStatus::BufferTooSmall;
+        }
+        // SAFETY: out_buf is writable for out_cap >= rewritten_len bytes and does not overlap.
+        let out = unsafe { slice::from_raw_parts_mut(out_buf, rewritten_len) };
+        guide_entry::write(input, point, non_empty, out);
         VireofluxResponseStatus::Pruned
     }))
     .unwrap_or(VireofluxResponseStatus::InternalError)

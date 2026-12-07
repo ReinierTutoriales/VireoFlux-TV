@@ -713,7 +713,7 @@ new file mode 100644
 index 0000000..90d98a0
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,194 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -750,6 +750,9 @@ index 0000000..90d98a0
 +  "vireoflux_content_filter_replace",
 +  "vireoflux_content_filter_prune_response",
 +  "vireoflux_content_filter_response_applies",
++  "vireoflux_guide_entry_applies",
++  "vireoflux_guide_entry_insert",
++  "vireoflux_guide_entry_max_growth",
 +  "vireoflux_response_max_bytes",
 +  "vireoflux_rules_channel_available",
 +  "vireoflux_rules_manifest_verify",
@@ -910,7 +913,7 @@ new file mode 100644
 index 0000000..1410d0c
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,420 @@
+@@ -0,0 +1,447 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1178,7 +1181,14 @@ index 0000000..1410d0c
 +  response_options_ = std::move(options);
 +}
 +
++bool ContentEngineService::IsGuideEntryRequest(const GURL& url) {
++  return url.is_valid() && vireoflux_guide_entry_applies(url.spec().c_str());
++}
++
 +bool ContentEngineService::ShouldPruneResponse(const GURL& url) const {
++  if (IsGuideEntryRequest(url)) {
++    return true;
++  }
 +  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid()) {
 +    return false;
 +  }
@@ -1202,23 +1212,43 @@ index 0000000..1410d0c
 +    handle = active_handle_;
 +    options = response_options_;
 +  }
-+  if (!handle || !enabled_.load(std::memory_order_acquire)) {
++  if (handle && enabled_.load(std::memory_order_acquire)) {
++    // Rewritten in place: the result is never longer than the body, and any
++    // other status leaves the body untouched, so no second buffer is needed.
++    uint8_t* data = reinterpret_cast<uint8_t*>(body.data());
++    size_t rewritten_length = 0;
++    VireofluxResponseStatus status = vireoflux_content_filter_prune_response(
++        handle->get(), url.c_str(), options.c_str(), data, body.size(), data,
++        body.size(), &rewritten_length);
++    if (status == VIREOFLUX_RESPONSE_PRUNED &&
++        rewritten_length <= body.size()) {
++      DVLOG(1) << "VireoFlux ContentEngine: pruned "
++               << (body.size() - rewritten_length)
++               << " bytes from a TV response";
++      body.resize(rewritten_length);
++    }
++  }
++  return AddGuideEntry(url, std::move(body));
++}
++
++// static
++std::string ContentEngineService::AddGuideEntry(const std::string& url,
++                                                std::string body) {
++  if (body.empty() || !vireoflux_guide_entry_applies(url.c_str())) {
 +    return body;
 +  }
-+  // Rewritten in place: the result is never longer than the body, and any other status
-+  // leaves the body untouched, so no second buffer is needed.
-+  uint8_t* data = reinterpret_cast<uint8_t*>(body.data());
++  std::string rewritten(body.size() + vireoflux_guide_entry_max_growth(), '\0');
 +  size_t rewritten_length = 0;
-+  VireofluxResponseStatus status = vireoflux_content_filter_prune_response(
-+      handle->get(), url.c_str(), options.c_str(), data, body.size(), data,
-+      body.size(), &rewritten_length);
-+  if (status != VIREOFLUX_RESPONSE_PRUNED || rewritten_length > body.size()) {
++  VireofluxResponseStatus status = vireoflux_guide_entry_insert(
++      url.c_str(), reinterpret_cast<const uint8_t*>(body.data()), body.size(),
++      reinterpret_cast<uint8_t*>(rewritten.data()), rewritten.size(),
++      &rewritten_length);
++  if (status != VIREOFLUX_RESPONSE_PRUNED ||
++      rewritten_length > rewritten.size()) {
 +    return body;
 +  }
-+  DVLOG(1) << "VireoFlux ContentEngine: pruned "
-+           << (body.size() - rewritten_length) << " bytes from a TV response";
-+  body.resize(rewritten_length);
-+  return body;
++  rewritten.resize(rewritten_length);
++  return rewritten;
 +}
 +
 +std::string ContentEngineService::GetCosmeticSelectorsJson(
@@ -1336,7 +1366,7 @@ new file mode 100644
 index 0000000..d3f9a61
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,130 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1417,14 +1447,25 @@ index 0000000..d3f9a61
 +  // again by the Rust parser, which enables no option on malformed input.
 +  void SetResponseOptions(std::string options);
 +
-+  // Returns true when enabled and the active snapshot has a prune rule for
-+  // `url` under the current options, so only those bodies are buffered.
++  // Returns true when `url` is the TV guide, which always receives the
++  // VireoFlux TV side menu entry, or when enabled and the active snapshot has a
++  // prune rule for `url` under the current options. Only those bodies are
++  // buffered.
 +  bool ShouldPruneResponse(const GURL& url) const;
 +
-+  // Applies the active snapshot's prune rules to `body`. Returns `body`
-+  // unchanged when no rule applies or pruning fails (fail open). Blocking:
-+  // call on a worker thread.
++  // Returns true for the TV guide request, which is rewritten even while the
++  // FluxShield switch is off so the VireoFlux TV entry stays reachable.
++  static bool IsGuideEntryRequest(const GURL& url);
++
++  // Applies the active snapshot's prune rules to `body` while enabled, then
++  // adds the VireoFlux TV entry to the guide. Returns `body` unchanged when
++  // nothing applies or a step fails (fail open). Blocking: call on a worker
++  // thread.
 +  std::string PruneResponse(const std::string& url, std::string body) const;
++
++  // Adds the VireoFlux TV entry when `url` is the TV guide; otherwise, or on
++  // any failure, returns `body` unchanged.
++  static std::string AddGuideEntry(const std::string& url, std::string body);
 +
 +  // Returns structured JSON CSS hide selectors from adblock-rust for `url`.
 +  std::string GetCosmeticSelectorsJson(const GURL& document_url) const;
@@ -1461,7 +1502,7 @@ new file mode 100644
 index 0000000..93d830b
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,604 @@
+@@ -0,0 +1,642 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1876,6 +1917,44 @@ index 0000000..93d830b
 +  service->SetResponseOptions("");
 +}
 +
++TEST_F(ContentEngineEndToEndTest,
++       AddsVireoFluxEntryToGuideFooterEvenWithFluxShieldOff) {
++  const GURL guide(
++      "https://www.youtube.com/youtubei/v1/guide?prettyPrint=false");
++  const std::string original =
++      R"({"items":[],"footer":{"guideSectionRenderer":{"items":[)"
++      R"({"guideEntryRenderer":{"applicationSettingsEndpoint":{}}}]}}})";
++  auto* service = ContentEngineService::GetInstance();
++  for (bool enabled : {true, false}) {
++    service->SetEnabled(enabled);
++    FakeTerminalURLLoaderFactory terminal;
++    int error = net::ERR_IO_PENDING;
++    const std::string delivered =
++        FetchJson(&terminal, guide, kTvOrigin, original, &error);
++    EXPECT_EQ(error, net::OK);
++    const size_t entry = delivered.find("\"flux.ui.guideEntry\"");
++    const size_t settings = delivered.find("applicationSettingsEndpoint");
++    ASSERT_NE(entry, std::string::npos) << delivered;
++    ASSERT_NE(settings, std::string::npos);
++    EXPECT_LT(entry, settings);
++    EXPECT_EQ(delivered.find("flux.ui.guideEntry", entry + 1),
++              std::string::npos);
++  }
++  service->SetEnabled(true);
++
++  // Other origins and malformed bodies are delivered unchanged.
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    EXPECT_EQ(FetchJson(&terminal, guide, "https://app.example.com", original),
++              original);
++  }
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    const std::string malformed = R"({"footer":{"guideSectionRenderer":)";
++    EXPECT_EQ(FetchJson(&terminal, guide, kTvOrigin, malformed), malformed);
++  }
++}
++
 +TEST_F(ContentEngineEndToEndTest, DeliversMalformedPlayerResponseUnchanged) {
 +  FakeTerminalURLLoaderFactory terminal;
 +  const std::string malformed = R"({"playerAds":[1],"videoDetails":)";
@@ -2071,7 +2150,7 @@ new file mode 100644
 index 0000000..273d5de
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,665 @@
+@@ -0,0 +1,670 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <cstdint>
@@ -2169,8 +2248,9 @@ index 0000000..273d5de
 +                                                            std::move(body));
 +}
 +
-+// Self-owned per-request proxy instantiated only when Content Engine is enabled
-+// and an HTTP(S) request passed the initial load check, so redirect hops are
++// Self-owned per-request proxy instantiated when Content Engine is enabled, or
++// for the TV guide request that receives the VireoFlux TV entry, once an
++// HTTP(S) request passed the initial load check, so redirect hops are
 +// re-evaluated before FollowRedirect can proceed. Authorized TV API responses
 +// with a prune rule for the current options are buffered up to
 +// vireoflux_response_max_bytes(), pruned off the calling sequence and re-served
@@ -2627,8 +2707,12 @@ index 0000000..273d5de
 +      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation)
 +      override {
 +    auto* service = ContentEngineService::GetInstance();
-+    if (!service->IsEnabled() || !request.url.is_valid() ||
-+        !request.url.SchemeIsHTTPOrHTTPS()) {
++    // The guide request still goes through the filtering loader while the
++    // FluxShield switch is off, only to receive the VireoFlux TV entry; with
++    // the switch off nothing is blocked or pruned.
++    if (!request.url.is_valid() || !request.url.SchemeIsHTTPOrHTTPS() ||
++        (!service->IsEnabled() &&
++         !ContentEngineService::IsGuideEntryRequest(request.url))) {
 +      target_factory_->CreateLoaderAndStart(std::move(loader), request_id,
 +                                            options, request, std::move(client),
 +                                            traffic_annotation);
