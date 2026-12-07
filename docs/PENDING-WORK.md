@@ -27,7 +27,7 @@ Device gates, in this order:
 
 ### FluxCodec: codec preference (AV1, VP9, AVC)
 - **Implemented 2026-12-06, host-verified only** (patch 0006, [ADR 0007](adr/0007-native-services.md)).
-  - `capabilities.query` lists the hardware video decoders from `MediaCodecList`. FluxUI offers Auto plus those codecs, and hides the row when fewer than two hardware codecs exist.
+  - `capabilities.query` lists the hardware video decoders from `MediaCodecList`. FluxUI offers Auto plus those codecs, and hides the row when native reports none. Native receives the stored choice only when this TV decodes it in hardware, otherwise Auto, so a choice restored from another TV cannot force a software decoder.
   - The bridge method `setVideoCodecPreference` accepts only `auto`, `av1`, `vp9` or `avc` (BridgeGuard and Java) and stores it in SharedPreferences.
   - `MediaIsVideoSupported` reads the preference over JNI. It reports another selectable codec as unsupported only when the preferred codec has a decoder for the same stream requirements (secure, HDR, tunnel, size, bitrate, frame rate).
 - **Rejected.** Overriding `MediaSource.isTypeSupported` in the page, and pruning formats from the player response.

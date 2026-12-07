@@ -12,7 +12,7 @@ import {
   loadThumbnailDataUrl,
 } from '../../core/runtime/native-community-fetch.js';
 import { readStartupCapabilities } from '../../core/runtime/tv-document.js';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { effectiveVideoCodec, VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
 
@@ -265,6 +265,26 @@ describe('preferred video codec', () => {
     } finally {
       await withCodecs.dispose();
       await without.dispose();
+    }
+  });
+
+  it('enforces a stored codec only where this TV decodes it in hardware', async () => {
+    // Regression: a preference restored from another TV's backup (AV1) was sent to native on a TV
+    // without an AV1 hardware decoder, while the menu showed Auto.
+    expect(effectiveVideoCodec('av1', ['vp9', 'avc'])).toBe('auto');
+    expect(effectiveVideoCodec('av1', [])).toBe('auto');
+    expect(effectiveVideoCodec('vp9', ['vp9', 'avc'])).toBe('vp9');
+    expect(effectiveVideoCodec('auto', ['av1'])).toBe('auto');
+    const runtime = new VireoFluxRuntime({ hardwareVideoCodecs: ['vp9'] });
+    try {
+      await runtime.start();
+      await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredCodec: 'av1' } }));
+      runtime.ui.enable();
+      const index = runtime.ui.getItemIndex('smartSpeed.preferredCodec');
+      await runtime.ui.stepRow(index, 1);
+      expect(runtime.config.get().smartSpeed.preferredCodec).toBe('vp9');
+    } finally {
+      await runtime.dispose();
     }
   });
 });
