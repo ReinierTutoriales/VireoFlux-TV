@@ -13,7 +13,7 @@ Status: accepted. Host-verified; engine build and device validation pending.
   - The Shorts `reel` endpoints were not observed. Their rules rely on field names that still have to be confirmed on a device.
 
 ## Decision
-- **Rules are data in the verified list.** Rules of the form `!vf-prune <endpoints> member <key> [if <options>]` or `!vf-prune <endpoints> element <path>[=<token>|>=<number>|>=@] [if <options>]` sit in the same SHA-256- and Ed25519-verified rule list as the network filters. adblock-rust reads them as comments. [response.rs](../../engine/content-filter/src/response.rs) parses them strictly:
+- **Rules are data in the verified list.** Rules of the form `!vf-prune <endpoints> member <key> [if <options>]` or `!vf-prune <endpoints> element <path>[=<token>|=@|>=<number>|>=@] [if <options>]` sit in the same SHA-256- and Ed25519-verified rule list as the network filters. adblock-rust reads them as comments. [response.rs](../../engine/content-filter/src/response.rs) parses them strictly:
   - Endpoints are relative to `https://www.youtube.com/youtubei/v1/`, either exact or `prefix/*`.
   - Paths are at most 16 `key` or `key[]` steps.
   - At most 256 rules, 128-byte tokens and 32 options are allowed.
@@ -24,6 +24,11 @@ Status: accepted. Host-verified; engine build and device validation pending.
   - The bridge guard accepts only `content.setResponseOptions` with `{options}` matching that grammar.
   - `CobaltActivity.sanitizeResponseOptions` rejects anything else before persisting it to `SharedPreferences`. It reapplies the stored value when the bridge initializes, so options apply from the first request after a restart.
   - The Rust parser treats unknown or malformed options as none.
+- **List-valued option for hidden channels (extension, 2026-12-07).** `channel.hidden=<id>|<id>|...` carries the channel ids the user hid, and `=@` drops an element whose string at the path equals one of them.
+  - FluxSettings stores `contentFilter.hiddenChannels`: ids matching `UC[A-Za-z0-9_-]{22}`, deduplicated, at most 200, exported with the other settings.
+  - The bridge guard and `CobaltActivity.sanitizeResponseOptions` accept the name only with 1 to 200 ids of that form. The option string bound is 8192 characters in TypeScript, Java and Rust.
+  - Rust accepts a value that is a finite number or a list of at most 256 items of `[A-Za-z0-9_-]{1,64}`. A `>=@` rule needs a number and a `=@` rule needs a list; otherwise the rule stays inactive. Items are compared as exact quoted string tokens, so escaped or numeric values never match.
+  - The packaged rule targets `tileRenderer.onLongPressCommand.showMenuCommand.menu.menuRenderer.items[].menuNavigationItemRenderer.navigationEndpoint.browseEndpoint.browseId`, the "go to channel" entry every video tile carried in the observed browse response. A tile is dropped only when that entry names a hidden channel.
 - **Document-start activation through the upstream API.** Patch 0004 exposes `Shell::AddDocumentStartJavaScript`, a thin wrapper over `components/js_injection` `JsCommunicationHost::AddDocumentStartJavaScript`. This is the same mechanism Cobalt uses for its own polyfills in `Shell::RegisterInjectedJavaScript`.
   - The verified bundle is registered for `https://www.youtube.com` only, once per shell.
   - The bundle activates only in the top-level `/tv` document.

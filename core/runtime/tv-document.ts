@@ -440,6 +440,8 @@ function startTvRuntime(view: Window, doc: Document): void {
       runtime.player.bind(video, { videoId: id, channelId: readPlayerChannelId(doc, id) });
       const nextSession = runtime.playback.getSnapshot().sessionId;
       applyPreferredVideoQuality(video, nextSession);
+      // Retried on later loadedmetadata and playing events until the tracks are known.
+      runtime.applyOriginalAudio();
       const tracks = Array.from(video.textTracks ?? []) as unknown as CaptionTrackInfo[];
       runtime.captions.attachTarget({
         tracks,

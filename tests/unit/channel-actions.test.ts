@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAX_HIDDEN_CHANNELS } from '../../core/configuration/configuration-store.js';
 import { readPlayerChannelId } from '../../core/runtime/tv-document.js';
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 
@@ -80,11 +81,47 @@ describe('per-channel actions', () => {
     expect(rt.config.get().smartSkip.channelAllowlist).toEqual([]);
   });
 
+  it('hides and shows the current channel, and shows every hidden channel again', async () => {
+    const { rt, run } = await start(CHANNEL);
+    expect(await run('contentFilter.showHiddenChannels')).toBe(rt.ui.text('channel.noneHidden'));
+    expect(await run('contentFilter.hideChannel')).toBe(rt.ui.text('channel.hiddenNeedsShield'));
+    expect(rt.config.get().contentFilter.hiddenChannels).toEqual([CHANNEL]);
+    expect(await run('contentFilter.hideChannel')).toBe(rt.ui.text('channel.shown'));
+    expect(rt.config.get().contentFilter.hiddenChannels).toEqual([]);
+    await rt.config.update((s) => ({ ...s, contentFilter: { ...s.contentFilter, enabled: true } }));
+    expect(await run('contentFilter.hideChannel')).toBe(rt.ui.text('channel.hidden'));
+    expect(await run('contentFilter.showHiddenChannels')).toBe(
+      rt.ui.text('channel.hiddenCleared', { count: 1 }),
+    );
+    expect(rt.config.get().contentFilter.hiddenChannels).toEqual([]);
+  });
+
+  it('toggles from the stored list when presses overlap (regression: stale read before update)', async () => {
+    const { rt } = await start(CHANNEL);
+    const index = rt.ui.getItemIndex('contentFilter.hideChannel');
+    const skipIndex = rt.ui.getItemIndex('smartSkip.channelExemption');
+    await Promise.all([rt.ui.activateRow(index), rt.ui.activateRow(index)]);
+    expect(rt.config.get().contentFilter.hiddenChannels).toEqual([]);
+    await Promise.all([rt.ui.activateRow(skipIndex), rt.ui.activateRow(skipIndex)]);
+    expect(rt.config.get().smartSkip.channelAllowlist).toEqual([]);
+  });
+
+  it('refuses to hide another channel past the limit', async () => {
+    const { rt, run } = await start(CHANNEL);
+    const full = Array.from({ length: MAX_HIDDEN_CHANNELS }, (_, n) => `UC${String(n).padStart(22, 'x')}`);
+    await rt.config.update((s) => ({ ...s, contentFilter: { ...s.contentFilter, hiddenChannels: full } }));
+    expect(await run('contentFilter.hideChannel')).toBe(
+      rt.ui.text('channel.hiddenLimit', { max: MAX_HIDDEN_CHANNELS }),
+    );
+    expect(rt.config.get().contentFilter.hiddenChannels).toEqual(full);
+  });
+
   it('reports an unknown channel without changing settings, and shows the time saved', async () => {
     const { rt, run } = await start();
     const before = rt.config.get();
     expect(await run('smartSpeed.channelRate')).toBe(rt.ui.text('channel.unknown'));
     expect(await run('smartSkip.channelExemption')).toBe(rt.ui.text('channel.unknown'));
+    expect(await run('contentFilter.hideChannel')).toBe(rt.ui.text('channel.unknown'));
     expect(rt.config.get()).toBe(before);
     expect(await run('smartSkip.savedTime')).toBe(rt.ui.text('skip.savedTime', { minutes: 0, seconds: 0 }));
   });

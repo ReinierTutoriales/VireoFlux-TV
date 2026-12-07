@@ -1,6 +1,7 @@
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
+  MAX_HIDDEN_CHANNELS,
   type StorageAdapter,
   type VideoCodecPreference,
   type VireoFluxSettings,
@@ -35,6 +36,7 @@ import { SmartSpeedModule } from '../../modules/playback/smart-speed.js';
 import { FluxUpdateModule, type SupportedAbi } from '../../modules/update/flux-update.js';
 
 import { MediaSessionBinding } from './media-session-binding.js';
+import { findPlayerApi, selectOriginalAudio, togglePlaybackInfo, type OriginalAudioResult } from './player-api.js';
 
 const featureKeys = [
   'smartSpeed',
@@ -96,6 +98,7 @@ export class VireoFluxRuntime {
   public readonly pictureInPicture: FluxPictureInPicture;
   public readonly dim: FluxDim;
   public readonly share: FluxShareOverlay;
+  private originalAudioSessionId = 0;
   public readonly captions: FluxCaptionsModule;
   public readonly ui: FluxUIModule;
   public readonly update: FluxUpdateModule;
@@ -194,6 +197,17 @@ export class VireoFluxRuntime {
       extraItems: [
         ...codecItems(options?.hardwareVideoCodecs ?? []),
         actionItem(
+          'playback.info',
+          'Playback',
+          'Playback info',
+          "Shows or hides the player's panel: codec, resolution and frames",
+          async () => {
+            const visible = togglePlaybackInfo(findPlayerApi(this.player.getActiveVideo()));
+            if (visible === null) return this.ui.text('playback.infoUnavailable');
+            return this.ui.text(visible ? 'playback.infoShown' : 'playback.infoHidden');
+          },
+        ),
+        actionItem(
           'update.checkNow',
           'Updates',
           'Check for updates',
@@ -258,6 +272,52 @@ export class VireoFluxRuntime {
           },
         ),
         actionItem(
+          'contentFilter.hideChannel',
+          'Protection',
+          'Hide this channel',
+          'Removes its videos from home, search and suggestions, or shows them again',
+          async () => {
+            const { channelId } = this.playback.getSnapshot();
+            if (!channelId) return this.ui.text('channel.unknown');
+            // Decided inside the queued update, so repeated presses toggle from the stored list.
+            let outcome: 'shown' | 'hidden' | 'full' = 'full';
+            const saved = await this.config.update((current) => {
+              const list = current.contentFilter.hiddenChannels;
+              if (list.includes(channelId)) {
+                outcome = 'shown';
+                return {
+                  ...current,
+                  contentFilter: { ...current.contentFilter, hiddenChannels: list.filter((id) => id !== channelId) },
+                };
+              }
+              if (list.length >= MAX_HIDDEN_CHANNELS) return current;
+              outcome = 'hidden';
+              return { ...current, contentFilter: { ...current.contentFilter, hiddenChannels: [...list, channelId] } };
+            });
+            if (outcome === 'full') return this.ui.text('channel.hiddenLimit', { max: MAX_HIDDEN_CHANNELS });
+            if (outcome === 'shown') return this.ui.text('channel.shown');
+            return this.ui.text(saved.contentFilter.enabled ? 'channel.hidden' : 'channel.hiddenNeedsShield');
+          },
+        ),
+        actionItem(
+          'contentFilter.showHiddenChannels',
+          'Protection',
+          'Show hidden channels',
+          'Shows every hidden channel again',
+          async () => {
+            let count = 0;
+            await this.config.update((current) => {
+              count = current.contentFilter.hiddenChannels.length;
+              return count === 0
+                ? current
+                : { ...current, contentFilter: { ...current.contentFilter, hiddenChannels: [] } };
+            });
+            return count === 0
+              ? this.ui.text('channel.noneHidden')
+              : this.ui.text('channel.hiddenCleared', { count });
+          },
+        ),
+        actionItem(
           'smartSkip.channelExemption',
           'Skip',
           'Skips on this channel',
@@ -265,16 +325,19 @@ export class VireoFluxRuntime {
           async () => {
             const { channelId } = this.playback.getSnapshot();
             if (!channelId) return this.ui.text('channel.unknown');
-            const exempt = this.config.get().smartSkip.channelAllowlist.includes(channelId);
-            await this.config.update((current) => ({
-              ...current,
-              smartSkip: {
-                ...current.smartSkip,
-                channelAllowlist: exempt
-                  ? current.smartSkip.channelAllowlist.filter((id) => id !== channelId)
-                  : [...current.smartSkip.channelAllowlist, channelId],
-              },
-            }));
+            // Decided inside the queued update, so repeated presses toggle from the stored list.
+            let exempt = false;
+            await this.config.update((current) => {
+              const list = current.smartSkip.channelAllowlist;
+              exempt = list.includes(channelId);
+              return {
+                ...current,
+                smartSkip: {
+                  ...current.smartSkip,
+                  channelAllowlist: exempt ? list.filter((id) => id !== channelId) : [...list, channelId],
+                },
+              };
+            });
             return this.ui.text(exempt ? 'skip.channelIncluded' : 'skip.channelExempt');
           },
         ),
@@ -577,6 +640,20 @@ export class VireoFluxRuntime {
         return res.status;
       },
     });
+  }
+
+  /**
+   * Replaces automatic dubbing with the original audio, at most once per playback session, so a
+   * track the user then chooses in the player is kept. Returns null when there is nothing to do.
+   */
+  public applyOriginalAudio(): OriginalAudioResult | null {
+    if (!this.config.get().smartSpeed.preferOriginalAudio) return null;
+    const sessionId = this.playback.getSnapshot().sessionId;
+    if (sessionId === 0 || sessionId === this.originalAudioSessionId) return null;
+    const result = selectOriginalAudio(findPlayerApi(this.player.getActiveVideo()));
+    if (result !== 'pending') this.originalAudioSessionId = sessionId;
+    if (result === 'switched') this.ui.showActionToast(this.ui.text('toast.originalAudio'));
+    return result;
   }
 
   public syncPlayerHud(): void {

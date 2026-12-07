@@ -335,6 +335,17 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     }),
   ),
   boolItem(
+    'smartSpeed.preferOriginalAudio',
+    'Playback',
+    'Original audio',
+    'Plays the original voice instead of automatic dubbing',
+    (s) => s.smartSpeed.preferOriginalAudio,
+    (s) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, preferOriginalAudio: !s.smartSpeed.preferOriginalAudio },
+    }),
+  ),
+  boolItem(
     'smartSkip.enabled',
     'Skip',
     'Skip segments',

@@ -1358,6 +1358,73 @@ mod tests {
     }
 
     #[test]
+    fn packaged_rule_drops_tiles_of_hidden_channels_only() {
+        // Tile and menu structure as observed in the TV client's browse response (2026-12-07);
+        // ids are placeholders in the observed form.
+        let tile = |video: &str, channel: &str| {
+            format!(
+                r#"{{"tileRenderer":{{"contentId":"{video}","onLongPressCommand":{{"showMenuCommand":{{"menu":{{"menuRenderer":{{"items":[{{"menuNavigationItemRenderer":{{"navigationEndpoint":{{"watchEndpoint":{{"videoId":"{video}"}}}}}}}},{{"menuNavigationItemRenderer":{{"navigationEndpoint":{{"browseEndpoint":{{"browseId":"{channel}"}}}}}}}}]}}}}}}}}}}}}"#
+            )
+        };
+        let a = "UCaaaaaaaaaaaaaaaaaaaaaa";
+        let b = "UCbbbbbbbbbbbbbbbbbbbbbb";
+        let c = "UCcccccccccccccccccccccc";
+        let body = format!(
+            r#"{{"contents":[{{"shelfRenderer":{{"content":{{"horizontalListRenderer":{{"items":[{},{},{}]}}}}}}}}]}}"#,
+            tile("v1", a),
+            tile("v2", b),
+            tile("v3", a)
+        );
+        let handle = default_handle();
+        let browse = "https://www.youtube.com/youtubei/v1/browse";
+        assert_eq!(
+            prune(handle, browse, "", body.as_bytes()).0,
+            VireofluxResponseStatus::Unchanged
+        );
+        assert_eq!(
+            prune(
+                handle,
+                browse,
+                &format!("channel.hidden={c}"),
+                body.as_bytes()
+            )
+            .0,
+            VireofluxResponseStatus::Unchanged
+        );
+        let (status, out) = prune(
+            handle,
+            browse,
+            &format!("channel.hidden={c}|{a}"),
+            body.as_bytes(),
+        );
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        let out = String::from_utf8(out).unwrap();
+        assert!(
+            !out.contains(a) && out.contains(b) && out.contains(r#""v2""#),
+            "{out}"
+        );
+        assert!(is_balanced_json(&out), "{out}");
+    }
+
+    /// Bracket balance check for pruned output, enough to show no partial element remains.
+    fn is_balanced_json(text: &str) -> bool {
+        let mut depth = 0i32;
+        let mut in_string = false;
+        for c in text.chars() {
+            match (in_string, c) {
+                (true, '"') | (false, '"') => in_string = !in_string,
+                (false, '{' | '[') => depth += 1,
+                (false, '}' | ']') => depth -= 1,
+                _ => {}
+            }
+            if depth < 0 {
+                return false;
+            }
+        }
+        depth == 0 && !in_string && !text.contains(",]") && !text.contains("[,")
+    }
+
+    #[test]
     fn packaged_prune_rules_cover_shorts_ads_and_user_options() {
         let handle = default_handle();
         let reel = "https://www.youtube.com/youtubei/v1/reel/reel_watch_sequence";

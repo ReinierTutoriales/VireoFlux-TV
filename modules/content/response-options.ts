@@ -1,4 +1,8 @@
-import type { ContentFilterSettings } from '../../core/configuration/configuration-store.js';
+import {
+  type ContentFilterSettings,
+  isChannelId,
+  MAX_HIDDEN_CHANNELS,
+} from '../../core/configuration/configuration-store.js';
 
 /**
  * Option names the packaged FluxShield prune rules may gate on (`!vf-prune ... if <option>`).
@@ -11,6 +15,7 @@ export const RESPONSE_OPTION_NAMES = [
   'presence.still-watching',
   'feed.shorts',
   'feed.watched',
+  'channel.hidden',
   'guide.hide-music',
   'guide.hide-live',
   'guide.hide-gaming',
@@ -21,7 +26,7 @@ export const RESPONSE_OPTION_NAMES = [
 export type ResponseOptionName = (typeof RESPONSE_OPTION_NAMES)[number];
 
 /** Same bound the native bridge enforces before it applies or persists options. */
-export const MAX_RESPONSE_OPTIONS_CHARS = 512;
+export const MAX_RESPONSE_OPTIONS_CHARS = 8192;
 
 const KNOWN_NAMES: ReadonlySet<string> = new Set(RESPONSE_OPTION_NAMES);
 
@@ -37,10 +42,16 @@ export function encodeResponseOptions(settings: ContentFilterSettings): string {
     entries.push(`feed.watched=${settings.hideWatchedAtPercent}`);
   }
   for (const entry of settings.hiddenGuideEntries) entries.push(`guide.hide-${entry}`);
+  if (settings.hiddenChannels.length > 0) {
+    entries.push(`channel.hidden=${settings.hiddenChannels.join('|')}`);
+  }
   return entries.join(',');
 }
 
-/** True when `options` is empty or every entry is a known name with an optional value 0-100. */
+/**
+ * True when `options` is empty or every entry is a known name with an optional value 0-100, or
+ * for `channel.hidden` a `|`-separated list of channel ids.
+ */
 export function isValidResponseOptions(options: string): boolean {
   if (options === '') return true;
   if (options.length > MAX_RESPONSE_OPTIONS_CHARS) return false;
@@ -48,6 +59,10 @@ export function isValidResponseOptions(options: string): boolean {
     const eq = entry.indexOf('=');
     const name = eq < 0 ? entry : entry.slice(0, eq);
     if (!KNOWN_NAMES.has(name)) return false;
+    if (name === 'channel.hidden') {
+      const ids = eq < 0 ? [] : entry.slice(eq + 1).split('|');
+      return ids.length > 0 && ids.length <= MAX_HIDDEN_CHANNELS && ids.every(isChannelId);
+    }
     if (eq < 0) return true;
     const value = entry.slice(eq + 1);
     return /^[0-9]{1,3}$/.test(value) && Number(value) <= 100;

@@ -43,6 +43,10 @@ A `full-apk` run takes hours. Dispatch it only when a closed batch needs an APK,
 4. Dispatch once per batch. Edits made while a run is building go to the next batch: do not cancel or re-dispatch a run for them.
 5. To check whether an installed APK is still current, pass the commit it was built from: `node tooling/plan-validation.mjs --base <apk-commit>`.
 6. After a `native` change merges, dispatch `full-apk` once on `main` to seed the shared cache (see above).
+7. Use one canonical APK configuration, `android-arm` `devel` (the workflow default), for branch builds and for the `main` seed. The compiler cache is per platform and build type, so any other combination starts cold.
+   - Measured on the 2026-12-03 to 2026-12-07 runs: a full APK with a cache of the same configuration took 78 min (99.6% hits, run 47355066226). With a cache from another configuration it took 294 to 426 min (57 to 80% hits). Cold builds took 509 to 654 min.
+   - `content-engine-tests` is `android-arm64` only. Without an `android-arm64` `devel` seed on `main`, each branch recompiled the same ~2,437 objects (80% hits, 63 min).
+8. Update the sccache binary pin only together with a Cobalt update. Either change starts a cold cache: the cache name changed from `2004dab8` to `294b8ae8` when both moved (sccache 0.20.1 to 0.21.0, Cobalt 27.lts.21 to 27.lts.22). Coupling them costs one cold build instead of two. Which of the two changes the name is not verified.
 
 CI writes the same plan into the `route-changes` job summary of every pull request.
 

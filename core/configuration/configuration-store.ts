@@ -33,6 +33,8 @@ export interface SmartSpeedSettings {
   readonly channelRates: Readonly<Record<string, number>>;
   readonly preferredQuality?: PreferredVideoQuality;
   readonly preferredCodec: VideoCodecPreference;
+  /** Replace an automatically dubbed audio track with the original one. */
+  readonly preferOriginalAudio: boolean;
 }
 
 export interface SmartSkipSettings {
@@ -65,6 +67,17 @@ export interface ContentFilterSettings {
   readonly hideWatchedAtPercent: number;
   /** Side menu entries to hide; Shorts follows `hideShorts`. */
   readonly hiddenGuideEntries: readonly GuideEntry[];
+  /** Channel ids whose videos are removed from feeds, search and suggestions. */
+  readonly hiddenChannels: readonly string[];
+}
+
+/** Most channels that can be hidden; the native bridge enforces the same bound. */
+export const MAX_HIDDEN_CHANNELS = 200;
+const CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{22}$/;
+
+/** True for a channel id in the form the TV client reports (`UC` and 22 more characters). */
+export function isChannelId(value: unknown): value is string {
+  return typeof value === 'string' && CHANNEL_ID_PATTERN.test(value);
 }
 
 /** Side menu entries that can be hidden, as observed in the TV client's guide response. */
@@ -235,6 +248,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     channelRates: {},
     preferredQuality: 'auto',
     preferredCodec: 'auto',
+    preferOriginalAudio: true,
   },
   // External community providers default to disabled (`enabled: false`) per ENGINEERING-GUIDE.md & FEATURES.md.
   smartSkip: {
@@ -272,6 +286,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     hideShorts: false,
     hideWatchedAtPercent: 0,
     hiddenGuideEntries: [],
+    hiddenChannels: [],
   },
   display: {
     enabled: false,
@@ -498,6 +513,10 @@ function migrateSettings(raw: unknown): {
       channelRates: sanitizeChannelRates(smartSpeedRaw['channelRates']),
       preferredQuality: sanitizePreferredQuality(smartSpeedRaw['preferredQuality']),
       preferredCodec: VIDEO_CODEC_PREFERENCES.find((c) => c === smartSpeedRaw['preferredCodec']) ?? 'auto',
+      preferOriginalAudio: readBoolean(
+        smartSpeedRaw['preferOriginalAudio'],
+        DEFAULT_SETTINGS.smartSpeed.preferOriginalAudio,
+      ),
     },
     smartSkip: {
       enabled: readBoolean(smartSkipRaw['enabled'], DEFAULT_SETTINGS.smartSkip.enabled),
@@ -569,6 +588,7 @@ function migrateSettings(raw: unknown): {
         DEFAULT_SETTINGS.contentFilter.hideWatchedAtPercent,
       ),
       hiddenGuideEntries: readGuideEntries(contentFilterRaw['hiddenGuideEntries']),
+      hiddenChannels: readChannelIds(contentFilterRaw['hiddenChannels']),
     },
     display: {
       enabled: readBoolean(displayRaw['enabled'], DEFAULT_SETTINGS.display.enabled),
@@ -649,6 +669,11 @@ function readStep(value: unknown, steps: readonly number[], fallback: number): n
 function readGuideEntries(value: unknown): readonly GuideEntry[] {
   if (!Array.isArray(value)) return [];
   return GUIDE_ENTRIES.filter((entry) => value.includes(entry));
+}
+
+function readChannelIds(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter(isChannelId))].slice(0, MAX_HIDDEN_CHANNELS);
 }
 
 function readBoolean(value: unknown, fallback: boolean): boolean {

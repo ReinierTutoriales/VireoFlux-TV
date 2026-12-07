@@ -210,6 +210,32 @@ Host-verified 2026-12-06; no engine build or device run yet. Design: [ADR 0007](
 - **FluxCaptions finding (2026-12-07, open).** The TV player script (`tv-player-es6`, player 05692067) renders on-demand captions in its own DOM (`ytp-caption-window-container`, `SPAN.ytp-caption-segment` with inline styles) and reads `video.textTracks` only for HLS live streams. FluxCaptions selects `textTracks` and styles `video::cue`, so it has no effect on on-demand captions. Its fixed `preferredLanguage` (`en`, no menu row) can also turn off a live caption track the user chose. Owner decision pending: remove FluxCaptions in favor of the client's own subtitle settings, or retarget it to the player DOM.
 - **Pending device gates.** Release check through the native fetch; SponsorBlock segments and DeArrow titles and thumbnails with the features enabled; codec preference changes the selected format; `bmgr` backup set holds only `vireoflux_backup.xml`; `versionName` shown in the Updates panel.
 
+## Original audio and playback info
+
+Host-verified 2026-12-07; no device run yet. Evidence: the TV player script (`tv-player-es6`, player 05692067) registers `getAudioTrack`, `setAudioTrack`, `getAvailableAudioTracks`, `showVideoInfo`, `hideVideoInfo`, `isVideoInfoVisible` and `getStatsForNerds` as public player methods, and its audio track objects expose `getId`, `getIsDefault` and `getIsAutoDubbed`.
+- `tests/regression/player-api.test.ts` (7 tests):
+  - a dubbed track is replaced by the single original track;
+  - a non-dubbed track, including another language the user chose, is never changed;
+  - unknown tracks are retried;
+  - several or no original tracks give up;
+  - hostile shapes and throwing APIs are rejected without errors;
+  - the API is found only on an ancestor of the video;
+  - the information panel toggles;
+  - the runtime acts once per session and follows the setting.
+- Pending device gates: the methods are present on the TV player element; the audio switch is audible without restarting playback; the information panel opens over the TV player and closes with the same row.
+
+## Hidden channels
+
+Host-verified 2026-12-07; no engine build or device run yet. Evidence: a passive capture of the TV client's Live browse response as a guest (2026-12-07) showed 20 of 20 video tiles carrying the channel id at `tileRenderer.onLongPressCommand.showMenuCommand.menu.menuRenderer.items[].menuNavigationItemRenderer.navigationEndpoint.browseEndpoint.browseId`; the other menu entry of each tile was a `watchEndpoint`. Home, search and suggestion responses were not captured.
+- Rust (`cargo test`, 29 passed; `clippy -D warnings` and `fmt --check` clean):
+  - `parses_options_strictly`: numbers and `|` lists are accepted; empty items, bad characters, more than 256 items, items over 64 bytes and lists over 8192 bytes enable nothing.
+  - `list_options_drop_elements_whose_string_is_one_of_the_items`: only string tokens equal to an item match; `\u` escapes, numbers and an option without items do not.
+  - `packaged_rule_drops_tiles_of_hidden_channels_only`: the packaged rule removes only the tiles of the hidden channel from the observed tile structure, and leaves the response unchanged without the option.
+- Java: `sanitizeResponseOptions` extracted from patch 0004 and compiled with the host JDK: 1 and 200 ids accepted; 201 ids, missing or empty values, short ids, trailing separators and numbers rejected. 200 ids encode to 5013 characters.
+- Patch series 0001-0006 applies to the Cobalt 27.lts.22 tree (`git apply --cached`).
+- TypeScript: `fluxshield-response-options.test.ts` (sanitizing, bound, encoding, guard grammar) and `channel-actions.test.ts` (hide, show, clear, limit, unknown channel).
+- Review 2026-12-07: the per-channel toggles (hide channel, segment-skip exemption) read the list before the queued settings update, so two overlapping presses both added the channel. They now decide inside the update; regression test `toggles from the stored list when presses overlap` failed before the fix and passes after it.
+
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
 
