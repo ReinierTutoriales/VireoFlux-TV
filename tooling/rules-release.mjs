@@ -18,6 +18,21 @@ export const MAX_RULES_BYTES = 2 * 1024 * 1024;
 const HEADER = 'vireoflux-rules 1';
 const SPKI_ED25519_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
+/**
+ * Rule syntax a list needs, mirroring the native parser (`RULES_GRAMMAR` in
+ * engine/content-filter/src/channel.rs): 2 when a prune rule compares with option items (`=@`),
+ * otherwise 1. Engines that read an older grammar reject the manifest before downloading.
+ * @param {Buffer} rules
+ */
+export function requiredGrammar(rules) {
+  const usesLists = rules
+    .toString('utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .some((line) => line.startsWith('!vf-prune ') && /(?:^|[^>])=@(?:\s|$)/.test(line));
+  return usesLists ? 2 : 1;
+}
+
 /** @param {Buffer} rules @param {bigint} generation */
 export function buildManifest(rules, generation) {
   if (rules.length === 0 || rules.length > MAX_RULES_BYTES) {
@@ -27,7 +42,13 @@ export function buildManifest(rules, generation) {
     throw new Error('generation must be a positive 64-bit integer');
   }
   const sha256 = crypto.createHash('sha256').update(rules).digest('hex');
-  return Buffer.from(`${HEADER}\ngeneration ${generation}\nsize ${rules.length}\nsha256 ${sha256}\n`, 'ascii');
+  const grammar = requiredGrammar(rules);
+  // Grammar 1 is written by omission, so lists every engine reads keep the original format.
+  const grammarLine = grammar > 1 ? `grammar ${grammar}\n` : '';
+  return Buffer.from(
+    `${HEADER}\ngeneration ${generation}\nsize ${rules.length}\nsha256 ${sha256}\n${grammarLine}`,
+    'ascii',
+  );
 }
 
 /** @param {Buffer} manifest @param {crypto.KeyObject} privateKey */
@@ -66,16 +87,20 @@ export function verifyRelease(dir, anchors) {
   if (signature.length !== 64 || !anchors.some((key) => crypto.verify(null, manifest, key, signature))) {
     throw new Error('manifest signature is not trusted');
   }
-  const match = /^vireoflux-rules 1\ngeneration ([1-9]\d*)\nsize ([1-9]\d*)\nsha256 ([0-9a-f]{64})\n$/.exec(
-    manifest.toString('ascii'),
-  );
+  const match =
+    /^vireoflux-rules 1\ngeneration ([1-9]\d*)\nsize ([1-9]\d*)\nsha256 ([0-9a-f]{64})\n(?:grammar ([2-9]|[1-9]\d+)\n)?$/.exec(
+      manifest.toString('ascii'),
+    );
   if (!match) throw new Error('manifest is not canonical');
-  const [, generation = '', size = '', sha256 = ''] = match;
+  const [, generation = '', size = '', sha256 = '', grammar = '1'] = match;
   const file = `rules-${generation}.txt`;
   const rules = fs.readFileSync(path.join(dir, file));
   if (rules.length !== Number(size)) throw new Error('rule size does not match the manifest');
   if (crypto.createHash('sha256').update(rules).digest('hex') !== sha256) {
     throw new Error('rule digest does not match the manifest');
+  }
+  if (Number(grammar) !== requiredGrammar(rules)) {
+    throw new Error('manifest grammar does not match the rule syntax');
   }
   return { generation: BigInt(generation), file };
 }

@@ -8,6 +8,7 @@ import {
   buildManifest,
   parseAnchors,
   publicKeyHex,
+  requiredGrammar,
   signManifest,
   verifyRelease,
 } from '../../tooling/rules-release.mjs';
@@ -35,6 +36,12 @@ describe('FluxShield rule release tool', () => {
     const manifest = buildManifest(rules, 1_733_400_000n);
     expect(manifest).toEqual(fs.readFileSync(path.join(FIXTURES, 'rules.manifest')));
     expect(signManifest(manifest, fixtureKey())).toEqual(fs.readFileSync(path.join(FIXTURES, 'rules.manifest.sig')));
+    const grammar2 = fs.readFileSync(path.join(FIXTURES, 'rules-grammar2.txt'));
+    const manifest2 = buildManifest(grammar2, 1_733_400_001n);
+    expect(manifest2).toEqual(fs.readFileSync(path.join(FIXTURES, 'rules-grammar2.manifest')));
+    expect(signManifest(manifest2, fixtureKey())).toEqual(
+      fs.readFileSync(path.join(FIXTURES, 'rules-grammar2.manifest.sig')),
+    );
     const anchor = publicKeyHex(crypto.createPublicKey(fixtureKey()));
     expect(fs.readFileSync(path.join(FIXTURES, 'test-signing.pub'), 'utf8')).toContain(anchor);
   });
@@ -49,6 +56,31 @@ describe('FluxShield rule release tool', () => {
 
     const other = release(Buffer.from('x\n'), 6n, crypto.generateKeyPairSync('ed25519').privateKey);
     expect(() => verifyRelease(other, anchors)).toThrow(/not trusted/);
+  });
+
+  it('announces grammar 2 only for lists that use option item tests', () => {
+    const lists = '!vf-prune browse element a.id=@ if channel.hidden\n';
+    expect(requiredGrammar(Buffer.from(lists))).toBe(2);
+    expect(requiredGrammar(Buffer.from('  ' + lists))).toBe(2);
+    expect(requiredGrammar(Buffer.from('!vf-prune browse element a.v>=@ if feed.watched\n'))).toBe(1);
+    expect(requiredGrammar(Buffer.from('! comment a=@ b\n||ads.example.test^\n'))).toBe(1);
+    // The packaged list carries the hidden-channel rule; the native test checks the same value.
+    const packaged = fs.readFileSync(path.resolve(FIXTURES, '../../../lists/default-rules.txt'));
+    expect(requiredGrammar(packaged)).toBe(2);
+
+    const anchors = parseAnchors(fs.readFileSync(path.join(FIXTURES, 'test-signing.pub'), 'utf8'));
+    const dir = release(Buffer.from(lists), 7n);
+    const manifest = fs.readFileSync(path.join(dir, 'rules.manifest'), 'ascii');
+    expect(manifest.endsWith('\ngrammar 2\n')).toBe(true);
+    expect(manifest.length).toBeLessThanOrEqual(256);
+    expect(verifyRelease(dir, anchors)).toEqual({ generation: 7n, file: 'rules-7.txt' });
+    expect(buildManifest(Buffer.from('||ads.example.test^\n'), 7n).toString('ascii')).not.toContain('grammar');
+
+    // A manifest that understates the grammar would reach engines that cannot read the list.
+    const understated = Buffer.from(manifest.replace('grammar 2\n', ''), 'ascii');
+    fs.writeFileSync(path.join(dir, 'rules.manifest'), understated);
+    fs.writeFileSync(path.join(dir, 'rules.manifest.sig'), signManifest(understated, fixtureKey()));
+    expect(() => verifyRelease(dir, anchors)).toThrow(/grammar/);
   });
 
   it('refuses manifests outside the native budgets', () => {

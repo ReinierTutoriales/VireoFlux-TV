@@ -84,6 +84,16 @@ Remaining gates: a passing Cobalt engine workflow run on the revision under test
 - The Java updater's decision logic (check interval, unsigned generation ordering, bounded reads) was compiled with `javac` against stubs and exercised. This is not an Android build.
 - The ordered patch series applies to the locked upstream tree with `git apply --cached`.
 
+- Rule grammar (2026-12-07, host only):
+  - Rust (`cargo test`, 32 passed):
+    - `reads_a_supported_grammar_and_rejects_newer_or_non_canonical_ones` accepts `grammar 2`. It rejects grammar 3, an explicit `grammar 1`, zero, leading zeros, a missing newline and repeated lines.
+    - `verifies_the_release_tool_grammar_2_fixture` verifies a manifest that the release tool signed, and checks that the rules need exactly the grammar it announces.
+    - `packaged_rules_need_a_grammar_this_engine_reads` shows that the packaged list needs grammar 2.
+  - `tests/unit/rules-release.test.ts` (5 tests):
+    - The tool reproduces both fixtures byte for byte.
+    - It announces grammar 2 only for `=@` rules: not for `>=@`, not in comments, and yes for the packaged list.
+    - It refuses a release whose manifest understates the grammar.
+  - Engines built before this change reject the four-line manifest of generation 1796641576 only after downloading its rules, every 12 hours, and keep their packaged rules (read from patch 0001 and `lib.rs` at `5fb4cb0`). After the next signed release they reject its five-line manifest before downloading.
 Pending, in order: engine build with GTest `SignedRuleChannelRejectsUpdatesWithoutAPackagedTrustAnchor`; owner trust anchor and secret; first `fluxshield-rules` release; device check that a newer generation activates without reinstalling, survives an app restart, and that an older signed manifest is ignored.
 ## FluxShield rule review against uBlock Origin (2026-12-05)
 

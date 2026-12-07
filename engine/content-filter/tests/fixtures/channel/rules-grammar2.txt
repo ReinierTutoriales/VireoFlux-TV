@@ -1,0 +1,3 @@
+! VireoFlux TV grammar 2 channel fixture (test-only)
+||ads.example.test^
+!vf-prune browse element t.menu[].id=@ if channel.hidden

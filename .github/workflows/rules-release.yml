@@ -9,6 +9,8 @@ on:
     paths:
       - engine/content-filter/lists/default-rules.txt
       - engine/content-filter/lists/default-rules.sha256
+      # The tool writes the manifest; a format change must reach the published channel.
+      - tooling/rules-release.mjs
 
 permissions:
   contents: read
