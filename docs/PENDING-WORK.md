@@ -6,10 +6,9 @@ Status: plan; items marked implemented are host-verified only. Updated 2026-12-0
 
 | Item | State | Next action | Owner |
 |---|---|---|---|
-| Engine build of #94 (patches 0001 and 0004) | Dispatched on `6ad2063`: full APK [run 47547709820](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547709820), engine GTests [run 47547746342](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547746342) | Record the result in VALIDATION. On failure, fix the cause in the same PR and dispatch once | Maintainer |
-| Merge order | #92, #93, #94 (FluxShield) and #95 (player tools) are open | Review and merge in that order; #95 targets the #94 branch | Owner |
-| Signed rule channel activation | Owner anchor on `main` (`bbc4225`); `fluxshield-rules` environment with required owner review, `main` only, and `RULES_SIGNING_KEY` set (2026-12-06) | First run of the `fluxshield-rules` workflow, then one engine build that packages the anchor ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md#activation-owner)) | Owner |
-| Backup exposure | Fixed in patch 0006 (host-verified): backup includes only `vireoflux_backup.xml` | Engine build, then verify with `adb shell bmgr` | Maintainer |
+| Engine build on `5fb4cb0` (Cobalt 27.lts.22, patches 0001 to 0006, owner anchor) | `android-arm` `devel` full APK succeeded, [run 47676592512](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47676592512) (2026-12-07): APK SHA-256 `fb861b370b5cf4e21088e5ba15f55974862bfc26bd23a1b0b7c590acd5a5a917`, versionName `0.1.0`, versionCode `100` | Build `android-arm64` only when a 64-bit target TV is tested | Owner |
+| Signed rule channel activation | Active (2026-12-06): owner anchor in `main` (`bbc4225`), `fluxshield-rules` environment with required owner review limited to `main`, first signed release [run 47676023648](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47676023648), generation `1796576183`, verified against the anchor and byte-identical to `default-rules.txt` | Device check that the TV downloads and activates the generation | Maintainer |
+| Backup exposure | Fixed in patch 0006 and built into the APK above: backup includes only `vireoflux_backup.xml` | Verify with `adb shell bmgr` on the device | Maintainer |
 | Device validation | Nothing validated on Android TV hardware | Run the device gates below on one target TV and record the device, OS and APK digest | Owner with maintainer |
 
 Device gates, in this order:
