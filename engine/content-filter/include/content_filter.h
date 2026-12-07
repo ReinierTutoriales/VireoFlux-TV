@@ -95,7 +95,9 @@ size_t vireoflux_response_max_bytes(void);
 // call concurrently with readers and replacement. On VIREOFLUX_RESPONSE_PRUNED, `out_buf`
 // holds the rewritten body and `*out_len` its length; the result is never longer than
 // `length`, so `out_cap >= length` suffices. Any other status means the caller must deliver
-// the original body unchanged. `body` and `out_buf` must not overlap.
+// the original body unchanged. `body` and `out_buf` must either be the same pointer or not
+// overlap; the same pointer with `out_cap >= length` rewrites the body in place, and any status
+// other than VIREOFLUX_RESPONSE_PRUNED then leaves it untouched.
 VireofluxResponseStatus vireoflux_content_filter_prune_response(
     const VireofluxContentFilter* filter,
     const char* url,

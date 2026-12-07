@@ -43,13 +43,14 @@ www.youtube.com##ytlr-ad-slot-renderer
 !vf-prune player,next,browse,search,reel/* member adSlots
 !vf-prune player,next,browse,search,reel/* member playerAds
 !vf-prune next,browse,search,guide element adSlotRenderer
-!vf-prune browse element feedNudgeRenderer
 ! Ad entries in the Shorts sequence.
 !vf-prune reel/* element command.reelWatchEndpoint.adClientParams.isAd=true
 ! FluxClarity options.
 !vf-prune player,next member paidContentOverlay if clarity.paid-overlay
 !vf-prune player,next member endscreen if clarity.end-screen
 !vf-prune next element alertWithActionsRenderer if clarity.signin-reminder
+! The signed-out Home nudge; with no history it is the only Home content besides search.
+!vf-prune browse element feedNudgeRenderer if clarity.signin-reminder
 ! FluxPresence option: the idle prompt during playback.
 !vf-prune player,next element youThereRenderer if presence.still-watching
 ! FluxFeed options: Shorts shelves and tiles, and watched videos at or above a percentage.

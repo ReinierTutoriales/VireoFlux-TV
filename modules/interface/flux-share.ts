@@ -32,6 +32,7 @@ export class FluxShareOverlay {
   private sheet: DocumentStylesheet | null = null;
   private keyController: AbortController | null = null;
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
+  private returnFocus: HTMLElement | null = null;
 
   public constructor(private readonly doc: Document | null) {}
 
@@ -72,7 +73,9 @@ export class FluxShareOverlay {
     const overlay = doc.createElement('div');
     overlay.id = OVERLAY_ID;
     overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-label', caption);
+    overlay.tabIndex = -1;
     const text = doc.createElement('div');
     text.textContent = caption;
     const link = doc.createElement('div');
@@ -80,6 +83,10 @@ export class FluxShareOverlay {
     overlay.append(canvas, text, link);
     doc.body.appendChild(overlay);
     this.overlay = overlay;
+    // Focus the dialog so a screen reader announces it; the closing key returns focus.
+    const active = doc.activeElement;
+    this.returnFocus = active && active !== doc.body ? (active as HTMLElement) : null;
+    overlay.focus?.({ preventScroll: true });
 
     this.keyController = new AbortController();
     doc.defaultView?.addEventListener(
@@ -100,8 +107,12 @@ export class FluxShareOverlay {
     this.keyController = null;
     if (this.closeTimer !== null) clearTimeout(this.closeTimer);
     this.closeTimer = null;
+    const hadFocus = this.overlay !== null && this.overlay.ownerDocument.activeElement === this.overlay;
     this.overlay?.remove();
     this.overlay = null;
+    const returnFocus = this.returnFocus;
+    this.returnFocus = null;
+    if (hadFocus && returnFocus?.isConnected) returnFocus.focus?.({ preventScroll: true });
   }
 
   public dispose(): void {
