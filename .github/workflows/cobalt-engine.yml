@@ -7,7 +7,8 @@ on:
         description: 'Cobalt Android TV target platform'
         required: true
         type: choice
-        default: 'android-arm64'
+        # The canonical APK configuration; other combinations start from a cold compiler cache.
+        default: 'android-arm'
         options:
           - android-arm64
           - android-arm

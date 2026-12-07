@@ -98,6 +98,12 @@ def segment_categories():
     action = "Review update: add " + ", ".join(missing) if missing else "No newer candidate detected"
     return ("SponsorBlock categories", str(len(current)), str(len(upstream)), action)
 
+# Pins that move only with a Cobalt update. SDK, Build Tools and NDK come from the Cobalt
+# DEPS CIPD pins the APK build uses. A new sccache binary starts a cold compiler cache,
+# as a Cobalt update does, so both share one cold build (docs/BUILD.md).
+COBALT_COUPLED = frozenset({"SDK", "Build Tools", "NDK", "sccache binary"})
+
+
 def main():
     lock = json.loads((ROOT / "engine/cobalt/upstream.lock").read_text())
     rust = tomllib.loads((ROOT / "engine/content-filter/rust-toolchain.toml").read_text())
@@ -111,6 +117,8 @@ def main():
             candidate = version(latest)
             if name == "NDK" and re.fullmatch(r"r\d+", str(current)) and candidate[0] == pinned[0]:
                 action = "Exact installed revision required"
+            elif candidate > pinned and name in COBALT_COUPLED:
+                action = "Review with the next Cobalt update (coupled pin)"
             else:
                 action = "Review update" if candidate > pinned else "No newer candidate detected"
             rows.append((name, str(current), latest, action))
