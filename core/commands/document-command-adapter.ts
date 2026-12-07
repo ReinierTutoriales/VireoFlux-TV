@@ -32,11 +32,11 @@ export class DocumentCommandAdapter implements CompatibilityAdapter {
         if (!cmd) {
           return;
         }
-        void this.dispatcher.execute(cmd.id, cmd.args, { source: 'mediaKey' }).then((outcome) => {
-          if (outcome.handled && outcome.result === true) {
-            event.preventDefault();
-          }
-        });
+        // Decided in this event: consuming a key after an await would come too late, since the
+        // page has already acted on it.
+        if (this.dispatcher.executeNow(cmd.id, cmd.args, { source: 'mediaKey' }) === true) {
+          event.preventDefault();
+        }
       },
       { signal: this.controller.signal },
     );

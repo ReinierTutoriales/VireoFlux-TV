@@ -121,6 +121,21 @@ describe('update checks need the installed version', () => {
     expect(await update.checkForUpdate()).toEqual({ status: 'up_to_date' });
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
+
+  it('asks GitHub again on a manual check while an automatic result is cached', async () => {
+    // Regression: "Check now" returned the cached result for up to the cache lifetime.
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
+    const fetchFn = vi.fn(async () => new Response('{"message":"Not Found"}', { status: 404 }));
+    const update = new FluxUpdateModule({ config, fetchFn, currentVersion: '0.1.0', nowMs: () => 0 });
+    update.enable();
+    expect(await update.checkForUpdate()).toEqual({ status: 'up_to_date' });
+    expect(await update.checkForUpdate()).toEqual({ status: 'up_to_date' });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(await update.checkForUpdate(undefined, true)).toEqual({ status: 'up_to_date' });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('FluxClarity exposes every stored choice', () => {

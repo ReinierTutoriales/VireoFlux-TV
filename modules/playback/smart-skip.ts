@@ -424,23 +424,40 @@ export class SmartSkipModule implements FeatureModule {
     }
 
     if (segment.policy === 'auto') {
-      const fromSec = snapshot.currentTimeSec;
-      const toSec = segment.endSec;
-      if (toSec <= fromSec + 0.05) {
-        return;
-      }
-      this.lastSkipRecord = {
-        sessionId: snapshot.sessionId,
-        videoId: snapshot.videoId,
-        segmentUuid: segment.uuid,
-        fromSec,
-        toSec,
-      };
-      if (this.config.get().smartSkip.trackSavedTime) {
-        this.savedSecondsTotal += toSec - fromSec;
-      }
-      this.onSeekTo(toSec, snapshot.sessionId);
+      this.skipPast(snapshot, segment);
     }
+  }
+
+  /**
+   * Skips a segment the user accepted from its prompt, with the same undo record and saved time as
+   * an automatic skip. Declines when the prompt's video is no longer playing or the segment is over.
+   */
+  public acceptManualSkip(prompt: ManualSkipPrompt): boolean {
+    const snapshot = this.playback.getSnapshot();
+    if (prompt.sessionId !== snapshot.sessionId) {
+      return false;
+    }
+    return this.skipPast(snapshot, prompt.segment);
+  }
+
+  private skipPast(snapshot: PlaybackSessionSnapshot, segment: SponsorSegment): boolean {
+    const fromSec = snapshot.currentTimeSec;
+    const toSec = segment.endSec;
+    if (!snapshot.videoId || toSec <= fromSec + 0.05) {
+      return false;
+    }
+    this.lastSkipRecord = {
+      sessionId: snapshot.sessionId,
+      videoId: snapshot.videoId,
+      segmentUuid: segment.uuid,
+      fromSec,
+      toSec,
+    };
+    if (this.config.get().smartSkip.trackSavedTime) {
+      this.savedSecondsTotal += toSec - fromSec;
+    }
+    this.onSeekTo(toSec, snapshot.sessionId);
+    return true;
   }
 
   private clearPendingTimer(): void {

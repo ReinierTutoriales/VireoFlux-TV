@@ -241,8 +241,18 @@ describe('FluxSeek', () => {
       // The remote's number key reaches the command through the document adapter.
       const { doc, view } = fakeDocument();
       const adapter = new DocumentCommandAdapter(doc, runtime.commands);
-      key(view, '7');
-      await vi.waitFor(() => expect(seeks).toEqual([80, 140]));
+      // The key is consumed while it is being dispatched, before any later listener runs.
+      let seenByLaterListener: boolean | null = null;
+      view.addEventListener('keydown', (event) => {
+        seenByLaterListener = event.defaultPrevented;
+      });
+      expect(key(view, '7').defaultPrevented).toBe(true);
+      expect(seenByLaterListener).toBe(true);
+      expect(seeks).toEqual([80, 140]);
+      // A key the command declines stays with the page.
+      await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, numberKeySeek: false } }));
+      expect(key(view, '3').defaultPrevented).toBe(false);
+      expect(seeks).toEqual([80, 140]);
       adapter.dispose();
     } finally {
       await runtime.dispose();

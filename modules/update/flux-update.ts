@@ -94,7 +94,8 @@ export class FluxUpdateModule implements FeatureModule {
     }
 
     const now = this.nowMs();
-    if (this.cachedResult && now < this.cacheExpiresAtMs) {
+    // A manual check asks GitHub again; the ETag keeps it a conditional request.
+    if (!manual && this.cachedResult && now < this.cacheExpiresAtMs) {
       return this.cachedResult;
     }
     if (now < this.backoffUntilMs) {

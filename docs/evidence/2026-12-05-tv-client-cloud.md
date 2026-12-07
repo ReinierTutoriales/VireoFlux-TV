@@ -74,7 +74,7 @@ Counts below reflect the primary clean capture (`player`: 1, `next`: 1, `browse`
 
 ### Measured facts
 - Added `real_tv_client_fixtures_prune_only_targeted_elements_and_preserve_kept_bytes` in `engine/content-filter/src/lib.rs`, loading [browse.json](../../tests/fixtures/tv-client/browse.json) and [search.json](../../tests/fixtures/tv-client/search.json) against the packaged `default-rules.txt` snapshot:
-  - `browse.json` with `""` (all options off) removes `adSlotRenderer` and `feedNudgeRenderer`, keeping `vidKeep0001`, `vidWatch090`, `vidShort001`, and the Shorts shelf byte-for-byte identical.
+  - `browse.json` with `""` (all options off) removes `adSlotRenderer` and `feedNudgeRenderer` (historical, as of 2026-12-05: `feedNudgeRenderer` is now pruned only with the `clarity.signin-reminder` option), keeping `vidKeep0001`, `vidWatch090`, `vidShort001`, and the Shorts shelf byte-for-byte identical.
   - `browse.json` with `"feed.watched=95"` leaves `vidWatch090` (`90%`) intact and matches the `""` output byte-for-byte; `"feed.watched=80"` removes `vidWatch090` while keeping all other kept spans byte-identical.
   - `browse.json` with `"feed.shorts"` removes `vidShort001` (`reelWatchEndpoint`) and the `TVHTML5_SHELF_RENDERER_TYPE_SHORTS` shelf while keeping `vidKeep0001` and `vidWatch090` byte-identical.
   - `search.json` with `""` (and with non-Shorts options) returns `VireofluxResponseStatus::Unchanged`; with `"feed.shorts"` it removes both `LOCKUP_CONTENT_TYPE_SHORT` and the `TVHTML5_SHELF_RENDERER_TYPE_SHORTS` shelf while keeping channel and regular video lockups byte-identical.

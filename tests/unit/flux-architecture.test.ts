@@ -202,6 +202,10 @@ describe('FluxDisplayModule', () => {
     expect(await display.applyVideoFrameRate(23.976)).toBe(true); // Deduplicated.
     expect(display.getLastAppliedFps()).toBe(23.976);
     expect(calls.filter((c) => c.op === 'display.setFrameRateHint')).toHaveLength(1);
+    // Regression: 24 fps matched 23.976 first, so a true 24 fps video was never requested.
+    expect(await display.applyVideoFrameRate(24)).toBe(true);
+    expect(display.getLastAppliedFps()).toBe(24);
+    expect(calls.filter((c) => c.op === 'display.setFrameRateHint')).toHaveLength(2);
 
     playback.resetToIdle();
     await Promise.resolve();
@@ -411,7 +415,10 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
   it('advances FluxPlaybackQueue once on ended without double-triggering', () => {
     const playback = new PlaybackStateMachine();
     const opened: string[] = [];
-    const queue = new FluxPlaybackQueue(playback, (item) => opened.push(item.videoId));
+    const queue = new FluxPlaybackQueue(playback, (item) => {
+      opened.push(item.videoId);
+      return true;
+    });
     queue.add({ videoId: 'vid_aaaaaaa' });
     queue.add({ videoId: 'vid_bbbbbbb' });
 
@@ -424,6 +431,24 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
     expect(opened).toEqual(['vid_aaaaaaa', 'vid_bbbbbbb']);
     expect(queue.previous()).toBe(true);
     expect(opened).toEqual(['vid_aaaaaaa', 'vid_bbbbbbb', 'vid_aaaaaaa']);
+    queue.dispose();
+  });
+
+  it('keeps the queue position when a queued video cannot be opened', () => {
+    const playback = new PlaybackStateMachine();
+    let canOpen = false;
+    const opened: string[] = [];
+    const queue = new FluxPlaybackQueue(playback, (item) => {
+      if (canOpen) opened.push(item.videoId);
+      return canOpen;
+    });
+    queue.add({ videoId: 'vid_aaaaaaa' });
+
+    expect(queue.next()).toBe(false);
+    expect(queue.next()).toBe(false);
+    canOpen = true;
+    expect(queue.next()).toBe(true);
+    expect(opened).toEqual(['vid_aaaaaaa']);
     queue.dispose();
   });
 

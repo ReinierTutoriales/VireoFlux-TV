@@ -19,7 +19,8 @@ export class FluxPlaybackQueue {
 
   public constructor(
     private readonly playback: PlaybackStateMachine,
-    private readonly onOpenVideo: (item: QueuedVideoItem) => void,
+    /** Returns false when the video could not be opened; the queue then keeps its position. */
+    private readonly onOpenVideo: (item: QueuedVideoItem) => boolean,
   ) {
     this.sub = this.playback.on('stateChanged', ({ current }) => {
       if (current.phase === 'ended' && current.sessionId !== this.lastEndedSessionId) {
@@ -76,26 +77,24 @@ export class FluxPlaybackQueue {
     if (this.currentIndex + 1 >= this.items.length) {
       return false;
     }
-    this.currentIndex += 1;
-    const item = this.items[this.currentIndex];
-    if (item) {
-      this.onOpenVideo(item);
-      return true;
+    const item = this.items[this.currentIndex + 1];
+    if (!item || !this.onOpenVideo(item)) {
+      return false;
     }
-    return false;
+    this.currentIndex += 1;
+    return true;
   }
 
   public previous(): boolean {
     if (this.currentIndex - 1 < 0) {
       return false;
     }
-    this.currentIndex -= 1;
-    const item = this.items[this.currentIndex];
-    if (item) {
-      this.onOpenVideo(item);
-      return true;
+    const item = this.items[this.currentIndex - 1];
+    if (!item || !this.onOpenVideo(item)) {
+      return false;
     }
-    return false;
+    this.currentIndex -= 1;
+    return true;
   }
 
   public dispose(): void {

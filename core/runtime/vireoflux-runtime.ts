@@ -66,7 +66,8 @@ export interface VireoFluxRuntimeOptions {
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
-  readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => void;
+  /** Opens a queued video; returns false when it could not be opened. */
+  readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
   readonly onDiagnosticError?: (message: string) => void;
 }
@@ -126,7 +127,7 @@ export class VireoFluxRuntime {
     this.playback = new PlaybackStateMachine();
     this.queue = new FluxPlaybackQueue(
       this.playback,
-      options?.onOpenQueuedVideo ?? (() => undefined),
+      options?.onOpenQueuedVideo ?? (() => false),
     );
     this.registry = new ModuleRegistry({
       onModuleError: (moduleId, op, err) => {

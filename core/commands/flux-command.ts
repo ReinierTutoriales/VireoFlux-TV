@@ -122,6 +122,31 @@ export class FluxCommandDispatcher {
     return this.commands.has(id);
   }
 
+  /**
+   * Runs a command whose handler answers synchronously, so a key event can be consumed before the
+   * page sees it. Returns the result, or `undefined` when the command is unknown, unavailable,
+   * given invalid arguments, already running, or its handler is asynchronous (then it still runs).
+   */
+  public executeNow(id: FluxCommandId, args?: unknown, context: FluxCommandContext = {}): unknown {
+    if (this.disposed || this.activeCommands.has(id)) return undefined;
+    const descriptor = this.commands.get(id);
+    if (!descriptor) return undefined;
+    if (descriptor.validateArgs && !descriptor.validateArgs(args)) return undefined;
+    if (descriptor.isAvailable && !descriptor.isAvailable(context)) return undefined;
+    this.activeCommands.add(id);
+    let result: unknown;
+    try {
+      result = descriptor.execute(args, context);
+    } finally {
+      this.activeCommands.delete(id);
+    }
+    if (result instanceof Promise) {
+      void result.catch(() => undefined);
+      return undefined;
+    }
+    return result;
+  }
+
   public async execute<TArgs = void, TResult = unknown>(
     id: FluxCommandId,
     args?: TArgs,

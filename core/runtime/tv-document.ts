@@ -200,13 +200,12 @@ function startTvRuntime(view: Window, doc: Document): void {
         }
       : {}),
     getBridgeContext: bridgeContext,
-    onOpenQueuedVideo: (item) => {
-      tvAdapter?.dispatchWatchVideo(item.videoId);
-    },
+    onOpenQueuedVideo: (item) => tvAdapter?.dispatchWatchVideo(item.videoId) ?? false,
     onManualSkipPrompt: (prompt) => {
       const category = localizeSkipCategory(runtime.ui.getLocale(), prompt.segment.category);
       runtime.ui.showSkipPrompt(runtime.ui.text('skip.prompt', { category }), () => {
-        runtime.player.seek(prompt.segment.endSec, prompt.sessionId);
+        // Through SmartSkip, so the skip can be undone and counts as saved time like an automatic one.
+        runtime.smartSkip.acceptManualSkip(prompt);
       });
     },
     ...(nativeBridge
@@ -592,7 +591,18 @@ function startTvRuntime(view: Window, doc: Document): void {
     void syncVideoCodec();
     runtime.config.onChange(({ previous, current }) => {
       syncClearViewObserver();
-      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) sync();
+      const matchingWas = previous.display.enabled && previous.display.autoFrameRate;
+      const matchingIs = current.display.enabled && current.display.autoFrameRate;
+      if (matchingWas !== matchingIs) {
+        // A probe cut short by turning matching off left no result: measure the video again once
+        // it is turned back on, instead of waiting for the next video.
+        fpsProbeController?.abort();
+        fpsProbeController = null;
+        lastFpsSessionId = 0;
+      }
+      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality || (matchingIs && !matchingWas)) {
+        sync();
+      }
       // Deduplicated by the encoded option string; unrelated changes send nothing.
       void syncResponseOptions();
       void syncVideoCodec();
