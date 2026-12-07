@@ -94,7 +94,7 @@ export interface FluxPlayerHudState {
   readonly playbackRate?: number;
   readonly queueIndex?: number;
   readonly queueTotal?: number;
-  readonly frameRateHz?: number | null;
+  readonly requestedFrameRate?: number | null;
   readonly qualityLabel?: string | null;
 }
 
@@ -893,8 +893,9 @@ export class FluxUIModule implements FeatureModule {
         const position = Math.max(1, (state.queueIndex ?? 0) + 1);
         parts.push(this.text('hud.queue', { position, total: state.queueTotal }));
       }
-      if (state.frameRateHz !== undefined && state.frameRateHz !== null && state.frameRateHz > 0) {
-        parts.push(this.text('hud.frameRate', { hz: Math.round(state.frameRateHz) }));
+      if (state.requestedFrameRate !== undefined && state.requestedFrameRate !== null && state.requestedFrameRate > 0) {
+        // The rate requested for the video; the display mode Android chose is not read back.
+        parts.push(this.text('hud.frameRate', { fps: Number(state.requestedFrameRate.toFixed(3)) }));
       }
       if (state.qualityLabel) {
         parts.push(state.qualityLabel);

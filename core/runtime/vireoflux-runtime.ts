@@ -683,7 +683,7 @@ export class VireoFluxRuntime {
       playbackRate: snap.playbackRate,
       queueIndex: this.queue.getCurrentIndex(),
       queueTotal: queueItems.length,
-      frameRateHz: this.display.getLastAppliedFps(),
+      requestedFrameRate: this.display.getRequestedFps(),
       qualityLabel: prefQuality !== 'auto' ? prefQuality : null,
     });
   }
@@ -735,6 +735,13 @@ export class VireoFluxRuntime {
       this.playback.dispose();
       this.config.dispose();
     }
+  }
+
+  /** Resolves once module enablement queued by configuration changes so far has finished. */
+  public async whenModulesSettled(): Promise<void> {
+    // Configuration listeners run in order; let the runtime's own listener queue its transition first.
+    await Promise.resolve();
+    await this.settingsQueue;
   }
 
   private queueModuleEnablement(

@@ -302,6 +302,13 @@ describe('SmartSkipModule acceptance', () => {
     // Accepting the prompt skips with an undo record, like an automatic skip.
     const prompt = prompts[0];
     if (!prompt) throw new Error('missing prompt');
+    // Regression: a held prompt still skipped after the same session failed.
+    playback.updateSession({ sessionId: snapshot.sessionId, phase: 'error', currentTimeSec: 0.2 });
+    expect(skip.acceptManualSkip(prompt)).toBe(false);
+    expect(seeks).toHaveLength(0);
+    playback.updateSession({ sessionId: snapshot.sessionId, phase: 'loading', currentTimeSec: 0.2 });
+    expect(skip.acceptManualSkip(prompt)).toBe(false);
+    playback.updateSession({ sessionId: snapshot.sessionId, phase: 'buffering', currentTimeSec: 0.2 });
     expect(skip.acceptManualSkip(prompt)).toBe(true);
     expect(seeks).toEqual([8]);
     expect(skip.undoLastSkip()).toBe(true);
