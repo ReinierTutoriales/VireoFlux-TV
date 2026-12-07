@@ -15,6 +15,8 @@ import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { BridgeCallContext } from '../../core/security/bridge-guard.js';
 import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/runtime/document-stylesheet.js';
 import type { FluxBridgeClient } from '../../core/security/flux-bridge.js';
+import { FLUX_FONT_FAMILY, FLUX_FONT_WOFF2_BASE64 } from './flux-font.js';
+import { FLUX_ICONS, type FluxIcon } from './flux-icons.js';
 import {
   formatMessage,
   hasMessage,
@@ -526,17 +528,6 @@ const PAGE_INFO: Readonly<Record<FluxUISettingCategory, FluxUIPageInfo>> = {
   Updates: { title: 'FluxUpdate', icon: 'update', primaryId: 'update.autoCheck' },
 };
 
-type FluxIcon =
-  | 'shield'
-  | 'speed'
-  | 'skip'
-  | 'clarity'
-  | 'display'
-  | 'captions'
-  | 'interface'
-  | 'update'
-  | 'generic';
-
 interface FluxUIPage {
   readonly category: string;
   readonly title: string;
@@ -1001,8 +992,8 @@ export class FluxUIModule implements FeatureModule {
     return el;
   }
 
-  private icon(doc: Document, icon: FluxIcon): HTMLElement {
-    const el = this.span(doc, 'vf-icon');
+  private icon(doc: Document, icon: FluxIcon, extraClass = ''): HTMLElement {
+    const el = this.span(doc, extraClass ? `vf-icon ${extraClass}` : 'vf-icon');
     el.dataset['icon'] = icon;
     el.setAttribute('aria-hidden', 'true');
     return el;
@@ -1054,7 +1045,7 @@ export class FluxUIModule implements FeatureModule {
     header.className = 'vf-header';
     const brand = this.span(doc, 'vf-brand');
     if (page) {
-      brand.appendChild(this.span(doc, 'vf-back', '‹'));
+      brand.appendChild(this.icon(doc, 'back', 'vf-back'));
       brand.appendChild(this.icon(doc, page.icon));
       brand.appendChild(this.span(doc, 'vf-title', page.title));
     } else {
@@ -1100,7 +1091,9 @@ export class FluxUIModule implements FeatureModule {
     row.type = 'button';
     row.className = 'vireoflux-setting-row vf-page-row';
     row.dataset['page'] = page.category;
-    row.appendChild(this.icon(doc, page.icon));
+    const chip = this.span(doc, 'vf-icon-chip');
+    chip.appendChild(this.icon(doc, page.icon));
+    row.appendChild(chip);
     const tagKey = `page.${page.category}`;
     const tagline = hasMessage(tagKey) ? formatMessage(locale, tagKey) : '';
     const textBox = this.span(doc, 'vf-row-text');
@@ -1112,7 +1105,7 @@ export class FluxUIModule implements FeatureModule {
     control.setAttribute('aria-hidden', 'true');
     const value = page.primaryIndex >= 0 ? this.span(doc, 'vf-value vf-state') : null;
     if (value) control.appendChild(value);
-    control.appendChild(this.span(doc, 'vf-chevron', '›'));
+    control.appendChild(this.icon(doc, 'chevron', 'vf-chevron'));
     row.appendChild(control);
     row.addEventListener('click', () => this.showView(pageIndex, 0));
     list.appendChild(row);
@@ -1148,12 +1141,12 @@ export class FluxUIModule implements FeatureModule {
     control.setAttribute('aria-hidden', 'true');
     let value: HTMLElement | null = null;
     if (kind === 'stepper') {
-      control.appendChild(this.span(doc, 'vf-chevron', '‹'));
+      control.appendChild(this.icon(doc, 'chevron', 'vf-chevron vf-flip'));
       value = this.span(doc, 'vf-value');
       control.appendChild(value);
-      control.appendChild(this.span(doc, 'vf-chevron', '›'));
+      control.appendChild(this.icon(doc, 'chevron', 'vf-chevron'));
     } else if (kind === 'action') {
-      control.appendChild(this.span(doc, 'vf-chevron', '›'));
+      control.appendChild(this.icon(doc, 'chevron', 'vf-chevron'));
     } else {
       const track = this.span(doc, 'vf-switch');
       track.appendChild(this.span(doc, 'vf-knob'));
@@ -1289,6 +1282,7 @@ export class FluxUIModule implements FeatureModule {
     }
     this.sheet = createDocumentStylesheet(doc, STYLE_ID);
     this.sheet?.replace(FLUX_UI_CSS);
+    installFluxFont(doc);
   }
 
   private unmountDom(): void {
@@ -1335,21 +1329,34 @@ function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
   });
 }
 
-/** Original line icons (24×24, 2px round strokes), drawn as CSS masks in the current text color. */
-const ICON_PATHS: Readonly<Record<FluxIcon, string>> = {
-  shield: 'M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z M9 12l2 2 4-4',
-  speed: 'M4.5 17a8 8 0 1 1 15 0 M12 17l4-5',
-  skip: 'M5 6l9 6-9 6z M18 6v12',
-  clarity: 'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6',
-  display: 'M3 5h18v11H3z M8 20h8 M12 16v4',
-  captions: 'M3 6h18v12H3z M10.5 10.3a2 2 0 1 0 0 3.4 M17 10.3a2 2 0 1 0 0 3.4',
-  interface: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4',
-  update: 'M20 12a8 8 0 1 1-2.4-5.7 M20 4v4h-4',
-  generic: 'M12 8v.01 M12 12v4 M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18',
-};
+const fontDocuments = new WeakSet<Document>();
 
+/**
+ * Adds the bundled Google Sans Flex subset (OFL 1.1) to `doc` once, from bytes rather than a URL:
+ * the TV page's `font-src` policy refuses `data:` fonts, and binary FontFace sources are not
+ * fetched. Without the FontFace API the panel keeps the Roboto fallback.
+ */
+export function installFluxFont(doc: Document): boolean {
+  const FontFaceCtor = (doc.defaultView as (Window & { FontFace?: typeof FontFace }) | null)?.FontFace;
+  if (fontDocuments.has(doc) || !FontFaceCtor || !doc.fonts || typeof atob !== 'function') {
+    return false;
+  }
+  fontDocuments.add(doc);
+  const binary = atob(FLUX_FONT_WOFF2_BASE64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  try {
+    const face = new FontFaceCtor(FLUX_FONT_FAMILY, bytes.buffer, { weight: '400 700', style: 'normal' });
+    doc.fonts.add(face);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Material Symbols Rounded paths as CSS masks, drawn in the current text color. */
 function iconMask(path: string): string {
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='${path}'/></svg>`;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'><path d='${path}'/></svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
@@ -1358,66 +1365,73 @@ const O = `#${OVERLAY_ID}`;
 /**
  * Only VireoFlux elements are styled; AMOLED only changes VireoFlux surface colors. Sizes derive
  * from one viewport-relative base (24px at 1920 wide) so 720p, 1080p and 4K keep proportions.
- * Row metrics follow the TV client's own settings list as measured at 1920x1080 (client
- * 7.20261202): 24px Roboto 400 labels, 18px radius, 19.5/24/19.5/18px padding, 81px rows, focused
- * #f1f1f1 with #0f0f0f text, YTSans 700 titles.
- * Surfaces are flat (no full-screen blending layer, no blurred shadows) to keep repaints small.
+ * Material 3 for TV: Google Sans Flex text, Material Symbols Rounded icons (filled when focused),
+ * tonal surfaces, a 1.03 focus scale and Material 3 switches. Row height stays at the TV client's
+ * own 81px settings rows at 1920x1080. Panel and toasts carry one small shadow each; there is no
+ * full-screen blending layer or blur, and focus changes only transform and colors.
  */
 export const FLUX_UI_CSS = [
-  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:Roboto,"Noto Sans",Arial,sans-serif;--vf-title-font:YTSans,Roboto,"Noto Sans",Arial,sans-serif;--vf-panel:#181818;--vf-card:#262626;--vf-line:rgba(255,255,255,.08);--vf-track:#4a4a4a;--vf-text:#f1f1f1;--vf-muted:#aaaaaa;--vf-faint:#717171;--vf-focus-bg:#f1f1f1;--vf-focus-text:#0f0f0f;--vf-focus-muted:#4d4d4d;--vf-accent:#2fd08f;--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
+  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:"${FLUX_FONT_FAMILY}",Roboto,"Noto Sans",Arial,sans-serif;--vf-panel:#191c1a;--vf-card:#232825;--vf-line:rgba(255,255,255,.07);--vf-track:#3f4943;--vf-outline:#89938d;--vf-text:#e1e3df;--vf-muted:#bfc9c2;--vf-faint:#89938d;--vf-focus-bg:#e1e3df;--vf-focus-text:#191c1a;--vf-focus-muted:#404943;--vf-accent:#2fd08f;--vf-on-accent:#00391f;--vf-accent-soft:rgba(47,208,143,.16);--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
   // AMOLED: pure black VireoFlux surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
-  `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-card:#161616;--vf-line:rgba(255,255,255,.12);--vf-track:#3a3a3a}`,
-  // Panel
-  `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none}`,
-  `${O} .vf-panel{position:absolute;inset-block-start:4.5vh;max-height:91vh;inset-inline-end:2.5vw;width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border:1px solid var(--vf-line);border-radius:1.3em;overflow:hidden;pointer-events:auto}`,
-  `${O} .vf-panel.vf-enter{animation:vf-panel-in .16s ease-out}`,
-  `@keyframes vf-panel-in{from{opacity:0;transform:translateX(1em)}to{opacity:1;transform:none}}`,
-  `${O} .vf-header{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:1.1em 1.2em .8em}`,
-  `${O} .vf-brand{display:flex;align-items:center;gap:.55em;min-width:0}`,
-  `${O} .vf-back{font-size:1.4em;line-height:1;color:var(--vf-muted);margin-inline-end:.1em}`,
-  `${O} .vf-mark{display:inline-flex;align-items:center;justify-content:center;width:1.55em;height:1.55em;border-radius:.48em;background:var(--vf-accent);color:#000;font-weight:800;font-size:.95em}`,
-  `${O} .vf-title{font-family:var(--vf-title-font);font-size:1.5em;font-weight:700;white-space:nowrap}`,
-  `${O} .vf-status{display:inline-flex;align-items:center;gap:.45em;font-size:.72em;color:var(--vf-muted);white-space:nowrap}`,
-  `${O} .vf-dot{width:.6em;height:.6em;border-radius:50%;background:var(--vf-faint)}`,
+  `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-card:#121513;--vf-line:rgba(255,255,255,.1);--vf-track:#2c332f}`,
+  // Panel: Material 3 large shape, tonal surfaces, no blur or full-screen blending layer.
+  `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none;-webkit-font-smoothing:antialiased}`,
+  `${O} .vf-panel{position:absolute;inset-block-start:4.5vh;max-height:91vh;inset-inline-end:2.5vw;width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border-radius:1.4em;overflow:hidden;pointer-events:auto;box-shadow:0 .5em 1.5em rgba(0,0,0,.45)}`,
+  `${O} .vf-panel.vf-enter{animation:vf-panel-in .24s var(--vf-ease)}`,
+  `@keyframes vf-panel-in{from{opacity:0;transform:translateX(1.5em)}to{opacity:1;transform:none}}`,
+  `${O} .vf-header{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:1.2em 1.3em .9em}`,
+  `${O} .vf-brand{display:flex;align-items:center;gap:.6em;min-width:0}`,
+  `${O} .vf-back{width:1.2em;height:1.2em;color:var(--vf-muted)}`,
+  `${O} .vf-mark{display:inline-flex;align-items:center;justify-content:center;width:1.6em;height:1.6em;border-radius:.55em;background:var(--vf-accent);color:var(--vf-on-accent);font-weight:700;font-size:.95em}`,
+  `${O} .vf-title{font-size:1.45em;font-weight:600;letter-spacing:-.01em;white-space:nowrap}`,
+  `${O} .vf-status{display:inline-flex;align-items:center;gap:.45em;padding:.35em .75em;border-radius:1em;background:var(--vf-card);font-size:.7em;font-weight:500;color:var(--vf-muted);white-space:nowrap}`,
+  `${O} .vf-dot{width:.55em;height:.55em;border-radius:50%;background:var(--vf-faint)}`,
+  `${O} .vf-status[data-on="true"]{background:var(--vf-accent-soft);color:var(--vf-accent)}`,
   `${O} .vf-status[data-on="true"] .vf-dot{background:var(--vf-accent)}`,
-  `${O} .vf-list{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:.4em;overflow-y:auto;scrollbar-width:none;padding:.1em .9em .9em}`,
+  `${O} .vf-list{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:.45em;overflow-y:auto;scrollbar-width:none;padding:.35em 1em 1em}`,
   `${O} .vf-list::-webkit-scrollbar{display:none}`,
-  // Cards
-  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.75em;width:100%;min-height:3.375em;flex-shrink:0;margin:0;padding:.8125em 1em .8125em .75em;border:0;border-radius:.75em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer}`,
-  `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text)}`,
-  `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.25em;height:1.25em;background:currentColor;-webkit-mask:var(--vf-icon) center/contain no-repeat;mask:var(--vf-icon) center/contain no-repeat}`,
-  ...(Object.keys(ICON_PATHS) as FluxIcon[]).map(
-    (name) => `.vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(ICON_PATHS[name])}}`,
+  // Rows: focus scales and inverts like the TV client's own lists; only transform and colors change.
+  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.8em;width:100%;min-height:3.4em;flex-shrink:0;margin:0;padding:.75em 1em .75em .8em;border:0;border-radius:1em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
+  `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.03)}`,
+  `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.2em;height:1.2em;background:currentColor;-webkit-mask:var(--vf-icon) center/contain no-repeat;mask:var(--vf-icon) center/contain no-repeat}`,
+  ...(Object.keys(FLUX_ICONS) as FluxIcon[]).map(
+    (name) =>
+      `.vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(FLUX_ICONS[name].outline)}}${O} .vireoflux-setting-row:focus .vf-icon[data-icon="${name}"],${O} .vf-header .vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(FLUX_ICONS[name].filled)}}`,
   ),
-  `${O} .vf-header .vf-icon{width:1.3em;height:1.3em;color:var(--vf-accent)}`,
+  `${O} .vf-flip{transform:scaleX(-1)}`,
+  `${O} .vf-icon-chip{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:2.1em;height:2.1em;border-radius:50%;background:var(--vf-accent-soft);color:var(--vf-accent)}`,
+  `${O} .vireoflux-setting-row:focus .vf-icon-chip{background:var(--vf-accent);color:var(--vf-on-accent)}`,
+  `${O} .vf-header .vf-icon{width:1.35em;height:1.35em;color:var(--vf-accent)}`,
+  `${O} .vf-header .vf-back{color:var(--vf-muted)}`,
   `${O} .vf-row-text{display:flex;flex-direction:column;gap:.15em;flex:1;min-width:0}`,
-  `${O} .vf-row-label{font-size:1em;font-weight:400;line-height:1.25}`,
-  `${O} .vf-row-desc{font-size:.75em;line-height:1.3;color:var(--vf-muted)}`,
+  `${O} .vf-row-label{font-size:1em;font-weight:500;line-height:1.25}`,
+  `${O} .vf-row-desc{font-size:.74em;line-height:1.3;color:var(--vf-muted)}`,
   `${O} .vireoflux-setting-row:focus .vf-row-desc{color:var(--vf-focus-muted)}`,
-  `${O} .vf-control{display:inline-flex;align-items:center;gap:.35em;flex-shrink:0;color:var(--vf-muted)}`,
+  `${O} .vf-control{display:inline-flex;align-items:center;gap:.3em;flex-shrink:0;color:var(--vf-muted)}`,
   `${O} .vireoflux-setting-row:focus .vf-control{color:var(--vf-focus-text)}`,
-  `${O} .vf-value{font-size:.85em;font-weight:500;min-width:2.6em;text-align:center}`,
-  `${O} .vf-state{font-size:.72em;min-width:0}`,
-  `${O} .vf-page-row[data-state="on"] .vf-state{color:var(--vf-accent)}`,
-  `${O} .vf-page-row:focus[data-state="on"] .vf-state{color:#0b7a4f}`,
-  `${O} .vf-chevron{font-size:1.2em;line-height:1;opacity:.6}`,
+  `${O} .vf-value{font-size:.85em;font-weight:500;min-width:2.6em;text-align:center;font-variant-numeric:tabular-nums}`,
+  `${O} .vf-state{font-size:.7em;min-width:0;padding:.3em .7em;border-radius:1em}`,
+  `${O} .vf-page-row[data-state="on"] .vf-state{background:var(--vf-accent-soft);color:var(--vf-accent)}`,
+  `${O} .vf-page-row:focus[data-state="on"] .vf-state{background:var(--vf-accent);color:var(--vf-on-accent)}`,
+  `${O} .vf-chevron{width:1.1em;height:1.1em;opacity:.65}`,
   `${O} .vf-control-stepper .vf-chevron{opacity:0}`,
-  `${O} .vireoflux-setting-row:focus .vf-control-stepper .vf-chevron{opacity:.8}`,
-  `${O} .vf-switch{position:relative;display:inline-block;width:2.15em;height:1.2em;border-radius:1em;background:var(--vf-track)}`,
-  `${O} .vf-knob{position:absolute;inset-block-start:.15em;inset-inline-start:.15em;width:.9em;height:.9em;border-radius:50%;background:#c4c4c4;transition:transform .12s}`,
-  `${O} .vireoflux-setting-row[data-state="on"] .vf-switch{background:var(--vf-accent)}`,
-  `${O} .vireoflux-setting-row[data-state="on"] .vf-knob{background:#fff;transform:translateX(.95em)}`,
-  `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-switch{background:#c9c9c9}`,
-  `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-knob{background:#fff}`,
-  `${O} .vf-hint{font-size:.66em;color:var(--vf-faint);padding:.9em 1.8em 1.15em;border-top:1px solid var(--vf-line)}`,
+  `${O} .vireoflux-setting-row:focus .vf-control-stepper .vf-chevron{opacity:.85}`,
+  // Material 3 switch: outlined track with a small handle off, filled track with a large handle on.
+  `${O} .vf-switch{position:relative;display:inline-block;box-sizing:border-box;width:2.6em;height:1.6em;border-radius:1em;border:.12em solid var(--vf-outline);background:var(--vf-track);transition:background-color .15s var(--vf-ease),border-color .15s var(--vf-ease)}`,
+  `${O} .vf-knob{position:absolute;inset-block-start:50%;inset-inline-start:.28em;width:.8em;height:.8em;margin-block-start:-.4em;border-radius:50%;background:var(--vf-outline);transition:transform .15s var(--vf-ease),width .15s var(--vf-ease),height .15s var(--vf-ease),margin .15s var(--vf-ease)}`,
+  `${O} .vireoflux-setting-row[data-state="on"] .vf-switch{background:var(--vf-accent);border-color:var(--vf-accent)}`,
+  `${O} .vireoflux-setting-row[data-state="on"] .vf-knob{width:1.1em;height:1.1em;margin-block-start:-.55em;background:var(--vf-on-accent);transform:translateX(.95em)}`,
+  `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-switch{border-color:var(--vf-focus-muted);background:transparent}`,
+  `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-knob{background:var(--vf-focus-muted)}`,
+  `${O} .vf-hint{font-size:.66em;color:var(--vf-faint);padding:.85em 1.9em 1.1em;border-top:1px solid var(--vf-line)}`,
   // Ambient surfaces
-  `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);color:rgba(255,255,255,.82);letter-spacing:.02em;pointer-events:none}`,
-  `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border:1px solid var(--vf-line);border-radius:2em;padding:.6em 1.2em}`,
+  `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.85);letter-spacing:.02em;pointer-events:none}`,
+  `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border-radius:2em;padding:.65em 1.3em;box-shadow:0 .3em 1em rgba(0,0,0,.4)}`,
   `#${HUD_ID}{inset-block-end:var(--vf-safe-y);inset-inline-start:var(--vf-safe-x);color:var(--vf-muted);pointer-events:none}`,
   `#${ACTION_TOAST_ID}{inset-block-start:calc(var(--vf-safe-y) + 2.2em);inset-inline-end:var(--vf-safe-x);pointer-events:none}`,
-  `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);font-weight:600;padding:.7em 1.4em;outline:none}`,
-  `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text)}`,
+  `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);font-weight:600;padding:.75em 1.5em;outline:none;transition:transform .15s var(--vf-ease)}`,
+  `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}`,
   // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoFlux surfaces.
   `html[data-vireoflux-reduce-motion="true"] *{transition:none!important;animation:none!important}`,
   `@media (prefers-reduced-motion:reduce){${O} *,${O} .vf-panel{transition:none!important;animation:none!important}}`,
