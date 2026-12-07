@@ -29,6 +29,51 @@ describe('Frame rate measurement', () => {
   });
 });
 
+describe('Frame rate request', () => {
+  it('is not sent when matching is turned off or the video changes during the capability query', async () => {
+    for (const change of ['setting', 'video'] as const) {
+      const store = new ConfigurationStore();
+      await store.update((s) => ({ ...s, display: { ...s.display, enabled: true, autoFrameRate: true } }));
+      const playback = new PlaybackStateMachine();
+      playback.startSession({ videoId: 'video_fps_01', durationSec: 120 });
+      let answerCapabilities: (value: unknown) => void = () => undefined;
+      const hints: string[] = [];
+      const display = new FluxDisplayModule({
+        config: store,
+        playback,
+        bridge: new FluxBridgeClient({
+          transport: {
+            invoke: (op) => {
+              if (op === 'capabilities.query') {
+                return new Promise((resolve) => {
+                  answerCapabilities = resolve;
+                });
+              }
+              if (op === 'display.setFrameRateHint') hints.push(op);
+              return true;
+            },
+          },
+        }),
+        getContext: () => TRUSTED_CTX,
+      });
+      display.enable();
+
+      const request = display.applyVideoFrameRate(24);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (change === 'setting') {
+        await store.update((s) => ({ ...s, display: { ...s.display, autoFrameRate: false } }));
+      } else {
+        playback.startSession({ videoId: 'video_fps_02', durationSec: 120 });
+      }
+      answerCapabilities({ platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true });
+
+      expect(await request).toBe(false);
+      expect(hints).toEqual([]);
+      display.dispose();
+    }
+  });
+});
+
 describe('Caption target', () => {
   it('applies the preferred language to a track added after the target was attached', async () => {
     const store = new ConfigurationStore();

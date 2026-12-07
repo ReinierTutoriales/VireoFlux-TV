@@ -264,25 +264,31 @@ A second independent read-only audit; each finding was rechecked against the sou
 - **Response rewrite buffer (fixed, not measured).** The engine allocated and zero-filled a second buffer the size of each filterable response (up to 8 MiB) on every call, even when nothing was removed. The Rust entry point now accepts the body pointer as the output and compacts in place; it checks every range before its first write, so any status other than `Pruned` leaves the body untouched. Every response prune test also runs in place and compares status and bytes with the two-buffer call. The memory and time saved on a device are not measured.
 - **Signed-out Home nudge (changed).** `feedNudgeRenderer` was removed whenever FluxShield was on; for a guest with no history it is the only Home content besides search ([evidence](evidence/2026-12-05-tv-client-cloud.md)). It is a sign-in prompt, not an ad, so it now follows the sign-in reminder option (off by default).
 - **Dependencies.** `oxlint` 1.96.0 to 1.97.0 (npm, published 2026-12-07) and `block-buffer` 0.12.1 to 0.12.2 (Cargo, through `digest`).
+- **Frame rate request after a slow capability query (fixed).** Found by a follow-up audit of this branch: when the capability query was still pending, turning matching off or starting another video did not stop the request that followed. The setting and the video are now checked again after the query. Regression: `is not sent when matching is turned off or the video changes during the capability query`.
 - **Open.** Bridge frame identity (above); `content-engine-tests` on `android-arm` for the current SHA; device measurements of first frame, dropped frames and PSS; the second build segment repeats the dependency sync (about 13 min) when a build needs two segments.
 
 ## Signed-out and signed-in matrix
 
-Every feature is accepted in both modes ([requirement](FEATURES.md#owner-approved-architecture-baseline-2026-12-01)). Rules were verified on guest captures only (2026-12-05 cloud capture, 2026-12-07 Live capture); no signed-in response has been captured. Run each row on the same APK and device, first signed out, then signed in, with FluxShield on and off, and record pass, fail or not offered. Keep codes, tokens, cookies and account identifiers out of reports and captures.
+Every feature is accepted in both modes ([requirement](FEATURES.md#owner-approved-architecture-baseline-2026-12-01)). The rules rest on guest captures only ([2026-12-05](evidence/2026-12-05-tv-client-cloud.md), Live 2026-12-07); no signed-in response has been captured. Run each row on the same APK and device, first signed out, then signed in, with FluxShield on and off, and record pass, fail or not offered. Keep codes, tokens, cookies and account identifiers out of reports and captures.
+
+Before a round, confirm which rule generation is active. The APK restores the signed rules it stored earlier, which can be older than its packaged list, and checks the channel at most every 12 hours. So wait until the rule channel has published the generation built from the tested commit, clear the app data (`adb shell pm clear com.reiniertutoriales.vireofluxtv`) so the first start with FluxShield on checks at once, and read `Activated rule generation N` in `adb logcat`; record N with the results.
 
 | Feature | Signed out | Signed in |
 |---|---|---|
-| Sign in with the TV code, session kept after relaunch, sign out | Not applicable | Pending device |
-| Home, search, watch next, Live, Shorts load and play | Pending device; Home nudge kept unless sign-in reminders are hidden | Pending device |
-| Ads removed (player, feeds, search, Shorts) | Rules verified on guest captures; pending device | Unverified: no signed-in capture |
-| Hide a channel and show hidden channels | Path verified on the guest Live capture; pending device | Unverified: no signed-in capture |
+| Sign in from guest with the TV code; the same account becomes active | Pending device (the journey starts signed out; allowing `accounts.google.com` alone does not prove it works) | Not applicable |
+| Session kept after relaunch; sign out returns to guest | Not applicable | Pending device |
+| Home, search, watch next, Live, Shorts load and play | Pending device; the Home nudge stays unless sign-in reminders are hidden | Pending device |
+| Feed ad tiles (`adSlotRenderer` in browse) | Observed and removed in the guest capture; pending device | Unverified: no signed-in capture |
+| Player ad fields (`adPlacements`, `adSlots`, `playerAds`) | Not observed in any capture; rule unverified; pending device | Unverified: no signed-in capture |
+| Shorts entries marked as ads | Not observed in any capture; rule unverified; pending device | Unverified: no signed-in capture |
+| Hide a channel and show hidden channels | Path observed in the guest Live capture; pending device | Unverified: no signed-in capture |
 | Hide watched videos at the chosen percent | Little effect without history | Unverified: no signed-in capture |
 | Library, subscriptions and history open and play | Not applicable | Pending device; must be unaffected by FluxShield |
 | Paid promotion, end screens, idle prompt, Shorts options | Pending device | Pending device |
 | SmartSkip, ClearView, captions, FluxShare, frame rate matching | Pending device | Pending device |
 | Phone pairing with a TV code | Pending device | Pending device |
 
-When a signed-in row fails or a rule path is unverified, capture the response on the device with identifiers removed, add it as a test fixture and write the regression test before changing the rule.
+When a row fails or a rule path is unverified, capture the response on the device with identifiers removed, add it as a test fixture and write the regression test before changing the rule.
 
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.

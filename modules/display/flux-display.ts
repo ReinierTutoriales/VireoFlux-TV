@@ -95,12 +95,14 @@ export class FluxDisplayModule implements FeatureModule {
       return true;
     }
 
+    const startSession = this.playback.getSnapshot().sessionId;
     const caps = await this.ensureCapabilities();
-    if (!this.enabled || !caps.supportsFrameRateHint) {
+    // The capability query can outlast the setting or the video: check both again after it.
+    const sessionId = this.playback.getSnapshot().sessionId;
+    if (!this.wantsVideoFrameRate() || !caps.supportsFrameRateHint || sessionId !== startSession) {
       return false;
     }
 
-    const sessionId = this.playback.getSnapshot().sessionId;
     const result = await this.bridge.setFrameRateHint(
       this.getContext(),
       normalizedFps,
