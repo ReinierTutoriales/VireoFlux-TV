@@ -458,7 +458,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'ui.theme',
     'Interface',
     'AMOLED black',
-    'Pure black backgrounds; saves power on OLED screens',
+    'Pure black VireoFlux panels; saves power on OLED screens',
     (s) => s.ui.theme === 'amoled',
     (s) => ({ ...s, ui: { ...s.ui, theme: s.ui.theme === 'amoled' ? 'standard' : 'amoled' } }),
   ),
@@ -565,7 +565,7 @@ export type FluxUIView = 'menu' | string;
  * - Opened from the remote Menu key (native hand-off) or the in-player VireoFlux entry; there is
  *   no permanently visible button.
  * - Text follows the TV language (English or Spanish) unless `ui.locale` pins one. The AMOLED
- *   setting paints backgrounds pure black without changing the TV client's layout or focus.
+ *   setting turns VireoFlux surfaces pure black and never paints TV client surfaces.
  * - Player HUD, action toasts, skip prompt and the optional clock hold no timers while hidden.
  */
 export class FluxUIModule implements FeatureModule {
@@ -1356,19 +1356,18 @@ function iconMask(path: string): string {
 const O = `#${OVERLAY_ID}`;
 
 /**
- * Only VireoFlux elements are styled, plus pure black backgrounds when AMOLED is on. Sizes derive
+ * Only VireoFlux elements are styled; AMOLED only changes VireoFlux surface colors. Sizes derive
  * from one viewport-relative base (24px at 1920 wide) so 720p, 1080p and 4K keep proportions.
  * Row metrics follow the TV client's own settings list as measured at 1920x1080 (client
  * 7.20261202): 24px Roboto 400 labels, 18px radius, 19.5/24/19.5/18px padding, 81px rows, focused
  * #f1f1f1 with #0f0f0f text, YTSans 700 titles.
  * Surfaces are flat (no full-screen blending layer, no blurred shadows) to keep repaints small.
  */
-const FLUX_UI_CSS = [
+export const FLUX_UI_CSS = [
   `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:Roboto,"Noto Sans",Arial,sans-serif;--vf-title-font:YTSans,Roboto,"Noto Sans",Arial,sans-serif;--vf-panel:#181818;--vf-card:#262626;--vf-line:rgba(255,255,255,.08);--vf-track:#4a4a4a;--vf-text:#f1f1f1;--vf-muted:#aaaaaa;--vf-faint:#717171;--vf-focus-bg:#f1f1f1;--vf-focus-text:#0f0f0f;--vf-focus-muted:#4d4d4d;--vf-accent:#2fd08f;--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
-  // AMOLED: pure black backgrounds only. TV client layout, tiles and focus are left untouched.
-  // `body>#container` paints the client's #0f0f0f page surface (measured on client 7.20261202).
+  // AMOLED: pure black VireoFlux surfaces only. TV client surfaces are never painted: the engine
+  // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
   `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-card:#161616;--vf-line:rgba(255,255,255,.12);--vf-track:#3a3a3a}`,
-  `html[data-vireoflux-theme="amoled"],html[data-vireoflux-theme="amoled"] body,html[data-vireoflux-theme="amoled"] body>#container,html[data-vireoflux-theme="amoled"] ytlr-app,html[data-vireoflux-theme="amoled"] ytlr-guide-response,html[data-vireoflux-theme="amoled"] ytlr-watch-page{background-color:#000!important}`,
   // Panel
   `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none}`,
   `${O} .vf-panel{position:absolute;inset-block-start:4.5vh;max-height:91vh;inset-inline-end:2.5vw;width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border:1px solid var(--vf-line);border-radius:1.3em;overflow:hidden;pointer-events:auto}`,
