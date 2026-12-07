@@ -45,7 +45,6 @@ export interface CompatibilityAdapter {
 export class FluxCommandDispatcher {
   private readonly commands = new Map<string, FluxCommandDescriptor<unknown, unknown>>();
   private readonly activeCommands = new Set<string>();
-  private readonly fallbackHandlers = new Set<(id: string, args: unknown, context: FluxCommandContext) => boolean>();
   private readonly adapters = new Map<string, CompatibilityAdapter>();
   private boundDocument: object | null = null;
   private disposed = false;
@@ -68,18 +67,6 @@ export class FluxCommandDispatcher {
       if (this.commands.get(descriptor.id) === entry) {
         this.commands.delete(descriptor.id);
       }
-    };
-  }
-
-  public registerFallback(
-    handler: (id: string, args: unknown, context: FluxCommandContext) => boolean,
-  ): DisposeFn {
-    if (this.disposed) {
-      return () => undefined;
-    }
-    this.fallbackHandlers.add(handler);
-    return () => {
-      this.fallbackHandlers.delete(handler);
     };
   }
 
@@ -161,11 +148,6 @@ export class FluxCommandDispatcher {
 
     const descriptor = this.commands.get(id);
     if (!descriptor) {
-      for (const fallback of this.fallbackHandlers) {
-        if (fallback(id, args, context)) {
-          return { handled: true, result: undefined as TResult };
-        }
-      }
       return { handled: false, reason: 'UNKNOWN_COMMAND' };
     }
 
@@ -192,7 +174,6 @@ export class FluxCommandDispatcher {
     this.disposed = true;
     this.invalidateAdapters();
     this.commands.clear();
-    this.fallbackHandlers.clear();
     this.activeCommands.clear();
   }
 }

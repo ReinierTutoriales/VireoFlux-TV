@@ -186,10 +186,6 @@ export class SmartSkipModule implements FeatureModule {
     return Math.round(this.savedSecondsTotal * 100) / 100;
   }
 
-  public getActiveSegments(): readonly SponsorSegment[] {
-    return this.activeSegments;
-  }
-
   public undoLastSkip(): boolean {
     const record = this.lastSkipRecord;
     const snap = this.playback.getSnapshot();

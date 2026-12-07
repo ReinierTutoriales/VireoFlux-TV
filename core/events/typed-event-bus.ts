@@ -69,17 +69,6 @@ export class TypedEventBus<TEvents extends { readonly [K in keyof TEvents]: unkn
     }
   }
 
-  public listenerCount<K extends keyof TEvents>(event?: K): number {
-    if (event !== undefined) {
-      return this.listeners.get(event)?.size ?? 0;
-    }
-    let total = 0;
-    for (const set of this.listeners.values()) {
-      total += set.size;
-    }
-    return total;
-  }
-
   public dispose(): void {
     this.disposed = true;
     this.listeners.clear();

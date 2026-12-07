@@ -186,20 +186,6 @@ export class FluxBridgeClient {
     });
   }
 
-  public recordDiagnosticEvent(
-    context: BridgeCallContext,
-    eventName: string,
-    details: Readonly<Record<string, unknown>> = {},
-  ): Promise<BridgeInvokeResult<undefined>> {
-    return this.invoke<undefined>(context, {
-      operation: 'diagnostics.recordEvent',
-      payload: {
-        eventName: redactSensitiveText(eventName),
-        ...details,
-      },
-    });
-  }
-
   private localFallback(operation: AllowedBridgeOperation): unknown {
     switch (operation) {
       case 'capabilities.query':
@@ -215,8 +201,6 @@ export class FluxBridgeClient {
       case 'display.setFrameRateHint':
       case 'display.restoreFrameRate':
         return false;
-      case 'diagnostics.recordEvent':
-        return undefined;
     }
   }
 }

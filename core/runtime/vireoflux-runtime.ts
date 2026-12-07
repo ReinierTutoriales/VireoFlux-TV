@@ -14,10 +14,6 @@ import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine } from '../lifecycle/playback-state-machine.js';
 import { BridgeGuard, redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
 import { FluxBridgeClient, type NativeBridgeTransport } from '../security/flux-bridge.js';
-import {
-  ContentFilterCoordinator,
-  type FilterCompilerFactory,
-} from '../../modules/content/filter-coordinator.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import {
   FluxPictureInPicture,
@@ -42,7 +38,6 @@ const featureKeys = [
   'smartSpeed',
   'smartSkip',
   'clearView',
-  'contentFilter',
   'display',
   'captions',
   'ui',
@@ -57,7 +52,6 @@ export interface VireoFluxRuntimeOptions {
   /** Loads a replacement thumbnail as a URL the page may show, or null to keep the original. */
   readonly resolveThumbnail?: (url: string, signal?: AbortSignal) => Promise<string | null>;
   readonly scheduler?: Scheduler;
-  readonly contentFilterCompiler?: FilterCompilerFactory;
   readonly bridgeTransport?: NativeBridgeTransport;
   readonly getBridgeContext?: () => BridgeCallContext;
   readonly document?: Document | null;
@@ -94,7 +88,6 @@ export class VireoFluxRuntime {
   public readonly smartSpeed: SmartSpeedModule;
   public readonly smartSkip: SmartSkipModule;
   public readonly clearView: ClearViewModule;
-  public readonly contentFilter: ContentFilterCoordinator;
   public readonly display: FluxDisplayModule;
   public readonly pictureInPicture: FluxPictureInPicture;
   public readonly dim: FluxDim;
@@ -157,12 +150,6 @@ export class VireoFluxRuntime {
       config: this.config,
       ...(options?.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
       ...(options?.resolveThumbnail !== undefined ? { resolveThumbnail: options.resolveThumbnail } : {}),
-    });
-    this.contentFilter = new ContentFilterCoordinator({
-      config: this.config,
-      ...(options?.contentFilterCompiler !== undefined
-        ? { compileBackend: options.contentFilterCompiler }
-        : {}),
     });
     this.display = new FluxDisplayModule({
       config: this.config,
@@ -765,7 +752,6 @@ export {
   BridgeGuard,
   ClearViewModule,
   ConfigurationStore,
-  ContentFilterCoordinator,
   FluxBridgeClient,
   FluxCaptionsModule,
   FluxCommandDispatcher,

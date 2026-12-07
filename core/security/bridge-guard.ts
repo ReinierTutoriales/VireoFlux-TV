@@ -10,8 +10,7 @@ export type AllowedBridgeOperation =
   | 'content.getCosmeticSelectors'
   | 'content.getGenericCosmeticSelectors'
   | 'content.setResponseOptions'
-  | 'playback.setVideoCodecPreference'
-  | 'diagnostics.recordEvent';
+  | 'playback.setVideoCodecPreference';
 
 const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>([
   'capabilities.query',
@@ -23,7 +22,6 @@ const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>(
   'content.getGenericCosmeticSelectors',
   'content.setResponseOptions',
   'playback.setVideoCodecPreference',
-  'diagnostics.recordEvent',
 ]);
 
 const FORBIDDEN_OPERATION_PATTERNS: readonly RegExp[] = [
@@ -162,8 +160,7 @@ export class BridgeGuard {
         envelope.operation === 'display.setFrameRateHint' ||
         envelope.operation === 'content.getGenericCosmeticSelectors' ||
         envelope.operation === 'content.setResponseOptions' ||
-        envelope.operation === 'playback.setVideoCodecPreference' ||
-        envelope.operation === 'diagnostics.recordEvent') &&
+        envelope.operation === 'playback.setVideoCodecPreference') &&
       envelope.payload === undefined
     ) {
       return {

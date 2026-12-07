@@ -1,10 +1,8 @@
-import type { FilterRequestContext } from '../../modules/content/filter-coordinator.js';
 import crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
-import { ContentFilterCoordinator } from '../../modules/content/filter-coordinator.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
 import {
   SmartSkipModule,
@@ -472,180 +470,7 @@ describe('ClearViewModule acceptance', () => {
   });
 });
 
-describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
-  it('does not compile or publish snapshots after the coordinator is disposed', async () => {
-    const compileBackend = vi.fn(() => ({ evaluate: () => 'allow' as const }));
-    const coordinator = new ContentFilterCoordinator({
-      config: new ConfigurationStore(),
-      compileBackend,
-    });
-    const rawRulesText = '||ads.example.net^';
-    const snapshot = {
-      rawRulesText,
-      expectedSha256: crypto.createHash('sha256').update(rawRulesText).digest('hex'),
-    };
-    const pending = coordinator.loadValidatedSnapshot(snapshot);
-    coordinator.dispose();
-
-    expect(await pending).toBe(false);
-    expect(await coordinator.loadValidatedSnapshot(snapshot)).toBe(false);
-    expect(compileBackend).not.toHaveBeenCalled();
-    expect(coordinator.getGeneration()).toBe(0);
-    expect(coordinator.getValidatedRulesText()).toBe('');
-  });
-
-  it('compiles only the rule text whose digest was checked', async () => {
-    const compileBackend = vi.fn(() => ({ evaluate: () => 'allow' as const }));
-    const coordinator = new ContentFilterCoordinator({
-      config: new ConfigurationStore(),
-      compileBackend,
-    });
-    const rawRulesText = '||ads.example.net^';
-    const snapshot = {
-      rawRulesText,
-      expectedSha256: crypto.createHash('sha256').update(rawRulesText).digest('hex'),
-    };
-    const pending = coordinator.loadValidatedSnapshot(snapshot);
-    snapshot.rawRulesText = '||unverified.example.org^';
-
-    expect(await pending).toBe(true);
-    expect(compileBackend).toHaveBeenCalledWith([rawRulesText]);
-    expect(coordinator.getValidatedRulesText()).toBe(rawRulesText);
-  });
-
-  it('promotes verified filter snapshots atomically, rejects corrupt/scriptlet updates with rollback, and stops work when disabled', async () => {
-    const config = new ConfigurationStore();
-    await config.load();
-    await config.update((s) => ({
-      ...s,
-      contentFilter: { ...s.contentFilter, enabled: true, cosmeticFiltering: false },
-    }));
-
-    const coordinator = new ContentFilterCoordinator({ config });
-    coordinator.enable();
-
-    const validRules = [
-      '! VireoFlux baseline test rules',
-      '||ads.example.net^',
-      '@@||safe.ads.example.net^',
-    ].join('\n');
-    const validHash = crypto.createHash('sha256').update(validRules).digest('hex');
-
-    expect(
-      await coordinator.loadValidatedSnapshot({
-        rawRulesText: validRules,
-        expectedSha256: validHash,
-      }),
-    ).toBe(true);
-    expect(coordinator.getGeneration()).toBe(1);
-
-    expect(
-      coordinator.evaluateRequest({
-        requestUrl: 'https://tracker.ads.example.net/pixel.js',
-        sourceOrigin: 'https://www.youtube.com',
-        resourceType: 'script',
-      }),
-    ).toEqual({ matched: true, action: 'block', generation: 1 });
-
-    expect(
-      coordinator.evaluateRequest({
-        requestUrl: 'https://safe.ads.example.net/player.js',
-        sourceOrigin: 'https://www.youtube.com',
-        resourceType: 'script',
-      }),
-    ).toEqual({ matched: false, action: 'allow', generation: 1 });
-
-    // Reject scriptlet injection rule while preserving generation 1 intact!
-    const unsafeRules = 'example.com##+js(abort-on-property-read, Object)';
-    const unsafeHash = crypto.createHash('sha256').update(unsafeRules).digest('hex');
-    expect(
-      await coordinator.loadValidatedSnapshot({
-        rawRulesText: unsafeRules,
-        expectedSha256: unsafeHash,
-      }),
-    ).toBe(false);
-    expect(coordinator.getGeneration()).toBe(1);
-    expect(
-      coordinator.evaluateRequest({
-        requestUrl: 'https://tracker.ads.example.net/pixel.js',
-        sourceOrigin: 'https://www.youtube.com',
-        resourceType: 'script',
-      }).action,
-    ).toBe('block');
-
-    // Disabling immediately allows traffic without tearing down validated rules text.
-    coordinator.disable();
-    expect(
-      coordinator.evaluateRequest({
-        requestUrl: 'https://tracker.ads.example.net/pixel.js',
-        sourceOrigin: 'https://www.youtube.com',
-        resourceType: 'script',
-      }).action,
-    ).toBe('allow');
-  });
-
-  it('uses the runtime-supplied Content Engine compiler for validated snapshots', async () => {
-    const runtime = new VireoFluxRuntime({
-      contentFilterCompiler: (rules) => ({
-        evaluate: () => rules.includes('||ads.example.net^') ? 'block' : 'allow',
-      }),
-    });
-    const rawRulesText = '||ads.example.net^';
-    try {
-      await runtime.start();
-      await runtime.config.update((settings) => ({
-        ...settings,
-        contentFilter: { ...settings.contentFilter, enabled: true },
-      }));
-      expect(await runtime.contentFilter.loadValidatedSnapshot({
-        rawRulesText,
-        expectedSha256: crypto.createHash('sha256').update(rawRulesText).digest('hex'),
-      })).toBe(true);
-      expect(runtime.contentFilter.evaluateRequest({
-        requestUrl: 'https://example.org/resource',
-        sourceOrigin: 'https://example.org',
-        resourceType: 'image',
-      }).action).toBe('block');
-    } finally {
-      await runtime.dispose();
-    }
-  });
-
-  it('isolates HTTP methods in the runtime filter cache and retries failed matches', async () => {
-    const evaluate = vi.fn((context: FilterRequestContext): 'allow' | 'block' =>
-      context.method === 'POST' ? 'block' : 'allow');
-    const runtime = new VireoFluxRuntime({ contentFilterCompiler: () => ({ evaluate }) });
-    try {
-      await runtime.start();
-      await runtime.config.update((settings) => ({
-        ...settings,
-        contentFilter: { ...settings.contentFilter, enabled: true },
-      }));
-      const rules = '||example.org^';
-      expect(await runtime.contentFilter.loadValidatedSnapshot({
-        rawRulesText: rules,
-        expectedSha256: crypto.createHash('sha256').update(rules).digest('hex'),
-      })).toBe(true);
-      const request = {
-        requestUrl: 'https://example.org/video',
-        sourceOrigin: 'https://example.org',
-        resourceType: 'media',
-      } as const;
-      expect(runtime.contentFilter.evaluateRequest(request).action).toBe('allow');
-      expect(runtime.contentFilter.evaluateRequest({ ...request, method: 'GET' }).action).toBe('allow');
-      expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(evaluate.mock.calls[0]?.[0].method).toBe('GET');
-      evaluate.mockImplementationOnce(() => { throw new Error('matcher unavailable'); });
-      const post = { ...request, method: 'POST' };
-      expect(runtime.contentFilter.evaluateRequest(post).action).toBe('allow');
-      expect(runtime.contentFilter.evaluateRequest(post).action).toBe('block');
-      expect(runtime.contentFilter.evaluateRequest(post).action).toBe('block');
-      expect(evaluate).toHaveBeenCalledTimes(3);
-    } finally {
-      await runtime.dispose();
-    }
-  });
-
+describe('VireoFluxRuntime acceptance', () => {
   it('loads configuration and subscribes to settings only during the first start', async () => {
     const read = vi.fn(() => null);
     const runtime = new VireoFluxRuntime({ storage: { read, writeAtomic: () => undefined } });
@@ -670,22 +495,22 @@ describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
       await runtime.config.update((settings) => ({
         ...settings,
         smartSpeed: { ...settings.smartSpeed, enabled: false },
-        contentFilter: { ...settings.contentFilter, enabled: true },
+        clearView: { ...settings.clearView, enabled: true },
       }));
-      await vi.waitFor(() => expect(runtime.registry.getStatus('content-filter')?.state).toBe('enabled'));
-      expect(transition.mock.calls).toEqual([['smart-speed', false], ['content-filter', true]]);
+      await vi.waitFor(() => expect(runtime.registry.getStatus('clear-view')?.state).toBe('enabled'));
+      expect(transition.mock.calls).toEqual([['smart-speed', false], ['clear-view', true]]);
     } finally {
       await runtime.dispose();
     }
   });
 
-  it('applies a disabling setting after a pending Content Engine enable completes', async () => {
+  it('applies a disabling setting after a pending module enable completes', async () => {
     const runtime = new VireoFluxRuntime();
     let finishEnable = () => {};
     const pendingEnable = new Promise<void>((resolve) => { finishEnable = resolve; });
-    const originalEnable = runtime.contentFilter.enable.bind(runtime.contentFilter);
-    const disable = vi.spyOn(runtime.contentFilter, 'disable');
-    const enable = vi.spyOn(runtime.contentFilter, 'enable').mockImplementation(async () => {
+    const originalEnable = runtime.clearView.enable.bind(runtime.clearView);
+    const disable = vi.spyOn(runtime.clearView, 'disable');
+    const enable = vi.spyOn(runtime.clearView, 'enable').mockImplementation(async () => {
       await pendingEnable;
       originalEnable();
     });
@@ -693,7 +518,7 @@ describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
       await runtime.start();
       const setEnabled = (enabled: boolean) => runtime.config.update((settings) => ({
         ...settings,
-        contentFilter: { ...settings.contentFilter, enabled },
+        clearView: { ...settings.clearView, enabled },
       }));
       await setEnabled(true);
       await vi.waitFor(() => expect(enable).toHaveBeenCalledTimes(1));
@@ -701,7 +526,7 @@ describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
       finishEnable();
       await vi.waitFor(() => {
         expect(disable).toHaveBeenCalledTimes(1);
-        expect(runtime.registry.getStatus('content-filter')?.state).toBe('disabled');
+        expect(runtime.registry.getStatus('clear-view')?.state).toBe('disabled');
       });
     } finally {
       finishEnable();
@@ -715,9 +540,9 @@ describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
     const pendingInitialization = new Promise<void>((resolve) => {
       finishInitialization = resolve;
     });
-    const initialize = vi.spyOn(runtime.contentFilter, 'initialize')
+    const initialize = vi.spyOn(runtime.clearView, 'initialize')
       .mockImplementation(() => pendingInitialization);
-    const disposeFilter = vi.spyOn(runtime.contentFilter, 'dispose');
+    const disposeFilter = vi.spyOn(runtime.clearView, 'dispose');
     const starting = runtime.start();
     await vi.waitFor(() => expect(initialize).toHaveBeenCalledTimes(1));
     const closing = runtime.dispose();
@@ -727,7 +552,7 @@ describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
       finishInitialization();
       await Promise.all([starting, closing]);
     }
-    expect(runtime.registry.getStatus('content-filter')?.state).toBe('disposed');
+    expect(runtime.registry.getStatus('clear-view')?.state).toBe('disposed');
   });
 
   it('starts and disposes VireoFluxRuntime cleanly with default module states', async () => {
@@ -737,7 +562,6 @@ describe('ContentFilterCoordinator and VireoFluxRuntime acceptance', () => {
     expect(runtime.registry.getStatus('smart-speed')?.state).toBe('enabled');
     expect(runtime.registry.getStatus('smart-skip')?.state).toBe('disabled');
     expect(runtime.registry.getStatus('clear-view')?.state).toBe('disabled');
-    expect(runtime.registry.getStatus('content-filter')?.state).toBe('disabled');
 
     await runtime.dispose();
     for (const status of runtime.registry.listStatuses()) {
