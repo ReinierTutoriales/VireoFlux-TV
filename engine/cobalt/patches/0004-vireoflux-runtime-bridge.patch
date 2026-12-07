@@ -151,7 +151,7 @@ index 5f04631..1802678 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +624,495 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +624,499 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -484,7 +484,11 @@ index 5f04631..1802678 100644
 +    try {
 +      caps.put("platform", "android-tv");
 +      caps.put("sdkInt", Build.VERSION.SDK_INT);
-+      caps.put("abi", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "unknown");
++      // The ABI of the installed APK, not the device's preferred one: a 64-bit TV can run the
++      // 32-bit APK, and an update must keep the ABI that is installed.
++      String[] abis =
++          android.os.Process.is64Bit() ? Build.SUPPORTED_64_BIT_ABIS : Build.SUPPORTED_32_BIT_ABIS;
++      caps.put("abi", abis.length > 0 ? abis[0] : "unknown");
 +
 +      Display display = DisplayUtil.getDefaultDisplay();
 +      if (display == null) {

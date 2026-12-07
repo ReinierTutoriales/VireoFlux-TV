@@ -94,7 +94,7 @@ Remaining gates: a passing Cobalt engine workflow run on the revision under test
     - It announces grammar 2 only for `=@` rules: not for `>=@`, not in comments, and yes for the packaged list.
     - It refuses a release whose manifest understates the grammar.
   - Engines built before this change reject the four-line manifest of generation 1796641576 only after downloading its rules, every 12 hours, and keep their packaged rules (read from patch 0001 and `lib.rs` at `5fb4cb0`). After the next signed release they reject its five-line manifest before downloading.
-Pending, in order: engine build with GTest `SignedRuleChannelRejectsUpdatesWithoutAPackagedTrustAnchor`; owner trust anchor and secret; first `fluxshield-rules` release; device check that a newer generation activates without reinstalling, survives an app restart, and that an older signed manifest is ignored.
+Done: owner trust anchor (`keys/rules-signing.pub`) and secret; `fluxshield-rules` prerelease, with generations 1796641576, 1796644156 and 1796652817 published on 2026-12-07 (release assets checked through the GitHub API). Pending, in order: engine build with GTest `SignedRuleChannelRejectsUpdatesWithoutAPackagedTrustAnchor`; device check that a newer generation activates without reinstalling, survives an app restart, and that an older signed manifest is ignored.
 ## FluxShield rule review against uBlock Origin (2026-12-05)
 
 Source: uBlock Origin uAssets `filters.txt`, `quick-fixes.txt`, `privacy.txt` and `unbreak.txt` (`master`, fetched 2026-12-05). Live TV client 7.20261202 observed signed out in a desktop browser with the Cobalt user agent, using the TV deep link for one public video.
@@ -292,6 +292,19 @@ Before a round, confirm which rule generation is active, from the TV alone. The 
 | Phone pairing with a TV code | Pending device | Pending device |
 
 When a row fails or a rule path is unverified, capture the response on the device with identifiers removed, add it as a test fixture and write the regression test before changing the rule.
+
+## Integral audit of 68684d0 (2026-12-07)
+
+Host-verified; each item has a regression test that fails without its fix.
+- FluxQueue advanced its position even when the queued video could not be opened; it now keeps the position (`flux-architecture.test.ts`).
+- Media keys that FluxSeek handles were consumed only after an asynchronous dispatch, so the page also received them. `FluxCommandDispatcher.executeNow` decides synchronously and the adapter consumes only handled keys (`player-tools.test.ts`).
+- Turning automatic frame rate on did not rearm the FPS probe until the next video. The probe now restarts when matching turns on.
+- The manual SmartSkip prompt seeked without recording the skip, so undo and saved time missed it. `acceptManualSkip` uses the same path as automatic skips and rejects a stale session (`modules-acceptance.test.ts`).
+- "Check now" returned the cached update result for the cache lifetime. A manual check now asks GitHub again, as a conditional request with the stored ETag (`community-contracts.test.ts`).
+- A 24 fps video was normalized to 23.976, and the dedupe tolerance merged both rates. The nearest standard rate is now used, with an exact dedupe.
+- Native capabilities reported `Build.SUPPORTED_ABIS[0]`, the device's preferred ABI, not the ABI of the installed APK. Patch 0004 now reports the first ABI for the process bitness (`Process.is64Bit()`, API 23; minSdk is 24).
+- Not confirmed: codec forcing. The default is `auto` in TypeScript (`configuration-store.ts`) and in native (`getVideoCodecPreference`), which keeps Cobalt's own selection.
+- Frame-rate requests are hints (`Surface.setFrameRate`). The module records the requested rate, not the display mode in effect; there is no device evidence of the applied mode yet.
 
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.

@@ -19,7 +19,7 @@ export class FluxDisplayModule implements FeatureModule {
 
   private enabled = false;
   private capabilities: NativeCapabilities | null = null;
-  private lastAppliedFps: number | null = null;
+  private lastRequestedFps: number | null = null;
 
   public constructor(deps: {
     readonly config: ConfigurationStore;
@@ -73,7 +73,7 @@ export class FluxDisplayModule implements FeatureModule {
   }
 
   public getLastAppliedFps(): number | null {
-    return this.lastAppliedFps;
+    return this.lastRequestedFps;
   }
 
   /** True when a measured frame rate would be used, so callers can skip measuring it. */
@@ -91,7 +91,7 @@ export class FluxDisplayModule implements FeatureModule {
     }
 
     const normalizedFps = normalizeFrameRate(rawFps);
-    if (this.lastAppliedFps !== null && Math.abs(this.lastAppliedFps - normalizedFps) < 0.05) {
+    if (this.lastRequestedFps !== null && Math.abs(this.lastRequestedFps - normalizedFps) < 0.001) {
       return true;
     }
 
@@ -117,7 +117,7 @@ export class FluxDisplayModule implements FeatureModule {
       sessionId > 0 ? sessionId : undefined,
     );
     if (result.ok && result.data) {
-      this.lastAppliedFps = normalizedFps;
+      this.lastRequestedFps = normalizedFps;
       return true;
     }
     return false;
@@ -142,11 +142,11 @@ export class FluxDisplayModule implements FeatureModule {
   }
 
   private async restoreIfNeeded(): Promise<void> {
-    if (this.lastAppliedFps === null) {
+    if (this.lastRequestedFps === null) {
       return;
     }
     const settings = this.config.get().display;
-    this.lastAppliedFps = null;
+    this.lastRequestedFps = null;
     if (!settings.restoreOnExit) {
       return;
     }
@@ -160,10 +160,12 @@ export class FluxDisplayModule implements FeatureModule {
 
 function normalizeFrameRate(fps: number): number {
   const standards = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 119.88, 120];
+  // The nearest standard rate: 24 and 23.976 are both within the tolerance of each other.
+  let nearest: number | null = null;
   for (const std of standards) {
-    if (Math.abs(fps - std) <= 0.04) {
-      return std;
+    if (Math.abs(fps - std) <= 0.04 && (nearest === null || Math.abs(fps - std) < Math.abs(fps - nearest))) {
+      nearest = std;
     }
   }
-  return Math.round(fps * 1000) / 1000;
+  return nearest ?? Math.round(fps * 1000) / 1000;
 }

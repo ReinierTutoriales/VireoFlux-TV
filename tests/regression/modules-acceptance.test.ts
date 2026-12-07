@@ -298,6 +298,19 @@ describe('SmartSkipModule acceptance', () => {
     expect(seeks).toHaveLength(0);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]?.segment.category).toBe('intro');
+
+    // Accepting the prompt skips with an undo record, like an automatic skip.
+    const prompt = prompts[0];
+    if (!prompt) throw new Error('missing prompt');
+    expect(skip.acceptManualSkip(prompt)).toBe(true);
+    expect(seeks).toEqual([8]);
+    expect(skip.undoLastSkip()).toBe(true);
+    expect(seeks).toEqual([8, 0.2]);
+
+    // A prompt from a video that is no longer playing does nothing.
+    playback.startSession({ videoId: 'manualVideo02', durationSec: 90 });
+    expect(skip.acceptManualSkip(prompt)).toBe(false);
+    expect(seeks).toEqual([8, 0.2]);
   });
 });
 
