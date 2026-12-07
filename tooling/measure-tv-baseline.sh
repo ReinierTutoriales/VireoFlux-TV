@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Read-only ADB baseline and codec measurement script for VireoFlux TV.
+# Does not install APKs, inject key events, or modify TV system settings.
+
+device="${ADB_DEVICE:-192.168.1.197:5555}"
+pkg="com.reiniertutoriales.vireofluxtv"
+activity="dev.cobalt.app.MainActivity"
+label="${1:-baseline}"
+reps="${REPS:-3}"
+top_samples="${TOP_SAMPLES:-5}"
+video_url="${VIDEO_URL:-}"
+out_dir="${OUT_DIR:-.}"
+
+mkdir -p "$out_dir"
+stamp="$(date +%Y%m%d-%H%M%S)"
+report="$out_dir/tv-measure-${label}-${stamp}.txt"
+logfile="$out_dir/tv-logcat-${label}-${stamp}.log"
+component="$pkg/$activity"
+
+section() {
+  printf '\n==================== %s ====================\n' "$1" | tee -a "$report"
+}
+
+printf 'VireoFlux TV ADB baseline measurement (%s) - %s\n' "$label" "$(date -Iseconds)" > "$report"
+adb connect "$device" | tee -a "$report"
+
+section "0. Device and installed package"
+for prop in ro.product.model ro.build.version.release ro.build.version.sdk ro.product.cpu.abilist; do
+  printf '%s = %s\n' "$prop" "$(adb -s "$device" shell getprop "$prop" | tr -d '\r')" | tee -a "$report"
+done
+adb -s "$device" shell dumpsys package "$pkg" | grep -E "versionCode|versionName|primaryCpuAbi|flags=\[" | tee -a "$report" || true
+
+section "1. Cold start ($reps repetitions)"
+totals=()
+waits=()
+for ((i = 1; i <= reps; i++)); do
+  adb -s "$device" shell am force-stop "$pkg"
+  sleep 2
+  start_out="$(adb -s "$device" shell am start -W -n "$component" | tr -d '\r')"
+  printf -- '--- Rep %d ---\n%s\n' "$i" "$start_out" | tee -a "$report"
+  t="$(printf '%s\n' "$start_out" | awk -F': ' '/TotalTime:/{print $2; exit}')"
+  w="$(printf '%s\n' "$start_out" | awk -F': ' '/WaitTime:/{print $2; exit}')"
+  [[ -n "$t" ]] && totals+=("$t")
+  [[ -n "$w" ]] && waits+=("$w")
+  sleep 3
+done
+
+if (( ${#totals[@]} > 0 )); then
+  python3 - "${totals[@]}" "${waits[@]}" <<'PY' | tee -a "$report"
+import statistics, sys
+n = len(sys.argv[1:]) // 2
+totals = [int(x) for x in sys.argv[1:1+n]]
+waits = [int(x) for x in sys.argv[1+n:]]
+print(f"TotalTime (ms): {totals} | median={statistics.median(totals)} | range={min(totals)}-{max(totals)}")
+if waits:
+    print(f"WaitTime  (ms): {waits} | median={statistics.median(waits)} | range={min(waits)}-{max(waits)}")
+PY
+fi
+
+section "2. Idle snapshot (after cold launch, autoplay previews off)"
+sleep 5
+adb -s "$device" shell dumpsys meminfo "$pkg" | grep -E "TOTAL PSS:|TOTAL RSS:|TOTAL SWAP|Native Heap|Dalvik Heap|Graphics|GL mtrack" | tee -a "$report" || true
+adb -s "$device" shell top -b -n "$top_samples" -d 1 | grep -iE "vireoflux|PID" | tee -a "$report" || true
+
+section "3. Playback capture (same video, autoplay previews off)"
+adb -s "$device" logcat -c
+if [[ -n "$video_url" ]]; then
+  adb -s "$device" shell am start -W -a android.intent.action.VIEW -d "$video_url" "$pkg" | tee -a "$report"
+else
+  printf 'Start playback of the reference video with the target codec, wait ~30s, then press ENTER...\n'
+  read -r _
+fi
+
+printf -- '--- dumpsys meminfo (playback) ---\n' | tee -a "$report"
+adb -s "$device" shell dumpsys meminfo "$pkg" | grep -E "TOTAL PSS:|TOTAL RSS:|TOTAL SWAP|Native Heap|Dalvik Heap|Graphics|GL mtrack" | tee -a "$report" || true
+
+printf -- "--- top -b -n %s (playback) ---\n" "$top_samples" | tee -a "$report"
+adb -s "$device" shell top -b -n "$top_samples" -d 1 | grep -iE "vireoflux|PID" | tee -a "$report" || true
+
+printf -- '--- dumpsys SurfaceFlinger ---\n' | tee -a "$report"
+adb -s "$device" shell dumpsys SurfaceFlinger | grep -iE "vireoflux|SurfaceView|BufferStateLayer|activeBuffer|frameRate|refresh-rate" | tee -a "$report" || true
+
+printf -- '--- dumpsys media.codec ---\n' | tee -a "$report"
+adb -s "$device" shell dumpsys media.codec | grep -iE "c2\.|OMX\.|video/|frame|color|width|height" | head -n 80 | tee -a "$report" || true
+
+printf -- '--- logcat (MediaCodec, c2., decoded_frames, preroll) ---\n' | tee -a "$report"
+adb -s "$device" logcat -d | sed -E \
+  -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/[REDACTED_EMAIL]/g' \
+  -e 's/(Bearer|access_token|refresh_token|id_token|SAPISID|HSID|SSID|SID|LOGIN_INFO|user_code|device_code)([=:\s]+)[^[:space:]"&;]+/\1\2[REDACTED]/Ig' \
+  > "$logfile"
+
+grep -E "MediaCodec|c2\.|decoded_frames|preroll|VireoFlux|Chromium|Starboard" "$logfile" | head -n 150 | tee -a "$report" || true
+printf 'Saved report: %s\nSaved sanitized logcat: %s\n' "$report" "$logfile"
