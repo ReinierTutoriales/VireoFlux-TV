@@ -1,6 +1,6 @@
 # Functional architecture
 
-Status: design requirements, not implemented. Follow ENGINEERING-GUIDE.md and VALIDATION.md.
+Status: requirements and module contracts. Implementation status is in [ROADMAP.md](ROADMAP.md) and [VALIDATION.md](VALIDATION.md); nothing is validated on an Android TV yet.
 
 ## Owner-approved architecture baseline (2026-12-01)
 
