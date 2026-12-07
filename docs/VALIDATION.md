@@ -266,6 +266,24 @@ A second independent read-only audit; each finding was rechecked against the sou
 - **Dependencies.** `oxlint` 1.96.0 to 1.97.0 (npm, published 2026-12-07) and `block-buffer` 0.12.1 to 0.12.2 (Cargo, through `digest`).
 - **Open.** Bridge frame identity (above); `content-engine-tests` on `android-arm` for the current SHA; device measurements of first frame, dropped frames and PSS; the second build segment repeats the dependency sync (about 13 min) when a build needs two segments.
 
+## Signed-out and signed-in matrix
+
+Every feature is accepted in both modes ([requirement](FEATURES.md#owner-approved-architecture-baseline-2026-12-01)). Rules were verified on guest captures only (2026-12-05 cloud capture, 2026-12-07 Live capture); no signed-in response has been captured. Run each row on the same APK and device, first signed out, then signed in, with FluxShield on and off, and record pass, fail or not offered. Keep codes, tokens, cookies and account identifiers out of reports and captures.
+
+| Feature | Signed out | Signed in |
+|---|---|---|
+| Sign in with the TV code, session kept after relaunch, sign out | Not applicable | Pending device |
+| Home, search, watch next, Live, Shorts load and play | Pending device; Home nudge kept unless sign-in reminders are hidden | Pending device |
+| Ads removed (player, feeds, search, Shorts) | Rules verified on guest captures; pending device | Unverified: no signed-in capture |
+| Hide a channel and show hidden channels | Path verified on the guest Live capture; pending device | Unverified: no signed-in capture |
+| Hide watched videos at the chosen percent | Little effect without history | Unverified: no signed-in capture |
+| Library, subscriptions and history open and play | Not applicable | Pending device; must be unaffected by FluxShield |
+| Paid promotion, end screens, idle prompt, Shorts options | Pending device | Pending device |
+| SmartSkip, ClearView, captions, FluxShare, frame rate matching | Pending device | Pending device |
+| Phone pairing with a TV code | Pending device | Pending device |
+
+When a signed-in row fails or a rule path is unverified, capture the response on the device with identifiers removed, add it as a test fixture and write the regression test before changing the rule.
+
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
 
