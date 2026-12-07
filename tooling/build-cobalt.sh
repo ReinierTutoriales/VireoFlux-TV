@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lock="$root/engine/cobalt/upstream.lock"
 work_root="${COBALT_WORK_ROOT:-$root/.work/cobalt}"
-platform="android-arm64"
+platform="android-arm"
 build_type="devel"
 symbol_level=""
 max_build_minutes=""
@@ -28,7 +28,7 @@ without Google internal RBE (`--no-rbe`).
 
 Options:
   -p, --platform PLATFORM        Target platform: android-arm64 | android-arm | android-x86
-                                 (default: android-arm64)
+                                 (default: android-arm, the canonical APK configuration)
   -C, --build-type TYPE          Build type: devel | qa | gold
                                  (default: devel; debug is broken upstream)
   --symbol-level 0|1|2           Optional GN symbol_level override (0 reduces disk/RAM on CI)
@@ -38,7 +38,7 @@ Options:
   --configure-only               Run GN generation and print Ninja build plan without compiling
   --smoke-targets                Build Android TV manifest, build_info, and JNI headers to verify
                                  toolchain execution without compiling all ~40k Chromium objects
-  --content-engine-tests         Build Content Engine ARM64 targets/assets/JNI and execute the
+  --content-engine-tests         Build Content Engine targets/assets/JNI for the platform and run the
                                  host C++ Mojo/adblock-rust end-to-end GTest suite
   --use-sccache                  Enable sccache compiler wrapper in GN configuration
   --with-junit                   Also build cobalt_coat_junit_tests
@@ -142,10 +142,6 @@ if build_type not in env["supported_build_types"]:
     )
 PY
 
-if [[ "$content_engine_tests" == true && "$platform" != android-arm64 ]]; then
-  echo "Content Engine integration tests currently require android-arm64" >&2
-  exit 2
-fi
 
 src_dir="$work_root/src"
 depot_dir="$work_root/depot_tools"
@@ -353,9 +349,8 @@ if [[ "$smoke_targets" == true ]]; then
       cobalt/android:browser_jni_headers
       cobalt/browser/vireoflux_content_engine:stage_default_rules
     )
-    if [[ "$platform" == android-arm64 ]]; then
-      smoke_list+=(cobalt/browser/vireoflux_content_engine:vireoflux_content_filter_arm64_smoke)
-    fi
+    # Defined for every Android CPU; the name predates the other ABIs.
+    smoke_list+=(cobalt/browser/vireoflux_content_engine:vireoflux_content_filter_arm64_smoke)
   fi
   (
     cd "$src_dir"
@@ -385,7 +380,7 @@ if [[ "$content_engine_tests" == true ]]; then
       clang_x64/vireoflux_content_engine_unittests
     "./$out_rel/clang_x64/vireoflux_content_engine_unittests"
   )
-  echo "Content Engine ARM64 targets, Android TV Java/JNI, and host C++ GTest suite passed at $src_dir/$out_rel"
+  echo "Content Engine $platform targets, Android TV Java/JNI, and host C++ GTest suite passed at $src_dir/$out_rel"
   exit 0
 fi
 
