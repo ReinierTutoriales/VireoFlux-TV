@@ -312,6 +312,32 @@ impl Removals {
         body_len - self.removed
     }
 
+    /// Moves every kept byte of `buf` to its front, in place, and returns `output_len`. Returns
+    /// `None`, before writing anything, when the ranges do not fit `buf`.
+    pub(crate) fn compact(&self, buf: &mut [u8]) -> Option<usize> {
+        let mut cursor = 0;
+        let mut removed = 0;
+        for &(start, end) in &self.ranges {
+            if start < cursor || end < start || end > buf.len() {
+                return None;
+            }
+            removed += end - start;
+            cursor = end;
+        }
+        if removed != self.removed {
+            return None;
+        }
+        let mut cursor = 0;
+        let mut written = 0;
+        for &(start, end) in &self.ranges {
+            buf.copy_within(cursor..start, written);
+            written += start - cursor;
+            cursor = end;
+        }
+        buf.copy_within(cursor.., written);
+        Some(written + buf.len() - cursor)
+    }
+
     /// Copies every kept byte of `body` into `out`, which holds exactly `output_len` bytes.
     pub(crate) fn write_kept(&self, body: &[u8], out: &mut [u8]) {
         let mut cursor = 0;
@@ -785,6 +811,28 @@ impl<'a> Scanner<'a, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compacts_in_place_and_refuses_ranges_that_do_not_fit_before_writing() {
+        let mut buf = *b"a[1]b[22]c";
+        let removals = Removals {
+            ranges: vec![(1, 4), (5, 9)],
+            removed: 7,
+        };
+        assert_eq!(removals.compact(&mut buf), Some(3));
+        assert_eq!(&buf[..3], b"abc");
+
+        for (ranges, removed) in [
+            (vec![(5, 9), (1, 4)], 7),
+            (vec![(1, 4), (3, 9)], 9),
+            (vec![(1, 11)], 10),
+            (vec![(1, 4)], 2),
+        ] {
+            let mut buf = *b"a[1]b[22]c";
+            assert_eq!(Removals { ranges, removed }.compact(&mut buf), None);
+            assert_eq!(&buf, b"a[1]b[22]c");
+        }
+    }
 
     const PLAYER: &str = "https://www.youtube.com/youtubei/v1/player?key=abc";
     const BASE_RULES: &str = "\

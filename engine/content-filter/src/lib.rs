@@ -583,13 +583,15 @@ pub extern "C" fn vireoflux_response_max_bytes() -> usize {
 ///
 /// On `Pruned`, `out_buf` holds the rewritten body and `*out_len` its length. The result is
 /// never longer than `length`, so `out_cap >= length` always suffices. Every other status
-/// means the caller must deliver the original body unchanged.
+/// means the caller must deliver the original body unchanged. Passing `out_buf == body` with
+/// `out_cap >= length` rewrites the body in place, without a second buffer; any status other
+/// than `Pruned` then leaves it untouched.
 ///
 /// # Safety
 /// A non-null `filter` must be a live handle. `url` must be a NUL-terminated UTF-8 string,
 /// `options` NULL or NUL-terminated, `body` readable for `length` bytes, `out_len` writable,
 /// and `out_buf` writable for `out_cap` bytes when `out_cap > 0`. `body` and `out_buf` must
-/// not overlap.
+/// either be the same pointer or not overlap.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
     filter: *const VireofluxContentFilter,
@@ -611,6 +613,10 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
         return VireofluxResponseStatus::InvalidInput;
     }
     if out_cap > 0 && out_buf.is_null() {
+        return VireofluxResponseStatus::InvalidInput;
+    }
+    let in_place = length > 0 && ptr::eq(out_buf.cast_const(), body);
+    if in_place && out_cap < length {
         return VireofluxResponseStatus::InvalidInput;
     }
     if length > response::MAX_RESPONSE_BYTES {
@@ -644,6 +650,17 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
         unsafe { *out_len = rewritten_len };
         if rewritten_len > out_cap {
             return VireofluxResponseStatus::BufferTooSmall;
+        }
+        if in_place {
+            // SAFETY: out_buf is the body pointer, writable for out_cap >= length bytes, and
+            // `input` is not used past the plan above.
+            let buf = unsafe { slice::from_raw_parts_mut(out_buf, length) };
+            // compact checks the ranges before its first write, so a refusal leaves the body
+            // untouched, and on success it returns exactly `rewritten_len`.
+            return match removals.compact(buf) {
+                Some(_) => VireofluxResponseStatus::Pruned,
+                None => VireofluxResponseStatus::InternalError,
+            };
         }
         if rewritten_len > 0 {
             // SAFETY: out_buf is non-null (out_cap > 0), writable for out_cap >= rewritten_len
@@ -1239,6 +1256,31 @@ mod tests {
         } else {
             0
         });
+
+        // Every call also runs in place, as the engine does: same status and output, and any
+        // other status leaves the body untouched.
+        let mut in_place = body.to_vec();
+        let mut in_place_len = usize::MAX;
+        // SAFETY: out_buf is the body pointer with out_cap equal to its length.
+        let in_place_status = unsafe {
+            vireoflux_content_filter_prune_response(
+                handle,
+                c_url.as_ptr(),
+                c_options.as_ptr(),
+                in_place.as_ptr(),
+                in_place.len(),
+                in_place.as_mut_ptr(),
+                in_place.len(),
+                &mut in_place_len,
+            )
+        };
+        assert_eq!(in_place_status, status);
+        if status == VireofluxResponseStatus::Pruned {
+            in_place.truncate(in_place_len);
+            assert_eq!(in_place, out);
+        } else {
+            assert_eq!(in_place, body);
+        }
         (status, out)
     }
 
@@ -1580,20 +1622,36 @@ mod tests {
         let short_shelf_span =
             extract_element_obj(browse_str, "\"TVHTML5_SHELF_RENDERER_TYPE_SHORTS\"", 16);
 
-        // 1. browse.json with all options OFF: removes adSlotRenderer and feedNudgeRenderer;
-        //    keeps vidKeep0001, vidWatch090, vidShort001 and the Shorts shelf byte-for-byte.
+        // 1. browse.json with all options OFF removes only adSlotRenderer: the signed-out Home
+        //    nudge stays unless sign-in reminders are hidden.
         let (status_off, out_off) = prune(handle, browse_url, "", browse_raw);
+        assert_eq!(status_off, VireofluxResponseStatus::Pruned);
+        assert_eq!(out_off, drop_spans(browse_raw, &[(ad_slot_span, true)]));
+        // With sign-in reminders hidden it also removes feedNudgeRenderer and keeps vidKeep0001,
+        // vidWatch090, vidShort001 and the Shorts shelf byte-for-byte.
+        let (status_off, out_off) =
+            prune(handle, browse_url, "clarity.signin-reminder", browse_raw);
         assert_eq!(status_off, VireofluxResponseStatus::Pruned);
         let expected_off = drop_spans(browse_raw, &[(ad_slot_span, true), (nudge_span, true)]);
         assert_eq!(out_off, expected_off);
 
-        // Threshold 95 leaves vidWatch090 (90%) untouched and produces the exact same bytes as OFF.
-        let (status_w95, out_w95) = prune(handle, browse_url, "feed.watched=95", browse_raw);
+        // Threshold 95 leaves vidWatch090 (90%) untouched and produces the exact same bytes.
+        let (status_w95, out_w95) = prune(
+            handle,
+            browse_url,
+            "clarity.signin-reminder,feed.watched=95",
+            browse_raw,
+        );
         assert_eq!(status_w95, VireofluxResponseStatus::Pruned);
         assert_eq!(out_w95, expected_off);
 
         // 2. browse.json with feed.watched=80: also removes vidWatch090 (inner span before vidShort001).
-        let (status_w80, out_w80) = prune(handle, browse_url, "feed.watched=80", browse_raw);
+        let (status_w80, out_w80) = prune(
+            handle,
+            browse_url,
+            "clarity.signin-reminder,feed.watched=80",
+            browse_raw,
+        );
         assert_eq!(status_w80, VireofluxResponseStatus::Pruned);
         assert_eq!(
             out_w80,
@@ -1609,7 +1667,12 @@ mod tests {
 
         // 3. browse.json with feed.shorts: removes adSlotRenderer, vidShort001 (trailing in shelf 0),
         //    feedNudgeRenderer, and the trailing Shorts shelf (leaving shelf 0 as the sole section).
-        let (status_shorts, out_shorts) = prune(handle, browse_url, "feed.shorts", browse_raw);
+        let (status_shorts, out_shorts) = prune(
+            handle,
+            browse_url,
+            "clarity.signin-reminder,feed.shorts",
+            browse_raw,
+        );
         assert_eq!(status_shorts, VireofluxResponseStatus::Pruned);
         let nudge_and_shorts_tail = {
             let shelf0_end = browse_str[..browse_str.find("\"feedNudgeRenderer\"").unwrap()]
@@ -1643,7 +1706,7 @@ mod tests {
         let (status_both, out_both) = prune(
             handle,
             browse_url,
-            "feed.shorts,feed.watched=80",
+            "clarity.signin-reminder,feed.shorts,feed.watched=80",
             browse_raw,
         );
         assert_eq!(status_both, VireofluxResponseStatus::Pruned);

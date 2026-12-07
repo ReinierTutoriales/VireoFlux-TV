@@ -1205,20 +1205,20 @@ index 0000000..1410d0c
 +  if (!handle || !enabled_.load(std::memory_order_acquire)) {
 +    return body;
 +  }
-+  std::string rewritten(body.size(), '\0');
++  // Rewritten in place: the result is never longer than the body, and any other status
++  // leaves the body untouched, so no second buffer is needed.
++  uint8_t* data = reinterpret_cast<uint8_t*>(body.data());
 +  size_t rewritten_length = 0;
 +  VireofluxResponseStatus status = vireoflux_content_filter_prune_response(
-+      handle->get(), url.c_str(), options.c_str(),
-+      reinterpret_cast<const uint8_t*>(body.data()), body.size(),
-+      reinterpret_cast<uint8_t*>(rewritten.data()), rewritten.size(),
-+      &rewritten_length);
++      handle->get(), url.c_str(), options.c_str(), data, body.size(), data,
++      body.size(), &rewritten_length);
 +  if (status != VIREOFLUX_RESPONSE_PRUNED || rewritten_length > body.size()) {
 +    return body;
 +  }
-+  rewritten.resize(rewritten_length);
 +  DVLOG(1) << "VireoFlux ContentEngine: pruned "
 +           << (body.size() - rewritten_length) << " bytes from a TV response";
-+  return rewritten;
++  body.resize(rewritten_length);
++  return body;
 +}
 +
 +std::string ContentEngineService::GetCosmeticSelectorsJson(

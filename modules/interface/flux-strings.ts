@@ -192,7 +192,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'contentFilter.hideSignInReminders': {
     label: 'Ocultar avisos de inicio de sesión',
-    description: 'Quita los mensajes que piden iniciar sesión',
+    description: 'Quita los mensajes que piden iniciar sesión, también el de Inicio sin sesión',
   },
   'contentFilter.suppressStillWatching': {
     label: 'Omitir aviso de inactividad',

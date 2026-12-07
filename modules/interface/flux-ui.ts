@@ -221,7 +221,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'contentFilter.hideSignInReminders',
     'Protection',
     'Hide sign-in reminders',
-    'Removes prompts that ask you to sign in',
+    'Removes prompts that ask you to sign in, including the signed-out Home prompt',
     (s) => s.contentFilter.hideSignInReminders,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, hideSignInReminders: !s.contentFilter.hideSignInReminders } }),
   ),

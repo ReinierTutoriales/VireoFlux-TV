@@ -76,9 +76,14 @@ export class FluxDisplayModule implements FeatureModule {
     return this.lastAppliedFps;
   }
 
-  public async applyVideoFrameRate(rawFps: number): Promise<boolean> {
+  /** True when a measured frame rate would be used, so callers can skip measuring it. */
+  public wantsVideoFrameRate(): boolean {
     const settings = this.config.get().display;
-    if (!this.enabled || !settings.enabled || !settings.autoFrameRate) {
+    return this.enabled && settings.enabled && settings.autoFrameRate;
+  }
+
+  public async applyVideoFrameRate(rawFps: number): Promise<boolean> {
+    if (!this.wantsVideoFrameRate()) {
       return false;
     }
     if (!Number.isFinite(rawFps) || rawFps < MIN_VALID_FPS || rawFps > MAX_VALID_FPS) {
@@ -90,16 +95,18 @@ export class FluxDisplayModule implements FeatureModule {
       return true;
     }
 
+    const startSession = this.playback.getSnapshot().sessionId;
     const caps = await this.ensureCapabilities();
-    if (!this.enabled || !caps.supportsFrameRateHint) {
+    // The capability query can outlast the setting or the video: check both again after it.
+    const sessionId = this.playback.getSnapshot().sessionId;
+    if (!this.wantsVideoFrameRate() || !caps.supportsFrameRateHint || sessionId !== startSession) {
       return false;
     }
 
-    const sessionId = this.playback.getSnapshot().sessionId;
     const result = await this.bridge.setFrameRateHint(
       this.getContext(),
       normalizedFps,
-      settings.seamlessOnly,
+      this.config.get().display.seamlessOnly,
       sessionId > 0 ? sessionId : undefined,
     );
     if (result.ok && result.data) {

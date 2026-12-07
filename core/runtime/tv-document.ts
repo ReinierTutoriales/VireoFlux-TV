@@ -175,6 +175,7 @@ function startTvRuntime(view: Window, doc: Document): void {
   let lastCosmeticUrl: string | null = null;
   let lastCosmeticGeneration: number | null = null;
   let fpsProbeController: AbortController | null = null;
+  let captionVideo: HTMLVideoElement | null = null;
   let lastFpsSessionId = 0;
 
   const lifetime = new AbortController();
@@ -323,9 +324,9 @@ function startTvRuntime(view: Window, doc: Document): void {
     }
   };
 
-  const readPlayerStatsFps = (): number | null => {
-    if (typeof doc.querySelector !== 'function') return null;
-    const playerEl = doc.querySelector<PlayerStatsElement>('#movie_player, .html5-video-player');
+  const readPlayerStatsFps = (video: HTMLVideoElement): number | null => {
+    // The player that owns this video, not the first one in the document, which can be a preview.
+    const playerEl = video.closest?.<PlayerStatsElement>('#movie_player, .html5-video-player');
     const resolutionStr = playerEl?.getStatsForNerds?.()?.resolution;
     const match = resolutionStr?.match(/@([\d.]+)/);
     if (!match?.[1]) return null;
@@ -334,11 +335,12 @@ function startTvRuntime(view: Window, doc: Document): void {
   };
 
   const probeVideoFps = (video: HTMLVideoElement, sessionId: number): void => {
-    if (sessionId <= 0 || sessionId === lastFpsSessionId) return;
+    // Left unmarked when frame rate matching is off, so a later sync measures it once enabled.
+    if (sessionId <= 0 || sessionId === lastFpsSessionId || !runtime.display.wantsVideoFrameRate()) return;
     lastFpsSessionId = sessionId;
     fpsProbeController?.abort();
 
-    const statsFps = readPlayerStatsFps();
+    const statsFps = readPlayerStatsFps(video);
     if (statsFps !== null) {
       void runtime.display.applyVideoFrameRate(statsFps);
       return;
@@ -442,17 +444,25 @@ function startTvRuntime(view: Window, doc: Document): void {
       applyPreferredVideoQuality(video, nextSession);
       // Retried on later loadedmetadata and playing events until the tracks are known.
       runtime.applyOriginalAudio();
-      const tracks = Array.from(video.textTracks ?? []) as unknown as CaptionTrackInfo[];
-      runtime.captions.attachTarget({
-        tracks,
-        ...(video.textTracks ? { trackListEvents: video.textTracks as unknown as EventTarget } : {}),
-      });
+      if (video !== captionVideo) {
+        // One live target per video element: the track list grows after metadata loads, and
+        // re-attaching on every sync would rebind its listeners and reapply the preferences.
+        captionVideo = video;
+        const trackList = video.textTracks;
+        runtime.captions.attachTarget({
+          get tracks() {
+            return Array.from(trackList ?? []) as unknown as CaptionTrackInfo[];
+          },
+          ...(trackList ? { trackListEvents: trackList as unknown as EventTarget } : {}),
+        });
+      }
       probeVideoFps(video, nextSession);
     } else {
       fpsProbeController?.abort();
       fpsProbeController = null;
       lastFpsSessionId = 0;
       runtime.player.unbind();
+      captionVideo = null;
       runtime.captions.attachTarget(null);
       runtime.ui.clearSkipPrompt();
     }
