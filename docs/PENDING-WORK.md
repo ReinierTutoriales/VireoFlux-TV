@@ -63,9 +63,9 @@ Device gates, in this order:
 - **Implemented 2026-12-06, host-verified only.** `build-cobalt.sh` sets `android_override_version_name` and `android_override_version_code` from `package.json` (versionCode = major × 10000 + minor × 100 + patch). Capabilities carry `appVersion`; the bundle accepts only `x.y.z`. The Updates panel has a "Check now" row, and one automatic check runs 60 s after start when enabled.
 - **Release fetch.** The TV page CSP blocks `api.github.com`, so release, segment, branding and thumbnail requests go through the native community fetch (patch 0006): fixed HTTPS endpoints, GET only, no redirects, bounded size and concurrency, results delivered as a page event.
 
-### VireoFlux TV entry for remotes without a Menu key
-- **Implemented 2026-12-07, host and live-client verified.** The client builds its Settings page without any request, so it cannot take an entry. The native engine adds a fixed "VireoFlux TV" entry above Settings in the side menu instead; OK on it opens the panel. See [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md).
-- **Device gates.** The entry appears signed in and signed out, with FluxShield on and off; its icon renders; OK opens the panel and Back returns focus to the entry.
+### VireoFlux TV section in Settings for remotes without a Menu key
+- **Implemented 2026-12-07, host and live-client verified.** The Settings page comes from the `account/get_setting` response. The native engine adds a fixed "VireoFlux TV" category as its first item; OK on it opens the panel. See [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md).
+- **Device gates.** The section appears signed in and signed out, with FluxShield on and off; OK opens the panel and Back returns focus to the section.
 
 ### Cobalt 27.lts.22 and Android build tools
 - **Adopted 2026-12-06.** Tag `27.lts.22` dereferences to `5b112bd0155049c22771f98910d8c207dc94cd18` (build 1041506, Evergreen 7.22.2). It descends from `27.lts.21` with 23 cherry-picks and no DEPS change. Patches 0001 to 0006 apply. The engine build is pending.

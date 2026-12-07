@@ -1,39 +1,39 @@
-//! VireoFlux TV entry in the TV client's side menu (guide).
+//! VireoFlux TV section in the TV client's Settings page.
 //!
-//! The TV client builds its settings page itself, so it cannot be extended with data. The side
-//! menu arrives as the `youtubei/v1/guide` response, and its footer section holds the client's
-//! own Settings entry. One fixed entry is added at the start of that footer section, just above
-//! Settings, so the VireoFlux TV settings panel is reachable with the D-pad on every remote.
+//! The Settings page is built from the `youtubei/v1/account/get_setting` response, whose
+//! top-level `items` array lists the setting categories. One fixed category, "VireoFlux TV", is
+//! added as the first item, so the VireoFlux TV settings panel is reachable with the D-pad on
+//! every remote, including those without a Menu key.
 //!
-//! The entry is fixed data compiled into the module: it is not read from rule lists, and its only
-//! command is the `flux.ui.guideEntry` custom action that the local module bundle handles.
-//! The scanner copies the body verbatim and inserts bytes at one position. Any uncertainty
-//! (another URL, malformed JSON, excessive size or depth, no footer section, an entry already
-//! present) leaves the response unchanged.
+//! The category is fixed data compiled into the module: it is not read from rule lists, and its
+//! only command is the `flux.ui.toggleSettings` custom action that the local module bundle
+//! handles. The scanner copies the body verbatim and inserts bytes at one position. Any
+//! uncertainty (another URL, malformed JSON, excessive size or depth, no top-level `items`, a
+//! category already present) leaves the response unchanged.
 
 use crate::response::MAX_RESPONSE_BYTES;
 
-/// The only endpoint that receives the entry.
-const GUIDE_URL_PREFIX: &str = "https://www.youtube.com/youtubei/v1/guide";
+/// The only endpoint that receives the category.
+const SETTINGS_URL_PREFIX: &str = "https://www.youtube.com/youtubei/v1/account/get_setting";
 /// Deepest nesting the scanner follows.
 const MAX_DEPTH: usize = 128;
-/// Custom action the local module bundle handles; also marks an inserted entry.
-const ENTRY_ACTION: &[u8] = b"flux.ui.guideEntry";
-/// The inserted footer element.
-pub(crate) const ENTRY_JSON: &[u8] = br#"{"guideEntryRenderer":{"formattedTitle":{"simpleText":"VireoFlux TV"},"accessibility":{"accessibilityData":{"label":"VireoFlux TV"}},"icon":{"iconType":"TUNE"},"navigationEndpoint":{"signalAction":{"customAction":{"action":"flux.ui.guideEntry"}}}}}"#;
+/// Category id of the inserted category; also marks a body that already holds it.
+const CATEGORY_ID: &[u8] = b"SETTING_CAT_VIREOFLUX_TV";
+/// The inserted category: one action that opens the VireoFlux TV settings panel.
+pub(crate) const ENTRY_JSON: &[u8] = br#"{"settingCategoryCollectionRenderer":{"title":{"runs":[{"text":"VireoFlux TV"}]},"categoryId":"SETTING_CAT_VIREOFLUX_TV","focused":false,"items":[{"settingActionRenderer":{"title":{"runs":[{"text":"VireoFlux TV"}]},"itemId":"VIREOFLUX_TV_SETTINGS","serviceEndpoint":{"signalAction":{"customAction":{"action":"flux.ui.toggleSettings"}}}}}]}}"#;
 
-/// Reports whether `url` is the guide endpoint that receives the entry.
+/// Reports whether `url` is the settings endpoint that receives the category.
 pub(crate) fn applies(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix(GUIDE_URL_PREFIX) else {
+    let Some(rest) = url.strip_prefix(SETTINGS_URL_PREFIX) else {
         return false;
     };
     rest.is_empty() || rest.starts_with('?') || rest.starts_with('#')
 }
 
-/// Byte offset just after the `[` of the top-level `footer.guideSectionRenderer.items`, and
-/// whether that array already has elements. `None` when the body must stay unchanged.
+/// Byte offset just after the `[` of the top-level `items` array, and whether that array
+/// already has elements. `None` when the body must stay unchanged.
 pub(crate) fn insertion_point(url: &str, body: &[u8]) -> Option<(usize, bool)> {
-    if !applies(url) || body.len() > MAX_RESPONSE_BYTES || contains(body, ENTRY_ACTION) {
+    if !applies(url) || body.len() > MAX_RESPONSE_BYTES || contains(body, CATEGORY_ID) {
         return None;
     }
     let mut scanner = Scanner {
@@ -42,7 +42,7 @@ pub(crate) fn insertion_point(url: &str, body: &[u8]) -> Option<(usize, bool)> {
         found: None,
     };
     scanner.skip_ws();
-    scanner.object(0, Want::Footer)?;
+    scanner.object(0, Want::Items)?;
     scanner.skip_ws();
     if scanner.pos != body.len() {
         return None;
@@ -75,10 +75,9 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 /// Which member the scanner is looking for inside the current object.
 #[derive(Clone, Copy, PartialEq)]
 enum Want {
-    Footer,
-    Section,
+    /// The top-level `items` member.
     Items,
-    /// The value of `items`: the array that receives the entry.
+    /// The value of `items`: the array that receives the category.
     Array,
     Nothing,
 }
@@ -86,8 +85,6 @@ enum Want {
 impl Want {
     fn key(self) -> &'static [u8] {
         match self {
-            Want::Footer => b"footer",
-            Want::Section => b"guideSectionRenderer",
             Want::Items => b"items",
             Want::Array | Want::Nothing => b"",
         }
@@ -95,8 +92,6 @@ impl Want {
 
     fn next(self) -> Want {
         match self {
-            Want::Footer => Want::Section,
-            Want::Section => Want::Items,
             Want::Items => Want::Array,
             Want::Array | Want::Nothing => Want::Nothing,
         }
@@ -241,7 +236,7 @@ impl<'a> Scanner<'a> {
 mod tests {
     use super::*;
 
-    const URL: &str = "https://www.youtube.com/youtubei/v1/guide?prettyPrint=false";
+    const URL: &str = "https://www.youtube.com/youtubei/v1/account/get_setting?prettyPrint=false";
 
     fn insert(url: &str, body: &str) -> Option<String> {
         let (point, non_empty) = insertion_point(url, body.as_bytes())?;
@@ -255,57 +250,61 @@ mod tests {
     }
 
     #[test]
-    fn inserts_the_entry_before_the_first_footer_entry() {
-        let body = r#"{"items":[{"guideSectionRenderer":{"items":[1]}}],"footer":{"guideSectionRenderer":{"items":[{"guideEntryRenderer":{"applicationSettingsEndpoint":{"hack":true}}}]}},"topbar":{}}"#;
+    fn inserts_the_category_first_in_the_top_level_items() {
+        let body = r#"{"responseContext":{"items":[0]},"items":[{"settingCategoryCollectionRenderer":{"categoryId":"SETTING_CAT_TVHTML5_DEVICE","items":[1]}}],"title":{}}"#;
         let out = insert(URL, body).unwrap();
         let expected = body.replace(
-            r#""footer":{"guideSectionRenderer":{"items":["#,
+            r#"},"items":[{"settingCategoryCollectionRenderer""#,
             &format!(
-                r#""footer":{{"guideSectionRenderer":{{"items":[{},"#,
+                r#"}},"items":[{},{{"settingCategoryCollectionRenderer""#,
                 entry()
             ),
         );
         assert_eq!(out, expected);
-        // The main section is untouched.
-        assert!(out.starts_with(r#"{"items":[{"guideSectionRenderer":{"items":[1]}}]"#));
+        // Nested `items` arrays are untouched.
+        assert!(out.starts_with(r#"{"responseContext":{"items":[0]}"#));
     }
 
     #[test]
-    fn inserts_into_an_empty_footer_without_a_separator() {
-        let body = r#"{"footer":{"guideSectionRenderer":{"items":[ ]}}}"#;
+    fn inserts_into_empty_items_without_a_separator() {
+        let body = r#"{"items":[ ]}"#;
         assert_eq!(
             insert(URL, body).unwrap(),
-            format!(
-                r#"{{"footer":{{"guideSectionRenderer":{{"items":[{} ]}}}}}}"#,
-                entry()
-            )
+            format!(r#"{{"items":[{} ]}}"#, entry())
         );
     }
 
     #[test]
     fn keeps_every_other_byte_including_whitespace_and_escapes() {
-        let body = "{ \"a\" : \"x\\\"]}\" ,\n \"footer\" : { \"guideSectionRenderer\" : { \"items\" : [ 1 , 2 ] } } }";
+        let body = "{ \"a\" : \"x\\\"]}\" ,\n \"items\" : [ 1 , 2 ] }";
         let out = insert(URL, body).unwrap();
         assert_eq!(out.replacen(&format!("{},", entry()), "", 1), body);
     }
 
     #[test]
     fn leaves_other_endpoints_and_unexpected_bodies_unchanged() {
-        let body = r#"{"footer":{"guideSectionRenderer":{"items":[]}}}"#;
+        let body = r#"{"items":[]}"#;
         for url in [
             "https://www.youtube.com/youtubei/v1/browse",
-            "https://www.youtube.com/youtubei/v1/guides",
-            "http://www.youtube.com/youtubei/v1/guide",
-            "https://example.com/youtubei/v1/guide",
+            "https://www.youtube.com/youtubei/v1/account/get_settings",
+            "https://www.youtube.com/youtubei/v1/account/set_setting",
+            "http://www.youtube.com/youtubei/v1/account/get_setting",
+            "https://example.com/youtubei/v1/account/get_setting",
         ] {
             assert_eq!(insert(url, body), None, "{url}");
         }
-        assert!(insert("https://www.youtube.com/youtubei/v1/guide", body).is_some());
+        assert!(
+            insert(
+                "https://www.youtube.com/youtubei/v1/account/get_setting",
+                body
+            )
+            .is_some()
+        );
         for bad in [
-            r#"{"footer":{"guideSectionRenderer":{"items":[}}}"#,
-            r#"{"footer":{"guideSectionRenderer":{"items":[]}}} x"#,
-            r#"{"items":[]}"#,
-            r#"{"footer":{"items":[]}}"#,
+            r#"{"items":[}"#,
+            r#"{"items":[]} x"#,
+            r#"{"other":[]}"#,
+            r#"{"items":{}}"#,
             r#"[]"#,
             "",
         ] {
@@ -315,17 +314,16 @@ mod tests {
 
     #[test]
     fn never_inserts_twice_or_into_ambiguous_documents() {
-        let body = r#"{"footer":{"guideSectionRenderer":{"items":[]}}}"#;
+        let body = r#"{"items":[]}"#;
         let once = insert(URL, body).unwrap();
         assert_eq!(insert(URL, &once), None);
-        let repeated = r#"{"footer":{"guideSectionRenderer":{"items":[],"items":[]}}}"#;
-        assert_eq!(insert(URL, repeated), None);
+        assert_eq!(insert(URL, r#"{"items":[],"items":[]}"#), None);
     }
 
     #[test]
     fn fails_open_beyond_the_depth_limit() {
         let deep = format!(
-            r#"{{"footer":{{"guideSectionRenderer":{{"items":[]}}}},"x":{}{}}}"#,
+            r#"{{"items":[],"x":{}{}}}"#,
             "[".repeat(MAX_DEPTH + 1),
             "]".repeat(MAX_DEPTH + 1)
         );

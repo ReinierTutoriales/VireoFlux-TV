@@ -14,13 +14,6 @@ interface TvWindowShape extends Window {
   _yttv?: Record<string, { instance?: TvResolveTarget } | undefined>;
 }
 
-/**
- * Custom action of the VireoFlux TV entry that the native engine adds to the side menu (guide),
- * just above the client's Settings entry. The guide resolves an entry's command when the entry
- * gains focus, so the command only records the focused entry; OK on it opens the panel.
- */
-export const GUIDE_ENTRY_ACTION = 'flux.ui.guideEntry';
-const SELECT_KEYS: ReadonlySet<string> = new Set(['Enter', 'Select']);
 const MAX_ATTACH_RETRIES = 5;
 const ATTACH_RETRY_MS = 100;
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -41,9 +34,6 @@ export class TvCommandAdapter implements CompatibilityAdapter {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private retriesRemaining = MAX_ATTACH_RETRIES;
   private readonly attachController = new AbortController();
-  private readonly keyController = new AbortController();
-  /** Side menu entry that had focus when its command resolved; OK on it opens the panel. */
-  private guideEntryElement: Element | null = null;
   private disposed = false;
 
   public constructor(
@@ -55,19 +45,12 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     if (!view) {
       return;
     }
-    if (typeof view.addEventListener === 'function') {
-      view.addEventListener(
-        'keydown',
-        (event: KeyboardEvent) => this.onGuideEntryKey(doc, event),
-        { capture: true, signal: this.keyController.signal },
-      );
-    }
-    if (this.attachOnce(view, doc)) {
+    if (this.attachOnce(view)) {
       return;
     }
     const onSignal = (): void => {
       if (!this.disposed && !this.isAttached()) {
-        this.attachOnce(view, doc);
+        this.attachOnce(view);
       }
     };
     if (typeof doc.addEventListener === 'function') {
@@ -85,7 +68,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
         signal: this.attachController.signal,
       });
     }
-    this.tryAttach(view, doc);
+    this.tryAttach(view);
   }
 
   public isAttached(): boolean {
@@ -107,8 +90,6 @@ export class TvCommandAdapter implements CompatibilityAdapter {
   public dispose(): void {
     this.disposed = true;
     this.attachController.abort();
-    this.keyController.abort();
-    this.guideEntryElement = null;
     if (this.retryTimer !== null) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -121,28 +102,11 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     this.wrappedResolve = null;
   }
 
-  /** OK on the focused VireoFlux TV side menu entry opens the panel; any other key passes. */
-  private onGuideEntryKey(doc: Document, event: KeyboardEvent): void {
-    const entry = this.guideEntryElement;
-    if (!entry || event.defaultPrevented || !SELECT_KEYS.has(event.key)) {
-      return;
-    }
-    if (!entry.isConnected || doc.activeElement !== entry) {
-      this.guideEntryElement = null;
-      return;
-    }
-    // Decided in this event, before the client acts on the key.
-    if (this.dispatcher.executeNow('ui.toggleSettings', undefined, { source: 'dpad' }) === true) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
-  }
-
-  private tryAttach(view: TvWindowShape, doc: Document): void {
+  private tryAttach(view: TvWindowShape): void {
     if (this.disposed) {
       return;
     }
-    if (this.attachOnce(view, doc)) {
+    if (this.attachOnce(view)) {
       this.attachController.abort();
       return;
     }
@@ -150,12 +114,12 @@ export class TvCommandAdapter implements CompatibilityAdapter {
       this.retriesRemaining -= 1;
       this.retryTimer = setTimeout(() => {
         this.retryTimer = null;
-        this.tryAttach(view, doc);
+        this.tryAttach(view);
       }, ATTACH_RETRY_MS);
     }
   }
 
-  private attachOnce(view: TvWindowShape, doc: Document): boolean {
+  private attachOnce(view: TvWindowShape): boolean {
     const registry = view._yttv;
     if (!registry || typeof registry !== 'object') {
       return false;
@@ -181,11 +145,6 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     let inDispatch = false;
 
     const handleSingleCommand = (candidate: Record<string, unknown>): boolean => {
-      if (isGuideEntryCommand(candidate)) {
-        const focused = doc.activeElement;
-        this.guideEntryElement = focused && focused !== doc.body ? focused : null;
-        return true;
-      }
       const customActionName = extractCustomActionName(candidate);
       if (customActionName && dispatcher.hasCommand(customActionName)) {
         void dispatcher.execute(customActionName, extractCustomActionArgs(candidate), {
@@ -260,15 +219,6 @@ function extractCustomActionName(cmd: Record<string, unknown>): string | null {
     }
   }
   return null;
-}
-
-function isGuideEntryCommand(cmd: Record<string, unknown>): boolean {
-  const signal = cmd['signalAction'];
-  return (
-    isRecord(signal) &&
-    isRecord(signal['customAction']) &&
-    signal['customAction']['action'] === GUIDE_ENTRY_ACTION
-  );
 }
 
 function extractCustomActionArgs(cmd: Record<string, unknown>): unknown {

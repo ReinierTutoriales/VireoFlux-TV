@@ -1,7 +1,7 @@
 mod channel;
-mod guide_entry;
 mod response;
 mod scoped;
+mod settings_entry;
 
 use adblock::Engine;
 use adblock::cosmetic_filter_cache::UrlSpecificResources;
@@ -674,13 +674,13 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
     .unwrap_or(VireofluxResponseStatus::InternalError)
 }
 
-/// Reports whether `url` is the TV guide endpoint that receives the VireoFlux TV side menu entry.
+/// Reports whether `url` is the TV settings endpoint that receives the VireoFlux TV category.
 /// Independent of rule snapshots and of the FluxShield switch.
 ///
 /// # Safety
 /// `url` must be NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_guide_entry_applies(url: *const c_char) -> bool {
+pub unsafe extern "C" fn vireoflux_settings_entry_applies(url: *const c_char) -> bool {
     if url.is_null() {
         return false;
     }
@@ -688,26 +688,26 @@ pub unsafe extern "C" fn vireoflux_guide_entry_applies(url: *const c_char) -> bo
     let Some(url) = (unsafe { optional_str(url) }) else {
         return false;
     };
-    catch_unwind(|| guide_entry::applies(url)).unwrap_or(false)
+    catch_unwind(|| settings_entry::applies(url)).unwrap_or(false)
 }
 
-/// Most bytes [`vireoflux_guide_entry_insert`] adds to a body.
+/// Most bytes [`vireoflux_settings_entry_insert`] adds to a body.
 #[unsafe(no_mangle)]
-pub extern "C" fn vireoflux_guide_entry_max_growth() -> usize {
-    guide_entry::ENTRY_JSON.len() + 1
+pub extern "C" fn vireoflux_settings_entry_max_growth() -> usize {
+    settings_entry::ENTRY_JSON.len() + 1
 }
 
-/// Adds the fixed VireoFlux TV entry at the start of the guide's footer section.
+/// Adds the fixed VireoFlux TV category as the first item of the TV Settings page.
 ///
 /// On `Pruned` (rewritten), `out_buf` holds the new body and `*out_len` its length, at most
-/// `length + vireoflux_guide_entry_max_growth()`. Every other status means the caller must
+/// `length + vireoflux_settings_entry_max_growth()`. Every other status means the caller must
 /// deliver the original body unchanged.
 ///
 /// # Safety
 /// `url` must be a NUL-terminated string, `body` readable for `length` bytes, `out_len`
 /// writable, and `out_buf` writable for `out_cap` bytes without overlapping `body`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_guide_entry_insert(
+pub unsafe extern "C" fn vireoflux_settings_entry_insert(
     url: *const c_char,
     body: *const u8,
     length: usize,
@@ -739,10 +739,10 @@ pub unsafe extern "C" fn vireoflux_guide_entry_insert(
         return VireofluxResponseStatus::InvalidInput;
     }
     catch_unwind(AssertUnwindSafe(|| {
-        let Some((point, non_empty)) = guide_entry::insertion_point(url, input) else {
+        let Some((point, non_empty)) = settings_entry::insertion_point(url, input) else {
             return VireofluxResponseStatus::Unchanged;
         };
-        let rewritten_len = guide_entry::output_len(length, non_empty);
+        let rewritten_len = settings_entry::output_len(length, non_empty);
         // SAFETY: out_len is non-null and writable.
         unsafe { *out_len = rewritten_len };
         if rewritten_len > out_cap {
@@ -750,7 +750,7 @@ pub unsafe extern "C" fn vireoflux_guide_entry_insert(
         }
         // SAFETY: out_buf is writable for out_cap >= rewritten_len bytes and does not overlap.
         let out = unsafe { slice::from_raw_parts_mut(out_buf, rewritten_len) };
-        guide_entry::write(input, point, non_empty, out);
+        settings_entry::write(input, point, non_empty, out);
         VireofluxResponseStatus::Pruned
     }))
     .unwrap_or(VireofluxResponseStatus::InternalError)
