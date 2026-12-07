@@ -318,6 +318,23 @@ export class VireoFluxRuntime {
           },
         ),
         actionItem(
+          'contentFilter.ruleVersion',
+          'Protection',
+          'Rule version',
+          'Shows which FluxShield rule generation is active',
+          async () => {
+            // Lets a device round confirm the active rules from the TV itself, without a computer.
+            const result = await this.bridge.readSettings(getContext());
+            const generation = result.ok ? result.data['contentEngineGeneration'] : undefined;
+            if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation <= 0) {
+              return this.ui.text('rules.notLoaded');
+            }
+            return generation === 1
+              ? this.ui.text('rules.packaged')
+              : this.ui.text('rules.generation', { generation });
+          },
+        ),
+        actionItem(
           'smartSkip.channelExemption',
           'Skip',
           'Skips on this channel',
