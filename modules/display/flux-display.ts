@@ -97,9 +97,16 @@ export class FluxDisplayModule implements FeatureModule {
 
     const startSession = this.playback.getSnapshot().sessionId;
     const caps = await this.ensureCapabilities();
-    // The capability query can outlast the setting or the video: check both again after it.
-    const sessionId = this.playback.getSnapshot().sessionId;
-    if (!this.wantsVideoFrameRate() || !caps.supportsFrameRateHint || sessionId !== startSession) {
+    // The capability query can outlast the setting or the playback: check both again after it.
+    // Playback that went idle or ended keeps its session id, so check the phase too.
+    const { sessionId, phase } = this.playback.getSnapshot();
+    if (
+      !this.wantsVideoFrameRate() ||
+      !caps.supportsFrameRateHint ||
+      sessionId !== startSession ||
+      phase === 'idle' ||
+      phase === 'ended'
+    ) {
       return false;
     }
 

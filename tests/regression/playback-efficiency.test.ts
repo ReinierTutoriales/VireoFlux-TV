@@ -30,8 +30,8 @@ describe('Frame rate measurement', () => {
 });
 
 describe('Frame rate request', () => {
-  it('is not sent when matching is turned off or the video changes during the capability query', async () => {
-    for (const change of ['setting', 'video'] as const) {
+  it('is not sent when matching is turned off, the video changes or playback stops during the capability query', async () => {
+    for (const change of ['setting', 'video', 'idle'] as const) {
       const store = new ConfigurationStore();
       await store.update((s) => ({ ...s, display: { ...s.display, enabled: true, autoFrameRate: true } }));
       const playback = new PlaybackStateMachine();
@@ -62,8 +62,10 @@ describe('Frame rate request', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (change === 'setting') {
         await store.update((s) => ({ ...s, display: { ...s.display, autoFrameRate: false } }));
-      } else {
+      } else if (change === 'video') {
         playback.startSession({ videoId: 'video_fps_02', durationSec: 120 });
+      } else {
+        playback.resetToIdle();
       }
       answerCapabilities({ platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true });
 
