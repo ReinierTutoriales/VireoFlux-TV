@@ -279,13 +279,27 @@ jobs:
           set -euo pipefail
           python3 tooling/verify-cobalt-apk.py ".work/cobalt/src/out/${PLATFORM}_${BUILD_TYPE}"
 
-      - name: Upload Cobalt Android TV APK and manifest
+      - name: Name the APK artifact
+        id: artifact
+        if: inputs.stage == 'full-apk' && steps.apk.outputs.resume != 'true'
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          apk_file=$(jq -r .apk_file ".work/cobalt/src/out/${PLATFORM}_${BUILD_TYPE}/vireoflux-artifact-manifest.json")
+          [[ "$apk_file" =~ ^VireoFlux-TV-[0-9.]+-[a-z0-9_-]+-(devel|qa|gold)\.apk$ ]]
+          echo "name=${apk_file%.apk}-${COMMIT:0:7}" >> "$GITHUB_OUTPUT"
+          echo "APK file: \`$apk_file\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload VireoFlux TV APK and manifest
         if: inputs.stage == 'full-apk' && steps.apk.outputs.resume != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cobalt-${{ inputs.platform }}-${{ inputs.build_type }}-apk
+          name: ${{ steps.artifact.outputs.name }}
           path: |
-            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/apks/Cobalt.apk
+            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/apks/VireoFlux-TV-*.apk
             .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/gen/build_info.json
             .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/vireoflux-artifact-manifest.json
             .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/vireoflux-apk-size.json

@@ -47,6 +47,9 @@ class BundledRulesTest(unittest.TestCase):
         metadata = json.dumps({"bundleSha256": hashlib.sha256(bundle).hexdigest()}).encode()
         for label, data, compression, error in (
             ("valid", rules, zipfile.ZIP_STORED, None),
+            ("unnamed APK", rules, zipfile.ZIP_STORED, "does not state version, ABI arm64-v8a"),
+            ("APK named for another ABI", rules, zipfile.ZIP_STORED, "does not state version, ABI arm64-v8a"),
+            ("manifest without ABI", rules, zipfile.ZIP_STORED, "APK ABI or size mismatch"),
             ("missing bundle", rules, zipfile.ZIP_STORED, "Module assets missing"),
             ("changed bundle", rules, zipfile.ZIP_STORED, "Module bundle SHA-256"),
             ("changed metadata", rules, zipfile.ZIP_STORED, "Module manifest SHA-256"),
@@ -64,7 +67,10 @@ class BundledRulesTest(unittest.TestCase):
         ):
             with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
                 out = Path(temp)
-                apk = out / "apks/Cobalt.apk"
+                apk = out / "apks" / {
+                    "unnamed APK": "Cobalt.apk",
+                    "APK named for another ABI": "VireoFlux-TV-0.1.0-armeabi-v7a-devel.apk",
+                }.get(label, "VireoFlux-TV-0.1.0-arm64-v8a-devel.apk")
                 apk.parent.mkdir()
                 with zipfile.ZipFile(apk, "w") as archive:
                     archive.writestr("AndroidManifest.xml", b"fixture")
@@ -82,6 +88,7 @@ class BundledRulesTest(unittest.TestCase):
                 manifest = dict(apk_file=apk.name, apk_size_bytes=apk.stat().st_size,
                                 apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
                                 platform="android-arm64",
+                                **({} if label == "manifest without ABI" else {"abi": "arm64-v8a"}),
                                 module_manifest_sha256=hashlib.sha256(metadata).hexdigest())
                 (out / "vireoflux-artifact-manifest.json").write_text(json.dumps(manifest))
                 result = subprocess.run([sys.executable, TOOLING / "verify-cobalt-apk.py", out],

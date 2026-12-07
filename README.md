@@ -6,7 +6,7 @@ Next-generation video streaming client for Android TV and Google TV. Engineered 
 
 Independent project by ReinierTutoriales.
 
-**Status:** official Cobalt source sync/build tooling pinned to `27.lts.22`, reproducible container, path-aware CI, native `adblock-rust` + `sha2@0.11.3` Content Engine, and local TypeScript Flux runtime (`FluxCore`, `FluxCommand`, `FluxSettings` v3, `FluxBridge`, `FluxShield`, `FluxPlayback`, `FluxSkip`, `FluxClarity`, `FluxDisplay`, `FluxCaptions`, `FluxUI`, `FluxUpdate`) implemented and tested on host; full Chromium/Cobalt `cobalt_apk` C++ compilation and physical Android TV validation pending.
+**Status:** built on official Cobalt `27.lts.22` with patches 0001 to 0006. The `android-arm` APK builds and passes its verifier in CI. FluxShield (native Rust engine with a signed rule channel) and the TypeScript modules (FluxUI, FluxSpeed, FluxSkip, ClearView, FluxDisplay, FluxCaptions, FluxUpdate and the player tools) are tested on host. Nothing is validated on an Android TV yet; see [pending work](docs/PENDING-WORK.md).
 
 ## Engineering
 - [Master engineering directive](docs/DIRECTIVE.md)
@@ -14,6 +14,7 @@ Independent project by ReinierTutoriales.
 - [Engineering guide](docs/ENGINEERING-GUIDE.md)
 - [Architecture and technology decisions](docs/ARCHITECTURE.md)
 - [Roadmap and requirements](docs/ROADMAP.md)
+- [Pending work and device gates](docs/PENDING-WORK.md)
 - [Quality gates and regression matrix](docs/VALIDATION.md)
 - [Build and maintenance strategy](docs/BUILD.md)
 - [Development rules](AGENTS.md)

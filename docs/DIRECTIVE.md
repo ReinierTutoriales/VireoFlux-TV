@@ -32,7 +32,7 @@ Prioridades fundamentales:
 | V8 | Ejecución JavaScript |
 | Starboard | Infraestructura multimedia y plataforma |
 | Rust | Procesamiento de alto rendimiento |
-| Brave adblock-rust | Motor de filtrado |
+| adblock-rust (crate `adblock`, MPL-2.0) | Motor de filtrado |
 | C++ | Integración nativa |
 | Mojo IPC | Comunicación entre procesos |
 | JNI | Integración Android |

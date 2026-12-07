@@ -419,11 +419,21 @@ fi
   exit "$status"
 )
 
-apk_path="$src_dir/$out_rel/apks/Cobalt.apk"
-[[ -f "$apk_path" ]] || {
-  echo "Expected APK not produced at $apk_path" >&2
+built_apk="$src_dir/$out_rel/apks/Cobalt.apk"
+[[ -f "$built_apk" ]] || {
+  echo "Expected APK not produced at $built_apk" >&2
   exit 1
 }
+# Publish under a name that states product, version, ABI and build type.
+case "$platform" in
+  android-arm64) apk_abi="arm64-v8a" ;;
+  android-arm) apk_abi="armeabi-v7a" ;;
+  android-x86) apk_abi="x86" ;;
+  *) echo "Unsupported platform '$platform'" >&2; exit 1 ;;
+esac
+apk_path="$src_dir/$out_rel/apks/VireoFlux-TV-${version_name}-${apk_abi}-${build_type}.apk"
+rm -f "$src_dir/$out_rel"/apks/VireoFlux-TV-*.apk
+ln "$built_apk" "$apk_path"
 
 manifest_out="$src_dir/$out_rel/vireoflux-artifact-manifest.json"
 python3 - "$lock" "$platform" "$build_type" "$apk_path" "$manifest_out" "$root/dist/modules/manifest.json" <<'PY'
@@ -452,6 +462,7 @@ manifest = {
     "platform": platform,
     "build_type": build_type,
     "apk_file": os.path.basename(apk_path),
+    "abi": {"android-arm64": "arm64-v8a", "android-arm": "armeabi-v7a", "android-x86": "x86"}[platform],
     "apk_size_bytes": os.path.getsize(apk_path),
     "apk_sha256": sha256.hexdigest(),
 }
