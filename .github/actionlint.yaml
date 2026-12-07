@@ -1,0 +1,5 @@
+# GitHub-hosted runner labels newer than the label list in actionlint 1.7.12.
+# ubuntu-26.04 is in use: every cobalt-engine and CI run so far ran on it.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
