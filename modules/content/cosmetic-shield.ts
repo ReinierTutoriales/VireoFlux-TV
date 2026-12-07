@@ -35,10 +35,6 @@ export class CosmeticShield {
 
   public constructor(private readonly doc: Document | null) {}
 
-  public isEnabled(): boolean {
-    return this.enabled;
-  }
-
   public setGenericResolver(resolver: GenericSelectorResolver | null): void {
     this.genericResolver = resolver;
     if (this.enabled && resolver) {

@@ -32,7 +32,7 @@ Do not advance release gates on documentation or portable unit tests alone. Unve
 One player adapter and session owner; typed playback events, cancellation on session replacement, bounded discovery only when necessary. Local settings, versioned modules and bounded request/cache budgets. No global JSON monkey-patching or remote executable modules. Introduce shared infrastructure only when consumers require it. Disabled modules must release their resources and make no provider requests.
 
 ## Content Engine
-The portable runtime exposes `VireoFluxRuntimeOptions.contentFilterCompiler` so an embedding can supply a matcher for validated rule snapshots. The default backend is a basic domain matcher. The native Cobalt request path and Brave integration are tracked in the [roadmap](ROADMAP.md#p1--reliable-product).
+Request and response filtering runs only in the native engine below. The TypeScript runtime has no matcher of its own: it sends response options and applies cosmetic selectors that native returns.
 
 The owner-approved foundation is the portable `ReinierTutoriales` Rust blocker integrated in `engine/content-filter` (`src/lib.rs`, `src/scoped.rs`), covering portable rule compilation, scoped matching, exception precedence, bounded cosmetic state, serialization and regression fixtures. Preserve MPL-2.0 and all applicable notices. Keep Cobalt's existing direct C++/Rust adapter, verified snapshot replacement and redirect interception; do not import JNI, WebView, EasyList or other general-purpose list bundles, remote executable modules or a second production matcher. Target YouTube TV-specific authorized filtering using locally packaged owned code. Verify current stable upstream compatibility before changes.
 

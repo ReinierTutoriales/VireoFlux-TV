@@ -34,13 +34,8 @@ const TRUSTED_CTX = {
 };
 
 describe('FluxCommandDispatcher', () => {
-  it('validates arguments, prevents recursion, caches per-document adapters, and preserves unknown commands', async () => {
+  it('validates arguments, prevents recursion, caches per-document adapters, and rejects unknown commands', async () => {
     const dispatcher = new FluxCommandDispatcher();
-    const fallbackCalls: string[] = [];
-    dispatcher.registerFallback((id) => {
-      fallbackCalls.push(id);
-      return id === 'legacy.menu';
-    });
 
     dispatcher.register<number, number>({
       id: 'test.double',
@@ -64,12 +59,10 @@ describe('FluxCommandDispatcher', () => {
       reason: 'INVALID_ARGS',
     });
     expect(await dispatcher.execute('test.loop')).toEqual({ handled: true, result: undefined });
-    expect(await dispatcher.execute('legacy.menu')).toEqual({ handled: true, result: undefined });
     expect(await dispatcher.execute('unknown.cmd')).toEqual({
       handled: false,
       reason: 'UNKNOWN_COMMAND',
     });
-    expect(fallbackCalls).toEqual(['legacy.menu', 'unknown.cmd']);
 
     const doc1 = { id: 1 };
     const doc2 = { id: 2 };

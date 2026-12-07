@@ -1,6 +1,6 @@
 # Validation and release gates
 
-Host-level automated verification is active for lock/documentation integrity, bundled rule SHA-256 verification, Cobalt sync/build tooling guards, `BridgeGuard` security invariants, `PlaybackStateMachine` session cancellation, `ConfigurationStore` schema migration, functional acceptance of `SmartSpeed`, `SmartSkip`, `ClearView`, and `ContentFilterCoordinator` (`npm run check`), standalone Rust/NDK r28 ARM64 module linkage and exported ABI (`tooling/check-content-filter-android.sh`), and Cobalt GN/Mojo + `adblock-rust` end-to-end request/redirect/toggle/snapshot C++ GTests (`vireoflux_content_engine_unittests`). Physical Android TV playback tests and performance benchmarks have **not** been executed yet. Proposed relative targets against a reproducible hardware baseline: cold startup -20%, PSS RAM -15%, idle CPU -30%; first frame no slower; smaller APK if compatible; zero own unverified remote executable modules, zero redundant permanent polling. Targets require baseline and may be revised with documented rationale.
+Host-level automated verification is active for lock/documentation integrity, bundled rule SHA-256 verification, Cobalt sync/build tooling guards, `BridgeGuard` security invariants, `PlaybackStateMachine` session cancellation, `ConfigurationStore` schema migration, functional acceptance of `SmartSpeed`, `SmartSkip` and `ClearView` (`npm run check`), standalone Rust/NDK r28 ARM64 module linkage and exported ABI (`tooling/check-content-filter-android.sh`), and Cobalt GN/Mojo + `adblock-rust` end-to-end request/redirect/toggle/snapshot C++ GTests (`vireoflux_content_engine_unittests`). Physical Android TV playback tests and performance benchmarks have **not** been executed yet. Proposed relative targets against a reproducible hardware baseline: cold startup -20%, PSS RAM -15%, idle CPU -30%; first frame no slower; smaller APK if compatible; zero own unverified remote executable modules, zero redundant permanent polling. Targets require baseline and may be revised with documented rationale.
 
 ## Integrated build validation
 
@@ -314,6 +314,15 @@ The audit reproduced five cases that #120 fixed only partly. Host-verified; each
 - **Frame-rate HUD.** The HUD showed the requested rate as "Hz", as if it were the display mode. It now shows the requested video rate in fps. The display mode Android applies is not read back; `display.setFrameRateHint` answering `accepted` means "queued on the UI thread".
 - **Manual skip.** A held prompt still skipped after its session failed. Accepting now requires SmartSkip to be enabled and the video to be playing, paused, buffering or seeking. D-pad access to the prompt button is not verified.
 - **ABI.** Native now reports the ABI of the native libraries packaged in the installed APK, chosen among the ABIs the process can run (`ApplicationInfo.sourceDir`, `java.util.zip.ZipFile`). When it is unknown, FluxUpdate offers only an APK whose name carries no ABI, instead of assuming `arm64-v8a`. The Java is checked only by applying the patch series; it compiles only in the engine build.
+
+## Unused code removed (2026-12-07)
+
+Reachability checked on `09e973e`: every export, class member and file under `core/` and `modules/` was searched for references outside its declaration; `tv-document.ts` is the only bundle entry point.
+- `ContentFilterCoordinator` (`modules/content/filter-coordinator.ts`) and `VireoFluxRuntimeOptions.contentFilterCompiler`: a second TypeScript matcher. Production never called `loadValidatedSnapshot` or `evaluateRequest`; filtering is native (FluxShield). Its registry tests now use ClearView.
+- Bridge operation `diagnostics.recordEvent` and `FluxBridgeClient.recordDiagnosticEvent`: allowed by `BridgeGuard`, never called, and not implemented by native.
+- `FluxCommandDispatcher.registerFallback`: never registered in production.
+- `TypedEventBus.listenerCount`, `CosmeticShield.isEnabled`, `SmartSkipModule.getActiveSegments`: no callers.
+Accessors used only by tests (`getTrackedCount`, `listStatuses`, `openPage`) stay. Bundle `vireoflux-modules.js`: 152,495 bytes before, 148,411 after (same `bundle-modules.mjs`).
 
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
