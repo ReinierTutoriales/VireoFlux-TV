@@ -160,4 +160,34 @@ describe('FluxClarity exposes every stored choice', () => {
       expect(localizeItemText('es', item.id, fallback)).not.toBe(fallback);
     }
   });
+
+  it('offers no ABI-specific APK when native did not report the installed ABI', async () => {
+    // Regression: a missing ABI defaulted to arm64-v8a and offered an APK the 32-bit TV cannot install.
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
+    const sha = 'a'.repeat(64);
+    const release = (names: string[]) =>
+      new Response(
+        JSON.stringify({
+          tag_name: 'v0.2.0',
+          body: names.map((n) => `${sha}  ${n}`).join('\n'),
+          assets: names.map((name) => ({
+            name,
+            browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${name}`,
+          })),
+        }),
+        { status: 200 },
+      );
+    const abiOnly = new FluxUpdateModule({
+      config, currentVersion: '0.1.0', fetchFn: async () => release(['vireoflux-tv-arm64-v8a-0.2.0.apk']),
+    });
+    abiOnly.enable();
+    expect((await abiOnly.checkForUpdate()).status).toBe('up_to_date');
+    const universal = new FluxUpdateModule({
+      config, currentVersion: '0.1.0', fetchFn: async () => release(['vireoflux-tv-arm64-v8a-0.2.0.apk', 'vireoflux-tv-0.2.0.apk']),
+    });
+    universal.enable();
+    expect((await universal.checkForUpdate()).update?.assetName).toBe('vireoflux-tv-0.2.0.apk');
+  });
 });

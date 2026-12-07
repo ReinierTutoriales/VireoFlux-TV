@@ -3,6 +3,7 @@ import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { FetchLike } from '../playback/smart-skip.js';
 
 export type SupportedAbi = 'arm64-v8a' | 'armeabi-v7a' | 'x86';
+const ALL_ABIS: readonly SupportedAbi[] = ['arm64-v8a', 'armeabi-v7a', 'x86'];
 
 export interface ReleaseUpdateInfo {
   readonly version: string;
@@ -34,7 +35,8 @@ export class FluxUpdateModule implements FeatureModule {
   private readonly config: ConfigurationStore;
   /** Installed version reported by native, or null until it is known. */
   private readonly currentVersion: string | null;
-  private readonly abi: SupportedAbi;
+  /** Null when native did not report the installed ABI: then no ABI-specific APK is offered. */
+  private readonly abi: SupportedAbi | null;
   private readonly fetchFn: FetchLike;
   private readonly nowMs: () => number;
 
@@ -57,7 +59,7 @@ export class FluxUpdateModule implements FeatureModule {
     this.config = deps.config;
     this.currentVersion =
       deps.currentVersion !== undefined && isValidSemver(deps.currentVersion) ? deps.currentVersion : null;
-    this.abi = deps.abi ?? 'arm64-v8a';
+    this.abi = deps.abi ?? null;
     this.fetchFn = deps.fetchFn ?? globalThis.fetch.bind(globalThis);
     this.nowMs = deps.nowMs ?? (() => Date.now());
   }
@@ -181,7 +183,7 @@ export class FluxUpdateModule implements FeatureModule {
 function parseReleasePayload(
   payload: unknown,
   currentVersion: string,
-  abi: SupportedAbi,
+  abi: SupportedAbi | null,
 ): UpdateCheckResult {
   if (!isRecord(payload)) {
     return { status: 'error', reason: 'Invalid release payload' };
@@ -201,13 +203,15 @@ function parseReleasePayload(
 
   const body = typeof payload['body'] === 'string' ? payload['body'] : '';
   const assets = Array.isArray(payload['assets']) ? payload['assets'] : [];
-  const expectedToken = abi;
 
   for (const asset of assets) {
     if (!isRecord(asset)) continue;
     const name = typeof asset['name'] === 'string' ? asset['name'] : '';
     const url = typeof asset['browser_download_url'] === 'string' ? asset['browser_download_url'] : '';
-    if (!name.endsWith('.apk') || !name.includes(expectedToken)) {
+    // An APK for another ABI would not install over this one; with the ABI unknown, only an APK
+    // that names no ABI qualifies.
+    const matchesAbi = abi !== null ? name.includes(abi) : !ALL_ABIS.some((token) => name.includes(token));
+    if (!name.endsWith('.apk') || !matchesAbi) {
       continue;
     }
     if (!url.startsWith('https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/')) {

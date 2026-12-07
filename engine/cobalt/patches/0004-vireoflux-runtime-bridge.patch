@@ -151,7 +151,7 @@ index 5f04631..1802678 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +624,499 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +624,517 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -476,6 +476,28 @@ index 5f04631..1802678 100644
 +    return "accepted";
 +  }
 +
++  /**
++   * The ABI of the native libraries packaged in the installed APK, among those the process can
++   * run, or "unknown". An update must keep that ABI: a 64-bit TV can run the 32-bit APK.
++   */
++  private String vireofluxPackagedAbi() {
++    String[] abis =
++        android.os.Process.is64Bit() ? Build.SUPPORTED_64_BIT_ABIS : Build.SUPPORTED_32_BIT_ABIS;
++    try (java.util.zip.ZipFile apk = new java.util.zip.ZipFile(getApplicationInfo().sourceDir)) {
++      for (String abi : abis) {
++        java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = apk.entries();
++        while (entries.hasMoreElements()) {
++          if (entries.nextElement().getName().startsWith("lib/" + abi + "/")) {
++            return abi;
++          }
++        }
++      }
++    } catch (java.io.IOException | SecurityException e) {
++      Log.w(TAG, "Could not read the packaged ABI", e);
++    }
++    return "unknown";
++  }
++
 +  String queryHardwareCapabilitiesJson() {
 +    if (mCachedCapabilitiesJson != null) {
 +      return mCachedCapabilitiesJson;
@@ -484,11 +506,7 @@ index 5f04631..1802678 100644
 +    try {
 +      caps.put("platform", "android-tv");
 +      caps.put("sdkInt", Build.VERSION.SDK_INT);
-+      // The ABI of the installed APK, not the device's preferred one: a 64-bit TV can run the
-+      // 32-bit APK, and an update must keep the ABI that is installed.
-+      String[] abis =
-+          android.os.Process.is64Bit() ? Build.SUPPORTED_64_BIT_ABIS : Build.SUPPORTED_32_BIT_ABIS;
-+      caps.put("abi", abis.length > 0 ? abis[0] : "unknown");
++      caps.put("abi", vireofluxPackagedAbi());
 +
 +      Display display = DisplayUtil.getDefaultDisplay();
 +      if (display == null) {

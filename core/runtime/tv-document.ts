@@ -600,8 +600,14 @@ function startTvRuntime(view: Window, doc: Document): void {
         fpsProbeController = null;
         lastFpsSessionId = 0;
       }
-      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality || (matchingIs && !matchingWas)) {
+      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) {
         sync();
+      }
+      if (matchingIs && !matchingWas) {
+        // Turning Display on enables its module asynchronously; probe once the module accepts requests.
+        void runtime.whenModulesSettled().then(() => {
+          if (!signal.aborted) sync();
+        });
       }
       // Deduplicated by the encoded option string; unrelated changes send nothing.
       void syncResponseOptions();

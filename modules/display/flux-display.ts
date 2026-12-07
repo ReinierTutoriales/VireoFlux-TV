@@ -72,7 +72,7 @@ export class FluxDisplayModule implements FeatureModule {
     this.disable();
   }
 
-  public getLastAppliedFps(): number | null {
+  public getRequestedFps(): number | null {
     return this.lastRequestedFps;
   }
 

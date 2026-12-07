@@ -306,6 +306,15 @@ Host-verified; each item has a regression test that fails without its fix.
 - Not confirmed: codec forcing. The default is `auto` in TypeScript (`configuration-store.ts`) and in native (`getVideoCodecPreference`), which keeps Cobalt's own selection.
 - Frame-rate requests are hints (`Surface.setFrameRate`). The module records the requested rate, not the display mode in effect; there is no device evidence of the applied mode yet.
 
+## Audit of PR #120 (aef1427, 2026-12-07)
+
+The audit reproduced five cases that #120 fixed only partly. Host-verified; each has a regression test that fails without its fix.
+- **Queue.** `TvCommandAdapter.dispatchWatchVideo` answered true whatever the client did. It now reports a refused (`false`) or throwing `resolveCommand` as not opened. A client that accepts the command and never opens the video is still counted as opened.
+- **Frame-rate matching.** Turning Display on together with matching probed before the module was enabled. The probe now waits for `VireoFluxRuntime.whenModulesSettled()`.
+- **Frame-rate HUD.** The HUD showed the requested rate as "Hz", as if it were the display mode. It now shows the requested video rate in fps. The display mode Android applies is not read back; `display.setFrameRateHint` answering `accepted` means "queued on the UI thread".
+- **Manual skip.** A held prompt still skipped after its session failed. Accepting now requires SmartSkip to be enabled and the video to be playing, paused, buffering or seeking. D-pad access to the prompt button is not verified.
+- **ABI.** Native now reports the ABI of the native libraries packaged in the installed APK, chosen among the ABIs the process can run (`ApplicationInfo.sourceDir`, `java.util.zip.ZipFile`). When it is unknown, FluxUpdate offers only an APK whose name carries no ABI, instead of assuming `arm64-v8a`. The Java is checked only by applying the patch series; it compiles only in the engine build.
+
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
 

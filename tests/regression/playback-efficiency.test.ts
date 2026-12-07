@@ -149,3 +149,28 @@ describe('FluxShare focus', () => {
     share.dispose();
   });
 });
+
+describe('Frame rate matching turned on with Display', () => {
+  it('is accepted once the runtime has enabled the Display module', async () => {
+    // Regression: turning Display on probed before its module was enabled, so nothing was measured
+    // until the next playing event.
+    const { VireoFluxRuntime } = await import('../../core/runtime/vireoflux-runtime.js');
+    const rt = new VireoFluxRuntime({ bridgeTransport: { invoke: () => true } });
+    await rt.start();
+    try {
+      const seen: boolean[] = [];
+      let settled: Promise<void> = Promise.resolve();
+      rt.config.onChange(() => {
+        seen.push(rt.display.wantsVideoFrameRate());
+        settled = rt.whenModulesSettled().then(() => {
+          seen.push(rt.display.wantsVideoFrameRate());
+        });
+      });
+      await rt.config.update((s) => ({ ...s, display: { ...s.display, enabled: true, autoFrameRate: true } }));
+      await settled;
+      expect(seen).toEqual([false, true]);
+    } finally {
+      await rt.dispose();
+    }
+  });
+});

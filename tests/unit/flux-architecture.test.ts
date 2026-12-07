@@ -200,16 +200,16 @@ describe('FluxDisplayModule', () => {
 
     expect(await display.applyVideoFrameRate(23.98)).toBe(true);
     expect(await display.applyVideoFrameRate(23.976)).toBe(true); // Deduplicated.
-    expect(display.getLastAppliedFps()).toBe(23.976);
+    expect(display.getRequestedFps()).toBe(23.976);
     expect(calls.filter((c) => c.op === 'display.setFrameRateHint')).toHaveLength(1);
     // Regression: 24 fps matched 23.976 first, so a true 24 fps video was never requested.
     expect(await display.applyVideoFrameRate(24)).toBe(true);
-    expect(display.getLastAppliedFps()).toBe(24);
+    expect(display.getRequestedFps()).toBe(24);
     expect(calls.filter((c) => c.op === 'display.setFrameRateHint')).toHaveLength(2);
 
     playback.resetToIdle();
     await Promise.resolve();
-    expect(display.getLastAppliedFps()).toBeNull();
+    expect(display.getRequestedFps()).toBeNull();
     expect(calls.filter((c) => c.op === 'display.restoreFrameRate')).toHaveLength(1);
     display.dispose();
   });
@@ -751,11 +751,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       playbackRate: 1.5,
       queueIndex: 0,
       queueTotal: 3,
-      frameRateHz: 24,
+      requestedFrameRate: 24,
       qualityLabel: '2160p',
     });
     const hudNode = body.children.find((c) => c.id === 'vireoflux-player-hud');
-    expect(hudNode?.textContent).toBe('1.5x  ·  Queue 1/3  ·  24 Hz  ·  2160p');
+    expect(hudNode?.textContent).toBe('1.5x  ·  Queue 1/3  ·  24 fps  ·  2160p');
     ui.updatePlayerHud({ active: false });
     expect(hudNode?.removed).toBe(true);
 
@@ -843,6 +843,26 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
     await new Promise((r) => setTimeout(r, 0));
     expect(toggled).toHaveBeenCalledTimes(1);
+    adapter.dispose();
+  });
+
+  it('reports a watch command the client refuses or throws on as not opened', () => {
+    // Regression: dispatchWatchVideo answered true whatever the client did, so the queue advanced.
+    for (const answer of [false, 'throw'] as const) {
+      const resolveCommand = vi.fn(() => {
+        if (answer === 'throw') throw new Error('refused');
+        return answer;
+      });
+      const fakeDoc = { defaultView: { _yttv: { main: { instance: { resolveCommand } } } } } as unknown as Document;
+      const adapter = new TvCommandAdapter(fakeDoc, new FluxCommandDispatcher(), (key) => key);
+      expect(adapter.dispatchWatchVideo('abcDEF12345')).toBe(false);
+      adapter.dispose();
+    }
+    const fakeDoc = {
+      defaultView: { _yttv: { main: { instance: { resolveCommand: () => undefined } } } },
+    } as unknown as Document;
+    const adapter = new TvCommandAdapter(fakeDoc, new FluxCommandDispatcher(), (key) => key);
+    expect(adapter.dispatchWatchVideo('abcDEF12345')).toBe(true);
     adapter.dispose();
   });
 

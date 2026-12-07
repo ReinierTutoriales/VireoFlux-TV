@@ -79,10 +79,12 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     if (!this.originalResolve || !this.target || !VIDEO_ID_RE.test(videoId)) {
       return false;
     }
-    this.originalResolve.call(this.target, {
-      watchEndpoint: { videoId },
-    });
-    return true;
+    // The client answers false when it refuses the command; the queue then keeps its position.
+    try {
+      return this.originalResolve.call(this.target, { watchEndpoint: { videoId } }) !== false;
+    } catch {
+      return false;
+    }
   }
 
   public dispose(): void {

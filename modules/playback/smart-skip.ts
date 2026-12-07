@@ -11,6 +11,9 @@ import type {
   PlaybackStateMachine,
 } from '../../core/lifecycle/playback-state-machine.js';
 
+/** Phases in which a video is open and can be seeked; not loading, ended or failed. */
+const MANUAL_SKIP_PHASES: ReadonlySet<string> = new Set(['playing', 'paused', 'buffering', 'seeking']);
+
 export interface SponsorSegment {
   readonly uuid: string;
   readonly category: SponsorCategory;
@@ -434,7 +437,12 @@ export class SmartSkipModule implements FeatureModule {
    */
   public acceptManualSkip(prompt: ManualSkipPrompt): boolean {
     const snapshot = this.playback.getSnapshot();
-    if (prompt.sessionId !== snapshot.sessionId) {
+    if (
+      !this.enabled ||
+      !this.config.get().smartSkip.enabled ||
+      prompt.sessionId !== snapshot.sessionId ||
+      !MANUAL_SKIP_PHASES.has(snapshot.phase)
+    ) {
       return false;
     }
     return this.skipPast(snapshot, prompt.segment);
