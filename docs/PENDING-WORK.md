@@ -75,6 +75,63 @@ On remotes without a Menu or Settings key, the panel opens only from the in-play
 ### Native screen brightness (dropped from FluxDim)
 FluxDim uses a black layer in the page. Native window brightness would need an engine patch and gives no measured benefit, so it is not planned. Reconsider only if the device check shows that the layer cannot cover the video.
 
+## 2b. Candidate improvements (research 2026-12-07)
+
+Ideas reviewed against the current TV client and player script (`tv-player-es6`, player 05692067). Candidates are not approved scope until the owner accepts them under [FEATURES.md](FEATURES.md). Statements marked **hypothesis** need device evidence first.
+
+**Recommended**
+
+1. **Prefer original audio.**
+   - Problem: automatic dubbing replaces the creator's voice.
+   - Evidence: the player script carries `isAutoDubbed`, `getAvailableAudioTracks` and `setAudioTrack`.
+   - Design: one FluxSpeed option "Original audio". When a session starts with an automatically dubbed track, select the original track through the player's own API.
+   - Must not: patch responses or write to page globals.
+   - Device gate: confirm that the player element exposes these methods on TV (**hypothesis**).
+2. **Local playback diagnostics.**
+   - Problem: device validation has no quick way to see the active codec, resolution, dropped frames, stalls or errors. It is also the evidence FluxCodec needs.
+   - Evidence: the script uses `getVideoPlaybackQuality` and `droppedVideoFrames`.
+   - Design: a FluxUI overlay, off by default, that counts per session in memory.
+   - Constraints: no network, no persistence, no timers while hidden. This closes the "Local diagnostics" roadmap item.
+3. **Hide a channel everywhere.**
+   - Problem: today a channel can only be skipped per feature.
+   - Design:
+     - Add a per-channel action next to the existing channel actions.
+     - Store channel IDs locally, bounded and exportable through FluxVault.
+     - Apply them in native response pruning as a validated option list, without page scripts.
+   - Build impact: needs an ADR 0005 extension for list-valued options, then one engine build.
+   - Keyword blocking is not planned: text entry with a D-pad is impractical.
+4. **Signed release provenance.**
+   - Publish `SHA256SUMS.txt` and a build provenance attestation (`actions/attest-build-provenance`) for each APK release.
+   - FluxUpdate already requires the SHA-256 digest; the attestation lets users verify which workflow run built the file.
+5. **Segment markers without skipping.**
+   - Add a FluxSkip per-category mode "mark only": show segments on the progress bar in their category colour and do not skip.
+   - Device gate: that drawing over the TV progress bar keeps D-pad focus and layout intact (**hypothesis**).
+
+**Evaluate with device evidence**
+
+- **More FluxShield hide options:**
+  - Scope: live streams, premieres and members-only videos in feeds.
+  - Prerequisite: a capture that shows the renderer fields marking each one.
+  - Then: one prune rule per option, each with its own toggle.
+- **Fill the screen for wide films:**
+  - Scope: crop letterbox bars on 21:9 content.
+  - Uncertainty: Cobalt may draw video on a separate surface that page CSS cannot transform (**hypothesis**).
+- **Hold OK for 2× speed in the player:**
+  - Risk: it may conflict with the TV client's own long-press handling.
+
+**Not adopted, with reason**
+
+- **"Most replayed" graph:** the TV player script has no such data.
+- **Playing streams directly instead of the official client:** it bypasses the client's own controls, contradicts ADR 0001 and requires executing stream signature code.
+- **Public dislike-count estimates:**
+  - They come from a third-party service whose data terms are not reviewed.
+  - Reconsider only on owner request, after review, default off as with the other community providers.
+- **Not needed on TV:**
+  - The client already provides audio-only playback, downloads and screenshots.
+  - Frame stepping is not useful with a D-pad.
+- **Local subscriptions without an account, and imports from other apps:** these expand product scope and need account-independent feed building.
+- **Peer-to-peer delivery, federation and server-side plugins:** these do not apply to a client of one service, and remote executable modules are forbidden.
+
 ## 3. Sequencing
 1. Close the open gates (section 1) on delivered work.
 2. Run one device capture session that collects the evidence for FluxCodec, the signed-in guide and long-press menu, and the FluxShield rule paths.
