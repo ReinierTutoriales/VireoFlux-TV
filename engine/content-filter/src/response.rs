@@ -21,7 +21,11 @@ const MAX_RULES: usize = 256;
 const MAX_PATH_STEPS: usize = 16;
 const MAX_TOKEN_BYTES: usize = 128;
 const MAX_OPTIONS: usize = 32;
-const MAX_OPTIONS_BYTES: usize = 1024;
+/// Room for the option list including up to 200 hidden channel ids.
+const MAX_OPTIONS_BYTES: usize = 8192;
+/// Most items in one text option value, e.g. channel ids separated by `|`.
+const MAX_OPTION_ITEMS: usize = 256;
+const MAX_OPTION_ITEM_BYTES: usize = 64;
 
 #[derive(Debug, PartialEq, Eq)]
 #[cfg(test)]
@@ -56,6 +60,10 @@ enum Test {
     AtLeast(f64),
     /// Numeric value at least the number given with the rule's option.
     AtLeastOption,
+    /// String equal to one of the `|`-separated items given with the rule's option.
+    EqualsOption,
+    /// Raw string token equal to one of these quoted tokens, sorted for binary search.
+    OneOf(Vec<Vec<u8>>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -79,9 +87,10 @@ pub(crate) struct PruneRules {
     rules: Vec<Rule>,
 }
 
-/// Options enabled by the user for one call, e.g. `feed.shorts,feed.watched=80`.
+/// Options enabled by the user for one call, e.g. `feed.shorts,feed.watched=80`. A value is a
+/// number or a `|`-separated list of plain items such as channel ids.
 pub(crate) struct Options<'a> {
-    entries: Vec<(&'a str, Option<f64>)>,
+    entries: Vec<(&'a str, Option<&'a str>)>,
 }
 
 impl<'a> Options<'a> {
@@ -100,10 +109,10 @@ impl<'a> Options<'a> {
             .filter(|item| !item.is_empty())
         {
             let (name, value) = match item.split_once('=') {
-                Some((name, value)) => match value.parse::<f64>() {
-                    Ok(number) if number.is_finite() => (name, Some(number)),
-                    _ => return none,
-                },
+                Some((name, value)) if number(value).is_some() || is_item_list(value) => {
+                    (name, Some(value))
+                }
+                Some(_) => return none,
                 None => (item, None),
             };
             if !is_option_name(name) || entries.len() == MAX_OPTIONS {
@@ -114,12 +123,30 @@ impl<'a> Options<'a> {
         Self { entries }
     }
 
-    fn get(&self, name: &str) -> Option<Option<f64>> {
+    fn get(&self, name: &str) -> Option<Option<&'a str>> {
         self.entries
             .iter()
             .find(|(known, _)| *known == name)
             .map(|(_, value)| *value)
     }
+}
+
+fn number(value: &str) -> Option<f64> {
+    value.parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+/// `|`-separated items of ASCII letters, digits, `_` and `-`.
+fn is_item_list(value: &str) -> bool {
+    let mut count = 0;
+    value.split('|').all(|item| {
+        count += 1;
+        count <= MAX_OPTION_ITEMS
+            && !item.is_empty()
+            && item.len() <= MAX_OPTION_ITEM_BYTES
+            && item
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    })
 }
 
 fn is_option_name(name: &str) -> bool {
@@ -158,8 +185,8 @@ impl PruneRules {
     fn active<'r, 's>(
         &'r self,
         url: &'s str,
-        options: &'s Options,
-    ) -> impl Iterator<Item = (&'r Rule, Option<f64>)> + use<'r, 's> {
+        options: &'s Options<'s>,
+    ) -> impl Iterator<Item = (&'r Rule, Option<&'s str>)> + use<'r, 's> {
         let path = endpoint_path(url);
         self.rules
             .iter()
@@ -171,26 +198,29 @@ impl PruneRules {
                 None => Some((rule, None)),
                 Some(name) => options.get(name).map(|value| (rule, value)),
             })
-            .filter(|(rule, value)| {
-                // A threshold taken from an option needs that option to carry a number.
-                !matches!(
-                    &rule.action,
-                    Action::Element {
-                        test: Test::AtLeastOption,
-                        ..
-                    }
-                ) || value.is_some()
+            .filter(|(rule, value)| match &rule.action {
+                // A threshold taken from an option needs that option to carry a number, and a
+                // list test needs that option to carry items.
+                Action::Element {
+                    test: Test::AtLeastOption,
+                    ..
+                } => value.and_then(number).is_some(),
+                Action::Element {
+                    test: Test::EqualsOption,
+                    ..
+                } => value.is_some_and(is_item_list),
+                _ => true,
             })
     }
 
     /// Returns true when at least one rule applies to `url` with these options.
-    pub(crate) fn applies(&self, url: &str, options: &Options) -> bool {
+    pub(crate) fn applies(&self, url: &str, options: &Options<'_>) -> bool {
         self.active(url, options).next().is_some()
     }
 
     /// Finds what the rules for `url` and `options` remove from `body`. `None` means the body
     /// stays unchanged: nothing matched, or it could not be inspected safely.
-    pub(crate) fn plan(&self, url: &str, options: &Options, body: &[u8]) -> Option<Removals> {
+    pub(crate) fn plan(&self, url: &str, options: &Options<'_>, body: &[u8]) -> Option<Removals> {
         if body.len() > MAX_RESPONSE_BYTES {
             return None;
         }
@@ -202,7 +232,19 @@ impl PruneRules {
                 Action::Element { path, test } => elements.push(ElementTest {
                     path,
                     test: match test {
-                        Test::AtLeastOption => Test::AtLeast(value.unwrap_or(f64::INFINITY)),
+                        Test::AtLeastOption => {
+                            Test::AtLeast(value.and_then(number).unwrap_or(f64::INFINITY))
+                        }
+                        Test::EqualsOption => {
+                            let mut tokens: Vec<Vec<u8>> = value
+                                .unwrap_or_default()
+                                .split('|')
+                                .map(|item| format!("\"{item}\"").into_bytes())
+                                .collect();
+                            tokens.sort_unstable();
+                            tokens.dedup();
+                            Test::OneOf(tokens)
+                        }
                         other => other.clone(),
                     },
                 }),
@@ -231,7 +273,7 @@ impl PruneRules {
 
     /// Prunes `body` into a new buffer; the engine path writes into its own buffer instead.
     #[cfg(test)]
-    pub(crate) fn prune(&self, url: &str, options: &Options, body: &[u8]) -> PruneOutcome {
+    pub(crate) fn prune(&self, url: &str, options: &Options<'_>, body: &[u8]) -> PruneOutcome {
         match self.plan(url, options, body) {
             None => PruneOutcome::Unchanged,
             Some(removals) => {
@@ -288,7 +330,8 @@ fn endpoint_path(url: &str) -> Option<&str> {
 }
 
 /// Grammar: `<endpoints> member <key> [if <option>]` or
-/// `<endpoints> element <path>[=<token>|>=<number>|>=@] [if <option>]`.
+/// `<endpoints> element <path>[=<token>|=@|>=<number>|>=@] [if <option>]`. `@` stands for the
+/// value given with the rule's option: `>=@` a number, `=@` a list of strings to match.
 fn parse_rule(text: &str) -> Option<Rule> {
     let mut words = text.split_whitespace();
     let endpoints = words
@@ -324,7 +367,12 @@ fn parse_rule(text: &str) -> Option<Rule> {
                 };
                 (path, test)
             } else if let Some((path, value)) = target.split_once('=') {
-                (path, Test::Equals(parse_literal(value)?))
+                let test = if value == "@" {
+                    Test::EqualsOption
+                } else {
+                    Test::Equals(parse_literal(value)?)
+                };
+                (path, test)
             } else {
                 (target, Test::Exists)
             };
@@ -336,7 +384,7 @@ fn parse_rule(text: &str) -> Option<Rule> {
     if matches!(
         &action,
         Action::Element {
-            test: Test::AtLeastOption,
+            test: Test::AtLeastOption | Test::EqualsOption,
             ..
         }
     ) && option.is_none()
@@ -480,6 +528,9 @@ impl<'a> Scanner<'a, '_> {
             let hit = match (&test.test, value) {
                 (Test::Exists, None) => true,
                 (Test::Equals(want), Some(raw)) => want.as_slice() == raw,
+                (Test::OneOf(set), Some(raw)) => set
+                    .binary_search_by(|token| token.as_slice().cmp(raw))
+                    .is_ok(),
                 (Test::AtLeast(min), Some(raw)) => std::str::from_utf8(raw)
                     .ok()
                     .and_then(|s| s.parse::<f64>().ok())
@@ -957,11 +1008,59 @@ mod tests {
     fn parses_options_strictly() {
         let options = Options::parse(" feed.shorts , feed.watched=80 ");
         assert_eq!(options.get("feed.shorts"), Some(None));
-        assert_eq!(options.get("feed.watched"), Some(Some(80.0)));
+        assert_eq!(options.get("feed.watched"), Some(Some("80")));
         assert_eq!(options.get("feed"), None);
-        for bad in ["Feed", "a=b", "a=inf", "a b", &"x,".repeat(MAX_OPTIONS + 1)] {
+        let list = Options::parse("channel.hidden=UCa_1|UC-b2");
+        assert_eq!(list.get("channel.hidden"), Some(Some("UCa_1|UC-b2")));
+        let long_item = format!("a={}", "x".repeat(MAX_OPTION_ITEM_BYTES + 1));
+        let many_items = format!("a={}", vec!["x"; MAX_OPTION_ITEMS + 1].join("|"));
+        let too_long = format!("a={}", "x|".repeat(MAX_OPTIONS_BYTES / 2));
+        for bad in [
+            "Feed",
+            "a=",
+            "a=b|",
+            "a=|b",
+            "a=b.c",
+            "a=\"b\"",
+            "a=b c",
+            "a b",
+            &"x,".repeat(MAX_OPTIONS + 1),
+            &long_item,
+            &many_items,
+            &too_long,
+        ] {
             assert!(Options::parse(bad).entries.is_empty(), "{bad}");
         }
+    }
+
+    #[test]
+    fn list_options_drop_elements_whose_string_is_one_of_the_items() {
+        let r = rules("!vf-prune browse element t.menu[].id=@ if hidden");
+        assert!(PruneRules::parse("!vf-prune browse element t.id=@").is_none());
+        let url = "https://www.youtube.com/youtubei/v1/browse";
+        let body = br#"[{"t":{"menu":[{"id":"Q"},{"id":"A"}]}},{"t":{"menu":[{"id":"B"}]}},{"t":{"menu":[{"id":"\u0041"}]}},{"t":{"menu":[{"id":7}]}},{"t":{}}]"#;
+        assert_eq!(
+            r.prune(url, &Options::parse(""), body),
+            PruneOutcome::Unchanged
+        );
+        // The option without items enables nothing; a string never equals a number token.
+        assert_eq!(
+            r.prune(url, &Options::parse("hidden"), body),
+            PruneOutcome::Unchanged
+        );
+        assert_eq!(
+            r.prune(url, &Options::parse("hidden=C"), body),
+            PruneOutcome::Unchanged
+        );
+        match r.prune(url, &Options::parse("hidden=B|A|A|7"), body) {
+            PruneOutcome::Pruned(out) => assert_eq!(
+                String::from_utf8(out).unwrap(),
+                r#"[{"t":{"menu":[{"id":"\u0041"}]}},{"t":{"menu":[{"id":7}]}},{"t":{}}]"#
+            ),
+            other => panic!("{other:?}"),
+        }
+        assert!(r.applies(url, &Options::parse("hidden=A")));
+        assert!(!r.applies(url, &Options::parse("hidden")));
     }
 
     #[test]

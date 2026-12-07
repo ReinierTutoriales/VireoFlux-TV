@@ -1,6 +1,7 @@
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
+  MAX_HIDDEN_CHANNELS,
   type StorageAdapter,
   type VideoCodecPreference,
   type VireoFluxSettings,
@@ -268,6 +269,47 @@ export class VireoFluxRuntime {
             if (await this.smartSpeed.clearChannelRate(channelId)) return this.ui.text('speed.channelCleared');
             const saved = await this.smartSpeed.setPlaybackRate(playbackRate, channelId);
             return this.ui.text('speed.channelSaved', { rate: saved });
+          },
+        ),
+        actionItem(
+          'contentFilter.hideChannel',
+          'Protection',
+          'Hide this channel',
+          'Removes its videos from home, search and suggestions, or shows them again',
+          async () => {
+            const { channelId } = this.playback.getSnapshot();
+            if (!channelId) return this.ui.text('channel.unknown');
+            const { hiddenChannels, enabled } = this.config.get().contentFilter;
+            const hidden = hiddenChannels.includes(channelId);
+            if (!hidden && hiddenChannels.length >= MAX_HIDDEN_CHANNELS) {
+              return this.ui.text('channel.hiddenLimit', { max: MAX_HIDDEN_CHANNELS });
+            }
+            await this.config.update((current) => ({
+              ...current,
+              contentFilter: {
+                ...current.contentFilter,
+                hiddenChannels: hidden
+                  ? current.contentFilter.hiddenChannels.filter((id) => id !== channelId)
+                  : [...current.contentFilter.hiddenChannels, channelId],
+              },
+            }));
+            if (hidden) return this.ui.text('channel.shown');
+            return this.ui.text(enabled ? 'channel.hidden' : 'channel.hiddenNeedsShield');
+          },
+        ),
+        actionItem(
+          'contentFilter.showHiddenChannels',
+          'Protection',
+          'Show hidden channels',
+          'Shows every hidden channel again',
+          async () => {
+            const count = this.config.get().contentFilter.hiddenChannels.length;
+            if (count === 0) return this.ui.text('channel.noneHidden');
+            await this.config.update((current) => ({
+              ...current,
+              contentFilter: { ...current.contentFilter, hiddenChannels: [] },
+            }));
+            return this.ui.text('channel.hiddenCleared', { count });
           },
         ),
         actionItem(

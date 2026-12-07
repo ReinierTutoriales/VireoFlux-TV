@@ -4,12 +4,14 @@ import {
   ConfigurationStore,
   CURRENT_SETTINGS_SCHEMA_VERSION,
   InMemoryStorageAdapter,
+  MAX_HIDDEN_CHANNELS,
   SETTINGS_STORAGE_KEY,
 } from '../../core/configuration/configuration-store.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import {
   encodeResponseOptions,
   isValidResponseOptions,
+  MAX_RESPONSE_OPTIONS_CHARS,
   RESPONSE_OPTION_NAMES,
 } from '../../modules/content/response-options.js';
 
@@ -88,7 +90,7 @@ describe('FluxShield response options', () => {
     expect(isValidResponseOptions('')).toBe(true);
     expect(isValidResponseOptions('feed.shorts,feed.watched=100')).toBe(true);
     for (const bad of ['feed.unknown', 'feed.shorts,', 'feed.watched=101', 'feed.watched=',
-      'feed.watched=-1', ' feed.shorts', 'feed.shorts'.repeat(60)]) {
+      'feed.watched=-1', ' feed.shorts', 'feed.shorts,'.repeat(800) + 'feed.shorts']) {
       expect(isValidResponseOptions(bad)).toBe(false);
     }
   });
@@ -140,7 +142,36 @@ describe('FluxShield response options', () => {
       hideShorts: false,
       hideWatchedAtPercent: 0,
       hiddenGuideEntries: [],
+      hiddenChannels: [],
     });
+  });
+
+  it('keeps valid hidden channel ids once each, bounded, and encodes them as one list option', async () => {
+    const id = (n: number): string => `UC${String(n).padStart(22, 'x')}`;
+    const storage = new InMemoryStorageAdapter();
+    storage.writeAtomic(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
+        contentFilter: {
+          hiddenChannels: [id(1), 'UCshort', id(2), id(1), 7, `${id(3)}|${id(4)}`,
+            ...Array.from({ length: MAX_HIDDEN_CHANNELS + 5 }, (_, n) => id(n + 10))],
+        },
+      }),
+    );
+    const loaded = (await new ConfigurationStore(storage).load()).contentFilter;
+    expect(loaded.hiddenChannels.slice(0, 3)).toEqual([id(1), id(2), id(10)]);
+    expect(loaded.hiddenChannels).toHaveLength(MAX_HIDDEN_CHANNELS);
+    const encoded = encodeResponseOptions(loaded);
+    expect(encoded).toBe(`channel.hidden=${loaded.hiddenChannels.join('|')}`);
+    expect(encoded.length).toBeLessThanOrEqual(MAX_RESPONSE_OPTIONS_CHARS);
+    expect(isValidResponseOptions(encoded)).toBe(true);
+    expect(isValidResponseOptions(`feed.shorts,channel.hidden=${id(1)}|${id(2)}`)).toBe(true);
+    for (const bad of ['channel.hidden', 'channel.hidden=', `channel.hidden=${id(1)}|`,
+      'channel.hidden=UCshort', 'channel.hidden=80',
+      `channel.hidden=${Array.from({ length: MAX_HIDDEN_CHANNELS + 1 }, (_, n) => id(n)).join('|')}`]) {
+      expect(isValidResponseOptions(bad)).toBe(false);
+    }
   });
 });
 

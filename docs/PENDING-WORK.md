@@ -89,13 +89,12 @@ Ideas reviewed against the current TV client and player script (`tv-player-es6`,
 2. **Playback info.** Implemented 2026-12-07, host-verified only.
    - The player already has its own information panel (`showVideoInfo`, `hideVideoInfo`, `isVideoInfoVisible`, `getStatsForNerds`) with codec, resolution, dropped frames and buffer health.
    - A FluxSpeed action row toggles that panel instead of adding a second diagnostics engine. It is the quickest way to confirm FluxCodec on a device.
-3. **Hide a channel everywhere.**
-   - Problem: today a channel can only be skipped per feature.
-   - Design:
-     - Add a per-channel action next to the existing channel actions.
-     - Store channel IDs locally, bounded and exportable through FluxVault.
-     - Apply them in native response pruning as a validated option list, without page scripts.
-   - Build impact: needs an ADR 0005 extension for list-valued options, then one engine build.
+3. **Hide a channel everywhere.** Implemented 2026-12-07, host-verified only.
+   - FluxShield actions "Hide this channel" (toggles the current video's channel) and "Show hidden channels" (clears the list). Ids are stored locally, at most 200, and export with the settings.
+   - Native response pruning drops video tiles whose channel entry names a hidden channel, through the list-valued option `channel.hidden` (ADR 0005 extension). No page scripts.
+   - Applies while FluxShield is on, to lists loaded after the change.
+   - Build impact: native (Rust rule grammar and patch 0004 sanitizer); one engine build.
+   - Device gates: tiles of a hidden channel disappear from home, search and suggestions after reload; other tiles and playback are unchanged; tile shapes other than `tileRenderer` (if the client serves any) are not covered yet.
    - Keyword blocking is not planned: text entry with a D-pad is impractical.
 4. **Signed release provenance.**
    - Publish `SHA256SUMS.txt` and a build provenance attestation (`actions/attest-build-provenance`) for each APK release.
