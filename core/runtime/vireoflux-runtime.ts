@@ -686,6 +686,18 @@ const CODEC_LABELS: Readonly<Record<VideoCodecPreference, string>> = {
   avc: 'AVC',
 };
 
+/**
+ * The codec preference native should enforce on this TV: the stored choice when this TV decodes
+ * it in hardware, otherwise automatic. A choice restored from another TV's backup, or one whose
+ * hardware decoder is no longer reported, must not force a software decoder.
+ */
+export function effectiveVideoCodec(
+  preference: VideoCodecPreference,
+  hardware: readonly VideoCodecPreference[],
+): VideoCodecPreference {
+  return preference !== 'auto' && hardware.includes(preference) ? preference : 'auto';
+}
+
 /** Codec row, offered only when native reports at least one hardware codec. */
 function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeof stepItem>[] {
   const choices: readonly VideoCodecPreference[] = ['auto', ...hardware.filter((codec) => codec !== 'auto')];
@@ -696,8 +708,8 @@ function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeo
       'Playback',
       'Preferred codec',
       'Used when this TV decodes it in hardware; otherwise Auto',
-      (s) => s.smartSpeed.preferredCodec !== 'auto',
-      (s) => CODEC_LABELS[choices.includes(s.smartSpeed.preferredCodec) ? s.smartSpeed.preferredCodec : 'auto'],
+      (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) !== 'auto',
+      (s) => CODEC_LABELS[effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware)],
       (s, dir) => ({
         ...s,
         smartSpeed: {

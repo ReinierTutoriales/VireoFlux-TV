@@ -12,7 +12,7 @@ import { DocumentCommandAdapter } from '../commands/document-command-adapter.js'
 import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
 import { encodeResponseOptions } from '../../modules/content/response-options.js';
-import { VireoFluxRuntime } from './vireoflux-runtime.js';
+import { effectiveVideoCodec, VireoFluxRuntime } from './vireoflux-runtime.js';
 
 function watchId(url: URL): string | null {
   const route = url.hash.startsWith('#/')
@@ -567,7 +567,7 @@ function startTvRuntime(view: Window, doc: Document): void {
     void syncResponseOptions();
     let appliedVideoCodec: VideoCodecPreference | null = null;
     const syncVideoCodec = async (): Promise<void> => {
-      const codec = runtime.config.get().smartSpeed.preferredCodec;
+      const codec = effectiveVideoCodec(runtime.config.get().smartSpeed.preferredCodec, startup.hardwareVideoCodecs);
       if (!nativeBridge?.setVideoCodecPreference || signal.aborted || codec === appliedVideoCodec) return;
       const result = await runtime.bridge.setVideoCodecPreference(bridgeContext(), codec);
       if (!signal.aborted && result.ok && result.data === true) appliedVideoCodec = codec;
