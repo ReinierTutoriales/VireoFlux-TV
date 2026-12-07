@@ -915,7 +915,11 @@ export class FluxUIModule implements FeatureModule {
       this.doc.body.appendChild(hud);
       this.hudEl = hud;
     }
-    this.hudEl.textContent = parts.join('  ·  ');
+    // Unchanged text is not rewritten: the HUD is a live region, and every write is DOM work.
+    const text = parts.join('  ·  ');
+    if (this.hudEl.textContent !== text) {
+      this.hudEl.textContent = text;
+    }
   }
 
   public showActionToast(message: string, durationMs = 2800): void {
