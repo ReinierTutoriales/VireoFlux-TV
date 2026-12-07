@@ -366,7 +366,12 @@ function startTvRuntime(view: Window, doc: Document): void {
       _now: number,
       meta: { mediaTime: number; presentedFrames?: number },
     ): void => {
-      if (probe.signal.aborted || runtime.playback.getSnapshot().sessionId !== sessionId) {
+      // Turning matching off stops the probe at its next frame instead of measuring on.
+      if (
+        probe.signal.aborted ||
+        !runtime.display.wantsVideoFrameRate() ||
+        runtime.playback.getSnapshot().sessionId !== sessionId
+      ) {
         return;
       }
       totalCallbacks += 1;
