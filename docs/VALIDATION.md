@@ -324,6 +324,15 @@ Reachability checked on `09e973e`: every export, class member and file under `co
 - `TypedEventBus.listenerCount`, `CosmeticShield.isEnabled`, `SmartSkipModule.getActiveSegments`: no callers.
 Accessors used only by tests (`getTrackedCount`, `listStatuses`, `openPage`) stay. Bundle `vireoflux-modules.js`: 152,495 bytes before, 148,411 after (same `bundle-modules.mjs`).
 
+## Audit of PRs #121 and #122 (b588473, 2026-12-07)
+
+Host-verified; each fix has a regression test that fails without it.
+- **Update APK by ABI.** With the ABI unknown, FluxUpdate offered any APK whose name lacked the three known ABI tokens, such as `VireoFlux-aarch64.apk`. It now offers nothing and reports `Installed ABI unknown`. With a known ABI, the ABI must appear as a whole name token, so `x86` no longer matches `x86_64`. No release workflow publishes APKs yet; the naming convention is to be fixed with it.
+- **Player HUD.** Every playback state change rewrote the HUD text, a `polite` live region. Unchanged text is no longer written.
+- **Not adopted: failing a segment after SIGKILL** (`build-cobalt.sh`, exit 137). The proposal discards `out/` when the build tool is killed after the 300 s grace period. Ninja treats an output without a `.ninja_log` entry as dirty, and recovers a truncated `.ninja_log` or `.ninja_deps` on load, so the next segment rebuilds what was in flight. Failing would discard up to 6 h of work. To revisit if a resumed segment is shown to produce a wrong output.
+- **Open, not reproduced on the TV:** a watch command that the client neither refuses nor opens still advances the queue. Confirming by the new session would need a timeout and retry policy; it waits for device evidence.
+- **Unused code, second pass:** every `VireoFluxNativeBridge` method has a TypeScript caller and a Java implementation. Patches 0001, 0004 and 0006 have no private Java method or constant without a reference. Every Rust `pub fn` has a reference outside its declaration.
+
 ## Measurement protocol
 Same device/firmware, network, account/content and video quality; separate cold/warm startup; repeated runs and report median/p95, sample count, build SHAs, device and conditions. Perfetto, adb dumpsys meminfo, frame metrics and decoder logs; Macrobenchmark and Baseline Profiles for applicable Android code only. Record installed/download size separately. Eight-hour controlled playback soak; report crashes/ANRs, memory growth, A/V sync, dropped frames and buffering.
 

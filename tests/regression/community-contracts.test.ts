@@ -161,13 +161,14 @@ describe('FluxClarity exposes every stored choice', () => {
     }
   });
 
-  it('offers no ABI-specific APK when native did not report the installed ABI', async () => {
-    // Regression: a missing ABI defaulted to arm64-v8a and offered an APK the 32-bit TV cannot install.
+  it('offers an APK only for the installed ABI, matched as a whole name token', async () => {
+    // Regression: a missing ABI defaulted to arm64-v8a, then any APK without a known ABI token was
+    // offered (for example `-aarch64.apk`); `x86` also matched `x86_64`.
     const config = new ConfigurationStore();
     await config.load();
     await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
     const sha = 'a'.repeat(64);
-    const release = (names: string[]) =>
+    const release = (names: string[]) => async () =>
       new Response(
         JSON.stringify({
           tag_name: 'v0.2.0',
@@ -179,15 +180,20 @@ describe('FluxClarity exposes every stored choice', () => {
         }),
         { status: 200 },
       );
-    const abiOnly = new FluxUpdateModule({
-      config, currentVersion: '0.1.0', fetchFn: async () => release(['vireoflux-tv-arm64-v8a-0.2.0.apk']),
+    const check = async (abi: 'x86' | 'armeabi-v7a' | undefined, names: string[]) => {
+      const update = new FluxUpdateModule({
+        config, currentVersion: '0.1.0', fetchFn: release(names), ...(abi ? { abi } : {}),
+      });
+      update.enable();
+      return update.checkForUpdate();
+    };
+    expect(await check(undefined, ['VireoFlux-aarch64.apk', 'vireoflux-tv-0.2.0.apk'])).toEqual({
+      status: 'error', reason: 'Installed ABI unknown',
     });
-    abiOnly.enable();
-    expect((await abiOnly.checkForUpdate()).status).toBe('up_to_date');
-    const universal = new FluxUpdateModule({
-      config, currentVersion: '0.1.0', fetchFn: async () => release(['vireoflux-tv-arm64-v8a-0.2.0.apk', 'vireoflux-tv-0.2.0.apk']),
-    });
-    universal.enable();
-    expect((await universal.checkForUpdate()).update?.assetName).toBe('vireoflux-tv-0.2.0.apk');
+    expect((await check('x86', ['vireoflux-tv-x86_64-0.2.0.apk'])).status).toBe('up_to_date');
+    expect((await check('x86', ['vireoflux-tv-x86_64-0.2.0.apk', 'vireoflux-tv-x86-0.2.0.apk'])).update?.assetName)
+      .toBe('vireoflux-tv-x86-0.2.0.apk');
+    expect((await check('armeabi-v7a', ['vireoflux-tv-armeabi-v7a.apk'])).update?.assetName)
+      .toBe('vireoflux-tv-armeabi-v7a.apk');
   });
 });

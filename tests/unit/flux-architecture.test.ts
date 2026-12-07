@@ -749,6 +749,20 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     });
     const hudNode = body.children.find((c) => c.id === 'vireoflux-player-hud');
     expect(hudNode?.textContent).toBe('1.5x  ·  Queue 1/3  ·  24 fps  ·  2160p');
+    // An unchanged HUD is not rewritten: it is a live region that state updates refresh often.
+    if (!hudNode) throw new Error('missing HUD');
+    let text = hudNode.textContent;
+    let writes = 0;
+    Object.defineProperty(hudNode, 'textContent', {
+      configurable: true,
+      get: () => text,
+      set: (value: string) => { writes += 1; text = value; },
+    });
+    const sameState = { active: true, playbackRate: 1.5, queueIndex: 0, queueTotal: 3, requestedFrameRate: 24, qualityLabel: '2160p' };
+    ui.updatePlayerHud(sameState);
+    expect(writes).toBe(0);
+    ui.updatePlayerHud({ ...sameState, playbackRate: 2 });
+    expect(writes).toBe(1);
     ui.updatePlayerHud({ active: false });
     expect(hudNode?.removed).toBe(true);
 

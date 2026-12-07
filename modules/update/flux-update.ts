@@ -3,7 +3,6 @@ import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { FetchLike } from '../playback/smart-skip.js';
 
 export type SupportedAbi = 'arm64-v8a' | 'armeabi-v7a' | 'x86';
-const ALL_ABIS: readonly SupportedAbi[] = ['arm64-v8a', 'armeabi-v7a', 'x86'];
 
 export interface ReleaseUpdateInfo {
   readonly version: string;
@@ -35,7 +34,7 @@ export class FluxUpdateModule implements FeatureModule {
   private readonly config: ConfigurationStore;
   /** Installed version reported by native, or null until it is known. */
   private readonly currentVersion: string | null;
-  /** Null when native did not report the installed ABI: then no ABI-specific APK is offered. */
+  /** Null when native did not report the installed ABI: then no APK is offered. */
   private readonly abi: SupportedAbi | null;
   private readonly fetchFn: FetchLike;
   private readonly nowMs: () => number;
@@ -201,17 +200,20 @@ function parseReleasePayload(
     return { status: 'up_to_date' };
   }
 
+  // Without the installed ABI no APK can be shown to install over this one.
+  if (abi === null) {
+    return { status: 'error', reason: 'Installed ABI unknown' };
+  }
   const body = typeof payload['body'] === 'string' ? payload['body'] : '';
   const assets = Array.isArray(payload['assets']) ? payload['assets'] : [];
+  // The ABI as a whole name token: `x86` must not match `x86_64`.
+  const abiToken = new RegExp(`(^|[-_.])${escapeRegex(abi)}([-.]|$)`);
 
   for (const asset of assets) {
     if (!isRecord(asset)) continue;
     const name = typeof asset['name'] === 'string' ? asset['name'] : '';
     const url = typeof asset['browser_download_url'] === 'string' ? asset['browser_download_url'] : '';
-    // An APK for another ABI would not install over this one; with the ABI unknown, only an APK
-    // that names no ABI qualifies.
-    const matchesAbi = abi !== null ? name.includes(abi) : !ALL_ABIS.some((token) => name.includes(token));
-    if (!name.endsWith('.apk') || !matchesAbi) {
+    if (!name.endsWith('.apk') || !abiToken.test(name)) {
       continue;
     }
     if (!url.startsWith('https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/')) {
