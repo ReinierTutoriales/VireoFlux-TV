@@ -126,3 +126,27 @@ describe('per-channel actions', () => {
     expect(await run('smartSkip.savedTime')).toBe(rt.ui.text('skip.savedTime', { minutes: 0, seconds: 0 }));
   });
 });
+
+describe('rule version action', () => {
+  it('shows the active rule generation reported by native, or that none is loaded', async () => {
+    for (const [generation, key] of [
+      [1796652817, 'rules.generation'],
+      [1, 'rules.packaged'],
+      [0, 'rules.notLoaded'],
+      ['x', 'rules.notLoaded'],
+    ] as const) {
+      const rt = new VireoFluxRuntime({
+        bridgeTransport: {
+          invoke: (op) => (op === 'settings.read' ? { contentEngineGeneration: generation } : true),
+        },
+      });
+      await rt.start();
+      await rt.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
+      rt.ui.enable();
+      const toast = vi.spyOn(rt.ui, 'showActionToast').mockImplementation(() => undefined);
+      expect(await rt.ui.activateRow(rt.ui.getItemIndex('contentFilter.ruleVersion'))).toBe(true);
+      expect(toast.mock.calls[0]?.[0]).toBe(rt.ui.text(key, { generation: Number(generation) }));
+      await rt.dispose();
+    }
+  });
+});

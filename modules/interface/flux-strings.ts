@@ -62,6 +62,9 @@ const EN = {
   'channel.hiddenLimit': 'Up to {max} channels can be hidden',
   'channel.hiddenCleared': '{count} hidden channels shown again',
   'channel.noneHidden': 'No channels are hidden',
+  'rules.generation': 'FluxShield rules: generation {generation}',
+  'rules.packaged': 'FluxShield rules: the ones packaged in the app',
+  'rules.notLoaded': 'FluxShield rules are not loaded',
   'update.failed': 'Could not check for updates. Installed version {version}',
   'update.unknownVersion': 'The installed version is unknown, so updates cannot be checked',
   'update.disabled': 'Turn on update notices to check for updates',
@@ -134,6 +137,9 @@ const ES: Record<FluxMessageKey, string> = {
   'channel.hiddenLimit': 'Se pueden ocultar hasta {max} canales',
   'channel.hiddenCleared': '{count} canales ocultos vuelven a mostrarse',
   'channel.noneHidden': 'No hay canales ocultos',
+  'rules.generation': 'Reglas de FluxShield: generación {generation}',
+  'rules.packaged': 'Reglas de FluxShield: las incluidas en la app',
+  'rules.notLoaded': 'Las reglas de FluxShield no están cargadas',
   'update.failed': 'No se pudo buscar actualizaciones. Versión instalada {version}',
   'update.unknownVersion': 'La versión instalada es desconocida, así que no se pueden buscar actualizaciones',
   'update.disabled': 'Activa los avisos de actualización para buscar actualizaciones',
@@ -300,6 +306,10 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   'contentFilter.showHiddenChannels': {
     label: 'Mostrar canales ocultos',
     description: 'Vuelve a mostrar todos los canales ocultos',
+  },
+  'contentFilter.ruleVersion': {
+    label: 'Versión de reglas',
+    description: 'Muestra qué generación de reglas de FluxShield está activa',
   },
   'smartSkip.channelExemption': {
     label: 'Saltos en este canal',
