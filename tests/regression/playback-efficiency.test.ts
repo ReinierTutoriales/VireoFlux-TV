@@ -138,7 +138,7 @@ describe('Refresh rate switch hold', () => {
     module.dispose();
   });
 
-  it('does not pause when off, seamless only, on a single refresh rate or when already paused', async () => {
+  it('does not pause when off, seamless only, on a single refresh rate, or for a video that never starts', async () => {
     vi.useFakeTimers();
     for (const [settings, rates, paused] of [
       [{ switchHoldMs: 0 }, undefined, false],
@@ -153,6 +153,31 @@ describe('Refresh rate switch hold', () => {
       expect([media.pauses, media.plays]).toEqual([0, 0]);
       module.dispose();
     }
+  });
+
+  it('holds a video that starts during the switch only for the time left', async () => {
+    vi.useFakeTimers();
+    const early = await setup({});
+    early.media.paused = true;
+    await early.module.applyVideoFrameRate(24, early.media);
+    expect(early.media.pauses).toBe(0);
+    await vi.advanceTimersByTimeAsync(400);
+    early.media.play();
+    expect([early.media.pauses, early.media.paused]).toEqual([1, true]);
+    await vi.advanceTimersByTimeAsync(599);
+    expect(early.media.plays).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([early.media.plays, early.media.paused]).toEqual([2, false]);
+    early.module.dispose();
+
+    const late = await setup({});
+    late.media.paused = true;
+    await late.module.applyVideoFrameRate(24, late.media);
+    await vi.advanceTimersByTimeAsync(1000);
+    late.media.play();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect([late.media.pauses, late.media.plays]).toEqual([0, 1]);
+    late.module.dispose();
   });
 
   it('leaves a viewer resume alone and does not resume a video of an ended playback', async () => {

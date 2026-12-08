@@ -17,6 +17,16 @@ export interface SwitchHoldMedia {
   removeEventListener(type: 'play', listener: () => void): void;
 }
 
+/** A pause around one refresh rate switch: watching a starting video, or holding a paused one. */
+interface SwitchHold {
+  readonly media: SwitchHoldMedia;
+  readonly sessionId: number;
+  /** True once this hold has paused the video. */
+  holding: boolean;
+  timer: ReturnType<typeof setTimeout>;
+  readonly onPlay: () => void;
+}
+
 export class FluxDisplayModule implements FeatureModule {
   public readonly id = 'flux-display';
 
@@ -30,12 +40,7 @@ export class FluxDisplayModule implements FeatureModule {
   private capabilities: NativeCapabilities | null = null;
   private lastRequestedFps: number | null = null;
   /** The pending pause around a refresh rate switch; null when none is pending. */
-  private hold: {
-    readonly media: SwitchHoldMedia;
-    readonly sessionId: number;
-    readonly timer: ReturnType<typeof setTimeout>;
-    readonly onPlay: () => void;
-  } | null = null;
+  private hold: SwitchHold | null = null;
 
   public constructor(deps: {
     readonly config: ConfigurationStore;
@@ -102,7 +107,7 @@ export class FluxDisplayModule implements FeatureModule {
   }
 
   /**
-   * Asks the display for the video's frame rate. With `media`, a playing video is paused for the
+   * Asks the display for the video's frame rate. With `media`, the video is kept still for the
    * configured hold when the switch may blank the screen, then resumed.
    */
   public async applyVideoFrameRate(rawFps: number, media?: SwitchHoldMedia): Promise<boolean> {
@@ -148,30 +153,50 @@ export class FluxDisplayModule implements FeatureModule {
   }
 
   /**
-   * Pauses a playing video while the TV may change mode. Skipped when only seamless switches are
-   * allowed (they keep the picture) and when the display offers a single refresh rate (no mode
-   * change is possible). One hold at most: a new switch replaces the pending one.
+   * Keeps the video still while the TV may change mode, for `switchHoldMs` from the request.
+   * Skipped when only seamless switches are allowed (they keep the picture) and when the display
+   * offers a single refresh rate (no mode change is possible). A playing video is paused at once.
+   * A video still starting is watched instead: if it starts before the time is up, it is paused
+   * for the rest. One hold at most: a new switch replaces the pending one.
    */
   private holdForSwitch(media: SwitchHoldMedia, caps: NativeCapabilities, sessionId: number): void {
     const { switchHoldMs, seamlessOnly } = this.config.get().display;
     if (switchHoldMs <= 0 || seamlessOnly || distinctRates(caps.supportedRefreshRates) < 2) {
       return;
     }
-    if (media.paused) {
-      return;
-    }
     this.endHold(false);
-    media.pause();
-    // A resume by the viewer ends the hold; the timer then has nothing to do.
-    const onPlay = (): void => this.endHold(false);
-    const timer = setTimeout(() => this.endHold(true), switchHoldMs);
-    media.addEventListener('play', onPlay);
-    this.hold = { media, sessionId, timer, onPlay };
+    const deadline = Date.now() + switchHoldMs;
+    const hold: SwitchHold = {
+      media,
+      sessionId,
+      holding: false,
+      timer: setTimeout(() => this.endHold(false), switchHoldMs),
+      onPlay: () => {
+        if (this.hold !== hold) return;
+        const remaining = deadline - Date.now();
+        // Holding: the viewer resumed. Watching: the video started after the switch was over.
+        if (hold.holding || remaining <= 0) {
+          this.endHold(false);
+          return;
+        }
+        this.pauseFor(hold, remaining);
+      },
+    };
+    this.hold = hold;
+    media.addEventListener('play', hold.onPlay);
+    if (!media.paused) this.pauseFor(hold, switchHoldMs);
+  }
+
+  private pauseFor(hold: SwitchHold, ms: number): void {
+    clearTimeout(hold.timer);
+    hold.holding = true;
+    hold.media.pause();
+    hold.timer = setTimeout(() => this.endHold(true), ms);
   }
 
   /**
-   * Ends the pending hold. With `resume`, the video plays again if it is still paused in the same
-   * playback; a hold cut short because the playback ended leaves it alone.
+   * Ends the pending hold. With `resume`, a video this hold paused plays again if it is still
+   * paused in the same playback; a hold cut short because the playback ended leaves it alone.
    */
   private endHold(resume: boolean): void {
     const hold = this.hold;
@@ -179,7 +204,7 @@ export class FluxDisplayModule implements FeatureModule {
     this.hold = null;
     clearTimeout(hold.timer);
     hold.media.removeEventListener('play', hold.onPlay);
-    if (!resume || !hold.media.paused) return;
+    if (!resume || !hold.holding || !hold.media.paused) return;
     const { sessionId, phase } = this.playback.getSnapshot();
     if (sessionId !== hold.sessionId || phase === 'idle' || phase === 'ended') return;
     void Promise.resolve()
