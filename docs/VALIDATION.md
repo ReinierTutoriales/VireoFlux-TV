@@ -154,7 +154,7 @@ Host review of every FluxShield step that runs per request, per response or per 
     - Second pass on `maintenance/vireoflux-tv` `31b27bc` (2026-12-08):
       - Reviewed the prune rule parser and option gating, option encoding and native sync, the stitched-ad module with FluxSpeed hold and session binding, and the patch 0001 streaming and backpressure change.
       - Checks rerun: the same JS and Rust checks, the APK verifier and GN node-scope tooling tests, and patches 0001 to 0007 applied in order on Cobalt `5b112bd`. The rule digest matches `default-rules.sha256`. All passed, and no defect was found.
-      - Engine C++ tests and the device APK: [run 48098011631](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48098011631), `android-arm` `devel` `full-apk`, still running at the time of writing.
+      - Engine C++ tests and the device APK remain pending; [run 48098011631](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48098011631) was cancelled by the owner before it completed.
     - Open risks: the cosmetic fallbacks (`ytlr-ad-slot-renderer`, `ytlr-tv-masthead-renderer`) hide elements without moving D-pad focus, and apply only if pruning missed the data. Whether Cobalt keeps rates above 2 is unverified. The C++ engine tests and all device gates remain pending.
   - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
