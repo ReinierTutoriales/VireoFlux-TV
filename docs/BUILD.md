@@ -28,6 +28,7 @@ The official Android TV source build uses the release and commit in [upstream.lo
 
 - `tooling/build-cobalt.sh` sets the APK `versionName` and `versionCode` from `package.json` through the GN args `android_override_version_name` and `android_override_version_code` (versionCode = major × 10000 + minor × 100 + patch; minor and patch at most 99). Without them the engine reports a non-semantic default name, and FluxUpdate offers no release.
 - `tooling/test-native-java-logic.py` compiles the pure validation methods that patches 0004 and 0006 add to `CobaltActivity`, including the response option sanitizer, with `javac -Xlint:all -Werror` and checks hostile inputs. CI runs it in `cobalt-tooling-guards`; it needs a JDK.
+- `tooling/test-video-output-limits.py` compiles the performance point check and the display mode fit from patch 0008, against minimal Android and Starboard stand-ins, with `javac -Xlint:all -Werror` and `c++ -Wall -Wextra -Werror`. CI runs it in the same job; it needs a JDK and a C++ compiler.
 
 ## Engine dispatch policy
 

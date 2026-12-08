@@ -23,6 +23,7 @@ Patch `0006-vireoflux-native-services.patch`, applied after 0001 to 0005 on Coba
 - One engine build covers the batch. Provider traffic remains off by default; SponsorBlock and DeArrow data are CC BY-NC-SA 4.0 ([THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES.md)).
 - Resolutions offered only in a non-preferred codec may be lost when the client queries support without a size; this is a device gate.
 - Tests: `tooling/test-native-java-logic.py`, `tests/regression/native-services.test.ts`, `tooling/test-cobalt-node-scope.sh`.
+- Patch 0008 bounds video support by the current display mode and by the decoder's published performance points ([evidence](../VALIDATION.md#video-output-limits-patch-0008)). It applies to every codec preference, so the codec gate never offers a stream the TV cannot show at full size or sustain.
 
 ## Removal condition
 Remove the community fetch if the engine page policy allows these providers directly; remove the codec gate if the TV client offers a codec preference; remove the backup rules if upstream ships equivalent restrictive rules.

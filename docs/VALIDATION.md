@@ -247,6 +247,20 @@ Host-verified 2026-12-08; no engine build or device run yet. All 30 features def
   - Playback with sound, pause and resume, Home and return, and voice search work.
   - Cold start with `tooling/measure-tv-baseline.ps1`, against the previous APK built the same way.
 
+## Video output limits (patch 0008)
+
+Host-verified 2026-12-08; no engine build or device run yet. Design: [ADR 0007](adr/0007-native-services.md).
+- **Problem (static, upstream 27.lts.22).** `MediaIsVideoSupported` accepts any size the decoder's ranges allow. On Android, `BaseStarboardBridge.getDisplaySize` reports `sys.display-size`, the device's maximum, rather than the current output mode. A 4K-capable TV that outputs 1080p therefore accepts 2160p streams and scales them down on screen. `MediaCodecUtil.areSizeAndRateSupported` checks size and rate ranges separately, so a decoder rated for 4K at 30 fps and 1080p at 60 fps also accepts 4K at 60 fps.
+- **Change.**
+  - The video support gate rejects frames larger than the current `Display.Mode` physical size, in either orientation. An unknown frame size or display mode changes nothing. YouTube asks `isTypeSupported` with width, height and frame rate before it offers a format, so the player then picks the largest format that fits.
+  - On Android 10 and later, a size and rate must also be covered by one of the decoder's published `PerformancePoint`s ([VideoCapabilities.getSupportedPerformancePoints](https://developer.android.com/reference/android/media/MediaCodecInfo.VideoCapabilities#getSupportedPerformancePoints())). A decoder that publishes none keeps the upstream behavior.
+- **Hypothesis, not verified.** On the target TV (onn 4K, 1080p output), 2160p AV1 may be what plays black. With this patch the TV no longer requests 2160p at 1080p output. If 1080p AV1 also plays black, the cause is the AV1 decoder itself. The FluxCodec VP9 or AVC choice remains the workaround.
+- **Checks.** Patches 0001 to 0008 apply in order to `27.lts.22` (`git apply --cached` on a clean index of `5b112bd`). `tooling/test-video-output-limits.py` passes: 8 Java checks (4K30 against 4K60, 59.94 fps rounding, no published points, empty list, unknown rate, Android 9) and 9 C++ checks (1080p, wide, vertical, 1440p and 4K on a 1080p mode, unknown sizes, 4K mode, unknown mode).
+- **Pending device gates.**
+  - `adb shell dumpsys display` shows the active mode. The YouTube stats overlay shows at most 1080p at 1080p output.
+  - Playback starts with VP9, AVC and Auto.
+  - The quality menu offers 2160p after the output is switched to 4K and the app is restarted.
+
 ## Original audio and playback info
 
 Host-verified 2026-12-07; no device run yet. Evidence: the TV player script (`tv-player-es6`, player 05692067) registers `getAudioTrack`, `setAudioTrack`, `getAvailableAudioTracks`, `showVideoInfo`, `hideVideoInfo`, `isVideoInfoVisible` and `getStatsForNerds` as public player methods, and its audio track objects expose `getId`, `getIsDefault` and `getIsAutoDubbed`.

@@ -57,3 +57,12 @@
 # Removal condition: Upstream enables these features by default, or one of them is shown to regress
 #                    playback or startup on a target TV (then drop only that feature).
 0007-cobalt-runtime-features.patch
+
+# Purpose: Keep video decoding within what the TV shows and sustains. The video support gate reports
+#          streams larger than the current display mode (Display.Mode, not the device's maximum
+#          sys.display-size) as unsupported, and the decoder size and rate check also requires a
+#          published Android performance point that covers the size at that rate (Android 10+).
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Upstream bounds video support by the current display mode and checks
+#                    MediaCodecInfo.VideoCapabilities performance points.
+0008-video-output-limits.patch

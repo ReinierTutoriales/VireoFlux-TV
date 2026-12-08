@@ -66,7 +66,7 @@ jobs:
                 ;;
             esac
             case "$file" in
-              engine/cobalt/*|engine/content-filter/*|tooling/*.sh|tooling/*verify-cobalt-apk.py|tooling/test-native-java-logic.py|.github/workflows/cobalt-engine.yml|.github/workflows/cobalt-engine-job.yml|.github/workflows/ci.yml)
+              engine/cobalt/*|engine/content-filter/*|tooling/*.sh|tooling/*verify-cobalt-apk.py|tooling/test-native-java-logic.py|tooling/test-video-output-limits.py|.github/workflows/cobalt-engine.yml|.github/workflows/cobalt-engine-job.yml|.github/workflows/ci.yml)
                 cobalt_tooling=true
                 docs_or_locks=true
                 ;;
@@ -181,6 +181,7 @@ jobs:
           fi
           python3 tooling/test-verify-cobalt-apk.py
           python3 tooling/test-native-java-logic.py
+          python3 tooling/test-video-output-limits.py
           bash tooling/test-cobalt-node-scope.sh
 
   content-filter-native:
