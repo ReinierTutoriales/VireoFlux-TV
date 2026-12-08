@@ -19,6 +19,18 @@ describe('FluxUI stylesheet', () => {
     expect(FLUX_UI_CSS).not.toMatch(/html\[data-vireoflux-theme="amoled"\][^{]*\{[^}]*background/);
   });
 
+  it('follows the Cobalt clients performance guide for the panel', () => {
+    // cobalt/doc/clients_performance_guide.md (27.lts.22): rounded corners over overflow clipping
+    // and opacity animation of a DOM subtree both force an offscreen surface.
+    expect(FLUX_UI_CSS).not.toMatch(/border-radius[^}]*overflow:hidden|overflow:hidden[^}]*border-radius/);
+    for (const block of FLUX_UI_CSS.match(/@keyframes[^{]*\{.*?\}\}/g) ?? []) {
+      expect(block).not.toContain('opacity');
+    }
+    expect(FLUX_UI_CSS).not.toMatch(/box-shadow|backdrop-filter|filter:blur/);
+    // Containment isolates VireoFlux layout and paint from the TV page.
+    expect(FLUX_UI_CSS).toMatch(/#vireoflux[^{]*\{[^}]*contain:strict/);
+  });
+
   it('declares no URL font: the TV page font-src policy refuses data: fonts', () => {
     expect(FLUX_UI_CSS).not.toMatch(/@font-face/);
     expect(FLUX_UI_CSS).toContain(`"${FLUX_FONT_FAMILY}"`);
