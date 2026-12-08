@@ -24,7 +24,7 @@ import {
   localizeSkipCategory,
   resolveLocale,
 } from '../../modules/interface/flux-strings.js';
-import { FluxCaptionsModule, type CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
+import { captionStyleCss, FluxCaptionsModule } from '../../modules/playback/flux-captions.js';
 import { compareSemver, FluxUpdateModule } from '../../modules/update/flux-update.js';
 
 const TRUSTED_CTX = {
@@ -209,31 +209,69 @@ describe('FluxDisplayModule', () => {
 });
 
 describe('FluxCaptionsModule', () => {
-  it('selects preferred caption language and applies persistent styles on session start', async () => {
-    const store = new ConfigurationStore();
-    await store.update((s) => ({
-      ...s,
-      captions: { ...s.captions, enabled: true, preferredLanguage: 'es', fontSizePercent: 125 },
-    }));
-    const playback = new PlaybackStateMachine();
-    const captions = new FluxCaptionsModule({ config: store, playback });
-    const tracks: CaptionTrackInfo[] = [
-      { language: 'en', kind: 'subtitles', mode: 'showing' },
-      { language: 'es-419', kind: 'subtitles', mode: 'disabled' },
-    ];
-    let styledSize = 0;
-    captions.attachTarget({
-      tracks,
-      applyStyle: (style) => {
-        styledSize = style.fontSizePercent;
-      },
-    });
-    captions.enable();
+  function adoptingDocument(): { doc: Document; css: () => string[] } {
+    class FakeSheet {
+      public text = '';
+      public replaceSync(css: string): void {
+        this.text = css;
+      }
+    }
+    const doc = { defaultView: { CSSStyleSheet: FakeSheet }, adoptedStyleSheets: [] as FakeSheet[] };
+    return {
+      doc: doc as unknown as Document,
+      css: () => doc.adoptedStyleSheets.map((sheet) => sheet.text),
+    };
+  }
 
-    expect(tracks[0]?.mode).toBe('disabled');
-    expect(tracks[1]?.mode).toBe('showing');
-    expect(styledSize).toBe(125);
+  it('styles the player caption DOM over its inline styles and live text track cues', () => {
+    const css = captionStyleCss({
+      fontSizePercent: 125,
+      textColor: '#FFFF00',
+      backgroundColor: 'rgba(0, 0, 0, 0.5)',
+      edgeStyle: 'uniform',
+    });
+    expect(css).toContain(
+      '.ytp-caption-segment{color:#FFFF00!important;background-color:rgba(0, 0, 0, 0.5)!important;' +
+        'text-shadow:0 0 3px #000,0 0 3px #000!important;zoom:1.25}',
+    );
+    expect(css).toContain('video::cue{font-size:125%;color:#FFFF00;');
+  });
+
+  it('applies the stored style while enabled, follows changes and removes it when turned off', async () => {
+    const store = new ConfigurationStore();
+    const { doc, css } = adoptingDocument();
+    const captions = new FluxCaptionsModule({ config: store, document: doc });
+    captions.enable();
+    expect(css()).toEqual([]);
+
+    await store.update((s) => ({ ...s, captions: { ...s.captions, enabled: true, fontSizePercent: 150 } }));
+    expect(css()).toHaveLength(1);
+    expect(css()[0]).toContain('zoom:1.5');
+
+    await store.update((s) => ({ ...s, captions: { ...s.captions, fontSizePercent: 75 } }));
+    expect(css()).toHaveLength(1);
+    expect(css()[0]).toContain('zoom:0.75');
+
+    await store.update((s) => ({ ...s, captions: { ...s.captions, enabled: false } }));
+    expect(css()).toEqual([]);
+
+    await store.update((s) => ({ ...s, captions: { ...s.captions, enabled: true } }));
     captions.dispose();
+    expect(css()).toEqual([]);
+  });
+
+  it('ignores a caption language stored by an earlier version', async () => {
+    const storage = new InMemoryStorageAdapter();
+    storage.writeAtomic(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
+        captions: { enabled: true, preferredLanguage: 'en' },
+      }),
+    );
+    const loaded = await new ConfigurationStore(storage).load();
+    expect(loaded.captions).not.toHaveProperty('preferredLanguage');
+    expect(loaded.captions.enabled).toBe(true);
   });
 });
 
@@ -445,24 +483,6 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
     queue.dispose();
   });
 
-  it('re-applies FluxCaptions when TextTrackList emits addtrack', async () => {
-    const store = new ConfigurationStore();
-    await store.update((s) => ({
-      ...s,
-      captions: { ...s.captions, enabled: true, preferredLanguage: 'es' },
-    }));
-    const playback = new PlaybackStateMachine();
-    const captions = new FluxCaptionsModule({ config: store, playback, document: null });
-    const tracks: CaptionTrackInfo[] = [];
-    const emitter = new EventTarget();
-    captions.attachTarget({ tracks, trackListEvents: emitter });
-    captions.enable();
-
-    tracks.push({ language: 'es', kind: 'subtitles', mode: 'disabled' });
-    emitter.dispatchEvent(new Event('addtrack'));
-    expect(tracks[0]?.mode).toBe('showing');
-    captions.dispose();
-  });
 });
 
 describe('FluxBridge -> CosmeticShield end-to-end', () => {

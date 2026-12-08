@@ -6,7 +6,7 @@ Next-generation video streaming client for Android TV and Google TV. Engineered 
 
 Independent project by ReinierTutoriales.
 
-**Status:** built on official Cobalt `27.lts.22` with patches 0001 to 0006. The `android-arm` APK builds and passes its verifier in CI. FluxShield (native Rust engine with a signed rule channel) and the TypeScript modules (FluxUI, FluxSpeed, FluxSkip, ClearView, FluxDisplay, FluxCaptions, FluxUpdate and the player tools) are tested on host. Nothing is validated on an Android TV yet; see [pending work](docs/PENDING-WORK.md).
+**Status:** built on official Cobalt `27.lts.22` with patches 0001 to 0008. The `android-arm` APK builds and passes its verifier in CI. FluxShield (native Rust engine with a signed rule channel) and the TypeScript modules (FluxUI, FluxSpeed, FluxSkip, ClearView, FluxDisplay, FluxCaptions, FluxUpdate and the player tools) are tested on host. Nothing is validated on an Android TV yet; see [pending work](docs/PENDING-WORK.md).
 
 ## Engineering
 - [Master engineering directive](docs/DIRECTIVE.md)

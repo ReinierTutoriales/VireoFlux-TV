@@ -157,16 +157,13 @@ export class VireoFluxRuntime {
       bridge: this.bridge,
       getContext,
     });
-    this.captions = new FluxCaptionsModule({
-      config: this.config,
-      playback: this.playback,
-    });
     const doc =
       options?.document !== undefined
         ? options.document
         : typeof document !== 'undefined'
           ? document
           : null;
+    this.captions = new FluxCaptionsModule({ config: this.config, document: doc });
     this.pictureInPicture = new FluxPictureInPicture({
       document: doc,
       getVideo: () => this.player.getActiveVideo(),

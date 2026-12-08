@@ -7,7 +7,6 @@ import {
 } from '../configuration/configuration-store.js';
 import type { SupportedAbi } from '../../modules/update/flux-update.js';
 import { createNativeCommunityFetch, loadThumbnailDataUrl } from './native-community-fetch.js';
-import type { CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
 import { DocumentCommandAdapter } from '../commands/document-command-adapter.js';
 import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
@@ -175,7 +174,6 @@ function startTvRuntime(view: Window, doc: Document): void {
   let lastCosmeticUrl: string | null = null;
   let lastCosmeticGeneration: number | null = null;
   let fpsProbeController: AbortController | null = null;
-  let captionVideo: HTMLVideoElement | null = null;
   let lastFpsSessionId = 0;
 
   const lifetime = new AbortController();
@@ -448,26 +446,12 @@ function startTvRuntime(view: Window, doc: Document): void {
       applyPreferredVideoQuality(video, nextSession);
       // Retried on later loadedmetadata and playing events until the tracks are known.
       runtime.applyOriginalAudio();
-      if (video !== captionVideo) {
-        // One live target per video element: the track list grows after metadata loads, and
-        // re-attaching on every sync would rebind its listeners and reapply the preferences.
-        captionVideo = video;
-        const trackList = video.textTracks;
-        runtime.captions.attachTarget({
-          get tracks() {
-            return Array.from(trackList ?? []) as unknown as CaptionTrackInfo[];
-          },
-          ...(trackList ? { trackListEvents: trackList as unknown as EventTarget } : {}),
-        });
-      }
       probeVideoFps(video, nextSession);
     } else {
       fpsProbeController?.abort();
       fpsProbeController = null;
       lastFpsSessionId = 0;
       runtime.player.unbind();
-      captionVideo = null;
-      runtime.captions.attachTarget(null);
       runtime.ui.clearSkipPrompt();
     }
     runtime.syncPlayerHud();
