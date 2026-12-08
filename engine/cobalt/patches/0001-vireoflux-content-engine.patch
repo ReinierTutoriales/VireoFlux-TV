@@ -1669,10 +1669,10 @@ index 0000000000..a04b766af9
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000000..255eada0b2
+index 0000000000..eea8fe3f6e
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,843 @@
+@@ -0,0 +1,845 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -2443,11 +2443,13 @@ index 0000000000..255eada0b2
 +}
 +
 +TEST_F(ContentEngineEndToEndTest,
-+       SignedRuleChannelRejectsUpdatesWithoutAPackagedTrustAnchor) {
++       SignedRuleChannelRejectsUpdatesFromAnUntrustedKey) {
 +  auto* service = ContentEngineService::GetInstance();
 +  ASSERT_EQ(service->ActiveGeneration(), 1u);
 +  // Valid release signed by the test-only fixture key
-+  // (engine/content-filter/tests/fixtures/channel), which no build trusts.
++  // (engine/content-filter/tests/fixtures/channel), which no build trusts. The
++  // owner's anchor is packaged, so the channel is available and still refuses
++  // it.
 +  const std::string manifest =
 +      "vireoflux-rules 1\ngeneration 1733400000\nsize 112\n"
 +      "sha256 f0c69cc0644b8623ab5765e9329097c6260b4f3819bc7ae1df99d92fbc05ef4e\n";
@@ -2464,7 +2466,7 @@ index 0000000000..255eada0b2
 +  uint64_t generation = 7;
 +  size_t size = 7;
 +
-+  EXPECT_FALSE(ContentEngineService::IsRulesChannelAvailable());
++  EXPECT_TRUE(ContentEngineService::IsRulesChannelAvailable());
 +  EXPECT_FALSE(ContentEngineService::VerifyRulesManifest(
 +      base::as_byte_span(manifest), signature, &generation, &size));
 +  EXPECT_EQ(generation, 0u);
