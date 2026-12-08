@@ -2,6 +2,7 @@ mod channel;
 mod response;
 mod scoped;
 mod settings_entry;
+mod stream_policy;
 
 use adblock::Engine;
 use adblock::cosmetic_filter_cache::UrlSpecificResources;
@@ -32,6 +33,8 @@ struct Snapshot {
     engine: Engine,
     scoped: Option<Scoped>,
     prune: PruneRules,
+    /// Wait cap for streaming responses, from the `!vf-sabr` rule, if the snapshot has one.
+    stream_backoff_cap: Option<u32>,
     /// Whether any generic `##.class` or `###id` rule exists. Without one, generic hiding can
     /// match nothing, so the page does not need to report its classes and ids.
     generic_hiding: bool,
@@ -44,6 +47,7 @@ impl Snapshot {
             engine,
             scoped,
             prune,
+            stream_backoff_cap,
             generic_hiding,
         } = compiled;
         Self {
@@ -51,6 +55,7 @@ impl Snapshot {
             engine,
             scoped,
             prune,
+            stream_backoff_cap,
             generic_hiding,
             pages: Mutex::new(VecDeque::with_capacity(MAX_CACHED_PAGES)),
         }
@@ -235,6 +240,7 @@ unsafe fn compile_snapshot(
     catch_unwind(|| {
         // A malformed prune rule rejects the whole snapshot, like any invalid release.
         let prune = PruneRules::parse(text)?;
+        let stream_backoff_cap = stream_policy::parse_cap(text)?;
         let (main_rules, scoped) = scoped::partition(text);
         let generic_hiding = has_generic_class_id_hiding(&main_rules);
         let mut filters = FilterSet::new(false);
@@ -249,6 +255,7 @@ unsafe fn compile_snapshot(
             engine: Engine::new_with_filter_set(filters),
             scoped,
             prune,
+            stream_backoff_cap,
             generic_hiding,
         })
     })
@@ -260,6 +267,7 @@ struct Compiled {
     engine: Engine,
     scoped: Option<Scoped>,
     prune: PruneRules,
+    stream_backoff_cap: Option<u32>,
     generic_hiding: bool,
 }
 
@@ -747,6 +755,85 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
     .unwrap_or(VireofluxResponseStatus::InternalError)
 }
 
+/// Largest streaming response, in bytes, that [`vireoflux_content_filter_stream_rewrite`]
+/// inspects. The caller buffers only responses that declare a length up to this size.
+#[unsafe(no_mangle)]
+pub extern "C" fn vireoflux_stream_policy_max_bytes() -> usize {
+    stream_policy::MAX_STREAM_POLICY_BYTES
+}
+
+/// Reports whether the active snapshot caps streaming waits and `url` is a streaming request
+/// (`https://*.googlevideo.com/videoplayback?...sabr=1...`) whose small response may carry one.
+///
+/// # Safety
+/// A non-null `filter` must be a live handle and `url` NULL or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_content_filter_stream_applies(
+    filter: *const VireofluxContentFilter,
+    url: *const c_char,
+) -> bool {
+    // SAFETY: The caller keeps the handle live for this call.
+    let Some(filter) = (unsafe { filter.as_ref() }) else {
+        return false;
+    };
+    if url.is_null() {
+        return false;
+    }
+    // SAFETY: url is non-null and NUL-terminated per the contract.
+    let Some(url) = (unsafe { optional_str(url) }) else {
+        return false;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        filter.active.read().is_ok_and(|active| {
+            active.stream_backoff_cap.is_some() && stream_policy::is_stream_url(url)
+        })
+    }))
+    .unwrap_or(false)
+}
+
+/// Lowers next-request waits above the active snapshot's cap in a streaming response body, in
+/// place, without changing its length. Returns true when the body changed; on false, including
+/// any input it cannot read, the body is untouched.
+///
+/// # Safety
+/// A non-null `filter` must be a live handle, `url` NULL or a NUL-terminated string, and `body`
+/// readable and writable for `length` bytes, with no other access during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_content_filter_stream_rewrite(
+    filter: *const VireofluxContentFilter,
+    url: *const c_char,
+    body: *mut u8,
+    length: usize,
+) -> bool {
+    // SAFETY: The caller keeps the handle live for this call.
+    let Some(filter) = (unsafe { filter.as_ref() }) else {
+        return false;
+    };
+    if url.is_null()
+        || body.is_null()
+        || length == 0
+        || length > stream_policy::MAX_STREAM_POLICY_BYTES
+    {
+        return false;
+    }
+    // SAFETY: url is non-null and NUL-terminated per the contract.
+    let Some(url) = (unsafe { optional_str(url) }) else {
+        return false;
+    };
+    // SAFETY: body is non-null, writable for length bytes and not accessed elsewhere meanwhile.
+    let body = unsafe { slice::from_raw_parts_mut(body, length) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(active) = filter.active.read() else {
+            return false;
+        };
+        match active.stream_backoff_cap {
+            Some(cap) if stream_policy::is_stream_url(url) => stream_policy::cap_backoff(body, cap),
+            _ => false,
+        }
+    }))
+    .unwrap_or(false)
+}
+
 /// Reports whether `url` is the TV settings endpoint that receives the VireoFlux TV category.
 /// Independent of rule snapshots and of the FluxShield switch.
 ///
@@ -905,7 +992,8 @@ mod tests {
         vireoflux_content_filter_destroy, vireoflux_content_filter_generation,
         vireoflux_content_filter_generic_hiding, vireoflux_content_filter_hidden_selectors,
         vireoflux_content_filter_prune_response, vireoflux_content_filter_replace,
-        vireoflux_content_filter_response_applies, vireoflux_response_max_bytes,
+        vireoflux_content_filter_response_applies, vireoflux_content_filter_stream_applies,
+        vireoflux_content_filter_stream_rewrite, vireoflux_response_max_bytes,
         vireoflux_rules_channel_available, vireoflux_rules_manifest_verify,
     };
     use sha2::{Digest, Sha256};
@@ -1626,6 +1714,62 @@ mod tests {
             assert_eq!(out_len, 0);
         }
         // SAFETY: The handle is live and owned by this test.
+        unsafe { vireoflux_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn packaged_rules_cap_streaming_waits_through_the_c_abi() {
+        let handle = default_handle();
+        let stream =
+            CString::new("https://rr1---sn-x.googlevideo.com/videoplayback?sabr=1&rn=3").unwrap();
+        let api = CString::new("https://www.youtube.com/youtubei/v1/player").unwrap();
+        // SAFETY: Live handle and NUL-terminated strings.
+        unsafe {
+            assert!(vireoflux_content_filter_stream_applies(
+                handle,
+                stream.as_ptr()
+            ));
+            assert!(!vireoflux_content_filter_stream_applies(
+                handle,
+                api.as_ptr()
+            ));
+            assert!(!vireoflux_content_filter_stream_applies(
+                handle,
+                ptr::null()
+            ));
+        }
+        // Part 35 (next-request policy) holding backoff_time_ms = 12000 (field 4).
+        let mut body = vec![35, 3, 0x20, 0xe0, 0x5d];
+        let original = body.clone();
+        // SAFETY: body is writable for its length.
+        let changed = unsafe {
+            vireoflux_content_filter_stream_rewrite(
+                handle,
+                stream.as_ptr(),
+                body.as_mut_ptr(),
+                body.len(),
+            )
+        };
+        assert!(changed);
+        assert_eq!(
+            body,
+            [35, 3, 0x20, 0xf4, 0x03],
+            "500 ms in the same two bytes"
+        );
+        // Not a streaming request: untouched.
+        let mut same = original.clone();
+        // SAFETY: as above.
+        let changed = unsafe {
+            vireoflux_content_filter_stream_rewrite(
+                handle,
+                api.as_ptr(),
+                same.as_mut_ptr(),
+                same.len(),
+            )
+        };
+        assert!(!changed);
+        assert_eq!(same, original);
+        // SAFETY: handle came from the constructor and is no longer used.
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
 

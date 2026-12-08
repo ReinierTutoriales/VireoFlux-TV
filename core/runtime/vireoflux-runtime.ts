@@ -817,6 +817,7 @@ function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeo
           preferredCodec: cycleArray(choices, s.smartSpeed.preferredCodec, dir, 'auto'),
         },
       }),
+      (s) => ({ values: choices, current: effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) }),
     ),
   ];
 }

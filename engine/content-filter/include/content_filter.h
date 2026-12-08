@@ -96,6 +96,23 @@ bool vireoflux_content_filter_response_applies(const VireofluxContentFilter* fil
 // Maximum body length, in bytes, that vireoflux_content_filter_prune_response rewrites.
 size_t vireoflux_response_max_bytes(void);
 
+// Largest streaming response, in bytes, that vireoflux_content_filter_stream_rewrite inspects.
+size_t vireoflux_stream_policy_max_bytes(void);
+
+// Returns true when the active snapshot caps streaming waits (`!vf-sabr backoff-max <ms>`) and
+// `url` is a streaming request (https://*.googlevideo.com/videoplayback?...sabr=1...). NULL
+// `filter` or `url` and non-UTF-8 input return false.
+bool vireoflux_content_filter_stream_applies(const VireofluxContentFilter* filter,
+                                             const char* url);
+
+// Lowers each next-request wait above the active cap in a streaming response body, in place and
+// without changing its length. Returns true when the body changed; on false the body is
+// untouched. `body` must be readable and writable for `length` bytes.
+bool vireoflux_content_filter_stream_rewrite(const VireofluxContentFilter* filter,
+                                             const char* url,
+                                             uint8_t* body,
+                                             size_t length);
+
 // Applies the active snapshot's prune rules for `url` and `options` to an authorized TV
 // response body (https://www.youtube.com/youtubei/v1/ endpoints named by the rules). Safe to
 // call concurrently with readers and replacement. On VIREOFLUX_RESPONSE_PRUNED, `out_buf`
