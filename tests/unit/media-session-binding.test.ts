@@ -538,3 +538,45 @@ it('records the failure of the next video while the player still reports the pre
     spy.mockRestore();
   }
 });
+
+it('leaves the error phase when the player recovers in place, and seeks again', async () => {
+  const runtime = new VireoFluxRuntime();
+  await runtime.start();
+  const video = videoFixture();
+  try {
+    runtime.player.bind(video, { videoId: 'retryVid001' });
+    Object.assign(video, { error: { code: 2 } });
+    video.dispatchEvent(new Event('error'));
+    expect(runtime.playback.getSnapshot()).toMatchObject({ phase: 'error', errorCode: '2' });
+    expect(await runtime.commands.execute('playback.seekTo', 15)).toMatchObject({ result: false });
+
+    Object.assign(video, { error: null, paused: false });
+    video.dispatchEvent(new Event('playing'));
+    expect(runtime.playback.getSnapshot()).toMatchObject({ phase: 'playing', errorCode: null });
+    expect(await runtime.commands.execute('playback.seekTo', 15)).toMatchObject({ result: true });
+    expect(video.currentTime).toBe(15);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('reads the player API from an ancestor without the player class markers', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { MediaSessionBinding } = await import('../../core/runtime/media-session-binding.js');
+  const bind = vi.spyOn(MediaSessionBinding.prototype, 'bind');
+  const video = videoFixture();
+  const container = { parentElement: null, getVideoData: () => ({ video_id: 'aaaaaaaaaaa' }) };
+  Object.assign(video, { closest: () => null, parentElement: { parentElement: container } });
+  const { view } = watchDocument(video, 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(bind).toHaveBeenCalledTimes(1));
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=bbbbbbbbbbb';
+    view.dispatchEvent(new Event('hashchange'));
+    // The container reports that the element still holds A.
+    expect(bind).toHaveBeenCalledTimes(1);
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    bind.mockRestore();
+  }
+});

@@ -45,7 +45,8 @@ const VALID_TRANSITIONS: Readonly<Record<PlaybackPhase, ReadonlySet<PlaybackPhas
   buffering: new Set(['playing', 'paused', 'seeking', 'ended', 'error', 'loading', 'idle']),
   seeking: new Set(['playing', 'paused', 'buffering', 'ended', 'error', 'loading', 'idle']),
   ended: new Set(['playing', 'seeking', 'loading', 'idle']),
-  error: new Set(['loading', 'idle']),
+  // A player can recover in place, on the same element and video, without a new load.
+  error: new Set(['playing', 'paused', 'buffering', 'seeking', 'loading', 'idle']),
 };
 
 export interface StartSessionInput {

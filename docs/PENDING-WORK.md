@@ -1,12 +1,13 @@
 # Pending work and implementation plan
 
-Status: plan; items marked implemented are host-verified only. Updated 2026-12-06. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
+Status: plan; items marked implemented are host-verified only. Updated 2026-12-08. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
 
 ## 1. Open gates on delivered work
 
 | Item | State | Next action | Owner |
 |---|---|---|---|
 | Device candidate on `b5a5021` (Cobalt 27.lts.22, patches 0001 to 0006, PRs up to #123) | `android-arm` `devel` full APK succeeded in one segment, [run 47869699103](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47869699103) (2026-12-07, 70 min, sccache 99.51%): APK SHA-256 `6c6b318e39e2f643369e8f41db78ffe772edde12b0d3f1fc340c48632953ae88`, 122,939,870 bytes, versionName `0.1.0`, versionCode `100`; verifier passed (ABI armeabi-v7a, content filter module) | Install on the target TV and run the device gates below; build `android-arm64` only when a 64-bit target TV is tested | Owner |
+| Next device candidate (`main` after `9ad0054`, patches 0001 to 0007) | Not built: the C++ and Java changes since `b5a5021` (request proxy hold limits and reads, player request mark, rule storage migration, display mode capability) are host-verified only; engine runs on `1d0fe27` were cancelled | Build `content-engine-tests` and `full-apk` from `main` once no PR is pending, then repeat the device gates on that APK | Maintainer |
 | Signed rule channel activation | Active (2026-12-06): owner anchor in `main` (`bbc4225`), `fluxshield-rules` environment with required owner review limited to `main`, first signed release [run 47676023648](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47676023648), generation `1796576183`, verified against the anchor and byte-identical to `default-rules.txt` | Device check that the TV downloads and activates the generation | Maintainer |
 | Backup exposure | Fixed in patch 0006 and built into the APK above: backup includes only `vireoflux_backup.xml` | Verify with `adb shell bmgr` on the device | Maintainer |
 | Device validation | Nothing validated on Android TV hardware | Run the device gates below on one target TV and record the device, OS and APK digest | Owner with maintainer |
