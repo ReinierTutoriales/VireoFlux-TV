@@ -2518,10 +2518,10 @@ index 0000000000..255eada0b2
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000000..861018de6b
+index 0000000000..e2b29d5a7a
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,734 @@
+@@ -0,0 +1,743 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -2728,6 +2728,11 @@ index 0000000000..861018de6b
 +      return;
 +    }
 +    body_mode_ = BodyMode::kBuffering;
++    // A declared length within the limit sizes the buffer once.
++    if (head->content_length > 0 &&
++        head->content_length <= static_cast<int64_t>(buffer_limit_)) {
++      buffered_body_.reserve(static_cast<size_t>(head->content_length));
++    }
 +    pending_head_ = std::move(head);
 +    pending_cached_metadata_ = std::move(cached_metadata);
 +    body_consumer_ = std::move(body);
@@ -2815,8 +2820,12 @@ index 0000000000..861018de6b
 +      return;
 +    }
 +
++    // While buffering, take everything the pipe holds in one read; the chunk
++    // bound only applies to bytes forwarded downstream.
 +    const auto data =
-+        available.first(std::min(kStreamingChunkBytes, available.size()));
++        body_mode_ == BodyMode::kBuffering
++            ? available
++            : available.first(std::min(kStreamingChunkBytes, available.size()));
 +    if (body_mode_ == BodyMode::kBuffering) {
 +      if (buffered_body_.size() + data.size() <= buffer_limit_) {
 +        buffered_body_.append(reinterpret_cast<const char*>(data.data()),
