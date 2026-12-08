@@ -38,7 +38,7 @@ What the TV player script shows:
 - Content/ad transitions inside one stream switch the player type (1 = content, 2 = ad) and publish `serverstitchedvideochange`. The player exposes `getAdState` and marks its root with `ad-showing`/`ad-interrupting` during an ad.
 
 **Implemented 2026-12-08 (host-verified):** `modules/playback/stitched-ad-skipper.ts`, wired through `MediaSessionBinding`.
-- While FluxShield is on, it observes only the `class` attribute of the bound video's player root (`.html5-video-player`).
+- While FluxShield and "Fast-forward video ads" are both on, it observes only the `class` attribute of the bound video's player root (`.html5-video-player`).
 - While `ad-showing` is present, it mutes the video and sets the fastest rate the media element keeps (16, 8, 4, then 2), with FluxSpeed held. When the ad ends, or the session ends during it, mute and rate are restored and FluxSpeed reapplies its rate.
 - It never seeks and never edits requests. It is part of the local module bundle, not a page script.
 - Tests: `tests/unit/stitched-ad-skipper.test.ts` and the runtime case in `tests/unit/media-session-binding.test.ts`.
@@ -72,7 +72,7 @@ What the TV player script shows (`tv-player-es6`):
 2. FluxShield on.
 3. FluxShield on with "Fast-forward video ads".
 
-If only run 2 stays black, the preroll check is the cause, and the switch should become the default.
+If only run 2 stays black, record the timing of the first audio and frame. This comparison changes both the scheduling data and the local fast-forward policy. It does not assign causality to the server or justify changing the default on its own.
 
 ## 4. Evidence limits
 

@@ -138,7 +138,10 @@ export class VireoFluxRuntime {
       playback: this.playback,
     });
     this.stitchedAds = new StitchedAdSkipper({
-      isEnabled: () => this.config.get().contentFilter.enabled,
+      isEnabled: () => {
+        const filter = this.config.get().contentFilter;
+        return filter.enabled && filter.fastForwardPlayerAds;
+      },
       holdSpeed: (held) => this.smartSpeed.setHeld(held),
     });
     this.player = new MediaSessionBinding(this.playback, this.smartSpeed, this.stitchedAds);
@@ -703,7 +706,10 @@ export class VireoFluxRuntime {
       if (previous.display.dimAfterMinutes !== current.display.dimAfterMinutes) {
         this.dim.refresh();
       }
-      if (previous.contentFilter.enabled !== current.contentFilter.enabled) {
+      if (
+        previous.contentFilter.enabled !== current.contentFilter.enabled ||
+        previous.contentFilter.fastForwardPlayerAds !== current.contentFilter.fastForwardPlayerAds
+      ) {
         this.stitchedAds.sync();
       }
     });
