@@ -1585,10 +1585,10 @@ index 0000000..d3f9a61
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000000..0c7ec54d49
+index 0000000000..3ed77f8b46
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,716 @@
+@@ -0,0 +1,742 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1894,10 +1894,11 @@ index 0000000000..0c7ec54d49
 +  }
 +
 +  scoped_refptr<network::SharedURLLoaderFactory> BuildInterceptedFactory(
-+      FakeTerminalURLLoaderFactory* terminal) {
++      FakeTerminalURLLoaderFactory* terminal,
++      const char* initiator = kTvOrigin) {
 +    network::URLLoaderFactoryBuilder builder;
 +    MaybeInterceptURLLoaderFactory(
-+        builder, url::Origin::Create(GURL("https://app.example.com")),
++        builder, url::Origin::Create(GURL(initiator)),
 +        /*is_navigation=*/false);
 +    return std::move(builder).Finish(terminal->BindNewRemote());
 +  }
@@ -1906,7 +1907,7 @@ index 0000000000..0c7ec54d49
 +                     const GURL& url,
 +                     network::mojom::RequestDestination destination,
 +                     TestURLLoaderClient* out_client = nullptr,
-+                     const char* initiator = "https://app.example.com",
++                     const char* initiator = kTvOrigin,
 +                     const char* method = "GET",
 +                     bool wait_for_completion = true) {
 +    TestURLLoaderClient local_client;
@@ -1916,7 +1917,11 @@ index 0000000000..0c7ec54d49
 +    request.url = url;
 +    request.method = method;
 +    request.destination = destination;
-+    request.request_initiator = url::Origin::Create(GURL(initiator));
++    if (initiator) {
++      request.request_initiator = url::Origin::Create(GURL(initiator));
++    } else {
++      request.referrer = GURL(kTvOrigin);
++    }
 +
 +    factory->CreateLoaderAndStart(
 +        client->BindLoaderReceiver(), /*request_id=*/1, /*options=*/0, request,
@@ -1990,6 +1995,27 @@ index 0000000000..0c7ec54d49
 +  EXPECT_TRUE(client.body() == original);
 +  EXPECT_EQ(client.completion_status().decoded_body_length,
 +            static_cast<int64_t>(original.size()));
++}
++
++TEST_F(ContentEngineEndToEndTest, LimitsNetworkFilteringToTheTvServiceOrigin) {
++  FakeTerminalURLLoaderFactory terminal;
++  auto tv_factory = BuildInterceptedFactory(&terminal);
++  const GURL blocked("https://tracker.vireoflux.invalid/ad.js");
++  using Dest = network::mojom::RequestDestination;
++  EXPECT_EQ(
++      ExecuteRequest(tv_factory.get(), blocked, Dest::kScript, nullptr, kTvOrigin),
++      net::ERR_BLOCKED_BY_CLIENT);
++  EXPECT_EQ(ExecuteRequest(tv_factory.get(), blocked, Dest::kScript, nullptr,
++                           "https://music.youtube.com"),
++            net::OK);
++  EXPECT_EQ(ExecuteRequest(tv_factory.get(), blocked, Dest::kScript, nullptr,
++                           "data:text/html,opaque"),
++            net::OK);
++
++  auto external_factory =
++      BuildInterceptedFactory(&terminal, "https://app.example.com");
++  EXPECT_EQ(ExecuteRequest(external_factory.get(), blocked, Dest::kScript,
++                           nullptr, nullptr), net::OK);
 +}
 +
 +TEST_F(ContentEngineEndToEndTest, LeavesResponsesOutsidePrunerScopeUnchanged) {
@@ -2307,10 +2333,10 @@ index 0000000000..0c7ec54d49
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000000..88ee99f422
+index 0000000000..9f599c9ba1
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,678 @@
+@@ -0,0 +1,668 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -2363,24 +2389,15 @@ index 0000000000..88ee99f422
 +
 +std::string ResolveSourceUrl(const network::ResourceRequest& request,
 +                             const std::string& factory_initiator_url) {
-+  if (request.request_initiator.has_value() &&
-+      !request.request_initiator->opaque()) {
-+    GURL initiator_url = request.request_initiator->GetURL();
-+    if (initiator_url.is_valid()) {
-+      return initiator_url.spec();
++  if (request.request_initiator.has_value()) {
++    if (request.request_initiator->opaque()) {
++      return std::string();
 +    }
++    return request.request_initiator->GetURL().spec();
 +  }
-+  if (!factory_initiator_url.empty()) {
-+    return factory_initiator_url;
-+  }
-+  GURL cookie_site = request.site_for_cookies.RepresentativeUrl();
-+  if (cookie_site.is_valid()) {
-+    return cookie_site.spec();
-+  }
-+  if (request.referrer.is_valid()) {
-+    return request.referrer.spec();
-+  }
-+  return std::string();
++  // Factory context supplied by Chromium is sufficient for requests without
++  // an explicit initiator. Cookie and referrer context do not identify it.
++  return factory_initiator_url;
 +}
 +
 +// Downstream pipe for rewritten or re-streamed player responses.
@@ -2389,8 +2406,7 @@ index 0000000000..88ee99f422
 +// Once the prune budget is exceeded, write one bounded chunk at a time.
 +constexpr size_t kStreamingChunkBytes = 64 * 1024;
 +
-+// Response pruning applies only to fetches issued by the authorized TV
-+// document origin.
++// FluxShield processes only requests from the YouTube TV service origin.
 +bool IsAuthorizedTvInitiator(const std::string& source_url) {
 +  GURL source(source_url);
 +  return source.is_valid() && source.SchemeIs(url::kHttpsScheme) &&
@@ -2644,8 +2660,7 @@ index 0000000000..88ee99f422
 +        !head.headers || head.headers->response_code() != 200 ||
 +        head.mime_type != "application/json" ||
 +        head.content_length >
-+            static_cast<int64_t>(vireoflux_response_max_bytes()) ||
-+        !IsAuthorizedTvInitiator(source_url_)) {
++            static_cast<int64_t>(vireoflux_response_max_bytes())) {
 +      return false;
 +    }
 +    return ContentEngineService::GetInstance()->ShouldPruneResponse(
@@ -2858,7 +2873,9 @@ index 0000000000..88ee99f422
 +    // The Settings page request still goes through the filtering loader while
 +    // the FluxShield switch is off, only to receive the VireoFlux TV category;
 +    // with the switch off nothing is blocked or pruned.
++    std::string source_url = ResolveSourceUrl(request, factory_initiator_url_);
 +    if (!request.url.is_valid() || !request.url.SchemeIsHTTPOrHTTPS() ||
++        !IsAuthorizedTvInitiator(source_url) ||
 +        (!service->IsEnabled() &&
 +         !ContentEngineService::IsSettingsEntryRequest(request.url))) {
 +      target_factory_->CreateLoaderAndStart(std::move(loader), request_id,
@@ -2867,7 +2884,6 @@ index 0000000000..88ee99f422
 +      return;
 +    }
 +
-+    std::string source_url = ResolveSourceUrl(request, factory_initiator_url_);
 +    std::string resource_type(
 +        MapToAdblockResourceType(request.destination, is_navigation_));
 +

@@ -41,6 +41,10 @@ Los hallazgos siguientes documentan la revisión de origen. En el cambio `0b7e77
 - **Comprobaciones de esta ronda.** Pasaron 44 pruebas Rust, formato, Clippy, enlace y exportaciones x86-64, el arnés Java de almacenamiento y la aplicación de los siete parches a Cobalt `5b112bd`.
 - **Criterio pendiente.** Interrumpir una actualización en el TV y reiniciar sin red para confirmar recuperación. Mantener separados este escenario, el test Mojo de respuesta grande y la prueba de primer cuadro.
 
+## Alcance del servicio TV
+
+Se conservó un solo motor Rust y se trasladó la comprobación del iniciador a la entrada del adaptador de Cobalt, antes del matcher y del proxy por respuesta. El contexto del factory solo se usa si falta el iniciador explícito. Referer y site-for-cookies no sustituyen identidad de origen. La decisión conserva el trayecto de red ajeno y centra el costo del filtro en la aplicación TV. El límite es de origen, no de ruta en el motor. La aplicación fija la URL de TV y el bundle valida la ruta por separado. La matriz de validación añade Music, Shorts, directos y usos de cuenta. La consulta al registro de Cargo devolvió `adblock 0.13.6`, coincidente con el pin. No cambian las reglas, el canal firmado ni el formato de datos. El GTest de frontera requiere la etapa de pruebas integrada de Cobalt. [ResourceRequest de Chromium en Cobalt fijado](https://github.com/youtube/cobalt/blob/5b112bd0155049c22771f98910d8c207dc94cd18/services/network/public/cpp/resource_request.h) · [Música en dispositivos](https://support.google.com/youtubemusic/answer/9231765)
+
 ## Hallazgos y orden de corrección
 
 | Prioridad | Hallazgo verificado | Cierre verificable |

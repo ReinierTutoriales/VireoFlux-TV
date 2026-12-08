@@ -329,6 +329,18 @@ Host-verified 2026-12-07. Built into the `android-arm` `devel` APK of [run 47815
 
 ## Signed-out and signed-in matrix
 
+### FluxShield service coverage
+
+| TV surface | Evidence and acceptance |
+|---|---|
+| Home, Search, Watch Next | The guest fixtures exercise ad slots and ordinary cards. Confirm first frame, expected cards, focus and navigation on Android TV with both account modes. |
+| Music | Google documents the Music tab inside the YouTube TV app. The guest TV capture observes `FEtopics_music` and shared Browse/Player routes. Check song and playlist playback, auto-advance, audio-only behavior where offered, and signed-in library navigation. |
+| Shorts and Live | TV navigation and selected Shorts endpoints are recorded in the client evidence. Verify sustained playback, seeking where offered, and first frame in both account modes. |
+| Sign-in, activation, Subscriptions, Library, history | Keep the service navigation and account data functional. Signed-in responses require independent device evidence. |
+| Standalone Music website, other sites and opaque initiators | The native boundary regression uses a reserved fixture to check that these origins bypass the matcher. It also exercises absent initiator with a TV referrer in a foreign factory. Android integration execution is pending. |
+
+References: [official Music device guidance](https://support.google.com/youtubemusic/answer/9231765) and [observed TV journeys](evidence/2026-12-05-tv-client-cloud.md).
+
 Every feature is accepted in both modes ([requirement](FEATURES.md#owner-approved-architecture-baseline-2026-12-01)). The rules rest on guest captures only ([2026-12-05](evidence/2026-12-05-tv-client-cloud.md), Live 2026-12-07); no signed-in response has been captured. Run each row on the same APK and device, first signed out, then signed in, with FluxShield on and off, and record pass, fail or not offered. Keep codes, tokens, cookies and account identifiers out of reports and captures.
 
 Before a round, confirm which rule generation is active, from the TV alone. The APK restores the signed rules it stored earlier, which can be older than its packaged list, and checks the channel at most every 12 hours. So wait until the rule channel has published the generation built from the tested commit, clear the app's data in the TV settings (Apps, VireoFlux TV, Clear data) so the first start with FluxShield on checks at once, then open FluxShield and select Rule version; record the generation it shows with the results.
