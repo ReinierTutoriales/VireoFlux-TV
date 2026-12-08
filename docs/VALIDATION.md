@@ -151,6 +151,10 @@ Host review of every FluxShield step that runs per request, per response or per 
     - Checks run: `npm run check` (166 tests), `cargo fmt --check`, clippy `-D warnings`, `cargo test --release` (44), the native Java logic and stored-snapshot checks, and patches 0001 to 0007 applied on Cobalt `5b112bd`. All passed. CI was green on `2a9d4a5`.
     - Code defects found: none.
     - Corrected: the stitched-ad module comment and this contract still described the fast-forward as active whenever FluxShield is on. Since #135 it needs "Fast-forward video ads" as well.
+    - Second pass on `maintenance/vireoflux-tv` `31b27bc` (2026-12-08):
+      - Reviewed the prune rule parser and option gating, option encoding and native sync, the stitched-ad module with FluxSpeed hold and session binding, and the patch 0001 streaming and backpressure change.
+      - Checks rerun: the same JS and Rust checks, the APK verifier and GN node-scope tooling tests, and patches 0001 to 0007 applied in order on Cobalt `5b112bd`. The rule digest matches `default-rules.sha256`. All passed, and no defect was found.
+      - Engine C++ tests and the device APK: [run 48098011631](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48098011631), `android-arm` `devel` `full-apk`, still running at the time of writing.
     - Open risks: the cosmetic fallbacks (`ytlr-ad-slot-renderer`, `ytlr-tv-masthead-renderer`) hide elements without moving D-pad focus, and apply only if pruning missed the data. Whether Cobalt keeps rates above 2 is unverified. The C++ engine tests and all device gates remain pending.
   - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
