@@ -113,6 +113,35 @@ bool vireoflux_content_filter_stream_rewrite(const VireofluxContentFilter* filte
                                              uint8_t* body,
                                              size_t length);
 
+// Largest player request body, in bytes, that vireoflux_content_filter_rewrite_request reads.
+size_t vireoflux_request_max_bytes(void);
+
+// Most bytes vireoflux_content_filter_rewrite_request adds to a request body.
+size_t vireoflux_request_max_growth(void);
+
+// Returns true when the active snapshot marks player requests (`!vf-request no-ad-playback`,
+// optionally `unless <option>`) for these `options` and `url` is
+// https://www.youtube.com/youtubei/v1/player. NULL `filter` or `url` and non-UTF-8 input
+// return false.
+bool vireoflux_content_filter_request_applies(const VireofluxContentFilter* filter,
+                                              const char* url,
+                                              const char* options);
+
+// Marks a player request body as playback without ads: inside
+// `playbackContext.contentPlaybackContext`, `isInlinePlaybackNoAd` is inserted as true or a
+// false value is replaced. On VIREOFLUX_RESPONSE_PRUNED, `out_buf` holds the new body and
+// `*out_len` its length, at most `length + vireoflux_request_max_growth()`. Any other status
+// means the caller must send the original body unchanged. `out_buf` must not overlap `body`.
+VireofluxResponseStatus vireoflux_content_filter_rewrite_request(
+    const VireofluxContentFilter* filter,
+    const char* url,
+    const char* options,
+    const uint8_t* body,
+    size_t length,
+    uint8_t* out_buf,
+    size_t out_cap,
+    size_t* out_len);
+
 // Applies the active snapshot's prune rules for `url` and `options` to an authorized TV
 // response body (https://www.youtube.com/youtubei/v1/ endpoints named by the rules). Safe to
 // call concurrently with readers and replacement. On VIREOFLUX_RESPONSE_PRUNED, `out_buf`
