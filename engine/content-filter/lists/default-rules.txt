@@ -34,15 +34,24 @@
 ! Ad data is removed from responses by the prune rules below; this is a fallback. User-choice
 ! elements (paid promotion notices, end screens, reminders) are hidden only by option-gated prune rules.
 www.youtube.com##ytlr-ad-slot-renderer
+www.youtube.com##ytlr-tv-masthead-renderer
 
 ! FluxShield response pruning (read by the native pruner; the network matcher ignores comments).
 ! Syntax: !vf-prune <endpoints> member <key> [if <option>]
 !         !vf-prune <endpoints> element <path>[=<token>|=@|>=<number>|>=@] [if <option>]
+!         `unless <option>` instead of `if` applies a rule only while the option is off.
 ! Ad scheduling and ad tiles, always on while FluxShield is enabled.
-!vf-prune player,next,browse,search,reel/* member adPlacements
-!vf-prune player,next,browse,search,reel/* member adSlots
-!vf-prune player,next,browse,search,reel/* member playerAds
+!vf-prune next,browse,search member adPlacements
+!vf-prune next,browse,search member adSlots
+!vf-prune next,browse,search member playerAds
+! Player ad schedules. With ads.fast-forward they are kept, so the player can run its ads, and
+! the module fast-forwards them muted while the player shows them.
+!vf-prune player,reel/* member adPlacements unless ads.fast-forward
+!vf-prune player,reel/* member adSlots unless ads.fast-forward
+!vf-prune player,reel/* member playerAds unless ads.fast-forward
 !vf-prune next,browse,search,guide element adSlotRenderer
+! Home masthead: an ad shelf listed beside adSlotRenderer and carrying its own ad badge.
+!vf-prune browse element tvMastheadRenderer
 ! Ad entries in the Shorts sequence.
 !vf-prune reel/* element command.reelWatchEndpoint.adClientParams.isAd=true
 ! FluxClarity options.

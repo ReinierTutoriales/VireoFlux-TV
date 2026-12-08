@@ -20,17 +20,18 @@ const SPKI_ED25519_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
 /**
  * Rule syntax a list needs, mirroring the native parser (`RULES_GRAMMAR` in
- * engine/content-filter/src/channel.rs): 2 when a prune rule compares with option items (`=@`),
- * otherwise 1. Engines that read an older grammar reject the manifest before downloading.
+ * engine/content-filter/src/channel.rs): 3 when a prune rule uses `unless`, 2 when one compares
+ * with option items (`=@`), otherwise 1. Engines that read an older grammar reject the manifest before downloading.
  * @param {Buffer} rules
  */
 export function requiredGrammar(rules) {
-  const usesLists = rules
+  const lines = rules
     .toString('utf8')
     .split('\n')
     .map((line) => line.trim())
-    .some((line) => line.startsWith('!vf-prune ') && /(?:^|[^>])=@(?:\s|$)/.test(line));
-  return usesLists ? 2 : 1;
+    .filter((line) => line.startsWith('!vf-prune '));
+  if (lines.some((line) => /\sunless\s+\S+$/.test(line))) return 3;
+  return lines.some((line) => /(?:^|[^>])=@(?:\s|$)/.test(line)) ? 2 : 1;
 }
 
 /** @param {Buffer} rules @param {bigint} generation */

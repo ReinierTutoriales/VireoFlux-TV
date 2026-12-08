@@ -558,6 +558,68 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     shield.dispose();
   });
 
+  it('observes the page and asks for generic selectors only while the engine reports generic rules', async () => {
+    const observed: string[] = [];
+    class FakeObserver {
+      public constructor(private readonly onRecords: MutationCallback) {}
+      public observe(): void {
+        observed.push('observe');
+        activeObserver = this.onRecords;
+      }
+      public disconnect(): void {
+        observed.push('disconnect');
+        activeObserver = null;
+      }
+    }
+    let activeObserver: MutationCallback | null = null;
+    vi.stubGlobal('MutationObserver', FakeObserver);
+    try {
+      const styles: Array<{ id: string; textContent: string; removed: boolean }> = [];
+      const card = { nodeType: 1, id: '', className: 'ad-banner card' };
+      const descendants = { length: 1, item: (i: number) => (i === 0 ? card : null) };
+      const fakeDoc = {
+        documentElement: { nodeType: 1, id: '', className: '', querySelectorAll: () => descendants },
+        head: { appendChild: (el: (typeof styles)[number]) => styles.push(el) },
+        getElementById: (id: string) => styles.find((el) => !el.removed && el.id === id) ?? null,
+        createElement: () => {
+          const node = { id: '', textContent: '', removed: false, remove: () => { node.removed = true; } };
+          return node;
+        },
+      } as unknown as Document;
+
+      const queries: string[] = [];
+      const shield = new CosmeticShield(fakeDoc);
+      shield.setGenericResolver(async (classes) => {
+        queries.push(classes);
+        return classes.split(' ').includes('ad-banner') ? ['.ad-banner'] : [];
+      });
+      shield.setSelectors(['ytlr-ad-slot-renderer']);
+      shield.setEnabled(true);
+      await Promise.resolve();
+      // The packaged rules have no generic class or id rules: nothing is observed or asked.
+      expect(observed).toEqual([]);
+      expect(activeObserver).toBeNull();
+      expect(queries).toEqual([]);
+
+      shield.setGenericHiding(true);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(observed).toEqual(['observe']);
+      expect(queries).toEqual(['ad-banner card']);
+      expect(shield.getActiveSelectors()).toEqual(['ytlr-ad-slot-renderer', '.ad-banner']);
+
+      // A page excepted with $generichide: stop observing and drop the generic selectors.
+      shield.setGenericHiding(false);
+      expect(observed).toEqual(['observe', 'disconnect']);
+      expect(shield.getActiveSelectors()).toEqual(['ytlr-ad-slot-renderer']);
+      expect(styles.filter((s) => !s.removed).map((s) => s.textContent)).toEqual([
+        'ytlr-ad-slot-renderer{display:none!important}',
+      ]);
+      shield.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('renders the technology menu and pages with switches and steppers, localizes, and cleans up on disable', async () => {
     expect(formatClockText(new Date(2026, 0, 1, 0, 5), true)).toBe('00:05');
     expect(formatClockText(new Date(2026, 0, 1, 13, 7), false)).toBe('1:07 PM');
@@ -703,6 +765,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'contentFilter.hidePaidPromotionOverlay',
       'contentFilter.hideEndScreens',
       'contentFilter.hideSignInReminders',
+      'contentFilter.fastForwardPlayerAds',
       'contentFilter.suppressStillWatching',
       'contentFilter.hideWatchedAtPercent',
       'contentFilter.hideGuide.music',
@@ -721,9 +784,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(shieldRows[1]?.getAttribute('data-state')).toBe('on');
     expect(shieldRows[1]?.getAttribute('aria-checked')).toBe('true');
     // The watched-percent stepper starts off and cycles through its steps with Left/Right.
-    const watchedRow = shieldRows[7];
+    const watchedRow = shieldRows[8];
     expect(textOf(watchedRow, 'vf-value')).toBe('Off');
-    for (let i = 1; i < 7; i += 1) await ui.handleKeyDown('ArrowDown');
+    for (let i = 1; i < 8; i += 1) await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().contentFilter.hideWatchedAtPercent).toBe(50);
     expect(textOf(watchedRow, 'vf-value')).toBe('50%');
@@ -731,7 +794,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(store.get().contentFilter.hideWatchedAtPercent).toBe(0);
     // Up/Down stop at the ends instead of wrapping.
     for (let i = 0; i < 6; i += 1) await ui.handleKeyDown('ArrowDown');
-    expect(ui.getFocusedIndex()).toBe(12);
+    expect(ui.getFocusedIndex()).toBe(13);
 
     // Back returns to the menu with focus on the page just left; Left on a switch does the same.
     await ui.handleKeyDown('BrowserBack');

@@ -30,10 +30,12 @@ export class SmartSpeedModule implements FeatureModule {
   private mediaTarget: MediaSpeedTarget | null = null;
   private enabled = false;
   private applyingInternalChange = false;
+  /** While true another module (the stitched ad fallback) owns the rate. */
+  private held = false;
   private readonly cleanups: DisposeFn[] = [];
 
   private readonly handleExternalRateChange = (): void => {
-    if (!this.enabled || !this.mediaTarget || this.applyingInternalChange) {
+    if (!this.enabled || !this.mediaTarget || this.applyingInternalChange || this.held) {
       return;
     }
     const actual = this.mediaTarget.playbackRate;
@@ -187,8 +189,15 @@ export class SmartSpeedModule implements FeatureModule {
     return this.setPlaybackRate(chosen);
   }
 
+  /** Pauses rate management while held; releasing reapplies the effective rate. */
+  public setHeld(held: boolean): void {
+    if (this.held === held) return;
+    this.held = held;
+    if (!held) this.applyEffectiveRate();
+  }
+
   private applyEffectiveRate(): void {
-    if (!this.enabled || !this.mediaTarget) {
+    if (!this.enabled || !this.mediaTarget || this.held) {
       return;
     }
     const settings = this.config.get().smartSpeed;

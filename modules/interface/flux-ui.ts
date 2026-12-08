@@ -228,6 +228,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, hideSignInReminders: !s.contentFilter.hideSignInReminders } }),
   ),
   boolItem(
+    'contentFilter.fastForwardPlayerAds',
+    'Protection',
+    'Fast-forward video ads',
+    'Lets video ads load and plays them muted at top speed instead of removing them; try it if videos stay black',
+    (s) => s.contentFilter.fastForwardPlayerAds,
+    (s) => ({ ...s, contentFilter: { ...s.contentFilter, fastForwardPlayerAds: !s.contentFilter.fastForwardPlayerAds } }),
+  ),
+  boolItem(
     'contentFilter.suppressStillWatching',
     'Protection',
     'Skip idle prompt',
