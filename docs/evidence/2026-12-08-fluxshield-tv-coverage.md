@@ -51,6 +51,27 @@ What the TV player script shows:
 3. Audio stays muted only during the ad.
 4. Content after the ad plays at the user's rate.
 
+## 3b. Black video with FluxShield on: the player's preroll check
+
+What the TV player script shows (`tv-player-es6`):
+- When the streaming server sends a context update of type 5 (scope 4), and `html5_enable_t1_enf_on_sabr` is on, the player checks its player response for a preroll. The preroll is an `adPlacements` entry of kind `AD_PLACEMENT_KIND_START`, or an `adSlots` entry triggered `SLOT_TRIGGER_EVENT_BEFORE_CONTENT`.
+- Without one, it logs `MBSTAT` 0 and publishes `onAbnormalityDetected`. The update is also stored and sent back with later streaming requests.
+- FluxShield removes those schedules from `player`, so this check always fails while it is on.
+
+**Hypothesis:** the server then holds the media for a while, and the screen stays black until it releases it. Nothing in the client code shows how long the hold lasts.
+
+**Implemented 2026-12-08 (host-verified): the FluxShield switch "Fast-forward video ads"** (`contentFilter.fastForwardPlayerAds`, response option `ads.fast-forward`, default off).
+- With it on, the `player` and `reel/*` ad schedules are kept. The player then runs its ads, and the stitched-ad fallback (section 3) mutes them and plays them at the fastest accepted rate.
+- Ad data in `next`, `browse` and `search` is still removed.
+- The rules use the new `unless <option>` form (rule grammar 3). Engines that read grammar 2 or older refuse such a rule release and keep their current rules.
+
+**Device test that decides the cause:** on the same video, compare three runs:
+1. FluxShield off.
+2. FluxShield on.
+3. FluxShield on with "Fast-forward video ads".
+
+If only run 2 stays black, the preroll check is the cause, and the switch should become the default.
+
 ## 4. Evidence limits
 
 - From this VM's IP, guest captures return the player as `UNPLAYABLE` or `LOGIN_REQUIRED`, and feeds carry no ad-bearing items.

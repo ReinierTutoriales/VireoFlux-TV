@@ -198,6 +198,10 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
     label: 'Ocultar avisos de inicio de sesión',
     description: 'Quita los mensajes que piden iniciar sesión, también el de Inicio sin sesión',
   },
+  'contentFilter.fastForwardPlayerAds': {
+    label: 'Acelerar anuncios de video',
+    description: 'Deja cargar los anuncios del video y los pasa en silencio a máxima velocidad en vez de quitarlos; pruébalo si los videos quedan en negro',
+  },
   'contentFilter.suppressStillWatching': {
     label: 'Omitir aviso de inactividad',
     description: 'Sigue reproduciendo sin preguntar si sigues viendo',

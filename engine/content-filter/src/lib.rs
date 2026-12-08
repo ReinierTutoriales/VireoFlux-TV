@@ -1635,8 +1635,8 @@ mod tests {
         let grammar = crate::response::PruneRules::parse(text)
             .unwrap()
             .required_grammar();
-        // The hidden-channel rule uses `=@`; tooling/rules-release.mjs announces grammar 2.
-        assert_eq!(grammar, 2);
+        // The player ad rules use `unless`; tooling/rules-release.mjs announces grammar 3.
+        assert_eq!(grammar, 3);
         assert!(grammar <= crate::channel::RULES_GRAMMAR);
     }
 
@@ -1737,6 +1737,20 @@ mod tests {
         // A threshold option without a number enables nothing for that rule.
         let (_, out) = prune(handle, search, "feed.watched", results);
         assert!(String::from_utf8(out).unwrap().contains(":95"));
+
+        // Player ad schedules go by default and stay with ads.fast-forward; feeds lose them always.
+        let player = "https://www.youtube.com/youtubei/v1/player";
+        let schedule = br#"{"adPlacements":[{"x":1}],"adSlots":[],"playerAds":[],"v":1}"#;
+        let (status, out) = prune(handle, player, "", schedule);
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(String::from_utf8(out).unwrap(), r#"{"v":1}"#);
+        assert_eq!(
+            prune(handle, player, "ads.fast-forward", schedule).0,
+            VireofluxResponseStatus::Unchanged
+        );
+        let next = "https://www.youtube.com/youtubei/v1/next";
+        let (status, _) = prune(handle, next, "ads.fast-forward", schedule);
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
 
         // The Home masthead is an ad section beside the shelves: it goes, the shelves stay.
         let browse = "https://www.youtube.com/youtubei/v1/browse";

@@ -144,6 +144,7 @@ Host review of every FluxShield step that runs per request, per response or per 
   - Player response ad data (`adPlacements`, `adSlots`, `playerAds`, also nested in `playerResponse`) is pruned at any depth in `player`, `next`, `browse`, `search` and `reel/*`. The TV ad-stream start (`initplayback` with `c=TVHTML5` and `oad=`) and ad tracking endpoints are blocked by network rules. Ad tiles (`adSlotRenderer`), Shorts ads (`isAd`) and `player/ad_break` are pruned.
   - The Home masthead ad (`tvMastheadRenderer`) is pruned from `browse`, with the cosmetic fallback `ytlr-tv-masthead-renderer`; host-verified by the Rust prune test and the bundled CSS test. A captured response must still confirm the path.
   - Server-stitched ads cannot be pruned. A fallback mutes and fast-forwards the video only while the player root shows `ad-showing`, then restores mute and FluxSpeed; host-verified by unit and runtime tests.
+  - Black video hypothesis: the TV player checks the player response for a preroll after a streaming context update and reports an abnormality when FluxShield has removed it. The FluxShield switch "Fast-forward video ads" keeps player ad schedules and fast-forwards the ads muted. It uses `unless` rules (grammar 3) and is host-verified by Rust, release-tool, option and UI tests.
   - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
 

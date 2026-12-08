@@ -62,6 +62,8 @@ export interface ContentFilterSettings {
   readonly hideEndScreens: boolean;
   readonly hideSignInReminders: boolean;
   readonly suppressStillWatching: boolean;
+  /** Keeps player ads and fast-forwards them muted instead of removing their schedule. */
+  readonly fastForwardPlayerAds: boolean;
   readonly hideShorts: boolean;
   /** Hides feed items watched at least this percent; 0 keeps every item. */
   readonly hideWatchedAtPercent: number;
@@ -282,6 +284,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     hideEndScreens: false,
     hideSignInReminders: false,
     suppressStillWatching: false,
+    fastForwardPlayerAds: false,
     hideShorts: false,
     hideWatchedAtPercent: 0,
     hiddenGuideEntries: [],
@@ -575,6 +578,10 @@ function migrateSettings(raw: unknown): {
       suppressStillWatching: readBoolean(
         contentFilterRaw['suppressStillWatching'],
         DEFAULT_SETTINGS.contentFilter.suppressStillWatching,
+      ),
+      fastForwardPlayerAds: readBoolean(
+        contentFilterRaw['fastForwardPlayerAds'],
+        DEFAULT_SETTINGS.contentFilter.fastForwardPlayerAds,
       ),
       hideShorts: readBoolean(
         contentFilterRaw['hideShorts'],

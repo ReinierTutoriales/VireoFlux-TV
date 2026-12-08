@@ -80,7 +80,7 @@ describe('FluxShield response options', () => {
 
     const ruleOptions = new Set<string>();
     for (const line of read('../../engine/content-filter/lists/default-rules.txt').split('\n')) {
-      const gate = /^!vf-prune .* if (\S+)$/.exec(line)?.[1];
+      const gate = /^!vf-prune .* (?:if|unless) (\S+)$/.exec(line)?.[1];
       for (const entry of gate?.split(',') ?? []) ruleOptions.add(entry.split('=')[0] ?? '');
     }
     expect([...ruleOptions].sort()).toEqual([...RESPONSE_OPTION_NAMES].sort());
@@ -139,6 +139,7 @@ describe('FluxShield response options', () => {
       hideEndScreens: false,
       hideSignInReminders: false,
       suppressStillWatching: false,
+      fastForwardPlayerAds: false,
       hideShorts: false,
       hideWatchedAtPercent: 0,
       hiddenGuideEntries: [],

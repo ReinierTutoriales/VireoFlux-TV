@@ -58,15 +58,20 @@ describe('FluxShield rule release tool', () => {
     expect(() => verifyRelease(other, anchors)).toThrow(/not trusted/);
   });
 
+  it('announces grammar 3 for lists that use unless rules', () => {
+    const rules = Buffer.from('!vf-prune player member adSlots unless ads.fast-forward\n!vf-prune browse element t.id=@ if hidden\n');
+    expect(buildManifest(rules, 9n).toString('ascii').endsWith('\ngrammar 3\n')).toBe(true);
+  });
+
   it('announces grammar 2 only for lists that use option item tests', () => {
     const lists = '!vf-prune browse element a.id=@ if channel.hidden\n';
     expect(requiredGrammar(Buffer.from(lists))).toBe(2);
     expect(requiredGrammar(Buffer.from('  ' + lists))).toBe(2);
     expect(requiredGrammar(Buffer.from('!vf-prune browse element a.v>=@ if feed.watched\n'))).toBe(1);
     expect(requiredGrammar(Buffer.from('! comment a=@ b\n||ads.example.test^\n'))).toBe(1);
-    // The packaged list carries the hidden-channel rule; the native test checks the same value.
+    // The packaged list carries `unless` player ad rules; the native test checks the same value.
     const packaged = fs.readFileSync(path.resolve(FIXTURES, '../../../lists/default-rules.txt'));
-    expect(requiredGrammar(packaged)).toBe(2);
+    expect(requiredGrammar(packaged)).toBe(3);
 
     const anchors = parseAnchors(fs.readFileSync(path.join(FIXTURES, 'test-signing.pub'), 'utf8'));
     const dir = release(Buffer.from(lists), 7n);

@@ -79,6 +79,8 @@ struct Rule {
     endpoints: Vec<Endpoint>,
     action: Action,
     option: Option<String>,
+    /// With `unless`, the rule applies only while its option is absent.
+    negated: bool,
 }
 
 /// The prune rules of one verified rule snapshot.
@@ -196,6 +198,7 @@ impl PruneRules {
             })
             .filter_map(move |rule| match &rule.option {
                 None => Some((rule, None)),
+                Some(name) if rule.negated => options.get(name).is_none().then_some((rule, None)),
                 Some(name) => options.get(name).map(|value| (rule, value)),
             })
             .filter(|(rule, value)| match &rule.action {
@@ -216,6 +219,9 @@ impl PruneRules {
     /// Rule syntax these rules need, as the release tool computes it for the manifest.
     #[cfg(test)]
     pub(crate) fn required_grammar(&self) -> u64 {
+        if self.rules.iter().any(|rule| rule.negated) {
+            return 3;
+        }
         let uses_lists = self.rules.iter().any(|rule| {
             matches!(
                 rule.action,
@@ -373,6 +379,8 @@ fn endpoint_path(url: &str) -> Option<&str> {
 /// Grammar: `<endpoints> member <key> [if <option>]` or
 /// `<endpoints> element <path>[=<token>|=@|>=<number>|>=@] [if <option>]`. `@` stands for the
 /// value given with the rule's option: `>=@` a number, `=@` a list of strings to match.
+/// `unless <option>` (grammar 3) applies a rule only while that option is absent; it cannot be
+/// combined with `@`.
 fn parse_rule(text: &str) -> Option<Rule> {
     let mut words = text.split_whitespace();
     let endpoints = words
@@ -390,9 +398,12 @@ fn parse_rule(text: &str) -> Option<Rule> {
         .collect::<Option<Vec<_>>>()?;
     let kind = words.next()?;
     let target = words.next()?;
-    let option = match (words.next(), words.next(), words.next()) {
-        (None, _, _) => None,
-        (Some("if"), Some(name), None) if is_option_name(name) => Some(name.to_owned()),
+    let (option, negated) = match (words.next(), words.next(), words.next()) {
+        (None, _, _) => (None, false),
+        (Some("if"), Some(name), None) if is_option_name(name) => (Some(name.to_owned()), false),
+        (Some("unless"), Some(name), None) if is_option_name(name) => {
+            (Some(name.to_owned()), true)
+        }
         _ => return None,
     };
     let action = match kind {
@@ -428,7 +439,7 @@ fn parse_rule(text: &str) -> Option<Rule> {
             test: Test::AtLeastOption | Test::EqualsOption,
             ..
         }
-    ) && option.is_none()
+    ) && (option.is_none() || negated)
     {
         return None;
     }
@@ -436,6 +447,7 @@ fn parse_rule(text: &str) -> Option<Rule> {
         endpoints,
         action,
         option,
+        negated,
     })
 }
 
@@ -1056,6 +1068,9 @@ mod tests {
             "!vf-prune player member adSlots if",
             "!vf-prune player member adSlots when x",
             "!vf-prune player member adSlots if Bad",
+            "!vf-prune player member adSlots unless",
+            "!vf-prune player element a>=@ unless x",
+            "!vf-prune player element a=@ unless x",
         ] {
             assert!(PruneRules::parse(line).is_none(), "{line}");
         }
@@ -1094,6 +1109,23 @@ mod tests {
         ] {
             assert!(Options::parse(bad).entries.is_empty(), "{bad}");
         }
+    }
+
+    #[test]
+    fn unless_rules_apply_only_while_their_option_is_absent() {
+        let r = rules("!vf-prune player member adSlots unless ads.fast-forward");
+        assert_eq!(r.required_grammar(), 3);
+        let url = "https://www.youtube.com/youtubei/v1/player";
+        let body = br#"{"adSlots":[1],"v":1}"#;
+        match r.prune(url, &Options::parse("feed.shorts"), body) {
+            PruneOutcome::Pruned(out) => assert_eq!(String::from_utf8(out).unwrap(), r#"{"v":1}"#),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            r.prune(url, &Options::parse("feed.shorts,ads.fast-forward"), body),
+            PruneOutcome::Unchanged
+        );
+        assert!(!r.applies(url, &Options::parse("ads.fast-forward")));
     }
 
     #[test]

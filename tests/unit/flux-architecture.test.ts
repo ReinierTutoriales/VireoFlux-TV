@@ -765,6 +765,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'contentFilter.hidePaidPromotionOverlay',
       'contentFilter.hideEndScreens',
       'contentFilter.hideSignInReminders',
+      'contentFilter.fastForwardPlayerAds',
       'contentFilter.suppressStillWatching',
       'contentFilter.hideWatchedAtPercent',
       'contentFilter.hideGuide.music',
@@ -783,9 +784,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(shieldRows[1]?.getAttribute('data-state')).toBe('on');
     expect(shieldRows[1]?.getAttribute('aria-checked')).toBe('true');
     // The watched-percent stepper starts off and cycles through its steps with Left/Right.
-    const watchedRow = shieldRows[7];
+    const watchedRow = shieldRows[8];
     expect(textOf(watchedRow, 'vf-value')).toBe('Off');
-    for (let i = 1; i < 7; i += 1) await ui.handleKeyDown('ArrowDown');
+    for (let i = 1; i < 8; i += 1) await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().contentFilter.hideWatchedAtPercent).toBe(50);
     expect(textOf(watchedRow, 'vf-value')).toBe('50%');
@@ -793,7 +794,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(store.get().contentFilter.hideWatchedAtPercent).toBe(0);
     // Up/Down stop at the ends instead of wrapping.
     for (let i = 0; i < 6; i += 1) await ui.handleKeyDown('ArrowDown');
-    expect(ui.getFocusedIndex()).toBe(12);
+    expect(ui.getFocusedIndex()).toBe(13);
 
     // Back returns to the menu with focus on the page just left; Left on a switch does the same.
     await ui.handleKeyDown('BrowserBack');

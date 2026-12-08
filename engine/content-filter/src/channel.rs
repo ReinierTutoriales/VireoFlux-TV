@@ -25,7 +25,7 @@ const HEADER: &str = "vireoflux-rules 1";
 /// Highest rule syntax this engine reads. Grammar 2 adds list-valued options and the `=@`
 /// prune test (ADR 0005). Raise it with every syntax extension, together with
 /// `requiredGrammar` in `tooling/rules-release.mjs`.
-pub(crate) const RULES_GRAMMAR: u64 = 2;
+pub(crate) const RULES_GRAMMAR: u64 = 3;
 pub(crate) const MAX_MANIFEST_BYTES: usize = 256;
 
 /// Trust anchors packaged with the module: one 64-digit hex public key per line, `#` comments.

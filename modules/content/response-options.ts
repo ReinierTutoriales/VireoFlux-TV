@@ -13,6 +13,7 @@ export const RESPONSE_OPTION_NAMES = [
   'clarity.end-screen',
   'clarity.signin-reminder',
   'presence.still-watching',
+  'ads.fast-forward',
   'feed.shorts',
   'feed.watched',
   'channel.hidden',
@@ -35,6 +36,7 @@ export function encodeResponseOptions(settings: ContentFilterSettings): string {
   if (settings.hideEndScreens) entries.push('clarity.end-screen');
   if (settings.hideSignInReminders) entries.push('clarity.signin-reminder');
   if (settings.suppressStillWatching) entries.push('presence.still-watching');
+  if (settings.fastForwardPlayerAds) entries.push('ads.fast-forward');
   if (settings.hideShorts) entries.push('feed.shorts');
   if (settings.hideWatchedAtPercent > 0) {
     entries.push(`feed.watched=${settings.hideWatchedAtPercent}`);

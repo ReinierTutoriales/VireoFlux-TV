@@ -17,6 +17,7 @@ Device gates, in this order:
    - Capture `player`, `next`, `browse`, `search`, `guide` and `reel` responses through a devel build's network log. Confirm every `!vf-prune` path in [default-rules.txt](../engine/content-filter/lists/default-rules.txt) and fix mismatches with a rule release, not an APK.
    - In the same capture, confirm the `tvMastheadRenderer` path of the masthead rule added on 2026-12-08, and check whether any tile carries an AD or SPONSORED badge outside an ad slot; see [FluxShield TV coverage](evidence/2026-12-08-fluxshield-tv-coverage.md#2-signals-found-in-the-live-tv-client-code).
    - Check that each option hides only its target.
+   - Black video: play the same video with FluxShield off, on, and on with "Fast-forward video ads"; if only plain "on" stays black, make the switch the default ([evidence](evidence/2026-12-08-fluxshield-tv-coverage.md#3b-black-video-with-fluxshield-on-the-players-preroll-check)).
    - Stitched ad fallback: during an ad that cannot be removed, check that the video is muted and fast-forwarded (rate actually kept by Cobalt), and that mute and speed return to the user's values right after it.
    - Confirm activation at document start.
 3. Player tools:
