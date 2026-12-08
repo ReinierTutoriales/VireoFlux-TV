@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compiles and checks the pure validation logic that patches 0004 and 0006 add to CobaltActivity.
+"""Compiles and checks pure Java logic from the Cobalt activity and rule updater patches.
 
 The methods are copied verbatim from the patch's added lines, so the test exercises the code that
 ships. Android and Chromium classes are not needed: these methods use only java.net and java.util.
@@ -20,6 +20,8 @@ PATCHES = (
     ROOT / "engine/cobalt/patches/0006-vireoflux-native-services.patch",
 )
 TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java"
+RULES_TARGET = "cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java"
+RULES_PATCH = ROOT / "engine/cobalt/patches/0001-vireoflux-content-engine.patch"
 METHODS = ("sanitizeResponseOptions", "classifyCommunityUrl", "isValidCommunityToken", "isValidEtag", "acceptedImageMime")
 CONSTANTS = (
     "VIREOFLUX_MAX_RESPONSE_OPTIONS_CHARS",
@@ -127,14 +129,14 @@ HARNESS_MAIN = r"""
 """
 
 
-def added_source() -> str:
+def added_source(patches: tuple[pathlib.Path, ...], target: str) -> str:
     parts = []
-    for patch in PATCHES:
+    for patch in patches:
         section = re.search(
-            rf"^diff --git a/{re.escape(TARGET)} .*?(?=^diff --git |\Z)", patch.read_text(), re.M | re.S
+            rf"^diff --git a/{re.escape(target)} .*?(?=^diff --git |\Z)", patch.read_text(), re.M | re.S
         )
         if not section:
-            sys.exit(f"{TARGET} not found in {patch.name}")
+            sys.exit(f"{target} not found in {patch.name}")
         parts.extend(
             line[1:] for line in section.group(0).splitlines() if line.startswith("+") and not line.startswith("+++")
         )
@@ -164,8 +166,63 @@ def extract_constant(source: str, name: str) -> str:
     return match.group(0)
 
 
+RULES_MAIN = r"""
+  public static void main(String[] args) throws IOException {
+    byte[] manifest = { 1, 2, 3 };
+    byte[] signature = new byte[64];
+    byte[] rules = { 4, 5, 6 };
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    writeStoredSnapshot(new DataOutputStream(bytes), manifest, signature, rules);
+
+    DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
+    if (!Arrays.equals(manifest, readStoredManifest(in))
+        || !Arrays.equals(signature, readStoredPart(in, signature.length))
+        || !Arrays.equals(rules, readStoredPart(in, rules.length))
+        || in.read() != -1) {
+      throw new AssertionError("stored snapshot did not round-trip");
+    }
+
+    for (int offset : new int[] {0, 2, 4, 6, 7, 70, 72, 73}) {
+      DataInputStream cut = new DataInputStream(
+          new ByteArrayInputStream(Arrays.copyOf(bytes.toByteArray(), offset)));
+      try {
+        readStoredManifest(cut);
+        readStoredPart(cut, signature.length);
+        readStoredPart(cut, rules.length);
+        throw new AssertionError("partial snapshot accepted at " + offset);
+      } catch (EOFException expected) {
+        // Truncated header, manifest, signature or rules.
+      }
+    }
+    for (int length : new int[] {-1, 0, 257, Integer.MAX_VALUE}) {
+      byte[] header = ByteBuffer.allocate(4).putInt(length).array();
+      try {
+        readStoredManifest(new DataInputStream(new ByteArrayInputStream(header)));
+        throw new AssertionError("invalid manifest size accepted: " + length);
+      } catch (IOException expected) {
+        if (expected instanceof EOFException) {
+          throw new AssertionError("size should be rejected before reading", expected);
+        }
+      }
+    }
+    if (isAcceptable(3, 4, 1) || isAcceptable(4, 4, 4) || !isAcceptable(4, 4, 1)) {
+      throw new AssertionError("rollback floor or active generation not respected");
+    }
+    System.out.println("stored rule snapshot: all checks passed");
+  }
+"""
+
+
+def run_java_class(name: str, java: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = pathlib.Path(tmp) / f"{name}.java"
+        path.write_text(java)
+        subprocess.run(["javac", "-Xlint:all", "-Werror", "-d", tmp, str(path)], check=True)
+        subprocess.run(["java", "-cp", tmp, name], check=True)
+
+
 def main() -> None:
-    source = added_source()
+    source = added_source(PATCHES, TARGET)
     body = "\n".join(extract_constant(source, c) for c in CONSTANTS)
     body += "\n" + "\n".join(extract_method(source, m) for m in METHODS)
     body = body.replace("@VisibleForTesting", "").replace("@Nullable", "")
@@ -174,11 +231,20 @@ def main() -> None:
         "import java.util.Collections;\nimport java.util.HashSet;\nimport java.util.Locale;\n"
         "import java.util.Set;\n\npublic class NativeLogicTest {\n" + body + "\n" + HARNESS_MAIN + "}\n"
     )
-    with tempfile.TemporaryDirectory() as tmp:
-        path = pathlib.Path(tmp) / "NativeLogicTest.java"
-        path.write_text(java)
-        subprocess.run(["javac", "-Xlint:all", "-Werror", "-d", tmp, str(path)], check=True)
-        subprocess.run(["java", "-cp", tmp, "NativeLogicTest"], check=True)
+    run_java_class("NativeLogicTest", java)
+
+    source = added_source((RULES_PATCH,), RULES_TARGET)
+    methods = ("writeStoredSnapshot", "readStoredManifest", "readStoredPart", "isAcceptable")
+    body = extract_constant(source, "MAX_MANIFEST_BYTES") + "\n"
+    body += "\n".join(extract_method(source, method) for method in methods)
+    run_java_class(
+        "StoredRulesTest",
+        "import java.io.*;\nimport java.nio.ByteBuffer;\nimport java.util.Arrays;\n"
+        + "public class StoredRulesTest {\n"
+        + body.replace("@VisibleForTesting", "")
+        + RULES_MAIN
+        + "}\n",
+    )
 
 
 if __name__ == "__main__":

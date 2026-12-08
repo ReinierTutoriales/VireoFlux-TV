@@ -34,6 +34,13 @@ Cobalt proporciona el navegador embebido y la reproducción de plataforma. La ap
 
 Los hallazgos siguientes documentan la revisión de origen. En el cambio `0b7e777` pasaron 166 pruebas TypeScript, la serie de siete parches se aplicó sobre Cobalt `5b112bd` y la [CI del PR](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48071148557) terminó correctamente. Sigue pendiente ejecutar el GTest de 17 MiB en la etapa de pruebas de Cobalt y verificar el primer cuadro en Android TV.
 
+## Continuación de estabilidad
+
+- **Reglas offline.** La persistencia usa un solo archivo atómico y relee el manifiesto antes de avanzar la generación registrada. El formato previo sigue legible. Dos actividades del mismo proceso comparten el bloqueo de almacenamiento. El formato del canal publicado y la clave de confianza se mantienen.
+- **Costo del parser.** Los árboles ya descartados se siguen validando sin guardar rangos de hijos. Cuando el tipo de regla correspondiente está ausente, el parser evita el registro de elementos de array o miembros de objeto. Es una reducción demostrable del trabajo estructural. No hay medición de latencia en TV todavía.
+- **Comprobaciones de esta ronda.** Pasaron 44 pruebas Rust, formato, Clippy, enlace y exportaciones x86-64, el arnés Java de almacenamiento y la aplicación de los siete parches a Cobalt `5b112bd`.
+- **Criterio pendiente.** Interrumpir una actualización en el TV y reiniciar sin red para confirmar recuperación. Mantener separados este escenario, el test Mojo de respuesta grande y la prueba de primer cuadro.
+
 ## Hallazgos y orden de corrección
 
 | Prioridad | Hallazgo verificado | Cierre verificable |

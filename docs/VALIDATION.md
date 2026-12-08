@@ -77,6 +77,8 @@ Remaining gates: a passing Cobalt engine workflow run on the revision under test
 
 ## FluxShield signed rule channel
 
+The [storage recovery contract](adr/0004-fluxshield-signed-rule-channel.md#decision) uses one Android AtomicFile record per committed generation. The JVM harness verifies exact round-trip decoding, rejects truncated headers, manifests, signatures and rule bodies, rejects out-of-range manifest sizes, and checks the generation floor. Interrupting the real Android write, restarting offline and restoring the legacy layout on TV remain device gates. The Rust parser still validates ignored subtrees without constructing span lists for removals it cannot apply. Its regression covers valid nested data and malformed data inside a removed field.
+
 [ADR 0004](adr/0004-fluxshield-signed-rule-channel.md). Host evidence on this change:
 - `cargo test --release` in `engine/content-filter` (Rust 1.100.1): 21 tests pass. Channel tests cover a release produced by `rules-release.mjs`, untrusted keys, altered bytes, non-canonical numbers, uppercase or short digests, extra lines, the 2 MiB size budget, the 256-byte manifest limit and weak or malformed anchors. The FFI rejects every manifest and zeroes its outputs when no anchor is packaged. `cargo clippy --all-targets` is clean.
 - `tooling/check-content-filter-module.sh` (x86-64): the module exports exactly the 12 header functions. The stripped module grows by 73,736 bytes (+2.3%).
