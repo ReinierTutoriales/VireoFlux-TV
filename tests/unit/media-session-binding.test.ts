@@ -222,3 +222,40 @@ it('bounds Auto quality by the display mode and keeps fixed choices as chosen', 
     config.mockRestore();
   }
 });
+
+it('retries the Auto bound on the next playing event when the player refuses the first call', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const video = videoFixture();
+  let refuse = true;
+  const player = {
+    setPlaybackQualityRange: vi.fn(() => {
+      if (refuse) throw new Error('player not ready');
+    }),
+  };
+  Object.assign(video, { closest: () => player });
+  const doc = Object.assign(new EventTarget(), {
+    getElementsByTagName: () => ({ length: 1, item: () => video }),
+    querySelector: () => player,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+    VireoFluxNativeBridge: {
+      getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 1920, height: 1080 } }),
+    },
+  });
+  Object.assign(view, { top: view });
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(1));
+
+    refuse = false;
+    doc.dispatchEvent(new Event('playing'));
+    expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(2);
+    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'hd1080']);
+
+    doc.dispatchEvent(new Event('playing'));
+    expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(2);
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+  }
+});

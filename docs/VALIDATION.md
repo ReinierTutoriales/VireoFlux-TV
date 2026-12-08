@@ -245,7 +245,7 @@ Reviewed 2026-12-08 against 27.lts.22 (`5b112bd`); none is enabled in the APK. A
   - `TestFinchFeature` does nothing. `ExperimentConfigExpiration`, `EnableUserAgentFinchToken` and `SplashScreenConfig` serve server-side experiments.
   - `InMemoryUpdatesMemoryBuffer` belongs to the Evergreen updater, which this APK does not use. `EnableCachedSplashFile` has no reader in 27.lts.22. `ForceVideoSplashScreen` is for tvOS.
   - `DisableSplashScreen` and `DisableNetworkDialogDismissButton` remove a screen or a button.
-- **Protocol.** Use one `qa` APK for every run, because gold ignores intent arguments. Run a baseline, then one run per feature with the same device, output mode, network and video. Pass the label with the feature name, for example: `tooling/measure-tv-baseline.ps1 -Label preconnect -EnableFeature CobaltStartupPreconnect`, or `ENABLE_FEATURE=CobaltStartupPreconnect tooling/measure-tv-baseline.sh preconnect`. Enable a feature in the manifest only after its run shows no regression, and record the numbers here.
+- **Protocol.** Use one `qa` APK for every run, because gold ignores intent arguments. Run a baseline, then one run per feature with the same device, output mode, network and video. Each run records the native command line that non-gold builds log at startup; with a feature requested, the script stops with `INVALID` (exit 3) if the feature is not on it. Medians use both middle values for an even number of runs, and a missing `WaitTime` is reported as missing. Pass the label with the feature name, for example: `tooling/measure-tv-baseline.ps1 -Label preconnect -EnableFeature CobaltStartupPreconnect`, or `ENABLE_FEATURE=CobaltStartupPreconnect tooling/measure-tv-baseline.sh preconnect`. Enable a feature in the manifest only after its run shows no regression, and record the numbers here.
 
 ## Auto quality bounded by the display mode (patch 0007)
 
@@ -253,15 +253,16 @@ Host-verified 2026-12-08; no engine build or device run yet. Replaces the earlie
 - **Problem (static, upstream 27.lts.22).** Cobalt reports the device's maximum display size (`sys.display-size`) rather than the current output mode, and the player's Auto quality follows that. On a 4K-capable TV that outputs 1080p, Auto can pick 2160p and the screen scales it down.
 - **Change.**
   - Patch 0007 adds `displayMode` (the current `Display.Mode` physical width and height) to the device capabilities. Codec support reported to the player is unchanged.
-  - With FluxPlayback quality on Auto and an output mode under 2160 lines, the bundle calls the player's `setPlaybackQualityRange('tiny', ceiling)`, where the ceiling is the highest quality label that fits the mode (`hd1080` at 1080 lines). The player still chooses among the formats the video has, so a video without a format under the ceiling still plays at the smallest one. A fixed FluxPlayback quality, such as 2160p, is applied unchanged.
+  - With FluxPlayback quality on Auto and an output mode under 2160 lines, the bundle calls the player's `setPlaybackQualityRange('tiny', ceiling)`, where the ceiling is the highest quality label that fits the mode (`hd1080` at 1080 lines). The player is expected to keep choosing among the formats the video has below the ceiling. What it does with a video that has no format under the ceiling is not verified. A fixed FluxPlayback quality, such as 2160p, is applied unchanged. If the player refuses the call while it starts, nothing is cached and the next `loadedmetadata` or `playing` event tries again (regression test added after the audit of `3c88d29` reproduced a bound lost for the whole video).
   - The capabilities are read once at startup. After the output mode changes, the bound updates on the next app start.
 - **Not done, with reason.** Performance points are not used. The earlier check compared them with a simplified rule that disagrees with Android's `PerformancePoint.covers` (the audit reproduced 1080×1920@60 and 2048×858@60), and Cobalt already asks the decoder for size and rate together through `areSizeAndRateSupported`.
-- **Hypothesis, not verified.** The black video on the target TV (onn 4K, 1080p output) may come from 2160p AV1. Auto no longer asks for more than 1080p there. If 1080p AV1 also plays black, the AV1 decoder is the cause, and the FluxCodec VP9 or AVC choice is the workaround.
-- **Checks.** Patches 0001 to 0007 apply in order to `27.lts.22` (`git apply --cached` on a clean index of `5b112bd`). Tests: `tests/regression/native-services.test.ts` (mode parsing, rejected modes, ceiling table) and `tests/unit/media-session-binding.test.ts` (Auto bounded to `tiny`–`hd1080` at 1080p output, fixed 2160p unchanged, return to the bound).
+- **Black video: cause open.** On the target TV (onn 4K, 1080p output), 2160p AV1 is one hypothesis. This change does not establish the cause. The device runs below decide between the resolution, the AV1 decoder and other causes. FluxCodec VP9 or AVC remains the workaround.
+- **Checks.** Patches 0001 to 0007 apply in order to `27.lts.22` (`git apply --cached` on a clean index of `5b112bd`). Tests: `tests/regression/native-services.test.ts` (mode parsing, rejected modes, ceiling table) and `tests/unit/media-session-binding.test.ts` (Auto bounded to `tiny`–`hd1080` at 1080p output, fixed 2160p unchanged, return to the bound, retry after a refused first call).
 - **Pending device gates.**
   - The player accepts `setPlaybackQualityRange('tiny', 'hd1080')` and keeps adapting below it. The stats overlay shows at most 1080p at 1080p output.
-  - The YouTube quality menu still offers 2160p for a manual choice.
-  - Playback starts with VP9, AVC and Auto.
+  - With FluxPlayback on Auto, the YouTube player's own quality menu still offers 2160p, and a manual 2160p choice there plays. (The FluxPlayback 2160p choice is covered by the host test only.)
+  - A video with no format at or under the ceiling still plays (fallback not verified).
+  - Black video: AV1 at 1080p and at 2160p, VP9 and AVC, each with Auto and with a fixed quality, recorded with the stats overlay.
 
 ## Original audio and playback info
 

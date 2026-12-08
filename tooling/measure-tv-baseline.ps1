@@ -51,6 +51,7 @@ $Waits = @()
 for ($i = 1; $i -le $Reps; $i++) {
   adb -s $Device shell am force-stop $Package
   Start-Sleep -Seconds 2
+  adb -s $Device logcat -c
   $StartOut = adb -s $Device shell am start -W -n $Component @StartArgs
   "--- Rep $i ---" | Tee-Object -FilePath $Report -Append
   $StartOut | Tee-Object -FilePath $Report -Append
@@ -59,18 +60,35 @@ for ($i = 1; $i -le $Reps; $i++) {
   if ($tMatch) { $Totals += [int]$tMatch.Matches[0].Groups[1].Value }
   if ($wMatch) { $Waits += [int]$wMatch.Matches[0].Groups[1].Value }
   Start-Sleep -Seconds 3
+  # Non-gold builds log the native command line at startup. Record it, and refuse to report a
+  # feature run whose feature did not reach it.
+  $CmdLine = adb -s $Device logcat -d | Select-String -SimpleMatch "Native CommandLine:" | Select-Object -First 1
+  $CmdText = if ($CmdLine) { $CmdLine.Line } else { "not logged (gold build?)" }
+  "Command line: $CmdText" | Tee-Object -FilePath $Report -Append
+  if ($EnableFeature -and $CmdText -notmatch "--enable-features=([^ ]*[,;])?$EnableFeature([,; ]|$)") {
+    "INVALID: $EnableFeature is not on the native command line in rep $i; results not comparable." | Tee-Object -FilePath $Report -Append
+    exit 3
+  }
 }
 
-if ($Totals.Count -gt 0) {
-  $SortedT = $Totals | Sort-Object
-  $MidT = $SortedT[[int][Math]::Floor($SortedT.Count / 2)]
-  "TotalTime (ms): [$($Totals -join ', ')] | median=$MidT | range=$($SortedT[0])-$($SortedT[-1])" | Tee-Object -FilePath $Report -Append
+function Get-Median([int[]]$Values) {
+  $Sorted = @($Values | Sort-Object)
+  $Mid = [int][Math]::Floor($Sorted.Count / 2)
+  if ($Sorted.Count % 2 -eq 1) { return $Sorted[$Mid] }
+  return ($Sorted[$Mid - 1] + $Sorted[$Mid]) / 2
 }
-if ($Waits.Count -gt 0) {
-  $SortedW = $Waits | Sort-Object
-  $MidW = $SortedW[[int][Math]::Floor($SortedW.Count / 2)]
-  "WaitTime  (ms): [$($Waits -join ', ')] | median=$MidW | range=$($SortedW[0])-$($SortedW[-1])" | Tee-Object -FilePath $Report -Append
+
+function Write-Summary([string]$Name, [int[]]$Values) {
+  if ($Values.Count -eq 0) {
+    "$Name (ms): not reported" | Tee-Object -FilePath $Report -Append
+    return
+  }
+  $Sorted = @($Values | Sort-Object)
+  "$Name (ms): [$($Values -join ', ')] | n=$($Values.Count) | median=$(Get-Median $Values) | range=$($Sorted[0])-$($Sorted[-1])" | Tee-Object -FilePath $Report -Append
 }
+
+Write-Summary "TotalTime" $Totals
+Write-Summary "WaitTime " $Waits
 
 Write-Section "2. Idle snapshot (after cold launch, autoplay previews off)"
 Start-Sleep -Seconds 5

@@ -348,14 +348,14 @@ function startTvRuntime(view: Window, doc: Document): void {
     if (quality === 'auto..auto' && !previous?.hasFixedQuality) return;
     if (previous?.sessionId === sessionId && previous.quality === quality && previous.setter === setter) return;
 
-    const attempt = { setter, sessionId, quality, hasFixedQuality: previous?.hasFixedQuality ?? false };
-    qualityByPlayer.set(player, attempt);
     try {
       setter.call(player, min, max);
-      attempt.hasFixedQuality = quality !== 'auto..auto';
     } catch {
-      // A rejected optional quality hint must not interrupt playback synchronization.
+      // The player can refuse the range while it is still starting. Playback synchronization goes
+      // on, and nothing is cached, so the next loadedmetadata or playing event tries again.
+      return;
     }
+    qualityByPlayer.set(player, { setter, sessionId, quality, hasFixedQuality: quality !== 'auto..auto' });
   };
 
   const readPlayerStatsFps = (video: HTMLVideoElement): number | null => {
