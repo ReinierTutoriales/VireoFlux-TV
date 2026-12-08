@@ -145,8 +145,13 @@ Host review of every FluxShield step that runs per request, per response or per 
   - `fluxshield-upstream.mjs check` reports no reviewable change; the lock covers 48 YouTube rules: 3 adopted, 12 covered natively, 33 rejected with evidence.
   - Player response ad data (`adPlacements`, `adSlots`, `playerAds`, also nested in `playerResponse`) is pruned at any depth in `player`, `next`, `browse`, `search` and `reel/*`. The TV ad-stream start (`initplayback` with `c=TVHTML5` and `oad=`) and ad tracking endpoints are blocked by network rules. Ad tiles (`adSlotRenderer`), Shorts ads (`isAd`) and `player/ad_break` are pruned.
   - The Home masthead ad (`tvMastheadRenderer`) is pruned from `browse`, with the cosmetic fallback `ytlr-tv-masthead-renderer`; host-verified by the Rust prune test and the bundled CSS test. A captured response must still confirm the path.
-  - Server-stitched ads cannot be pruned. A fallback mutes and fast-forwards the video only while the player root shows `ad-showing`, then restores mute and FluxSpeed; host-verified by unit and runtime tests.
+  - Server-stitched ads cannot be pruned. With "Fast-forward video ads" on (off by default), the video is muted and fast-forwarded only while the player root shows `ad-showing`, then mute and FluxSpeed are restored; host-verified by unit and runtime tests. With the option off, nothing changes ad playback.
   - Black video hypothesis: the TV player checks the player response for a preroll after a streaming context update and reports an abnormality when FluxShield has removed it. The FluxShield switch "Fast-forward video ads" keeps player ad schedules and opts in to muted fast-forwarding. Turning the option off restores speed and mute state, even if FluxShield stays on. It uses `unless` rules (grammar 3) and is host-verified by Rust, release-tool, option and UI tests.
+  - Audit of PR #134 and #135 on `main` `c70dab2` (2026-12-08):
+    - Checks run: `npm run check` (166 tests), `cargo fmt --check`, clippy `-D warnings`, `cargo test --release` (44), the native Java logic and stored-snapshot checks, and patches 0001 to 0007 applied on Cobalt `5b112bd`. All passed. CI was green on `2a9d4a5`.
+    - Code defects found: none.
+    - Corrected: the stitched-ad module comment and this contract still described the fast-forward as active whenever FluxShield is on. Since #135 it needs "Fast-forward video ads" as well.
+    - Open risks: the cosmetic fallbacks (`ytlr-ad-slot-renderer`, `ytlr-tv-masthead-renderer`) hide elements without moving D-pad focus, and apply only if pruning missed the data. Whether Cobalt keeps rates above 2 is unverified. The C++ engine tests and all device gates remain pending.
   - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
 

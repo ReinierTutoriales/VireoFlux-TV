@@ -1,12 +1,12 @@
 /**
- * FluxShield fallback for ads stitched into the video stream by the server.
+ * FluxShield "Fast-forward video ads": plays the ads the player runs muted at top speed.
  *
- * Native response pruning removes ad schedules before the page parses them, but a stitched ad
- * is part of the media itself. The TV player still marks its root element with `ad-showing`
- * while such an ad plays. Only while that class is present, this module mutes the video and
- * plays it at the fastest rate the media element accepts. It then restores the user's mute
- * state and lets FluxSpeed reapply its rate. It observes one attribute of one element, and only
- * while FluxShield is on. It never seeks and never touches content outside an ad.
+ * With that option, player ad schedules are kept, and ads stitched into the stream cannot be
+ * pruned at all. The TV player marks its root element with `ad-showing` while an ad plays. Only
+ * while that class is present, this module mutes the video and plays it at the fastest rate the
+ * media element accepts. It then restores the user's mute state and lets FluxSpeed reapply its
+ * rate. It observes one attribute of one element, and only while `isEnabled` holds (FluxShield and
+ * the option both on). It never seeks and never touches content outside an ad.
  */
 
 /** Rates tried in order; the first one the media element keeps is used. */
@@ -18,7 +18,7 @@ export interface StitchedAdMedia {
 }
 
 export interface StitchedAdSkipperDeps {
-  /** FluxShield state; the skipper acts only while it returns true. */
+  /** FluxShield and "Fast-forward video ads" both on; the skipper acts only while it returns true. */
   readonly isEnabled: () => boolean;
   /** Asks FluxSpeed to stop managing the rate (true) or to reapply it (false). */
   readonly holdSpeed: (held: boolean) => void;
