@@ -224,7 +224,7 @@ Host-verified 2026-12-06; engine build verified 2026-12-07 (below); no device ru
 
 ## Cobalt 27 runtime feature candidates (not enabled)
 
-Reviewed 2026-12-08 against 27.lts.22 (`5b112bd`); none is enabled in the APK. An audit of `0531126` asked that each one be measured alone, so a regression can be traced to one feature.
+Reviewed 2026-12-08 against 27.lts.22 (`5b112bd`); none is enabled in the APK. Each one is measured alone, so a regression can be traced to one feature.
 - **Source.** `cobalt/browser/features.cc` and `cobalt/media/audio/cobalt_audio_device_factory.cc` define 30 features. `HangWatchRendererThreadDump`, `CobaltVirtualAddressSpaceMetrics`, `PictureInPicture` and `CobaltProcessStateSummary` are on upstream. A feature can be turned on for a build with the activity meta-data `cobalt.ENABLE_FEATURES`, which `CobaltActivity.appendMetaDataArgs` reads in every build type, or for one launch with the intent argument `commandLineArgs`, which non-gold builds accept.
 - **Candidates and what to measure for each.**
 
@@ -249,13 +249,13 @@ Reviewed 2026-12-08 against 27.lts.22 (`5b112bd`); none is enabled in the APK. A
 
 ## Auto quality bounded by the display mode (patch 0007)
 
-Host-verified 2026-12-08; no engine build or device run yet. Replaces the earlier video support gate, which an audit of `0531126` rejected.
+Host-verified 2026-12-08; no engine build or device run yet. It does not change the codec support the decoder reports.
 - **Problem (static, upstream 27.lts.22).** Cobalt reports the device's maximum display size (`sys.display-size`) rather than the current output mode, and the player's Auto quality follows that. On a 4K-capable TV that outputs 1080p, Auto can pick 2160p and the screen scales it down.
 - **Change.**
   - Patch 0007 adds `displayMode` (the current `Display.Mode` physical width and height) to the device capabilities. Codec support reported to the player is unchanged.
-  - With FluxPlayback quality on Auto and an output mode under 2160 lines, the bundle calls the player's `setPlaybackQualityRange('tiny', ceiling)`, where the ceiling is the highest quality label that fits the mode (`hd1080` at 1080 lines). The player is expected to keep choosing among the formats the video has below the ceiling. What it does with a video that has no format under the ceiling is not verified. A fixed FluxPlayback quality, such as 2160p, is applied unchanged. If the player refuses the call while it starts, nothing is cached and the next `loadedmetadata` or `playing` event tries again (regression test added after the audit of `3c88d29` reproduced a bound lost for the whole video).
+  - With FluxPlayback quality on Auto and an output mode under 2160 lines, the bundle calls the player's `setPlaybackQualityRange('tiny', ceiling)`, where the ceiling is the highest quality label that fits the mode (`hd1080` at 1080 lines). The player is expected to keep choosing among the formats the video has below the ceiling. What it does with a video that has no format under the ceiling is not verified. A fixed FluxPlayback quality, such as 2160p, is applied unchanged. If the player refuses the call while it starts, nothing is cached and the next `loadedmetadata` or `playing` event tries again (regression test: a refused first call no longer loses the bound for the whole video).
   - The capabilities are read once at startup. After the output mode changes, the bound updates on the next app start.
-- **Not done, with reason.** Performance points are not used. The earlier check compared them with a simplified rule that disagrees with Android's `PerformancePoint.covers` (the audit reproduced 1080×1920@60 and 2048×858@60), and Cobalt already asks the decoder for size and rate together through `areSizeAndRateSupported`.
+- **Not done, with reason.** Performance points are not used. A check built on a simplified rule disagreed with Android's `PerformancePoint.covers` (it rejected 1080×1920@60 and 2048×858@60, which Android covers), and Cobalt already asks the decoder for size and rate together through `areSizeAndRateSupported`.
 - **Black video: cause open.** On the target TV (onn 4K, 1080p output), 2160p AV1 is one hypothesis. This change does not establish the cause. The device runs below decide between the resolution, the AV1 decoder and other causes. FluxCodec VP9 or AVC remains the workaround.
 - **Checks.** Patches 0001 to 0007 apply in order to `27.lts.22` (`git apply --cached` on a clean index of `5b112bd`). Tests: `tests/regression/native-services.test.ts` (mode parsing, rejected modes, ceiling table) and `tests/unit/media-session-binding.test.ts` (Auto bounded to `tiny`–`hd1080` at 1080p output, fixed 2160p unchanged, return to the bound, retry after a refused first call).
 - **Pending device gates.**
