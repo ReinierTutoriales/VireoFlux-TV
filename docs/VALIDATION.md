@@ -147,21 +147,13 @@ Host review of every FluxShield step that runs per request, per response or per 
   - The Home masthead ad (`tvMastheadRenderer`) is pruned from `browse`, with the cosmetic fallback `ytlr-tv-masthead-renderer`; host-verified by the Rust prune test and the bundled CSS test. A captured response must still confirm the path.
   - Server-stitched ads cannot be pruned. With "Fast-forward video ads" on (off by default), the video is muted and fast-forwarded only while the player root shows `ad-showing`, then mute and FluxSpeed are restored; host-verified by unit and runtime tests. With the option off, nothing changes ad playback.
   - Black video hypothesis: the TV player checks the player response for a preroll after a streaming context update and reports an abnormality when FluxShield has removed it. The FluxShield switch "Fast-forward video ads" keeps player ad schedules and opts in to muted fast-forwarding. Turning the option off restores speed and mute state, even if FluxShield stays on. It uses `unless` rules (grammar 3) and is host-verified by Rust, release-tool, option and UI tests.
-  - Audit of PR #134 and #135 on `main` `c70dab2` (2026-12-08):
-    - Checks run: `npm run check` (166 tests), `cargo fmt --check`, clippy `-D warnings`, `cargo test --release` (44), the native Java logic and stored-snapshot checks, and patches 0001 to 0007 applied on Cobalt `5b112bd`. All passed. CI was green on `2a9d4a5`.
+  - Audit of PR #134 and #135 (2026-12-08, `main` `c70dab2` and `maintenance/vireoflux-tv`):
+    - Scope: the prune rule parser and option gating, option encoding and native sync, the stitched-ad module with FluxSpeed hold and session binding, the patch 0001 streaming and backpressure change, and every C ABI entry point of the content filter (null, size, overlap and in-place handling, panic containment, snapshot replacement locking).
+    - Checks run, all passed: `npm run check` (166 tests), `cargo fmt --check`, clippy `-D warnings`, `cargo test --release` (44), the native Java logic and stored-snapshot checks, the APK verifier and GN node-scope tooling tests, patches 0001 to 0007 applied in order on Cobalt `5b112bd`, and the rule digest against `default-rules.sha256`.
     - Code defects found: none.
-    - Corrected: the stitched-ad module comment and this contract still described the fast-forward as active whenever FluxShield is on. Since #135 it needs "Fast-forward video ads" as well.
-    - Second pass on `maintenance/vireoflux-tv` `31b27bc` (2026-12-08):
-      - Reviewed the prune rule parser and option gating, option encoding and native sync, the stitched-ad module with FluxSpeed hold and session binding, and the patch 0001 streaming and backpressure change.
-      - Checks rerun: the same JS and Rust checks, the APK verifier and GN node-scope tooling tests, and patches 0001 to 0007 applied in order on Cobalt `5b112bd`. The rule digest matches `default-rules.sha256`. All passed, and no defect was found.
-      - Engine C++ tests and the device APK remain pending; [run 48098011631](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48098011631) was cancelled by the owner before it completed.
-    - Third pass on `maintenance/vireoflux-tv` `f3a3fc9` (2026-12-08):
-      - Reviewed every C ABI entry point of the content filter for null, size, overlap and in-place handling, panic containment and snapshot replacement locking.
-      - Searched the repository for third-party names.
-      - `npm run check` passed.
-      - Code defects found: none.
-      - Corrected in the runtime-evidence-optimization skill: the fallback is now described as opt-in, and the no-third-party-names rule now keeps the required license and provenance notices it contradicted.
-    - Open risks: the cosmetic fallbacks (`ytlr-ad-slot-renderer`, `ytlr-tv-masthead-renderer`) hide elements without moving D-pad focus, and apply only if pruning missed the data. Whether Cobalt keeps rates above 2 is unverified. The C++ engine tests and all device gates remain pending.
+    - Corrected text: the stitched-ad module comment, this contract and the runtime-evidence-optimization skill now describe the fast-forward as opt-in ("Fast-forward video ads", off by default). The skill's rule against naming third parties now keeps the required license and provenance notices.
+    - Pending: the engine C++ tests and the device APK; [run 48098011631](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48098011631) was cancelled by the owner. All device gates.
+    - Open risks: the cosmetic fallbacks (`ytlr-ad-slot-renderer`, `ytlr-tv-masthead-renderer`) hide elements without moving D-pad focus, and apply only if pruning missed the data. Whether Cobalt keeps rates above 2 is unverified.
   - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
 
