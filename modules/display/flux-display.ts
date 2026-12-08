@@ -8,6 +8,15 @@ import type { FluxBridgeClient, NativeCapabilities } from '../../core/security/f
 const MIN_VALID_FPS = 23.9;
 const MAX_VALID_FPS = 120;
 
+/** The part of a media element the switch hold needs. */
+export interface SwitchHoldMedia {
+  readonly paused: boolean;
+  pause(): void;
+  play(): Promise<void> | void;
+  addEventListener(type: 'play', listener: () => void): void;
+  removeEventListener(type: 'play', listener: () => void): void;
+}
+
 export class FluxDisplayModule implements FeatureModule {
   public readonly id = 'flux-display';
 
@@ -20,6 +29,13 @@ export class FluxDisplayModule implements FeatureModule {
   private enabled = false;
   private capabilities: NativeCapabilities | null = null;
   private lastRequestedFps: number | null = null;
+  /** The pending pause around a refresh rate switch; null when none is pending. */
+  private hold: {
+    readonly media: SwitchHoldMedia;
+    readonly sessionId: number;
+    readonly timer: ReturnType<typeof setTimeout>;
+    readonly onPlay: () => void;
+  } | null = null;
 
   public constructor(deps: {
     readonly config: ConfigurationStore;
@@ -44,12 +60,14 @@ export class FluxDisplayModule implements FeatureModule {
     this.enabled = true;
     this.cleanups.push(
       this.playback.on('sessionEnded', () => {
+        this.endHold(false);
         void this.restoreIfNeeded();
       }),
     );
     this.cleanups.push(
       this.config.onChange(({ current }) => {
         if (!current.display.enabled || !current.display.autoFrameRate) {
+          this.endHold(true);
           void this.restoreIfNeeded();
         }
       }),
@@ -61,6 +79,7 @@ export class FluxDisplayModule implements FeatureModule {
       return;
     }
     this.enabled = false;
+    this.endHold(true);
     while (this.cleanups.length > 0) {
       this.cleanups.pop()?.();
     }
@@ -82,7 +101,11 @@ export class FluxDisplayModule implements FeatureModule {
     return this.enabled && settings.enabled && settings.autoFrameRate;
   }
 
-  public async applyVideoFrameRate(rawFps: number): Promise<boolean> {
+  /**
+   * Asks the display for the video's frame rate. With `media`, a playing video is paused for the
+   * configured hold when the switch may blank the screen, then resumed.
+   */
+  public async applyVideoFrameRate(rawFps: number, media?: SwitchHoldMedia): Promise<boolean> {
     if (!this.wantsVideoFrameRate()) {
       return false;
     }
@@ -118,9 +141,50 @@ export class FluxDisplayModule implements FeatureModule {
     );
     if (result.ok && result.data) {
       this.lastRequestedFps = normalizedFps;
+      if (media) this.holdForSwitch(media, caps, sessionId);
       return true;
     }
     return false;
+  }
+
+  /**
+   * Pauses a playing video while the TV may change mode. Skipped when only seamless switches are
+   * allowed (they keep the picture) and when the display offers a single refresh rate (no mode
+   * change is possible). One hold at most: a new switch replaces the pending one.
+   */
+  private holdForSwitch(media: SwitchHoldMedia, caps: NativeCapabilities, sessionId: number): void {
+    const { switchHoldMs, seamlessOnly } = this.config.get().display;
+    if (switchHoldMs <= 0 || seamlessOnly || distinctRates(caps.supportedRefreshRates) < 2) {
+      return;
+    }
+    if (media.paused) {
+      return;
+    }
+    this.endHold(false);
+    media.pause();
+    // A resume by the viewer ends the hold; the timer then has nothing to do.
+    const onPlay = (): void => this.endHold(false);
+    const timer = setTimeout(() => this.endHold(true), switchHoldMs);
+    media.addEventListener('play', onPlay);
+    this.hold = { media, sessionId, timer, onPlay };
+  }
+
+  /**
+   * Ends the pending hold. With `resume`, the video plays again if it is still paused in the same
+   * playback; a hold cut short because the playback ended leaves it alone.
+   */
+  private endHold(resume: boolean): void {
+    const hold = this.hold;
+    if (!hold) return;
+    this.hold = null;
+    clearTimeout(hold.timer);
+    hold.media.removeEventListener('play', hold.onPlay);
+    if (!resume || !hold.media.paused) return;
+    const { sessionId, phase } = this.playback.getSnapshot();
+    if (sessionId !== hold.sessionId || phase === 'idle' || phase === 'ended') return;
+    void Promise.resolve()
+      .then(() => hold.media.play())
+      .catch(() => undefined);
   }
 
   private async ensureCapabilities(): Promise<NativeCapabilities> {
@@ -156,6 +220,15 @@ export class FluxDisplayModule implements FeatureModule {
     }
     await this.bridge.restoreFrameRate(this.getContext());
   }
+}
+
+function distinctRates(rates: readonly number[] | undefined): number {
+  if (!Array.isArray(rates)) return 0;
+  const seen = new Set<number>();
+  for (const rate of rates) {
+    if (typeof rate === 'number' && Number.isFinite(rate) && rate > 0) seen.add(Math.round(rate * 100));
+  }
+  return seen.size;
 }
 
 function normalizeFrameRate(fps: number): number {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
@@ -72,6 +72,117 @@ describe('Frame rate request', () => {
       expect(hints).toEqual([]);
       display.dispose();
     }
+  });
+});
+
+describe('Refresh rate switch hold', () => {
+  class FakeMedia extends EventTarget {
+    public paused = false;
+    public pauses = 0;
+    public plays = 0;
+    public pause(): void {
+      this.pauses += 1;
+      this.paused = true;
+    }
+    public play(): void {
+      this.plays += 1;
+      this.paused = false;
+      this.dispatchEvent(new Event('play'));
+    }
+  }
+
+  async function setup(
+    display: Partial<{ switchHoldMs: number; seamlessOnly: boolean }>,
+    rates: readonly number[] = [50, 60, 24],
+  ) {
+    const store = new ConfigurationStore();
+    await store.update((s) => ({
+      ...s,
+      display: { ...s.display, enabled: true, autoFrameRate: true, switchHoldMs: 1000, seamlessOnly: false, ...display },
+    }));
+    const playback = new PlaybackStateMachine();
+    playback.startSession({ videoId: 'video_hold_01', durationSec: 120 });
+    const module = new FluxDisplayModule({
+      config: store,
+      playback,
+      bridge: new FluxBridgeClient({
+        transport: {
+          invoke: (op) =>
+            op === 'capabilities.query'
+              ? { platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true, supportedRefreshRates: rates }
+              : true,
+        },
+      }),
+      getContext: () => TRUSTED_CTX,
+    });
+    module.enable();
+    return { store, playback, module, media: new FakeMedia() };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('pauses a playing video for the chosen time and then resumes it once', async () => {
+    vi.useFakeTimers();
+    const { module, media } = await setup({});
+    expect(await module.applyVideoFrameRate(24, media)).toBe(true);
+    expect(media.pauses).toBe(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(media.plays).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(media.plays).toBe(1);
+    // The same rate again asks nothing and holds nothing.
+    expect(await module.applyVideoFrameRate(24, media)).toBe(true);
+    expect(media.pauses).toBe(1);
+    module.dispose();
+  });
+
+  it('does not pause when off, seamless only, on a single refresh rate or when already paused', async () => {
+    vi.useFakeTimers();
+    for (const [settings, rates, paused] of [
+      [{ switchHoldMs: 0 }, undefined, false],
+      [{ seamlessOnly: true }, undefined, false],
+      [{}, [60, 60.0001], false],
+      [{}, undefined, true],
+    ] as const) {
+      const { module, media } = await setup(settings, rates);
+      media.paused = paused;
+      expect(await module.applyVideoFrameRate(24, media)).toBe(true);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect([media.pauses, media.plays]).toEqual([0, 0]);
+      module.dispose();
+    }
+  });
+
+  it('leaves a viewer resume alone and does not resume a video of an ended playback', async () => {
+    vi.useFakeTimers();
+    const resumed = await setup({});
+    await resumed.module.applyVideoFrameRate(24, resumed.media);
+    resumed.media.play();
+    resumed.media.pause();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(resumed.media.plays).toBe(1);
+    resumed.module.dispose();
+
+    const ended = await setup({});
+    await ended.module.applyVideoFrameRate(24, ended.media);
+    ended.playback.startSession({ videoId: 'video_hold_02', durationSec: 120 });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(ended.media.plays).toBe(0);
+    ended.module.dispose();
+  });
+
+  it('resumes at once when frame rate matching is turned off during the hold', async () => {
+    vi.useFakeTimers();
+    const { store, module, media } = await setup({});
+    await module.applyVideoFrameRate(24, media);
+    await store.update((s) => ({ ...s, display: { ...s.display, autoFrameRate: false } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(media.plays).toBe(1);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(media.plays).toBe(1);
+    module.dispose();
   });
 });
 

@@ -69,6 +69,8 @@ What the TV player script shows (`tv-player-es6`):
 
 **Second cause, implemented 2026-12-08 (host-verified): the streaming wait.** The streaming server tells the player how long to wait before its next video request, in the next-request policy of a streaming response. When the ads of a playback were removed, that wait can hold the player for several seconds with nothing on screen, for an ad that no longer exists. The engine now lowers waits above 500 ms to 500 ms in small streaming responses, natively and before the player reads them ([ADR 0005](../adr/0005-fluxshield-document-start-injection-and-prune-rules.md)). It applies whenever FluxShield is on, with or without "Fast-forward video ads".
 
+**Third measure, implemented 2026-12-08 (host-verified): the player request mark.** The player request tells the server about the playback in `playbackContext.contentPlaybackContext`. The engine now adds `isInlinePlaybackNoAd: true` there, natively and before the request is sent, so the server is told that the playback runs without ads and has no preroll to expect. It applies while FluxShield is on and "Fast-forward video ads" is off ([ADR 0005](../adr/0005-fluxshield-document-start-injection-and-prune-rules.md)). Whether the server honors the mark on every playback is not established; the streaming wait cap stays as the fallback.
+
 **Device test that decides the cause:** on the same video, compare three runs:
 1. FluxShield off.
 2. FluxShield on.

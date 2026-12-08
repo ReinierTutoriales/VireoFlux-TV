@@ -125,6 +125,16 @@ impl<'a> Options<'a> {
         Self { entries }
     }
 
+    /// Whether the option `name` is enabled, with or without a value.
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.get(name).is_some()
+    }
+
+    /// Whether `name` is a valid option name.
+    pub(crate) fn is_name(name: &str) -> bool {
+        is_option_name(name)
+    }
+
     fn get(&self, name: &str) -> Option<Option<&'a str>> {
         self.entries
             .iter()

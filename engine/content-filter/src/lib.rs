@@ -1,4 +1,5 @@
 mod channel;
+mod request_policy;
 mod response;
 mod scoped;
 mod settings_entry;
@@ -35,6 +36,8 @@ struct Snapshot {
     prune: PruneRules,
     /// Wait cap for streaming responses, from the `!vf-sabr` rule, if the snapshot has one.
     stream_backoff_cap: Option<u32>,
+    /// Player request mark, from the `!vf-request` rule, if the snapshot has one.
+    no_ad_playback: Option<request_policy::NoAdPlayback>,
     /// Whether any generic `##.class` or `###id` rule exists. Without one, generic hiding can
     /// match nothing, so the page does not need to report its classes and ids.
     generic_hiding: bool,
@@ -48,6 +51,7 @@ impl Snapshot {
             scoped,
             prune,
             stream_backoff_cap,
+            no_ad_playback,
             generic_hiding,
         } = compiled;
         Self {
@@ -56,6 +60,7 @@ impl Snapshot {
             scoped,
             prune,
             stream_backoff_cap,
+            no_ad_playback,
             generic_hiding,
             pages: Mutex::new(VecDeque::with_capacity(MAX_CACHED_PAGES)),
         }
@@ -241,6 +246,7 @@ unsafe fn compile_snapshot(
         // A malformed prune rule rejects the whole snapshot, like any invalid release.
         let prune = PruneRules::parse(text)?;
         let stream_backoff_cap = stream_policy::parse_cap(text)?;
+        let no_ad_playback = request_policy::parse_rule(text)?;
         let (main_rules, scoped) = scoped::partition(text);
         let generic_hiding = has_generic_class_id_hiding(&main_rules);
         let mut filters = FilterSet::new(false);
@@ -256,6 +262,7 @@ unsafe fn compile_snapshot(
             scoped,
             prune,
             stream_backoff_cap,
+            no_ad_playback,
             generic_hiding,
         })
     })
@@ -268,6 +275,7 @@ struct Compiled {
     scoped: Option<Scoped>,
     prune: PruneRules,
     stream_backoff_cap: Option<u32>,
+    no_ad_playback: Option<request_policy::NoAdPlayback>,
     generic_hiding: bool,
 }
 
@@ -834,6 +842,131 @@ pub unsafe extern "C" fn vireoflux_content_filter_stream_rewrite(
     .unwrap_or(false)
 }
 
+/// Largest request body, in bytes, that [`vireoflux_content_filter_rewrite_request`] inspects.
+#[unsafe(no_mangle)]
+pub extern "C" fn vireoflux_request_max_bytes() -> usize {
+    request_policy::MAX_REQUEST_BYTES
+}
+
+/// Most bytes [`vireoflux_content_filter_rewrite_request`] adds to a request body.
+#[unsafe(no_mangle)]
+pub extern "C" fn vireoflux_request_max_growth() -> usize {
+    request_policy::MAX_GROWTH
+}
+
+/// Reports whether the active snapshot marks player requests with these `options` and `url` is
+/// the player endpoint, so the engine reads only request bodies it may rewrite.
+///
+/// # Safety
+/// A non-null `filter` must be a live handle. `url` and `options` must be NULL or
+/// NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_content_filter_request_applies(
+    filter: *const VireofluxContentFilter,
+    url: *const c_char,
+    options: *const c_char,
+) -> bool {
+    // SAFETY: The caller keeps the handle live for this call.
+    let Some(filter) = (unsafe { filter.as_ref() }) else {
+        return false;
+    };
+    if url.is_null() {
+        return false;
+    }
+    // SAFETY: Both strings are NULL or NUL-terminated per the contract.
+    let (Some(url), Some(options)) = (unsafe { optional_str(url) }, unsafe {
+        optional_str(options)
+    }) else {
+        return false;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        request_policy::applies(url)
+            && filter.active.read().is_ok_and(|active| {
+                active
+                    .no_ad_playback
+                    .as_ref()
+                    .is_some_and(|rule| rule.active(&Options::parse(options)))
+            })
+    }))
+    .unwrap_or(false)
+}
+
+/// Marks a player request body as playback without ads (`isInlinePlaybackNoAd`), when the
+/// active snapshot enables it for these `options`.
+///
+/// On `Pruned` (rewritten), `out_buf` holds the new body and `*out_len` its length, at most
+/// `length + vireoflux_request_max_growth()`. Every other status means the caller must send the
+/// original body unchanged.
+///
+/// # Safety
+/// A non-null `filter` must be a live handle. `url` must be a NUL-terminated string, `options`
+/// NULL or NUL-terminated, `body` readable for `length` bytes, `out_len` writable, and `out_buf`
+/// writable for `out_cap` bytes without overlapping `body`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_content_filter_rewrite_request(
+    filter: *const VireofluxContentFilter,
+    url: *const c_char,
+    options: *const c_char,
+    body: *const u8,
+    length: usize,
+    out_buf: *mut u8,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> VireofluxResponseStatus {
+    if out_len.is_null() {
+        return VireofluxResponseStatus::InvalidInput;
+    }
+    // SAFETY: out_len is non-null and writable.
+    unsafe { *out_len = 0 };
+    // SAFETY: The caller keeps the handle live for this call.
+    let Some(filter) = (unsafe { filter.as_ref() }) else {
+        return VireofluxResponseStatus::InvalidInput;
+    };
+    if url.is_null() || body.is_null() || length == 0 || out_buf.is_null() {
+        return VireofluxResponseStatus::InvalidInput;
+    }
+    if ptr::eq(out_buf.cast_const(), body)
+        || (out_buf.cast_const() < body.wrapping_add(length)
+            && body < out_buf.cast_const().wrapping_add(out_cap))
+    {
+        return VireofluxResponseStatus::InvalidInput;
+    }
+    // SAFETY: Both strings are NULL or NUL-terminated per the contract.
+    let (Some(url), Some(options)) = (unsafe { optional_str(url) }, unsafe {
+        optional_str(options)
+    }) else {
+        return VireofluxResponseStatus::InvalidInput;
+    };
+    if length > request_policy::MAX_REQUEST_BYTES {
+        return VireofluxResponseStatus::Unchanged;
+    }
+    // SAFETY: body is non-null and readable for length bytes.
+    let input = unsafe { slice::from_raw_parts(body, length) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(active) = filter.active.read() else {
+            return VireofluxResponseStatus::InternalError;
+        };
+        let enabled = active
+            .no_ad_playback
+            .as_ref()
+            .is_some_and(|rule| rule.active(&Options::parse(options)));
+        let Some(edit) = enabled.then(|| request_policy::plan(url, input)).flatten() else {
+            return VireofluxResponseStatus::Unchanged;
+        };
+        let rewritten_len = edit.output_len(length);
+        // SAFETY: out_len is non-null and writable.
+        unsafe { *out_len = rewritten_len };
+        if rewritten_len > out_cap {
+            return VireofluxResponseStatus::BufferTooSmall;
+        }
+        // SAFETY: out_buf is writable for out_cap >= rewritten_len bytes and does not overlap.
+        let out = unsafe { slice::from_raw_parts_mut(out_buf, rewritten_len) };
+        edit.write(input, out);
+        VireofluxResponseStatus::Pruned
+    }))
+    .unwrap_or(VireofluxResponseStatus::InternalError)
+}
+
 /// Reports whether `url` is the TV settings endpoint that receives the VireoFlux TV category.
 /// Independent of rule snapshots and of the FluxShield switch.
 ///
@@ -992,8 +1125,10 @@ mod tests {
         vireoflux_content_filter_destroy, vireoflux_content_filter_generation,
         vireoflux_content_filter_generic_hiding, vireoflux_content_filter_hidden_selectors,
         vireoflux_content_filter_prune_response, vireoflux_content_filter_replace,
-        vireoflux_content_filter_response_applies, vireoflux_content_filter_stream_applies,
-        vireoflux_content_filter_stream_rewrite, vireoflux_response_max_bytes,
+        vireoflux_content_filter_request_applies, vireoflux_content_filter_response_applies,
+        vireoflux_content_filter_rewrite_request, vireoflux_content_filter_stream_applies,
+        vireoflux_content_filter_stream_rewrite, vireoflux_request_max_bytes,
+        vireoflux_request_max_growth, vireoflux_response_max_bytes,
         vireoflux_rules_channel_available, vireoflux_rules_manifest_verify,
     };
     use sha2::{Digest, Sha256};
@@ -1715,6 +1850,79 @@ mod tests {
         }
         // SAFETY: The handle is live and owned by this test.
         unsafe { vireoflux_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn packaged_rules_mark_the_player_request_through_the_c_abi() {
+        let handle = default_handle();
+        let player =
+            CString::new("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").unwrap();
+        let next = CString::new("https://www.youtube.com/youtubei/v1/next").unwrap();
+        let none = CString::new("").unwrap();
+        let fast_forward = CString::new("ads.fast-forward").unwrap();
+        let body = br#"{"videoId":"a","playbackContext":{"contentPlaybackContext":{"vis":0}}}"#;
+        let rewrite = |url: &CString, options: &CString, out_cap: usize| {
+            let mut out = vec![0u8; out_cap];
+            let mut out_len = usize::MAX;
+            // SAFETY: Live handle, NUL-terminated strings, readable body, writable and
+            // non-overlapping output.
+            let status = unsafe {
+                vireoflux_content_filter_rewrite_request(
+                    handle,
+                    url.as_ptr(),
+                    options.as_ptr(),
+                    body.as_ptr(),
+                    body.len(),
+                    out.as_mut_ptr(),
+                    out.len(),
+                    &raw mut out_len,
+                )
+            };
+            out.truncate(out_len.min(out.len()));
+            (status, out_len, out)
+        };
+        // SAFETY: Live handle and NUL-terminated strings.
+        unsafe {
+            assert!(vireoflux_content_filter_request_applies(
+                handle,
+                player.as_ptr(),
+                none.as_ptr()
+            ));
+            assert!(vireoflux_content_filter_request_applies(
+                handle,
+                player.as_ptr(),
+                ptr::null()
+            ));
+            assert!(!vireoflux_content_filter_request_applies(
+                handle,
+                player.as_ptr(),
+                fast_forward.as_ptr()
+            ));
+            assert!(!vireoflux_content_filter_request_applies(
+                handle,
+                next.as_ptr(),
+                none.as_ptr()
+            ));
+        }
+        let cap = body.len() + vireoflux_request_max_growth();
+        let (status, _, out) = rewrite(&player, &none, cap);
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(
+            out,
+            br#"{"videoId":"a","playbackContext":{"contentPlaybackContext":{"isInlinePlaybackNoAd":true,"vis":0}}}"#
+        );
+        assert_eq!(
+            rewrite(&player, &fast_forward, cap).0,
+            VireofluxResponseStatus::Unchanged
+        );
+        assert_eq!(
+            rewrite(&next, &none, cap).0,
+            VireofluxResponseStatus::Unchanged
+        );
+        let (status, needed, _) = rewrite(&player, &none, body.len());
+        assert_eq!(status, VireofluxResponseStatus::BufferTooSmall);
+        assert_eq!(needed, cap);
+        assert!(vireoflux_request_max_bytes() >= 64 * 1024);
     }
 
     #[test]

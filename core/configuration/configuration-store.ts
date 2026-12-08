@@ -96,10 +96,18 @@ export interface FluxDisplaySettings {
   readonly restoreOnExit: boolean;
   /** Dims the screen after this many minutes of playback without remote input; 0 is off. */
   readonly dimAfterMinutes: number;
+  /**
+   * Pauses a playing video for this long after a refresh rate switch that may blank the screen,
+   * so the picture does not run ahead while the TV changes mode; 0 is off.
+   */
+  readonly switchHoldMs: number;
 }
 
 /** Steps offered for FluxDim; 0 means off. */
 export const DIM_AFTER_MINUTES_STEPS: readonly number[] = [0, 5, 10, 15, 30];
+
+/** Steps offered for the pause after a refresh rate switch, in milliseconds; 0 means off. */
+export const SWITCH_HOLD_MS_STEPS: readonly number[] = [0, 500, 1000, 1500, 2000, 3000];
 
 export type CaptionEdgeStyle = 'none' | 'drop-shadow' | 'raised' | 'depressed' | 'uniform';
 
@@ -296,6 +304,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     seamlessOnly: true,
     restoreOnExit: true,
     dimAfterMinutes: 0,
+    switchHoldMs: 0,
   },
   captions: {
     enabled: false,
@@ -613,6 +622,11 @@ function migrateSettings(raw: unknown): {
         displayRaw['dimAfterMinutes'],
         DIM_AFTER_MINUTES_STEPS,
         DEFAULT_SETTINGS.display.dimAfterMinutes,
+      ),
+      switchHoldMs: readStep(
+        displayRaw['switchHoldMs'],
+        SWITCH_HOLD_MS_STEPS,
+        DEFAULT_SETTINGS.display.switchHoldMs,
       ),
     },
     captions: {

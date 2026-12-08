@@ -777,10 +777,10 @@ index d102cfc..731c342 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..5e23a33
+index 0000000000..451140afc3
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,202 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -817,9 +817,13 @@ index 0000000..5e23a33
 +  "vireoflux_content_filter_hidden_selectors",
 +  "vireoflux_content_filter_replace",
 +  "vireoflux_content_filter_prune_response",
++  "vireoflux_content_filter_request_applies",
 +  "vireoflux_content_filter_response_applies",
++  "vireoflux_content_filter_rewrite_request",
 +  "vireoflux_content_filter_stream_applies",
 +  "vireoflux_content_filter_stream_rewrite",
++  "vireoflux_request_max_bytes",
++  "vireoflux_request_max_growth",
 +  "vireoflux_response_max_bytes",
 +  "vireoflux_rules_channel_available",
 +  "vireoflux_rules_manifest_verify",
@@ -981,10 +985,10 @@ index 0000000..5e23a33
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..d39050a
+index 0000000000..4739950cfb
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,488 @@
+@@ -0,0 +1,521 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1298,6 +1302,39 @@ index 0000000..d39050a
 +                       handle->get(), url.spec().c_str());
 +}
 +
++std::optional<std::vector<uint8_t>> ContentEngineService::MarkPlayerRequest(
++    const GURL& url,
++    base::span<const uint8_t> body) const {
++  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid() ||
++      body.empty() || body.size() > vireoflux_request_max_bytes()) {
++    return std::nullopt;
++  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  std::string options;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++    options = response_options_;
++  }
++  const std::string& spec = url.spec();
++  if (!handle || !vireoflux_content_filter_request_applies(
++                     handle->get(), spec.c_str(), options.c_str())) {
++    return std::nullopt;
++  }
++  std::vector<uint8_t> marked(body.size() + vireoflux_request_max_growth());
++  size_t marked_length = 0;
++  if (vireoflux_content_filter_rewrite_request(
++          handle->get(), spec.c_str(), options.c_str(), body.data(),
++          body.size(), marked.data(), marked.size(),
++          &marked_length) != VIREOFLUX_RESPONSE_PRUNED ||
++      marked_length > marked.size()) {
++    return std::nullopt;
++  }
++  marked.resize(marked_length);
++  DVLOG(1) << "VireoFlux ContentEngine: marked a player request";
++  return marked;
++}
++
 +std::string ContentEngineService::PruneResponse(const std::string& url,
 +                                                std::string body) const {
 +  scoped_refptr<RefCountedFilterHandle> handle;
@@ -1475,16 +1512,18 @@ index 0000000..d39050a
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..a490d2e
+index 0000000000..a04b766af9
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,151 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
 +#include <atomic>
 +#include <cstdint>
++#include <optional>
 +#include <string>
++#include <vector>
 +
 +#include "base/containers/span.h"
 +#include "base/memory/scoped_refptr.h"
@@ -1575,6 +1614,14 @@ index 0000000..a490d2e
 +  // carry a next-request wait. Those responses are rewritten by PruneResponse.
 +  bool ShouldRewriteStreamResponse(const GURL& url) const;
 +
++  // Returns the player request body marked as playback without ads, when
++  // enabled and the active snapshot marks player requests (`!vf-request`) under
++  // the current options; std::nullopt leaves the request unchanged. Reads at
++  // most vireoflux_request_max_bytes(), so it may run on the request sequence.
++  std::optional<std::vector<uint8_t>> MarkPlayerRequest(
++      const GURL& url,
++      base::span<const uint8_t> body) const;
++
 +  // Applies the active snapshot's prune rules to `body` while enabled, or caps
 +  // the waits of a streaming response, then adds the VireoFlux TV category to
 +  // the Settings page. Returns `body`
@@ -1622,10 +1669,10 @@ index 0000000..a490d2e
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000000..6c58089464
+index 0000000000..255eada0b2
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,775 @@
+@@ -0,0 +1,843 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1659,7 +1706,9 @@ index 0000000000..6c58089464
 +#include "net/http/http_response_headers.h"
 +#include "net/traffic_annotation/network_traffic_annotation_test_helper.h"
 +#include "net/url_request/redirect_info.h"
++#include "services/network/public/cpp/data_element.h"
 +#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/resource_request_body.h"
 +#include "services/network/public/cpp/shared_url_loader_factory.h"
 +#include "services/network/public/cpp/url_loader_completion_status.h"
 +#include "services/network/public/cpp/url_loader_factory_builder.h"
@@ -1786,15 +1835,27 @@ index 0000000000..6c58089464
 +
 +  int terminal_requests() const { return terminal_requests_; }
 +  int follow_redirect_count() const { return follow_redirect_count_; }
++  // The in-memory body of the last request that reached the network.
++  const std::string& last_request_body() const { return last_request_body_; }
 +
 +  void CreateLoaderAndStart(
 +      mojo::PendingReceiver<network::mojom::URLLoader> loader,
 +      int32_t,
 +      uint32_t,
-+      const network::ResourceRequest&,
++      const network::ResourceRequest& request,
 +      mojo::PendingRemote<network::mojom::URLLoaderClient> client,
 +      const net::MutableNetworkTrafficAnnotationTag&) override {
 +    ++terminal_requests_;
++    last_request_body_.clear();
++    if (request.request_body) {
++      for (const network::DataElement& element :
++           *request.request_body->elements()) {
++        if (element.type() == network::DataElement::Tag::kBytes) {
++          last_request_body_.append(
++              element.As<network::DataElementBytes>().AsStringPiece());
++        }
++      }
++    }
 +    loaders_.push_back(std::make_unique<FakeTerminalURLLoader>(
 +        std::move(loader), std::move(client), redirect_target_, response_,
 +        &follow_redirect_count_));
@@ -1812,6 +1873,7 @@ index 0000000000..6c58089464
 +  std::optional<FakeResponse> response_;
 +  int terminal_requests_ = 0;
 +  int follow_redirect_count_ = 0;
++  std::string last_request_body_;
 +};
 +
 +class TestURLLoaderClient final : public network::mojom::URLLoaderClient,
@@ -1952,7 +2014,8 @@ index 0000000000..6c58089464
 +                     TestURLLoaderClient* out_client = nullptr,
 +                     const char* initiator = kTvOrigin,
 +                     const char* method = "GET",
-+                     bool wait_for_completion = true) {
++                     bool wait_for_completion = true,
++                     const std::string* request_body = nullptr) {
 +    TestURLLoaderClient local_client;
 +    TestURLLoaderClient* client = out_client ? out_client : &local_client;
 +
@@ -1960,6 +2023,11 @@ index 0000000000..6c58089464
 +    request.url = url;
 +    request.method = method;
 +    request.destination = destination;
++    if (request_body) {
++      request.request_body =
++          network::ResourceRequestBody::CreateFromCopyOfBytes(
++              base::as_byte_span(*request_body));
++    }
 +    if (initiator) {
 +      request.request_initiator = url::Origin::Create(GURL(initiator));
 +    } else {
@@ -2017,6 +2085,39 @@ index 0000000000..6c58089464
 +  EXPECT_EQ(content_length, static_cast<int64_t>(expected.size()));
 +}
 +
++TEST_F(ContentEngineEndToEndTest, MarksThePlayerRequestAsPlaybackWithoutAds) {
++  const std::string original =
++      R"({"videoId":"abc","playbackContext":)"
++      R"({"contentPlaybackContext":{"vis":0}}})";
++  const std::string marked =
++      R"({"videoId":"abc","playbackContext":)"
++      R"({"contentPlaybackContext":{"isInlinePlaybackNoAd":true,"vis":0}}})";
++  auto* service = ContentEngineService::GetInstance();
++  FakeTerminalURLLoaderFactory terminal;
++  terminal.SetResponse("application/json", "{}");
++  auto factory = BuildInterceptedFactory(&terminal);
++  auto send = [&](const char* url) {
++    TestURLLoaderClient client;
++    EXPECT_EQ(ExecuteRequest(factory.get(), GURL(url),
++                             network::mojom::RequestDestination::kEmpty,
++                             &client, kTvOrigin, "POST",
++                             /*wait_for_completion=*/true, &original),
++              net::OK);
++    return terminal.last_request_body();
++  };
++  EXPECT_EQ(send(kPlayerUrl), marked);
++  // Other endpoints are sent unchanged.
++  EXPECT_EQ(send("https://www.youtube.com/youtubei/v1/next"), original);
++  // With "Fast-forward video ads" the player runs its ads: no mark.
++  service->SetResponseOptions("ads.fast-forward");
++  EXPECT_EQ(send(kPlayerUrl), original);
++  service->SetResponseOptions("");
++  // With FluxShield off the request is sent unchanged.
++  service->SetEnabled(false);
++  EXPECT_EQ(send(kPlayerUrl), original);
++  service->SetEnabled(true);
++}
++
 +TEST_F(ContentEngineEndToEndTest, CapsTheWaitOfASmallStreamingResponse) {
 +  constexpr char kStreamUrl[] =
 +      "https://rr1---sn-x.googlevideo.com/videoplayback?sabr=1&rn=2";
@@ -2038,6 +2139,20 @@ index 0000000000..6c58089464
 +  EXPECT_EQ(fetch(static_cast<int64_t>(original.size())), capped);
 +  // Unknown length: the response keeps its own pipe and is not inspected.
 +  EXPECT_EQ(fetch(-1), original);
++  // A body larger than its declared length (as after decompression) is held
++  // only up to the streaming limit, then delivered unchanged and complete,
++  // including when its first chunk already exceeds that limit.
++  {
++    const std::string large = original + std::string(64 * 1024, '\0');
++    terminal.SetResponse("application/vnd.yt-ump", large,
++                         static_cast<int64_t>(original.size()));
++    TestURLLoaderClient client;
++    EXPECT_EQ(ExecuteRequest(factory.get(), GURL(kStreamUrl),
++                             network::mojom::RequestDestination::kEmpty,
++                             &client, kTvOrigin, "POST"),
++              net::OK);
++    EXPECT_TRUE(client.body() == large);
++  }
 +
 +  ContentEngineService::GetInstance()->SetEnabled(false);
 +  EXPECT_EQ(fetch(static_cast<int64_t>(original.size())), original);
@@ -2403,10 +2518,10 @@ index 0000000000..6c58089464
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000000..fe4c81530e
+index 0000000000..861018de6b
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,680 @@
+@@ -0,0 +1,734 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -2444,7 +2559,9 @@ index 0000000000..fe4c81530e
 +#include "net/http/http_response_headers.h"
 +#include "net/traffic_annotation/network_traffic_annotation.h"
 +#include "net/url_request/redirect_info.h"
++#include "services/network/public/cpp/data_element.h"
 +#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/resource_request_body.h"
 +#include "services/network/public/cpp/url_loader_completion_status.h"
 +#include "services/network/public/mojom/early_hints.mojom.h"
 +#include "services/network/public/mojom/url_loader.mojom.h"
@@ -2496,8 +2613,10 @@ index 0000000000..fe4c81530e
 +// HTTP(S) request passed the initial load check, so redirect hops are
 +// re-evaluated before FollowRedirect can proceed. Authorized TV API responses
 +// with a prune rule for the current options are buffered up to
-+// vireoflux_response_max_bytes(), pruned off the calling sequence and re-served
-+// through a new data pipe; every other response keeps its original pipe.
++// vireoflux_response_max_bytes(), and small streaming responses with a wait
++// cap up to vireoflux_stream_policy_max_bytes(). Both are rewritten off the
++// calling sequence and re-served through a new data pipe; every other response
++// keeps its original pipe.
 +class RedirectFilteringURLLoader final
 +    : public network::mojom::URLLoader,
 +      public network::mojom::URLLoaderClient {
@@ -2602,7 +2721,8 @@ index 0000000000..fe4c81530e
 +    if (!downstream_client_.is_bound()) {
 +      return;
 +    }
-+    if (!ShouldPruneResponse(*head, body)) {
++    buffer_limit_ = PruneBufferLimit(*head, body);
++    if (buffer_limit_ == 0) {
 +      downstream_client_->OnReceiveResponse(std::move(head), std::move(body),
 +                                            std::move(cached_metadata));
 +      return;
@@ -2698,7 +2818,7 @@ index 0000000000..fe4c81530e
 +    const auto data =
 +        available.first(std::min(kStreamingChunkBytes, available.size()));
 +    if (body_mode_ == BodyMode::kBuffering) {
-+      if (buffered_body_.size() + data.size() <= vireoflux_response_max_bytes()) {
++      if (buffered_body_.size() + data.size() <= buffer_limit_) {
 +        buffered_body_.append(reinterpret_cast<const char*>(data.data()),
 +                              data.size());
 +        body_consumer_->EndReadData(data.size());
@@ -2723,29 +2843,37 @@ index 0000000000..fe4c81530e
 +    WriteDownstream(std::move(chunk));
 +  }
 +
-+  bool ShouldPruneResponse(
++  // How many body bytes to hold for rewriting, or 0 to pass the response
++  // through on its original pipe. Past the limit, the held bytes are forwarded
++  // unchanged and the rest streams.
++  size_t PruneBufferLimit(
 +      const network::mojom::URLResponseHead& head,
 +      const mojo::ScopedDataPipeConsumerHandle& body) const {
 +    if (!body.is_valid() || resource_type_ != "xmlhttprequest" ||
 +        !head.headers || head.headers->response_code() != 200) {
-+      return false;
++      return 0;
 +    }
-+    // Streaming responses are held only when they declare a small length, so
-+    // responses carrying media keep their original pipe with no added copy.
++    // Streaming responses are held only when they declare a small length, and
++    // never beyond the streaming limit: a response that turns out larger (for
++    // example after decompression) carries media and streams on at once.
 +    if (head.mime_type == "application/vnd.yt-ump") {
++      const size_t limit = vireoflux_stream_policy_max_bytes();
 +      return head.content_length > 0 &&
-+             head.content_length <=
-+                 static_cast<int64_t>(vireoflux_stream_policy_max_bytes()) &&
-+             ContentEngineService::GetInstance()->ShouldRewriteStreamResponse(
-+                 current_url_);
++                     head.content_length <= static_cast<int64_t>(limit) &&
++                     ContentEngineService::GetInstance()
++                         ->ShouldRewriteStreamResponse(current_url_)
++                 ? limit
++                 : 0;
 +    }
++    const size_t limit = vireoflux_response_max_bytes();
 +    if (head.mime_type != "application/json" ||
-+        head.content_length >
-+            static_cast<int64_t>(vireoflux_response_max_bytes())) {
-+      return false;
++        head.content_length > static_cast<int64_t>(limit)) {
++      return 0;
 +    }
 +    return ContentEngineService::GetInstance()->ShouldPruneResponse(
-+        current_url_);
++               current_url_)
++               ? limit
++               : 0;
 +  }
 +
 +  void MaybeFinishBody() {
@@ -2801,6 +2929,12 @@ index 0000000000..fe4c81530e
 +  // that write completes, letting Mojo propagate downstream backpressure.
 +  void WriteDownstream(std::string chunk) {
 +    if (chunk.empty()) {
++      // Nothing to wait for: resume the upstream body if it is still open,
++      // for example when the first chunk already exceeds the buffer limit.
++      if (body_consumer_.is_valid()) {
++        body_watcher_.ArmOrNotify();
++        return;
++      }
 +      MaybeCompleteDownstream();
 +      return;
 +    }
@@ -2895,6 +3029,7 @@ index 0000000000..fe4c81530e
 +  bool completed_ = false;
 +
 +  BodyMode body_mode_ = BodyMode::kPassthrough;
++  size_t buffer_limit_ = 0;
 +  network::mojom::URLResponseHeadPtr pending_head_;
 +  std::optional<mojo_base::BigBuffer> pending_cached_metadata_;
 +  mojo::ScopedDataPipeConsumerHandle body_consumer_;
@@ -2979,10 +3114,44 @@ index 0000000000..fe4c81530e
 +      return;
 +    }
 +
++    std::optional<network::ResourceRequest> marked =
++        MarkPlayerRequest(*service, request);
 +    RedirectFilteringURLLoader::Start(
-+        std::move(loader), request_id, options, request, std::move(client),
-+        traffic_annotation, target_factory_.get(), std::move(source_url),
-+        std::move(resource_type));
++        std::move(loader), request_id, options, marked ? *marked : request,
++        std::move(client), traffic_annotation, target_factory_.get(),
++        std::move(source_url), std::move(resource_type));
++  }
++
++  // A copy of `request` whose player request body is marked as playback
++  // without ads, or std::nullopt to send it unchanged. Only a POST body held in
++  // one in-memory element is read; any other body is left alone.
++  static std::optional<network::ResourceRequest> MarkPlayerRequest(
++      const ContentEngineService& service,
++      const network::ResourceRequest& request) {
++    if (request.method != net::HttpRequestHeaders::kPostMethod ||
++        !request.request_body) {
++      return std::nullopt;
++    }
++    const std::vector<network::DataElement>& elements =
++        *request.request_body->elements();
++    if (elements.size() != 1 ||
++        elements[0].type() != network::DataElement::Tag::kBytes) {
++      return std::nullopt;
++    }
++    std::optional<std::vector<uint8_t>> body = service.MarkPlayerRequest(
++        request.url, elements[0].As<network::DataElementBytes>().bytes());
++    if (!body) {
++      return std::nullopt;
++    }
++    network::ResourceRequest marked(request);
++    marked.request_body =
++        network::ResourceRequestBody::CreateFromBytes(std::move(*body));
++    marked.request_body->set_identifier(request.request_body->identifier());
++    marked.request_body->set_contains_sensitive_info(
++        request.request_body->contains_sensitive_info());
++    // The network stack derives the length from the new body.
++    marked.headers.RemoveHeader(net::HttpRequestHeaders::kContentLength);
++    return marked;
 +  }
 +
 +  void Clone(mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver)

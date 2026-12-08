@@ -55,6 +55,10 @@ www.youtube.com##ytlr-tv-masthead-renderer
 ! 500 ms. The cap still spaces requests if the server keeps answering with a wait.
 !         !vf-sabr backoff-max <ms>
 !vf-sabr backoff-max 500
+! Player request. With its ad schedules removed, the server can still expect a preroll and hold
+! the media for it. The request is marked as playback without ads, except with ads.fast-forward,
+! where the player runs its ads.
+!vf-request no-ad-playback unless ads.fast-forward
 ! Home masthead: an ad shelf listed beside adSlotRenderer and carrying its own ad badge.
 !vf-prune browse element tvMastheadRenderer
 ! Ad entries in the Shorts sequence.

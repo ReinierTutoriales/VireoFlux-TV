@@ -378,7 +378,7 @@ function startTvRuntime(view: Window, doc: Document): void {
 
     const statsFps = readPlayerStatsFps(video);
     if (statsFps !== null) {
-      void runtime.display.applyVideoFrameRate(statsFps);
+      void runtime.display.applyVideoFrameRate(statsFps, video);
       return;
     }
 
@@ -449,7 +449,7 @@ function startTvRuntime(view: Window, doc: Document): void {
       }
       const medianDelta = sorted[Math.floor(sorted.length / 2)];
       if (medianDelta !== undefined && medianDelta > 0) {
-        void runtime.display.applyVideoFrameRate(1 / medianDelta);
+        void runtime.display.applyVideoFrameRate(1 / medianDelta, video);
       }
     };
     handle = video.requestVideoFrameCallback(onFrame);

@@ -159,6 +159,12 @@ Host review of every FluxShield step that runs per request, per response or per 
     - Added but not yet run: the C++ end-to-end test `CapsTheWaitOfASmallStreamingResponse` (capped with a declared length, untouched with an unknown length or with FluxShield off). It runs in the `content-engine-tests` stage; the `full-apk` stage skips the GTests.
     - Engine build [run 48112705478](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48112705478) on `5157fa3` failed: `filtering_url_loader_factory.cc` did not compile under `-Wshadow -Werror` because the factory-sequence lambda (added in `4fd2ad5`) named a parameter `receiver`, shadowing the structured binding of the enclosing function. `content_engine_service.cc`, with the wait cap, compiled. The lambda parameters are renamed; a new build is required.
     - Pending device gates: whether the TV's small streaming responses declare their length, the start time, and the request rate under the cap.
+    - Hardening, 2026-12-08 (static, request proxy in patch 0001): a streaming response selected by its small declared length was held up to the JSON limit (8 MiB). If its body turned out larger, for example after decompression, the player would have waited for up to 8 MiB of media. The hold limit now follows the response kind: `vireoflux_stream_policy_max_bytes()` (4 KiB) for streaming responses, `vireoflux_response_max_bytes()` for JSON. Past the limit, the held bytes are forwarded unchanged and the rest streams.
+    - Defect found while making that change, fixed: when the first chunk read (up to 64 KiB) already exceeded the hold limit, the proxy wrote an empty prefix and never resumed reading the upstream body, so the response would hang. With the 8 MiB limit this could not happen; with 4 KiB it could. An empty write now resumes the upstream body. C++ regression test (in `CapsTheWaitOfASmallStreamingResponse`): a 64 KiB body declared as 5 bytes, available at once, is delivered complete and unchanged. Patches 0001 to 0007 apply in order on `5b112bd`. Not yet compiled or run: it needs the `content-engine-tests` stage.
+  - Player request mark (2026-12-08, host-verified): `!vf-request no-ad-playback unless ads.fast-forward` marks the `youtubei/v1/player` request as playback without ads, natively, before it leaves the browser process ([ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md)). It addresses the preroll check described in the [coverage evidence](evidence/2026-12-08-fluxshield-tv-coverage.md#3b-black-video-with-fluxshield-on-the-players-preroll-check) at its source, while the streaming wait cap remains as a fallback.
+    - Checks run, all passed: Rust tests for the insertion and replacement, unchanged bodies (other endpoints, malformed JSON, missing object, repeated or escaped keys, non-boolean value, size and depth limits), rule parsing and `unless` gating, plus the packaged-rules C ABI test; 58 Rust tests in total, `cargo fmt --check` and clippy `-D warnings`. The module check links 23 exported functions matching the header and the GN list. `npm run check` (169 tests), the native Java logic checks, and patches 0001 to 0007 applied in order on `5b112bd`.
+    - Added but not yet run: the C++ end-to-end test `MarksThePlayerRequestAsPlaybackWithoutAds` (marked on the player endpoint, unchanged on another endpoint, with "Fast-forward video ads" and with FluxShield off). It runs in the `content-engine-tests` stage.
+    - Pending device gates: that the TV client sends the player request body in memory (otherwise it is not marked), that videos start without a black screen with FluxShield on, and that watch history and resume points are unchanged.
   - Static audit of the code not compiled since the last APK build (`00b1552`), 2026-12-08:
     - `VireoFluxRulesUpdater.java`: every import is used, and every symbol is defined. The snapshot is committed with `AtomicFile`, and a read-back confirms it before the generation floor advances. Finding, fixed: the three files of the older layout were never deleted after migration, so a superseded rule copy stayed in app storage. They are now deleted after the snapshot is confirmed ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md)).
     - Patch 0007: it uses existing imports and handles a missing display. Finding, fixed: the bundle read the output mode only once per document (see "Auto quality bounded by the display mode").
@@ -166,6 +172,22 @@ Host review of every FluxShield step that runs per request, per response or per 
     - Checks run: `tooling/test-native-java-logic.py` (native Java logic and stored snapshot), patches 0001 to 0007 applied in order on `5b112bd`, `npm run check`, `cargo test --release`. Not run: an engine build (`content-engine-tests`, `full-apk`), held by the owner.
   - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
+
+## FluxDisplay pause while switching refresh rate
+
+Status: host-verified, 2026-12-08; not validated on Android TV hardware.
+
+Why: with **Match frame rate** on and **Seamless switches only** off, the TV may blank the screen while it changes display mode, and the video keeps playing during that time, so the first second or two after the switch is lost. **Display → Pause while switching** (`display.switchHoldMs`: off, 0.5, 1, 1.5, 2 or 3 s; off by default) pauses the video for that time after a switch request and then resumes it.
+
+Behavior (`modules/display/flux-display.ts`):
+- It holds only when every condition is met: the setting is on; seamless-only switching is off (a seamless switch keeps the picture); native reports at least two distinct refresh rates in `supportedRefreshRates` (with one rate no mode change is possible); the request was accepted; the video is playing. A request for the rate already set sends nothing and holds nothing.
+- At most one hold is pending; a new switch replaces it. Resuming checks that the video is still paused and that the playback is the same and has not gone idle or ended.
+- A viewer resume during the hold ends it, and the timer does nothing after. Turning frame rate matching off, or disabling FluxDisplay, resumes at once. An ended playback is never resumed.
+- Limit: a viewer pause during the hold cannot be told apart from the hold itself, because pausing a paused video fires no event; the video resumes when the hold ends.
+
+Checks run: `tests/regression/playback-efficiency.test.ts` covers the pause and the single resume, no second hold for the same rate, no hold when off, seamless-only, on a single refresh rate or already paused, a viewer resume, a new playback, and frame rate matching turned off during the hold. Removing the seamless-only condition fails the suite. `npm run check` passed. No native change; the refresh rates already come from the capability query of patch 0004.
+
+Device gates: listed in [PENDING-WORK](PENDING-WORK.md).
 
 ## FluxDisplay picture-in-picture
 
