@@ -1,0 +1,49 @@
+# How content blockers act on the YouTube TV client, and what FluxShield covers (2026-12-08)
+
+> **Scope:** Research only. Public filter lists, public TV-client filter scripts, guest TVHTML5 API captures and a Playwright load of `https://www.youtube.com/tv` with the Cobalt Android TV User-Agent, in a cloud Linux VM. This is page-level and static evidence, **not** Cobalt or Android TV hardware evidence. Techniques are described generically; no third-party product is named.
+
+## 1. Where blockers act, by platform
+
+| Platform | Layer | Technique | Cost |
+|---|---|---|---|
+| Smart TV web runtimes (script injected into the TV client) | Page script, loaded before the client | Hook on `JSON.parse`. It deletes `adPlacements`, `playerAds`, `adSlots`, and in some scripts `adBreakHeartbeatParams`. It drops feed items by ad renderer keys or by an AD badge style. To bound the walk, it skips large subtrees (`streamingData`, `formats`, `adaptiveFormats`, `captionTracks`, `thumbnails`, `heatmap`) and stops at depth 12. Late-loaded ad slots are hidden with CSS (`ytlr-ad-slot-renderer`) and focus is moved off them. | A second walk of every parsed JSON object on the page's main JS thread, on every parse. A page script also adds attack surface. |
+| Android TV builds on Cobalt that are not FluxShield | Same script, injected into the Cobalt web module, plus some network rules | Same as above. | Same as above. |
+| Browser filter lists | Response rules and network rules | `json-prune` of `adPlacements`, `adSlots` and `playerAds`, also under `playerResponse` and `[].playerResponse`. A regex replacement on `/player` that removes `adPlacements` and **keeps** `adBreakHeartbeatParams`. A network rule for `initplayback` with `c=TVHTML5` and `oad=`. Their client switch against server-inserted ads returns early on `/tv#/`. | Network and response rules are cheap. Scriptlets have page-script cost. |
+| Closed TV and console apps | DNS or router only | Not effective against YouTube ads, which come from the same hosts as the content. | — |
+| All platforms | — | Server-side inserted ads (SSAI) cannot be removed by a client. | — |
+
+Cobalt 27.lts.22 has no built-in content blocker. Its only embedder hook for request filtering is `WillCreateURLLoaderFactory`, which FluxShield already uses.
+
+## 2. FluxShield against those techniques
+
+| Concern | Other blockers | FluxShield ([ADR 0005](../adr/0005-fluxshield-document-start-injection-and-prune-rules.md)) |
+|---|---|---|
+| Removing ad data from JSON | Page-script hook, which walks objects after they are parsed | Native `!vf-prune` byte pruning **before** the JS engine parses. Capped at 8 MB and limited to authorized `youtubei/v1` responses. There is no page script and no second walk. |
+| Walk cost | Subtree skip lists and a depth limit | Pruning visits only the paths that rules name. There is no generic walk. |
+| Network | `initplayback ... oad=` rule | adblock-rust network rules. Every redirect is re-checked. |
+| Late cosmetic fallback | Permanent CSS and an observer | Static stylesheet. The observer runs only while the engine reports generic `##.class`/`###id` rules (PR #134). |
+| Thread | Page main JS thread | Each URL loader factory runs on its own sequence, never on the browser UI thread (PR #134). |
+| SSAI | Not possible | Not possible, the same limit. |
+
+## 3. Signals found in the live TV client code
+
+Client `7.20261206.19.00`; player scripts `tv-player-es6` `4478f82b` and a TCL variant `b1b8fc03`. The app code is in the kabuki bundles.
+
+| Signal | What the client does with it | FluxShield today | Decision |
+|---|---|---|---|
+| `tvMastheadRenderer` | A promotional home shelf. It is rendered next to `adSlotRenderer` and excluded from shelf counting together with `promoShelfRenderer` and `feedNudgeRenderer`. | Not covered | Candidate rule: `!vf-prune browse element tvMastheadRenderer`. Needs a captured response first. |
+| `BADGE_STYLE_TYPE_AD`, `BADGE_STYLE_TYPE_AD_STARK` (metadata badge map), `AD_BADGE_ATTRIBUTE_TYPE_SPONSORED` | They mark ad and sponsored tiles that otherwise look like normal videos. | Not covered | Candidate `element` rule with a path predicate on the badge style, in the same grammar as the existing `feed.watched` rules. Needs the exact JSON path from a captured response. |
+| `adsControlFlowOpportunityReceivedCommand` | Its resolver only schedules delayed telemetry (`enableDelayedPacfLoggingTvMs`). It renders no ad. | Not covered | **No rule.** Pruning it costs CPU and removes nothing visible. |
+| `adBreakHeartbeatParams` | Player heartbeat during ad breaks. Public lists keep it on purpose; one TV script removes it. | Kept | **Keep it.** Removing it risks playback start and removes nothing visible. |
+| Player ad slots (`adSlots`, which trigger `OPPORTUNITY_TYPE_PLAYER_RESPONSE_RECEIVED`) | Schedule player ads | Pruned | No change. |
+
+## 4. Evidence limits
+
+- From this VM's IP, guest captures return the player as `UNPLAYABLE` or `LOGIN_REQUIRED`, and the feeds carry no ad-bearing items. The new candidate rules therefore have no captured response path yet.
+- [FEATURES.md](../FEATURES.md) requires a captured response before a rule is added. The capture must come from a TV or a residential network, both signed out and signed in, and cover `browse` (home and other tabs), `search` and `next`.
+
+## 5. Next actions
+
+1. During the device capture session ([PENDING-WORK.md](../PENDING-WORK.md#3-sequencing)), save `browse`, `search` and `next` responses that contain `tvMastheadRenderer` or AD/SPONSORED badges.
+2. Commit minimized fixtures, add the rules to `default-rules.txt` with host Rust tests that keep surrounding bytes identical, and ship them through the signed rule channel ([ADR 0004](../adr/0004-fluxshield-signed-rule-channel.md)), without a new APK.
+3. Do not add rules for `adsControlFlowOpportunityReceivedCommand` or `adBreakHeartbeatParams`.
