@@ -15,7 +15,7 @@ Device gates, in this order:
 1. Install the APK and confirm playback, D-pad, suspend and resume.
 2. FluxShield:
    - Capture `player`, `next`, `browse`, `search`, `guide` and `reel` responses through a devel build's network log. Confirm every `!vf-prune` path in [default-rules.txt](../engine/content-filter/lists/default-rules.txt) and fix mismatches with a rule release, not an APK.
-   - In the same capture, confirm the `tvMastheadRenderer` path of the masthead rule added on 2026-12-08, and check whether any tile carries an AD or SPONSORED badge outside an ad slot; see [blocker techniques](evidence/2026-12-08-blocker-techniques.md#3-signals-found-in-the-live-tv-client-code).
+   - In the same capture, confirm the `tvMastheadRenderer` path of the masthead rule added on 2026-12-08, and check whether any tile carries an AD or SPONSORED badge outside an ad slot; see [FluxShield TV coverage](evidence/2026-12-08-fluxshield-tv-coverage.md#2-signals-found-in-the-live-tv-client-code).
    - Check that each option hides only its target.
    - Stitched ad fallback: during an ad that cannot be removed, check that the video is muted and fast-forwarded (rate actually kept by Cobalt), and that mute and speed return to the user's values right after it.
    - Confirm activation at document start.
@@ -110,7 +110,7 @@ Ideas reviewed against the current TV client and player script (`tv-player-es6`,
   - Scope: live streams, premieres and members-only videos in feeds.
   - Prerequisite: a capture that shows the renderer fields marking each one.
   - Then: one prune rule per option, each with its own toggle.
-- **FluxShield ad badge tiles** ([research 2026-12-08](evidence/2026-12-08-blocker-techniques.md)):
+- **FluxShield ad badge tiles** ([evidence 2026-12-08](evidence/2026-12-08-fluxshield-tv-coverage.md)):
   - The Home masthead rule is implemented and host-verified (2026-12-08).
   - In the current client, AD badges appear only inside the masthead and ad slots, and both are pruned. A separate badge rule needs a capture that shows an AD badge on a normal tile.
   - Not planned: rules for `adsControlFlowOpportunityReceivedCommand` (telemetry only) or `adBreakHeartbeatParams` (kept by public lists; removing it risks playback start).

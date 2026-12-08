@@ -139,21 +139,12 @@ Host review of every FluxShield step that runs per request, per response or per 
   - `npm run check` (158).
   - Patches 0001 to 0007 apply on `5b112bd`.
   - The C++ tests (`ReportsGenericHidingOfVerificationSnapshot`, bundled snapshot reports `generic: false`) run only in the engine build.
-- **Coverage against the reference blockers, re-checked 2026-12-08.**
-  - The uAssets lists (`filters.txt`, `quick-fixes.txt`, `privacy.txt`, `unbreak.txt`, `master`) were re-fetched. `fluxshield-upstream.mjs check` reports no reviewable change.
-  - The lock covers 48 YouTube rules: 3 adopted, 12 covered natively, 33 rejected with evidence.
-  - On the TV client, the reference blockers act on three points, and FluxShield covers each one natively without page scripts:
-    - Player response data (`adPlacements`, `adSlots`, `playerAds`, also nested in `playerResponse`): `!vf-prune` removes these members at any depth in `player`, `next`, `browse`, `search` and `reel/*`.
-    - The TV ad-stream start (`initplayback` with `c=TVHTML5` and `oad=`): an adopted network rule.
-    - Ad tracking endpoints: covered by existing network rules.
-  - FluxShield also covers what the reference blockers leave to page scripts or do not cover on TV:
-    - ad tiles (`adSlotRenderer`);
-    - Shorts ads (`isAd`);
-    - `player/ad_break`.
-  - The current client switch against server-inserted ads (`rpnt` `serverContract` plus `trusted-edit-inbound-object` on `INNERTUBE_CONTEXT.client`) still returns early on `https://www.youtube.com/tv#/`. No reference list removes server-inserted ads on the TV client, and FluxShield does not either (limit recorded above).
-  - The reference lists use no generic `##.class`/`###id` rule for the TV client, which matches the packaged rules and the observer change above.
-  - Server-stitched ads: a fallback mutes and fast-forwards the video only while the player root shows `ad-showing`, and restores mute and FluxSpeed afterwards. It is host-verified by unit and runtime tests; device gates are listed in the evidence note.
-  - Platform techniques and live client signals are recorded in [evidence/2026-12-08-blocker-techniques.md](evidence/2026-12-08-blocker-techniques.md). The Home masthead ad (`tvMastheadRenderer`) is now pruned from `browse`, with the cosmetic fallback `ytlr-tv-masthead-renderer`. This is host-verified by the Rust prune test and the bundled CSS test; a captured response must still confirm the path.
+- **TV client coverage, re-checked 2026-12-08.**
+  - `fluxshield-upstream.mjs check` reports no reviewable change; the lock covers 48 YouTube rules: 3 adopted, 12 covered natively, 33 rejected with evidence.
+  - Player response ad data (`adPlacements`, `adSlots`, `playerAds`, also nested in `playerResponse`) is pruned at any depth in `player`, `next`, `browse`, `search` and `reel/*`. The TV ad-stream start (`initplayback` with `c=TVHTML5` and `oad=`) and ad tracking endpoints are blocked by network rules. Ad tiles (`adSlotRenderer`), Shorts ads (`isAd`) and `player/ad_break` are pruned.
+  - The Home masthead ad (`tvMastheadRenderer`) is pruned from `browse`, with the cosmetic fallback `ytlr-tv-masthead-renderer`; host-verified by the Rust prune test and the bundled CSS test. A captured response must still confirm the path.
+  - Server-stitched ads cannot be pruned. A fallback mutes and fast-forwards the video only while the player root shows `ad-showing`, then restores mute and FluxSpeed; host-verified by unit and runtime tests.
+  - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
 
 ## FluxDisplay picture-in-picture
