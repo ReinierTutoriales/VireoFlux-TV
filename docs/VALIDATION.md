@@ -173,6 +173,22 @@ Host review of every FluxShield step that runs per request, per response or per 
   - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
 
+## FluxDisplay pause while switching refresh rate
+
+Status: host-verified, 2026-12-08; not validated on Android TV hardware.
+
+Why: with **Match frame rate** on and **Seamless switches only** off, the TV may blank the screen while it changes display mode, and the video keeps playing during that time, so the first second or two after the switch is lost. **Display → Pause while switching** (`display.switchHoldMs`: off, 0.5, 1, 1.5, 2 or 3 s; off by default) pauses the video for that time after a switch request and then resumes it.
+
+Behavior (`modules/display/flux-display.ts`):
+- It holds only when every condition is met: the setting is on; seamless-only switching is off (a seamless switch keeps the picture); native reports at least two distinct refresh rates in `supportedRefreshRates` (with one rate no mode change is possible); the request was accepted; the video is playing. A request for the rate already set sends nothing and holds nothing.
+- At most one hold is pending; a new switch replaces it. Resuming checks that the video is still paused and that the playback is the same and has not gone idle or ended.
+- A viewer resume during the hold ends it, and the timer does nothing after. Turning frame rate matching off, or disabling FluxDisplay, resumes at once. An ended playback is never resumed.
+- Limit: a viewer pause during the hold cannot be told apart from the hold itself, because pausing a paused video fires no event; the video resumes when the hold ends.
+
+Checks run: `tests/regression/playback-efficiency.test.ts` covers the pause and the single resume, no second hold for the same rate, no hold when off, seamless-only, on a single refresh rate or already paused, a viewer resume, a new playback, and frame rate matching turned off during the hold. Removing the seamless-only condition fails the suite. `npm run check` passed. No native change; the refresh rates already come from the capability query of patch 0004.
+
+Device gates: listed in [PENDING-WORK](PENDING-WORK.md).
+
 ## FluxDisplay picture-in-picture
 
 Status: host-verified; not validated on Android TV hardware.

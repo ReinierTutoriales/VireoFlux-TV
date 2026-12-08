@@ -25,6 +25,7 @@ Device gates, in this order:
    - Stitched ad fallback: during an ad that cannot be removed, check that the video is muted and fast-forwarded (rate actually kept by Cobalt), and that mute and speed return to the user's values right after it.
    - Confirm activation at document start.
 3. Player tools:
+   - Pause while switching: with Match frame rate on, Seamless switches only off and a 1 s pause, play 24 and 60 fps videos; confirm that the video waits while the screen changes mode and resumes once, that a pause or resume with the remote is respected, and record how long the TV takes to switch so the default steps can be checked.
    - Whether the TV client already handles number keys.
    - Whether the dim and black layers cover video drawn on a separate surface.
    - QR scanning from viewing distance.

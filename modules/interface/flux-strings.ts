@@ -267,6 +267,10 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
     label: 'Solo cambios sin corte',
     description: 'Evita cambios que apagan la imagen',
   },
+  'display.switchHoldMs': {
+    label: 'Pausa al cambiar',
+    description: 'Detiene el video mientras la TV cambia de frecuencia',
+  },
   'display.pictureInPicture': {
     label: 'Imagen en imagen',
     description: 'Mantiene el video en una ventana pequeña',

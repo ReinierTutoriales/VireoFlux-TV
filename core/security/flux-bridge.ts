@@ -27,6 +27,8 @@ export interface NativeCapabilities {
   readonly appVersion?: string;
   /** Codecs with a hardware decoder on this TV, in the order FluxUI offers them. */
   readonly hardwareVideoCodecs?: readonly string[];
+  /** Refresh rates of the display modes this TV offers, as native reports them. */
+  readonly supportedRefreshRates?: readonly number[];
 }
 
 const DEFAULT_CAPABILITIES: NativeCapabilities = {

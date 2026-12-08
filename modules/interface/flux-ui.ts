@@ -1,6 +1,7 @@
 import {
   ALL_SPONSOR_CATEGORIES,
   DIM_AFTER_MINUTES_STEPS,
+  SWITCH_HOLD_MS_STEPS,
   WATCHED_PERCENT_STEPS,
   GUIDE_ENTRIES,
   type GuideEntry,
@@ -459,6 +460,22 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'Avoids switches that blank the screen',
     (s) => s.display.seamlessOnly,
     (s) => ({ ...s, display: { ...s.display, seamlessOnly: !s.display.seamlessOnly } }),
+  ),
+  stepItem(
+    'display.switchHoldMs',
+    'Display',
+    'Pause while switching',
+    'Holds the video while the TV changes refresh rate',
+    (s) => s.display.switchHoldMs > 0,
+    (s) => (s.display.switchHoldMs > 0 ? `${s.display.switchHoldMs / 1000} s` : 'off'),
+    (s, dir) => ({
+      ...s,
+      display: {
+        ...s.display,
+        switchHoldMs: cycleArray(SWITCH_HOLD_MS_STEPS, s.display.switchHoldMs, dir, 0),
+      },
+    }),
+    (s) => ({ values: SWITCH_HOLD_MS_STEPS, current: s.display.switchHoldMs }),
   ),
   stepItem(
     'display.dimAfterMinutes',
