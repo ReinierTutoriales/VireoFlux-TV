@@ -164,7 +164,11 @@ export class FluxDisplayModule implements FeatureModule {
     if (switchHoldMs <= 0 || seamlessOnly || distinctRates(caps.supportedRefreshRates) < 2) {
       return;
     }
-    this.endHold(false);
+    // A switch during a hold of the same video keeps it held: the video is paused by the hold, not
+    // by the viewer. A hold of another video resumes it.
+    const previous = this.hold;
+    const keepHeld = previous !== null && previous.holding && previous.media === media;
+    this.endHold(!keepHeld);
     const deadline = Date.now() + switchHoldMs;
     const hold: SwitchHold = {
       media,
@@ -184,7 +188,7 @@ export class FluxDisplayModule implements FeatureModule {
     };
     this.hold = hold;
     media.addEventListener('play', hold.onPlay);
-    if (!media.paused) this.pauseFor(hold, switchHoldMs);
+    if (keepHeld || !media.paused) this.pauseFor(hold, switchHoldMs);
   }
 
   private pauseFor(hold: SwitchHold, ms: number): void {
