@@ -1,0 +1,152 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
+index 0660903..c698b43 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
+@@ -1100,6 +1100,21 @@ public class BaseStarboardBridge {
+     return value != null ? value : "auto";
+   }
+ 
++  /**
++   * VireoFlux TV: the size of the display mode the TV is outputting now, for example 1920x1080 on a
++   * 4K-capable device set to 1080p. Unlike {@link #getDisplaySize()}, this follows the current
++   * {@link android.view.Display.Mode}. Returns 0x0 when no display is available.
++   */
++  @CalledByNative
++  Size getDisplayModeSize() {
++    android.view.Display display = DisplayUtil.getDefaultDisplay();
++    if (display == null) {
++      return new Size(0, 0);
++    }
++    android.view.Display.Mode mode = display.getMode();
++    return new Size(mode.getPhysicalWidth(), mode.getPhysicalHeight());
++  }
++
+   @CalledByNative
+   protected long getPlayServicesVersion() {
+     try {
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecUtil.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecUtil.java
+index 4c238e6..2f5a9b2 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecUtil.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecUtil.java
+@@ -597,7 +597,38 @@ public class MediaCodecUtil {
+   @CalledByNative
+   public static boolean areSizeAndRateSupported(
+       MediaCodecInfo.VideoCapabilities videoCapabilities, int width, int height, double frameRate) {
+-    return videoCapabilities.areSizeAndRateSupported(width, height, frameRate);
++    if (!videoCapabilities.areSizeAndRateSupported(width, height, frameRate)) {
++      return false;
++    }
++    // VireoFlux TV: size and rate ranges are independent limits, so a decoder can accept
++    // 3840x2160 and 60 fps without being able to sustain both together. Devices that publish
++    // performance points (Android 10 and later) state the combinations they sustain.
++    return isCoveredByPerformancePoints(videoCapabilities, width, height, frameRate);
++  }
++
++  /**
++   * VireoFlux TV: whether the decoder's published performance points cover this size at this rate.
++   * True when the device publishes none, so older devices keep the size and rate ranges.
++   */
++  static boolean isCoveredByPerformancePoints(
++      MediaCodecInfo.VideoCapabilities videoCapabilities, int width, int height, double frameRate) {
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || frameRate <= 0) {
++      return true;
++    }
++    List<MediaCodecInfo.VideoCapabilities.PerformancePoint> points =
++        videoCapabilities.getSupportedPerformancePoints();
++    if (points == null || points.isEmpty()) {
++      return true;
++    }
++    MediaCodecInfo.VideoCapabilities.PerformancePoint wanted =
++        new MediaCodecInfo.VideoCapabilities.PerformancePoint(
++            width, height, (int) Math.ceil(frameRate));
++    for (MediaCodecInfo.VideoCapabilities.PerformancePoint point : points) {
++      if (point.covers(wanted)) {
++        return true;
++      }
++    }
++    return false;
+   }
+ 
+   @CalledByNative
+diff --git a/starboard/android/shared/base_starboard_bridge.cc b/starboard/android/shared/base_starboard_bridge.cc
+index b8511cb..2bf9595 100644
+--- a/starboard/android/shared/base_starboard_bridge.cc
++++ b/starboard/android/shared/base_starboard_bridge.cc
+@@ -460,6 +460,13 @@ std::string StarboardBridge::GetVideoCodecPreference(JNIEnv* env) const {
+                                                             j_starboard_bridge_));
+ }
+ 
++Size StarboardBridge::GetDisplayModeSize(JNIEnv* env) const {
++  SB_DCHECK(env);
++  ScopedJavaLocalRef<jobject> j_size =
++      Java_BaseStarboardBridge_getDisplayModeSize(env, j_starboard_bridge_);
++  return {Java_Size_getWidth(env, j_size), Java_Size_getHeight(env, j_size)};
++}
++
+ int64_t StarboardBridge::GetPlayServicesVersion(JNIEnv* env) const {
+   SB_DCHECK(env);
+   return static_cast<int64_t>(Java_BaseStarboardBridge_getPlayServicesVersion(
+diff --git a/starboard/android/shared/media_is_video_supported.cc b/starboard/android/shared/media_is_video_supported.cc
+index 2080e3e..7729686 100644
+--- a/starboard/android/shared/media_is_video_supported.cc
++++ b/starboard/android/shared/media_is_video_supported.cc
+@@ -18,6 +18,7 @@
+ 
+ #include <android/api-level.h>
+ 
++#include <algorithm>
+ #include <string>
+ 
+ #include "starboard/android/shared/media_capabilities_cache.h"
+@@ -50,6 +51,23 @@ SbMediaVideoCodec GetVireoFluxPreferredVideoCodec() {
+   return kSbMediaVideoCodecNone;
+ }
+ 
++// VireoFlux TV: true when a frame of this size fits the display mode the TV is
++// outputting now, in either orientation. Unknown sizes always fit.
++bool FitsCurrentDisplayMode(int frame_width, int frame_height) {
++  if (frame_width <= 0 || frame_height <= 0) {
++    return true;
++  }
++  const Size mode = StarboardBridge::GetInstance()->GetDisplayModeSize(
++      jni_zero::AttachCurrentThread());
++  if (mode.width <= 0 || mode.height <= 0) {
++    return true;
++  }
++  return std::max(frame_width, frame_height) <=
++             std::max(mode.width, mode.height) &&
++         std::min(frame_width, frame_height) <=
++             std::min(mode.width, mode.height);
++}
++
+ bool IsVireoFluxSelectableVideoCodec(SbMediaVideoCodec codec) {
+   return codec == kSbMediaVideoCodecAv1 || codec == kSbMediaVideoCodecVp9 ||
+          codec == kSbMediaVideoCodecH264;
+@@ -108,6 +126,13 @@ bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
+     return false;
+   }
+ 
++  // VireoFlux TV: a stream larger than the current output mode is scaled down
++  // on screen, so decoding it costs bandwidth, memory and decoder time for no
++  // visible detail. Report it unsupported so the player picks a size that fits.
++  if (!FitsCurrentDisplayMode(frame_width, frame_height)) {
++    return false;
++  }
++
+   // We assume that if a device supports a format for clear playback, it will
+   // also support it for encrypted playback. However, some devices require
+   // tunneled playback to be encrypted, so we must align the tunnel mode
+diff --git a/starboard/android/shared/starboard_bridge.h b/starboard/android/shared/starboard_bridge.h
+index 20ef128..e209a8a 100644
+--- a/starboard/android/shared/starboard_bridge.h
++++ b/starboard/android/shared/starboard_bridge.h
+@@ -114,6 +114,9 @@ class StarboardBridge {
+   // VireoFlux TV codec preference: "auto", "av1", "vp9" or "avc".
+   std::string GetVideoCodecPreference(JNIEnv* env) const;
+ 
++  // VireoFlux TV: the current display mode size, or 0x0 when unknown.
++  Size GetDisplayModeSize(JNIEnv* env) const;
++
+   jni_zero::ScopedJavaLocalRef<jobject> OpenCobaltService(
+       JNIEnv* env,
+       jlong native_service,

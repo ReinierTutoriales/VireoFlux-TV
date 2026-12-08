@@ -14,7 +14,7 @@ on:
           - android-arm
           - android-x86
       build_type:
-        description: 'Cobalt build configuration (devel avoids ThinLTO OOM on 16 GB runners; debug is disabled upstream)'
+        description: 'Cobalt build configuration (devel: shared CI cache; gold: fastest, use it for device performance checks; debug is disabled upstream)'
         required: true
         type: choice
         default: 'devel'

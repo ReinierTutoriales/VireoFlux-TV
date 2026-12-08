@@ -5,47 +5,40 @@ import type {
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/runtime/document-stylesheet.js';
-import type { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 
-export interface CaptionTrackInfo {
-  readonly language: string;
-  readonly kind: string;
-  mode: 'disabled' | 'hidden' | 'showing';
-}
-
-export interface CaptionTrackTarget {
-  readonly tracks: readonly CaptionTrackInfo[];
-  readonly trackListEvents?: EventTarget;
-  applyStyle?(style: Omit<FluxCaptionsSettings, 'enabled' | 'preferredLanguage'>): void;
-}
+export type CaptionStyle = Omit<FluxCaptionsSettings, 'enabled'>;
 
 const CAPTION_STYLE_ID = 'vireoflux-caption-style';
 
 /**
- * FluxCaptions: manages subtitle track selection, TextTrackList event updates,
- * persistent styling (`::cue` CSS or custom adapter), and session restoration.
+ * The TV player draws on-demand captions in its own DOM (`.ytp-caption-segment` with inline
+ * styles), and live HLS captions as `video` text tracks. One stylesheet covers both. Inline
+ * styles win over a stylesheet, so the player-DOM rules need `!important`; the size uses `zoom`
+ * because the player sets the font size in pixels. Track choice stays with the player.
  */
+export function captionStyleCss(style: CaptionStyle): string {
+  const shadow = edgeStyleToCss(style.edgeStyle);
+  const zoom = style.fontSizePercent / 100;
+  return (
+    `.ytp-caption-segment{color:${style.textColor}!important;` +
+    `background-color:${style.backgroundColor}!important;text-shadow:${shadow}!important;zoom:${zoom}}` +
+    `video::cue{font-size:${style.fontSizePercent}%;color:${style.textColor};` +
+    `background-color:${style.backgroundColor};text-shadow:${shadow}}`
+  );
+}
+
+/** FluxCaptions: applies the stored caption style while it is enabled. */
 export class FluxCaptionsModule implements FeatureModule {
   public readonly id = 'flux-captions';
 
   private readonly config: ConfigurationStore;
-  private readonly playback: PlaybackStateMachine;
   private readonly doc: Document | null;
-  private readonly cleanups: DisposeFn[] = [];
-
-  private target: CaptionTrackTarget | null = null;
-  private trackEventsController: AbortController | null = null;
+  private unsubscribe: DisposeFn | null = null;
   private sheet: DocumentStylesheet | null = null;
-  private enabled = false;
-  private lastAppliedSignature = '';
+  private lastCss = '';
 
-  public constructor(deps: {
-    readonly config: ConfigurationStore;
-    readonly playback: PlaybackStateMachine;
-    readonly document?: Document | null;
-  }) {
+  public constructor(deps: { readonly config: ConfigurationStore; readonly document?: Document | null }) {
     this.config = deps.config;
-    this.playback = deps.playback;
     this.doc = deps.document !== undefined ? deps.document : typeof document !== 'undefined' ? document : null;
   }
 
@@ -54,136 +47,42 @@ export class FluxCaptionsModule implements FeatureModule {
   }
 
   public enable(): void {
-    if (this.enabled) {
+    if (this.unsubscribe) {
       return;
     }
-    this.enabled = true;
-    this.cleanups.push(
-      this.playback.on('sessionStarted', () => {
-        this.lastAppliedSignature = '';
-        this.applyPreferences();
-      }),
-    );
-    this.cleanups.push(
-      this.config.onChange(({ previous, current }) => {
-        if (JSON.stringify(previous.captions) !== JSON.stringify(current.captions)) {
-          this.applyPreferences();
-        }
-      }),
-    );
-    this.bindTrackListEvents();
-    this.applyPreferences();
+    this.unsubscribe = this.config.onChange(() => this.apply());
+    this.apply();
   }
 
   public disable(): void {
-    if (!this.enabled) {
-      return;
-    }
-    this.enabled = false;
-    this.trackEventsController?.abort();
-    this.trackEventsController = null;
-    while (this.cleanups.length > 0) {
-      this.cleanups.pop()?.();
-    }
-    this.sheet?.remove();
-    this.sheet = null;
-    this.lastAppliedSignature = '';
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.clear();
   }
 
   public dispose(): void {
     this.disable();
-    this.target = null;
   }
 
-  public attachTarget(target: CaptionTrackTarget | null): void {
-    if (this.target === target) {
+  private apply(): void {
+    const { enabled, ...style } = this.config.get().captions;
+    if (!enabled || !this.doc) {
+      this.clear();
       return;
     }
-    this.trackEventsController?.abort();
-    this.trackEventsController = null;
-    this.target = target;
-    this.lastAppliedSignature = '';
-    if (this.enabled && target) {
-      this.bindTrackListEvents();
-      this.applyPreferences();
-    }
-  }
-
-  public applyPreferences(): boolean {
-    const settings = this.config.get().captions;
-    if (!this.enabled || !settings.enabled || !this.target) {
-      return false;
-    }
-
-    const signature = JSON.stringify([
-      settings.preferredLanguage,
-      settings.fontSizePercent,
-      settings.textColor,
-      settings.backgroundColor,
-      settings.edgeStyle,
-      this.target.tracks.map((t) => t.language),
-    ]);
-    if (signature === this.lastAppliedSignature) {
-      return true;
-    }
-
-    const preferred = settings.preferredLanguage.toLowerCase();
-    let matched = false;
-    for (const track of this.target.tracks) {
-      if (track.kind !== 'subtitles' && track.kind !== 'captions') {
-        continue;
-      }
-      const lang = track.language.toLowerCase();
-      if (!matched && (lang === preferred || lang.startsWith(`${preferred}-`))) {
-        track.mode = 'showing';
-        matched = true;
-      } else if (track.mode === 'showing') {
-        track.mode = 'disabled';
-      }
-    }
-
-    const stylePayload: Omit<FluxCaptionsSettings, 'enabled' | 'preferredLanguage'> = {
-      fontSizePercent: settings.fontSizePercent,
-      textColor: settings.textColor,
-      backgroundColor: settings.backgroundColor,
-      edgeStyle: settings.edgeStyle,
-    };
-    if (this.target.applyStyle) {
-      this.target.applyStyle(stylePayload);
-    } else {
-      this.applyDocumentCueStyle(stylePayload);
-    }
-    this.lastAppliedSignature = signature;
-    return matched;
-  }
-
-  private bindTrackListEvents(): void {
-    const emitter = this.target?.trackListEvents;
-    if (!emitter || !this.enabled) {
-      return;
-    }
-    this.trackEventsController?.abort();
-    const controller = new AbortController();
-    this.trackEventsController = controller;
-    const onTrackChange = (): void => {
-      this.lastAppliedSignature = '';
-      this.applyPreferences();
-    };
-    for (const eventName of ['addtrack', 'removetrack', 'change']) {
-      emitter.addEventListener(eventName, onTrackChange, { signal: controller.signal });
-    }
-  }
-
-  private applyDocumentCueStyle(
-    style: Omit<FluxCaptionsSettings, 'enabled' | 'preferredLanguage'>,
-  ): void {
-    if (!this.doc) {
+    const css = captionStyleCss(style);
+    if (css === this.lastCss) {
       return;
     }
     this.sheet ??= createDocumentStylesheet(this.doc, CAPTION_STYLE_ID);
-    this.sheet?.replace(
-      `video::cue{font-size:${style.fontSizePercent}%;color:${style.textColor};background-color:${style.backgroundColor};text-shadow:${edgeStyleToCss(style.edgeStyle)}}`,
-    );
+    this.sheet?.replace(css);
+    this.lastCss = css;
+  }
+
+  private clear(): void {
+    this.sheet?.remove();
+    this.sheet = null;
+    this.lastCss = '';
   }
 }
 

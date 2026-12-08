@@ -4,7 +4,6 @@ import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machin
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import { FluxShareOverlay } from '../../modules/interface/flux-share.js';
-import { FluxCaptionsModule, type CaptionTrackInfo } from '../../modules/playback/flux-captions.js';
 
 const TRUSTED_CTX = { origin: 'https://www.youtube.com', isTopFrame: true, documentVisibilityState: 'visible' as const };
 
@@ -73,31 +72,6 @@ describe('Frame rate request', () => {
       expect(hints).toEqual([]);
       display.dispose();
     }
-  });
-});
-
-describe('Caption target', () => {
-  it('applies the preferred language to a track added after the target was attached', async () => {
-    const store = new ConfigurationStore();
-    await store.update((s) => ({ ...s, captions: { ...s.captions, enabled: true, preferredLanguage: 'es' } }));
-    const captions = new FluxCaptionsModule({ config: store, playback: new PlaybackStateMachine(), document: null });
-    captions.enable();
-    const list: CaptionTrackInfo[] = [{ language: 'en', kind: 'subtitles', mode: 'showing' }];
-    const events = new EventTarget();
-    captions.attachTarget({
-      get tracks() {
-        return [...list];
-      },
-      trackListEvents: events,
-    });
-    expect(list[0]?.mode).toBe('disabled'); // English is not the preferred language.
-
-    const spanish: CaptionTrackInfo = { language: 'es', kind: 'subtitles', mode: 'disabled' };
-    list.push(spanish);
-    events.dispatchEvent(new Event('addtrack'));
-
-    expect(spanish.mode).toBe('showing');
-    captions.dispose();
   });
 });
 

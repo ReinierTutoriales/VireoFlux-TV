@@ -47,3 +47,22 @@
 # Removal condition: Upstream offers an embedder network service for allowlisted page data, a codec
 #                    preference hook in Starboard, and embedder backup rules in cobalt_apk.
 0006-vireoflux-native-services.patch
+
+# Purpose: Turn on Cobalt 27 features that ship disabled by default, through the upstream
+#          `cobalt.ENABLE_FEATURES` activity meta-data: startup preconnect to the launch origin,
+#          HTTP server properties (Alt-Svc, QUIC) flushed on pause, page freeze in the background,
+#          the RAM-tiered memory pressure evaluator, audio sink creation off the renderer thread, and client hint headers
+#          set once in the network service instead of per request.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Upstream enables these features by default, or one of them is shown to regress
+#                    playback or startup on a target TV (then drop only that feature).
+0007-cobalt-runtime-features.patch
+
+# Purpose: Keep video decoding within what the TV shows and sustains. The video support gate reports
+#          streams larger than the current display mode (Display.Mode, not the device's maximum
+#          sys.display-size) as unsupported, and the decoder size and rate check also requires a
+#          published Android performance point that covers the size at that rate (Android 10+).
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Upstream bounds video support by the current display mode and checks
+#                    MediaCodecInfo.VideoCapabilities performance points.
+0008-video-output-limits.patch
