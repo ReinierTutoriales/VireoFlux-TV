@@ -770,10 +770,10 @@ index d102cfc..731c342 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..90d98a0
+index 0000000..5e23a33
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,198 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -811,12 +811,15 @@ index 0000000..90d98a0
 +  "vireoflux_content_filter_replace",
 +  "vireoflux_content_filter_prune_response",
 +  "vireoflux_content_filter_response_applies",
++  "vireoflux_content_filter_stream_applies",
++  "vireoflux_content_filter_stream_rewrite",
 +  "vireoflux_response_max_bytes",
 +  "vireoflux_rules_channel_available",
 +  "vireoflux_rules_manifest_verify",
 +  "vireoflux_settings_entry_applies",
 +  "vireoflux_settings_entry_insert",
 +  "vireoflux_settings_entry_max_growth",
++  "vireoflux_stream_policy_max_bytes",
 +]
 +
 +config("content_filter_ffi_config") {
@@ -971,10 +974,10 @@ index 0000000..90d98a0
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..1410d0c
+index 0000000..d39050a
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,467 @@
+@@ -0,0 +1,488 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1275,6 +1278,19 @@ index 0000000..1410d0c
 +                       handle->get(), url.spec().c_str(), options.c_str());
 +}
 +
++bool ContentEngineService::ShouldRewriteStreamResponse(const GURL& url) const {
++  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid()) {
++    return false;
++  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++  }
++  return handle && vireoflux_content_filter_stream_applies(
++                       handle->get(), url.spec().c_str());
++}
++
 +std::string ContentEngineService::PruneResponse(const std::string& url,
 +                                                std::string body) const {
 +  scoped_refptr<RefCountedFilterHandle> handle;
@@ -1283,6 +1299,14 @@ index 0000000..1410d0c
 +    base::AutoLock auto_lock(lock_);
 +    handle = active_handle_;
 +    options = response_options_;
++  }
++  if (handle && enabled_.load(std::memory_order_acquire) && !body.empty() &&
++      vireoflux_content_filter_stream_rewrite(
++          handle->get(), url.c_str(), reinterpret_cast<uint8_t*>(body.data()),
++          body.size())) {
++    // Same length, only the wait values changed.
++    DVLOG(1) << "VireoFlux ContentEngine: capped a streaming wait";
++    return body;
 +  }
 +  if (handle && enabled_.load(std::memory_order_acquire)) {
 +    // Rewritten in place: the result is never longer than the body, and any
@@ -1444,10 +1468,10 @@ index 0000000..1410d0c
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..d3f9a61
+index 0000000..a490d2e
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,141 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1539,8 +1563,14 @@ index 0000000..d3f9a61
 +  // reachable.
 +  static bool IsSettingsEntryRequest(const GURL& url);
 +
-+  // Applies the active snapshot's prune rules to `body` while enabled, then
-+  // adds the VireoFlux TV category to the Settings page. Returns `body`
++  // Returns true when enabled, the active snapshot caps streaming waits
++  // (`!vf-sabr`), and `url` is a streaming request whose small response may
++  // carry a next-request wait. Those responses are rewritten by PruneResponse.
++  bool ShouldRewriteStreamResponse(const GURL& url) const;
++
++  // Applies the active snapshot's prune rules to `body` while enabled, or caps
++  // the waits of a streaming response, then adds the VireoFlux TV category to
++  // the Settings page. Returns `body`
 +  // unchanged when nothing applies or a step fails (fail open). Blocking: call
 +  // on a worker thread.
 +  std::string PruneResponse(const std::string& url, std::string body) const;
@@ -1585,10 +1615,10 @@ index 0000000..d3f9a61
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000000..3ed77f8b46
+index 0000000000..6c58089464
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,742 @@
+@@ -0,0 +1,775 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1645,6 +1675,8 @@ index 0000000000..3ed77f8b46
 +struct FakeResponse {
 +  std::string mime_type;
 +  std::string body;
++  // Declared length; -1 leaves it unknown, as for a chunked response.
++  int64_t content_length = -1;
 +};
 +
 +// Sends a 200 response whose body is written to a real data pipe.
@@ -1662,6 +1694,7 @@ index 0000000000..3ed77f8b46
 +      "HTTP/1.1 200 OK\r\nContent-Type: " + response->mime_type +
 +      "\r\n\r\n");
 +  head->mime_type = response->mime_type;
++  head->content_length = response->content_length;
 +  mojo::ScopedDataPipeProducerHandle producer;
 +  mojo::ScopedDataPipeConsumerHandle consumer;
 +  const uint32_t capacity =
@@ -1737,8 +1770,11 @@ index 0000000000..3ed77f8b46
 +    redirect_target_ = std::move(target);
 +  }
 +
-+  void SetResponse(std::string mime_type, std::string body) {
-+    response_ = FakeResponse{std::move(mime_type), std::move(body)};
++  void SetResponse(std::string mime_type,
++                   std::string body,
++                   int64_t content_length = -1) {
++    response_ = FakeResponse{std::move(mime_type), std::move(body),
++                             content_length};
 +  }
 +
 +  int terminal_requests() const { return terminal_requests_; }
@@ -1972,6 +2008,33 @@ index 0000000000..3ed77f8b46
 +            expected);
 +  EXPECT_EQ(error, net::OK);
 +  EXPECT_EQ(content_length, static_cast<int64_t>(expected.size()));
++}
++
++TEST_F(ContentEngineEndToEndTest, CapsTheWaitOfASmallStreamingResponse) {
++  constexpr char kStreamUrl[] =
++      "https://rr1---sn-x.googlevideo.com/videoplayback?sabr=1&rn=2";
++  // Part 35 (next-request policy) with backoff_time_ms (field 4) = 12000.
++  const std::string original("\x23\x03\x20\xe0\x5d", 5);
++  // The same field rewritten to the fixture cap, 500 ms, in the same width.
++  const std::string capped("\x23\x03\x20\xf4\x03", 5);
++  FakeTerminalURLLoaderFactory terminal;
++  auto factory = BuildInterceptedFactory(&terminal);
++  auto fetch = [&](int64_t content_length) {
++    terminal.SetResponse("application/vnd.yt-ump", original, content_length);
++    TestURLLoaderClient client;
++    EXPECT_EQ(ExecuteRequest(factory.get(), GURL(kStreamUrl),
++                             network::mojom::RequestDestination::kEmpty,
++                             &client, kTvOrigin, "POST"),
++              net::OK);
++    return client.body();
++  };
++  EXPECT_EQ(fetch(static_cast<int64_t>(original.size())), capped);
++  // Unknown length: the response keeps its own pipe and is not inspected.
++  EXPECT_EQ(fetch(-1), original);
++
++  ContentEngineService::GetInstance()->SetEnabled(false);
++  EXPECT_EQ(fetch(static_cast<int64_t>(original.size())), original);
++  ContentEngineService::GetInstance()->SetEnabled(true);
 +}
 +
 +TEST_F(ContentEngineEndToEndTest,
@@ -2333,10 +2396,10 @@ index 0000000000..3ed77f8b46
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000000..9f599c9ba1
+index 0000000000..ddd935cf13
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,668 @@
+@@ -0,0 +1,679 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -2657,8 +2720,19 @@ index 0000000000..9f599c9ba1
 +      const network::mojom::URLResponseHead& head,
 +      const mojo::ScopedDataPipeConsumerHandle& body) const {
 +    if (!body.is_valid() || resource_type_ != "xmlhttprequest" ||
-+        !head.headers || head.headers->response_code() != 200 ||
-+        head.mime_type != "application/json" ||
++        !head.headers || head.headers->response_code() != 200) {
++      return false;
++    }
++    // Streaming responses are held only when they declare a small length, so
++    // responses carrying media keep their original pipe with no added copy.
++    if (head.mime_type == "application/vnd.yt-ump") {
++      return head.content_length > 0 &&
++             head.content_length <=
++                 static_cast<int64_t>(vireoflux_stream_policy_max_bytes()) &&
++             ContentEngineService::GetInstance()->ShouldRewriteStreamResponse(
++                 current_url_);
++    }
++    if (head.mime_type != "application/json" ||
 +        head.content_length >
 +            static_cast<int64_t>(vireoflux_response_max_bytes())) {
 +      return false;

@@ -50,6 +50,11 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune player,reel/* member adSlots unless ads.fast-forward
 !vf-prune player,reel/* member playerAds unless ads.fast-forward
 !vf-prune next,browse,search,guide element adSlotRenderer
+! Streaming wait cap. With ads removed, a streaming response can tell the player to wait seconds
+! for an ad that no longer exists before it requests video; waits above 500 ms are lowered to
+! 500 ms. The cap still spaces requests if the server keeps answering with a wait.
+!         !vf-sabr backoff-max <ms>
+!vf-sabr backoff-max 500
 ! Home masthead: an ad shelf listed beside adSlotRenderer and carrying its own ad badge.
 !vf-prune browse element tvMastheadRenderer
 ! Ad entries in the Shorts sequence.

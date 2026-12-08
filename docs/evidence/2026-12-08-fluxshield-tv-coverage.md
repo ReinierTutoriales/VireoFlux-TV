@@ -67,12 +67,14 @@ What the TV player script shows (`tv-player-es6`):
 - Ad data in `next`, `browse` and `search` is still removed.
 - The rules use the new `unless <option>` form (rule grammar 3). Engines that read grammar 2 or older refuse such a rule release and keep their current rules.
 
+**Second cause, implemented 2026-12-08 (host-verified): the streaming wait.** The streaming server tells the player how long to wait before its next video request, in the next-request policy of a streaming response. When the ads of a playback were removed, that wait can hold the player for several seconds with nothing on screen, for an ad that no longer exists. The engine now lowers waits above 500 ms to 500 ms in small streaming responses, natively and before the player reads them ([ADR 0005](../adr/0005-fluxshield-document-start-injection-and-prune-rules.md)). It applies whenever FluxShield is on, with or without "Fast-forward video ads".
+
 **Device test that decides the cause:** on the same video, compare three runs:
 1. FluxShield off.
 2. FluxShield on.
 3. FluxShield on with "Fast-forward video ads".
 
-If only run 2 stays black, record the timing of the first audio and frame. This comparison changes both the scheduling data and the local fast-forward policy. It does not assign causality to the server or justify changing the default on its own.
+If only run 2 stays black, record the timing of the first audio and frame. A start delayed by seconds that ends on its own points to the streaming wait; a screen that stays black points to the preroll check. In a devel network log, check that the small streaming responses carry `application/vnd.yt-ump` with a declared length (otherwise the cap never applies), and that the request rate stays bounded. This comparison changes both the scheduling data and the local fast-forward policy. It does not assign causality to the server or justify changing the default on its own.
 
 ## 4. Evidence limits
 
