@@ -23,8 +23,6 @@ export const RESPONSE_OPTION_NAMES = [
   'guide.hide-sports',
 ] as const;
 
-export type ResponseOptionName = (typeof RESPONSE_OPTION_NAMES)[number];
-
 /** Same bound the native bridge enforces before it applies or persists options. */
 export const MAX_RESPONSE_OPTIONS_CHARS = 8192;
 
