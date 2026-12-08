@@ -144,12 +144,37 @@ export class FluxDisplayModule implements FeatureModule {
       this.config.get().display.seamlessOnly,
       sessionId > 0 ? sessionId : undefined,
     );
-    if (result.ok && result.data) {
-      this.lastRequestedFps = normalizedFps;
-      if (media) this.holdForSwitch(media, caps, sessionId);
-      return true;
+    if (!result.ok || !result.data) {
+      return false;
     }
-    return false;
+    // The request can outlast the setting or the playback too. Their end found nothing to restore,
+    // so undo this request here, unless a newer one has taken over the display.
+    const after = this.playback.getSnapshot();
+    if (
+      !this.wantsVideoFrameRate() ||
+      after.sessionId !== sessionId ||
+      after.phase === 'idle' ||
+      after.phase === 'ended'
+    ) {
+      if (this.lastRequestedFps === null && this.config.get().display.restoreOnExit) {
+        await this.bridge.restoreFrameRate(this.getContext());
+      }
+      return false;
+    }
+    this.lastRequestedFps = normalizedFps;
+    if (media) this.holdForSwitch(media, caps, sessionId);
+    return true;
+  }
+
+  /**
+   * Sends the requested frame rate again after the app returns to the foreground: the platform can
+   * give the video a new surface, which has no frame rate of its own. Same rate, so no hold.
+   */
+  public async reapplyAfterResume(): Promise<void> {
+    const fps = this.lastRequestedFps;
+    if (fps === null) return;
+    this.lastRequestedFps = null;
+    await this.applyVideoFrameRate(fps);
   }
 
   /**

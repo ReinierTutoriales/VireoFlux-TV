@@ -35,16 +35,20 @@ function hasFunction(value: object, name: string): boolean {
   return typeof (value as Record<string, unknown>)[name] === 'function';
 }
 
-/** Finds the nearest ancestor of the video that carries the player's API, or null. */
-export function findPlayerApi(video: Element | null | undefined): Partial<TvPlayerApi> & object | null {
+/** Finds the nearest ancestor of the video that has one of `methods`, or null. */
+export function findPlayerWith(video: Element | null | undefined, ...methods: readonly string[]): Element | null {
   let node: Element | null = video?.parentElement ?? null;
   for (let depth = 0; node && depth < MAX_PLAYER_DEPTH; depth += 1) {
-    if (hasFunction(node, 'getAvailableAudioTracks') || hasFunction(node, 'showVideoInfo')) {
-      return node as Partial<TvPlayerApi> & Element;
-    }
+    const candidate = node;
+    if (methods.some((name) => hasFunction(candidate, name))) return candidate;
     node = node.parentElement;
   }
   return null;
+}
+
+/** Finds the nearest ancestor of the video that carries the player's API, or null. */
+export function findPlayerApi(video: Element | null | undefined): Partial<TvPlayerApi> & object | null {
+  return findPlayerWith(video, 'getAvailableAudioTracks', 'showVideoInfo') as (Partial<TvPlayerApi> & Element) | null;
 }
 
 function isPlayerAudioTrack(value: unknown): value is PlayerAudioTrack {

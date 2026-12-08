@@ -188,6 +188,18 @@ Checks run: `tests/unit/media-session-binding.test.ts` (the player still reporti
 
 Device gates: listed in [PENDING-WORK](PENDING-WORK.md).
 
+## Audit of `9ad0054` (2026-12-08)
+
+Status: host-verified; not validated on Android TV hardware. One consolidated read-only audit of all areas; the four code findings below are fixed together. Each test fails on `9ad0054` and passes with the fix.
+
+- Error phase could not recover (`core/lifecycle/playback-state-machine.ts`): `error` allowed only `loading` and `idle`, so a player that recovered on the same element and video, without a new load, left the session in `error`. Seeks, SmartSkip and the HUD then stayed blocked. `error` now also allows `playing`, `paused`, `buffering` and `seeking`, and the error code clears on recovery. Test: `tests/unit/media-session-binding.test.ts`, "leaves the error phase when the player recovers in place".
+- Frame rate request in flight (`modules/display/flux-display.ts`): the result of `setFrameRateHint` was not checked against the setting and the playback. Turning matching off, disabling FluxDisplay or ending the playback while it was pending left the new rate applied with nothing to restore it, and still paused the video. The request is now undone (restored when `restoreOnExit` is on, unless a newer request has taken over), with no hold. Test: `tests/regression/playback-efficiency.test.ts`, "Frame rate request in flight".
+- Player API location (`core/runtime/tv-document.ts`, `core/runtime/player-api.ts`): quality, the player's video id and the stats were read only from a `#movie_player` or `.html5-video-player` ancestor, while the TV client keeps its API on `#ytlr-player__player-container-player` ([TV client evidence](evidence/2026-12-05-tv-client-cloud.md)). The marked root is still used when it has the method; otherwise the nearest ancestor that has it is used, as for audio tracks. Test: "reads the player API from an ancestor without the player class markers". Whether the marked root exists on the TV is a device gate.
+- Frame rate after returning from Home (requires TV): the platform can give the video a new surface, which has no frame rate. On return to the foreground, the requested rate is sent again, with no hold. Same rate, so no mode change when the surface was kept. Test: "sends the same rate again after the app returns to the foreground".
+- Documentation: `docs/PENDING-WORK.md` named the last built APK (`b5a5021`) as the device candidate without saying that `main` has moved on; the table now records it. The bundle size in the 2026-12-07 Material 3 entry is a dated record and stays as written.
+
+Checks run: `npm run check` (185 tests), 58 Rust tests with fmt and clippy, and the native Java logic checks. No native change, so the patches are unchanged since `9ad0054`.
+
 ## FluxDisplay pause while switching refresh rate
 
 Status: host-verified, 2026-12-08; not validated on Android TV hardware.

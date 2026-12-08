@@ -300,3 +300,75 @@ describe('Frame rate matching turned on with Display', () => {
     }
   });
 });
+
+describe('Frame rate request in flight', () => {
+  async function setupInFlight() {
+    const store = new ConfigurationStore();
+    await store.update((s) => ({
+      ...s,
+      display: { ...s.display, enabled: true, autoFrameRate: true, switchHoldMs: 1000, seamlessOnly: false, restoreOnExit: true },
+    }));
+    const playback = new PlaybackStateMachine();
+    playback.startSession({ videoId: 'video_inflight_01', durationSec: 120 });
+    const answers: ((value: unknown) => void)[] = [];
+    const ops: string[] = [];
+    const display = new FluxDisplayModule({
+      config: store,
+      playback,
+      bridge: new FluxBridgeClient({
+        transport: {
+          invoke: (op) => {
+            ops.push(op);
+            if (op === 'capabilities.query') {
+              return { platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true, supportedRefreshRates: [60, 24] };
+            }
+            if (op === 'display.setFrameRateHint') {
+              return new Promise((resolve) => answers.push(resolve));
+            }
+            return true;
+          },
+        },
+      }),
+      getContext: () => TRUSTED_CTX,
+    });
+    const media = Object.assign(new EventTarget(), { paused: false, pause: vi.fn(), play: vi.fn() });
+    display.enable();
+    return { store, playback, display, media, ops, answers };
+  }
+
+  it('is undone, without a hold, when matching is turned off or the playback ends while it is pending', async () => {
+    for (const change of ['disable', 'setting', 'ended'] as const) {
+      const { store, playback, display, media, ops, answers } = await setupInFlight();
+      const pending = display.applyVideoFrameRate(24, media);
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      if (change === 'disable') display.disable();
+      else if (change === 'setting') await store.update((s) => ({ ...s, display: { ...s.display, autoFrameRate: false } }));
+      else playback.resetToIdle();
+      answers[0]?.(true);
+
+      expect(await pending).toBe(false);
+      expect(media.pause).not.toHaveBeenCalled();
+      expect(display.getRequestedFps()).toBeNull();
+      expect(ops.filter((op) => op === 'display.restoreFrameRate')).toHaveLength(1);
+      display.dispose();
+    }
+  });
+
+  it('sends the same rate again after the app returns to the foreground, without a hold', async () => {
+    const { display, media, ops, answers } = await setupInFlight();
+    const first = display.applyVideoFrameRate(24, media);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers[0]?.(true);
+    expect(await first).toBe(true);
+    const pauses = media.pause.mock.calls.length;
+
+    const resumed = display.reapplyAfterResume();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]?.(true);
+    await resumed;
+    expect(ops.filter((op) => op === 'display.setFrameRateHint')).toHaveLength(2);
+    expect(display.getRequestedFps()).toBe(24);
+    expect(media.pause.mock.calls.length).toBe(pauses);
+    display.dispose();
+  });
+});

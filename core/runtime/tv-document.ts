@@ -12,6 +12,7 @@ import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
 import { encodeResponseOptions } from '../../modules/content/response-options.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from './vireoflux-runtime.js';
+import { findPlayerWith } from './player-api.js';
 
 function watchId(url: URL): string | null {
   const route = url.hash.startsWith('#/')
@@ -339,8 +340,19 @@ function startTvRuntime(view: Window, doc: Document): void {
     hasFixedQuality: boolean;
   }>();
 
+  /**
+   * The player that owns `video` and offers `method`: the class-marked player root when it has the
+   * method, otherwise the nearest ancestor that has it. The TV client keeps its API on the
+   * `#ytlr-player__player-container-player` element, which need not carry those markers.
+   */
+  const findPlayer = (video: HTMLVideoElement, method: keyof PlayerStatsElement): PlayerStatsElement | null => {
+    const marked = video.closest?.<PlayerStatsElement>('#movie_player, .html5-video-player');
+    if (marked && typeof marked[method] === 'function') return marked;
+    return findPlayerWith(video, method) as PlayerStatsElement | null;
+  };
+
   const applyPreferredVideoQuality = (video: HTMLVideoElement, sessionId: number): void => {
-    const player = video.closest?.<PlayerStatsElement>('#movie_player, .html5-video-player');
+    const player = findPlayer(video, 'setPlaybackQualityRange');
     const setter = player?.setPlaybackQualityRange;
     if (!player || typeof setter !== 'function') return;
 
@@ -369,9 +381,13 @@ function startTvRuntime(view: Window, doc: Document): void {
    * which can be a preview). The player API is the page's own code: a missing method or one that
    * throws yields null, so it can never stop VireoFlux.
    */
-  const readPlayer = <T>(video: HTMLVideoElement, read: (player: PlayerStatsElement) => T): T | null => {
+  const readPlayer = <T>(
+    video: HTMLVideoElement,
+    method: keyof PlayerStatsElement,
+    read: (player: PlayerStatsElement) => T,
+  ): T | null => {
     try {
-      const player = video.closest?.<PlayerStatsElement>('#movie_player, .html5-video-player');
+      const player = findPlayer(video, method);
       return player ? read(player) : null;
     } catch {
       return null;
@@ -380,12 +396,12 @@ function startTvRuntime(view: Window, doc: Document): void {
 
   /** The video id the player reports it holds, when its API offers one. */
   const readPlayerVideoId = (video: HTMLVideoElement): string | null => {
-    const videoId = readPlayer(video, (player) => player.getVideoData?.()?.video_id);
+    const videoId = readPlayer(video, 'getVideoData', (player) => player.getVideoData?.()?.video_id);
     return typeof videoId === 'string' && videoId.length > 0 ? videoId : null;
   };
 
   const readPlayerStatsFps = (video: HTMLVideoElement): number | null => {
-    const resolutionStr = readPlayer(video, (player) => player.getStatsForNerds?.()?.resolution);
+    const resolutionStr = readPlayer(video, 'getStatsForNerds', (player) => player.getStatsForNerds?.()?.resolution);
     const match = typeof resolutionStr === 'string' ? resolutionStr.match(/@([\d.]+)/) : null;
     if (!match?.[1]) return null;
     const parsedFps = Number.parseFloat(match[1]);
@@ -726,6 +742,7 @@ function startTvRuntime(view: Window, doc: Document): void {
             sync();
           }
           syncClearViewObserver();
+          void runtime.display.reapplyAfterResume();
         }
       },
       { signal },
