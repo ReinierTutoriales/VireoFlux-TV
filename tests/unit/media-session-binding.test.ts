@@ -440,3 +440,101 @@ it('reports a seek as not done once no video is bound', async () => {
     await runtime.dispose();
   }
 });
+
+it('keeps working when the player API throws, and binds once it answers again', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { MediaSessionBinding } = await import('../../core/runtime/media-session-binding.js');
+  const bind = vi.spyOn(MediaSessionBinding.prototype, 'bind');
+  const video = videoFixture();
+  let broken = true;
+  Object.assign(video, {
+    closest: () => ({
+      getVideoData: () => {
+        if (broken) throw new Error('player not ready');
+        return { video_id: 'aaaaaaaaaaa' };
+      },
+      getStatsForNerds: () => {
+        throw new Error('player not ready');
+      },
+    }),
+  });
+  const { doc, view } = watchDocument(video, 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
+  try {
+    activateTvDocument(view as unknown as Window);
+    // The throwing reads count as no report: the video is bound by its route.
+    await vi.waitFor(() => expect(bind).toHaveBeenCalledTimes(1));
+    broken = false;
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=bbbbbbbbbbb';
+    view.dispatchEvent(new Event('hashchange'));
+    // The runtime is still running: the answering player now holds the binding back.
+    expect(bind).toHaveBeenCalledTimes(1);
+    doc.dispatchEvent(new Event('playing'));
+    expect(bind).toHaveBeenCalledTimes(1);
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    bind.mockRestore();
+  }
+});
+
+it('does not bind a quickly skipped video to the next route', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { MediaSessionBinding } = await import('../../core/runtime/media-session-binding.js');
+  const bind = vi.spyOn(MediaSessionBinding.prototype, 'bind');
+  const video = videoFixture();
+  let reported = 'aaaaaaaaaaa';
+  Object.assign(video, { closest: () => ({ getVideoData: () => ({ video_id: reported }) }) });
+  const { doc, view } = watchDocument(video, 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
+  const lastBound = () => bind.mock.calls.at(-1)?.[1]?.videoId;
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(bind).toHaveBeenCalledTimes(1));
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=bbbbbbbbbbb';
+    view.dispatchEvent(new Event('hashchange'));
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=ccccccccccc';
+    view.dispatchEvent(new Event('hashchange'));
+    // The player has reached B while the route already asks for C.
+    reported = 'bbbbbbbbbbb';
+    doc.dispatchEvent(new Event('loadedmetadata'));
+    expect(bind).toHaveBeenCalledTimes(1);
+    reported = 'ccccccccccc';
+    doc.dispatchEvent(new Event('loadedmetadata'));
+    expect(lastBound()).toBe('ccccccccccc');
+    // An id the route never showed, such as an ad's, does not hold binding back.
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=ddddddddddd';
+    view.dispatchEvent(new Event('hashchange'));
+    reported = 'adadadadada';
+    doc.dispatchEvent(new Event('playing'));
+    expect(lastBound()).toBe('ddddddddddd');
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    bind.mockRestore();
+  }
+});
+
+it('records the failure of the next video while the player still reports the previous one', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { VireoFluxRuntime: Runtime } = await import('../../core/runtime/vireoflux-runtime.js');
+  const states: string[] = [];
+  const start = Runtime.prototype.start;
+  const spy = vi.spyOn(Runtime.prototype, 'start').mockImplementation(function (this: InstanceType<typeof Runtime>) {
+    this.playback.on('stateChanged', ({ current }) =>
+      states.push(`${current.videoId ?? '-'}:${current.phase}:${current.errorCode ?? ''}`));
+    return start.call(this);
+  });
+  const video = videoFixture();
+  Object.assign(video, { closest: () => ({ getVideoData: () => ({ video_id: 'aaaaaaaaaaa' }) }) });
+  const { doc, view } = watchDocument(video, 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(states.at(-1)).toBe('aaaaaaaaaaa:playing:'));
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=bbbbbbbbbbb';
+    view.dispatchEvent(new Event('hashchange'));
+    expect(states.at(-1)).toBe('-:idle:');
+    Object.assign(video, { readyState: 0, error: { code: 2 } });
+    doc.dispatchEvent(eventFrom('error', video));
+    expect(states.at(-1)).toBe('bbbbbbbbbbb:error:2');
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    spy.mockRestore();
+  }
+});
