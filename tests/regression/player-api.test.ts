@@ -19,7 +19,9 @@ function playerApi(current: unknown, available: unknown) {
   return {
     getAudioTrack: vi.fn(() => current),
     getAvailableAudioTracks: vi.fn(() => available),
-    setAudioTrack: vi.fn(),
+    setAudioTrack: vi.fn<(selected: PlayerAudioTrack) => unknown>((selected) => {
+      current = selected;
+    }),
   };
 }
 
@@ -28,6 +30,14 @@ describe('original audio', () => {
     const api = playerApi(DUBBED, [DUBBED, ORIGINAL, OTHER_LANGUAGE]);
     expect(selectOriginalAudio(api)).toBe('switched');
     expect(api.setAudioTrack).toHaveBeenCalledExactlyOnceWith(ORIGINAL);
+  });
+
+  it('distinguishes a refused or unconfirmed request from an actual track switch', () => {
+    const api = playerApi(DUBBED, [DUBBED, ORIGINAL]);
+    api.setAudioTrack.mockReturnValueOnce(false).mockReturnValueOnce(undefined);
+    expect(selectOriginalAudio(api)).toBe('unavailable');
+    expect(selectOriginalAudio(api)).toBe('requested');
+    expect(api.getAudioTrack()).toBe(DUBBED);
   });
 
   it('never changes a track that is not an automatic dub', () => {
@@ -107,7 +117,7 @@ describe('original audio in the runtime', () => {
       const api = playerApi(undefined, []);
       runtime.player.bind(boundVideo(api), { videoId: 'first' });
       expect(runtime.applyOriginalAudio()).toBe('pending');
-      api.getAudioTrack.mockReturnValue(DUBBED);
+      api.getAudioTrack.mockReturnValueOnce(DUBBED).mockReturnValueOnce(ORIGINAL);
       api.getAvailableAudioTracks.mockReturnValue([DUBBED, ORIGINAL]);
       expect(runtime.applyOriginalAudio()).toBe('switched');
       // The user may now pick the dubbed track in the player; it is kept for this session.

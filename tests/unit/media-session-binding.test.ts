@@ -260,7 +260,7 @@ it('retries the Auto bound on the next playing event when the player refuses the
   }
 });
 
-it('fast-forwards a stitched ad muted while FluxShield is on and hands the rate back to FluxSpeed', async () => {
+it('changes ad playback only when opted in and restores the rate when opted out', async () => {
   const callbacks: Array<() => void> = [];
   vi.stubGlobal('MutationObserver', class {
     public constructor(callback: () => void) { callbacks.push(callback); }
@@ -276,14 +276,22 @@ it('fast-forwards a stitched ad muted while FluxShield is on and hands the rate 
     await runtime.config.update((c) => ({ ...c, contentFilter: { ...c.contentFilter, enabled: true } }));
     runtime.player.bind(video, { videoId: 'stitched' });
     classes.add('ad-showing');
-    callbacks.forEach((callback) => callback());
+    expect(callbacks).toHaveLength(0);
+    expect(video.muted).toBe(false);
+    expect(video.playbackRate).toBe(runtime.smartSpeed.resolveTargetRate());
+
+    await runtime.config.update((c) => ({
+      ...c, contentFilter: { ...c.contentFilter, fastForwardPlayerAds: true },
+    }));
+    expect(callbacks).toHaveLength(1);
     expect(video.muted).toBe(true);
     expect(video.playbackRate).toBe(16);
     // FluxSpeed does not fight the ad rate while it is held.
     video.dispatchEvent(new Event('ratechange'));
     expect(video.playbackRate).toBe(16);
-    classes.delete('ad-showing');
-    callbacks.forEach((callback) => callback());
+    await runtime.config.update((c) => ({
+      ...c, contentFilter: { ...c.contentFilter, fastForwardPlayerAds: false },
+    }));
     expect(video.muted).toBe(false);
     expect(video.playbackRate).toBe(runtime.smartSpeed.resolveTargetRate());
   } finally {

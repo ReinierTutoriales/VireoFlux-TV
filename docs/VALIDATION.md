@@ -77,6 +77,8 @@ Remaining gates: a passing Cobalt engine workflow run on the revision under test
 
 ## FluxShield signed rule channel
 
+The [storage recovery contract](adr/0004-fluxshield-signed-rule-channel.md#decision) uses one Android AtomicFile record per committed generation. The JVM harness verifies exact round-trip decoding, rejects truncated headers, manifests, signatures and rule bodies, rejects out-of-range manifest sizes, and checks the generation floor. Interrupting the real Android write, restarting offline and restoring the legacy layout on TV remain device gates. The Rust parser still validates ignored subtrees without constructing span lists for removals it cannot apply. Its regression covers valid nested data and malformed data inside a removed field.
+
 [ADR 0004](adr/0004-fluxshield-signed-rule-channel.md). Host evidence on this change:
 - `cargo test --release` in `engine/content-filter` (Rust 1.100.1): 21 tests pass. Channel tests cover a release produced by `rules-release.mjs`, untrusted keys, altered bytes, non-canonical numbers, uppercase or short digests, extra lines, the 2 MiB size budget, the 256-byte manifest limit and weak or malformed anchors. The FFI rejects every manifest and zeroes its outputs when no anchor is packaged. `cargo clippy --all-targets` is clean.
 - `tooling/check-content-filter-module.sh` (x86-64): the module exports exactly the 12 header functions. The stripped module grows by 73,736 bytes (+2.3%).
@@ -144,7 +146,7 @@ Host review of every FluxShield step that runs per request, per response or per 
   - Player response ad data (`adPlacements`, `adSlots`, `playerAds`, also nested in `playerResponse`) is pruned at any depth in `player`, `next`, `browse`, `search` and `reel/*`. The TV ad-stream start (`initplayback` with `c=TVHTML5` and `oad=`) and ad tracking endpoints are blocked by network rules. Ad tiles (`adSlotRenderer`), Shorts ads (`isAd`) and `player/ad_break` are pruned.
   - The Home masthead ad (`tvMastheadRenderer`) is pruned from `browse`, with the cosmetic fallback `ytlr-tv-masthead-renderer`; host-verified by the Rust prune test and the bundled CSS test. A captured response must still confirm the path.
   - Server-stitched ads cannot be pruned. A fallback mutes and fast-forwards the video only while the player root shows `ad-showing`, then restores mute and FluxSpeed; host-verified by unit and runtime tests.
-  - Black video hypothesis: the TV player checks the player response for a preroll after a streaming context update and reports an abnormality when FluxShield has removed it. The FluxShield switch "Fast-forward video ads" keeps player ad schedules and fast-forwards the ads muted. It uses `unless` rules (grammar 3) and is host-verified by Rust, release-tool, option and UI tests.
+  - Black video hypothesis: the TV player checks the player response for a preroll after a streaming context update and reports an abnormality when FluxShield has removed it. The FluxShield switch "Fast-forward video ads" keeps player ad schedules and opts in to muted fast-forwarding. Turning the option off restores speed and mute state, even if FluxShield stays on. It uses `unless` rules (grammar 3) and is host-verified by Rust, release-tool, option and UI tests.
   - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
 
@@ -171,7 +173,7 @@ The event carries no data and only toggles the panel. A page that dispatches it 
 Live TV client check, 2026-12-05. The live TV document (`https://www.youtube.com/tv`, client `TVHTML5` 7.20261202.16.00) was loaded in Chromium with a Cobalt user agent through the session proxy, and the module bundle was evaluated the way patch 0004 does.
 
 - **CSP blocks inline styles (fixed).** The document sends `require-trusted-types-for 'script'` and `style-src 'self' 'nonce-…' fonts.googleapis.com www.gstatic.com`. A `<style>` element inserted by script is never applied there, which affected FluxUI, CosmeticShield and FluxCaptions. All three now use `core/runtime/document-stylesheet.ts`, an adopted constructed `CSSStyleSheet`, without weakening the policy. On the live page, the inline element did not apply and the adopted sheet did. Regression test: `tests/regression/csp-stylesheets.test.ts`.
-- **Panel on the live page.** It opens through `vireoflux:open-settings`, navigates its pages, and Back twice closes it and returns focus to the client. With AMOLED on, no client element larger than 600×400 keeps a non-black background.
+- **Panel on the live page.** It opens through `vireoflux:open-settings`, navigates its pages, and Back twice closes it and returns focus to the client. With AMOLED on, only VireoFlux surfaces use the AMOLED palette. The TV client and playback surface retain their own styles.
 - **Measured settings list metrics** (1920×1080), the basis of FluxUI row height: 24px Roboto 400 labels, 81px rows, 18px radius, 19.5/24/19.5/18px padding, focused `#f1f1f1` with `#0f0f0f` text, `YTSans` 700 titles, and 24px 700 `#aaaaaa` section headings.
 - **Material 3 panel (2026-12-07).** FluxUI uses a Google Sans Flex subset and Material Symbols Rounded icons, tonal surfaces, a 1.03 focus scale and Material 3 switches. The page's `font-src 'self' fonts.googleapis.com fonts.gstatic.com www.gstatic.com www.youtube.com` refuses `data:` fonts (checked on the live page), so the font is added with the FontFace API from bytes, once, when a VireoFlux surface first appears. On the live page, signed out, the panel rendered in the bundled font with the new icons and switches. The module bundle grew from 148,078 to 199,597 bytes (font 31,244 bytes of WOFF2, base64 in the bundle). Startup, memory and focus frame time on the device are not measured yet. Pending device gates: D-pad focus and scrolling on every page with the remote. Host evidence: `tests/unit/flux-ui-css.test.ts`.
 - **Settings page data.** The client's settings page is filled from `/youtubei/v1/account/get_setting` as `items[] → settingCategoryCollectionRenderer → items[] → settingActionRenderer` (`title`, `summary`, `thumbnail`, `itemId`, `serviceEndpoint`, `actionButton`). Only the field structure was recorded, no values. Adding a VireoFlux entry there is a separate change.
@@ -326,6 +328,18 @@ Host-verified 2026-12-07. Built into the `android-arm` `devel` APK of [run 47815
 - Review 2026-12-07: the per-channel toggles (hide channel, segment-skip exemption) read the list before the queued settings update, so two overlapping presses both added the channel. They now decide inside the update; regression test `toggles from the stored list when presses overlap` failed before the fix and passes after it.
 
 ## Signed-out and signed-in matrix
+
+### FluxShield service coverage
+
+| TV surface | Evidence and acceptance |
+|---|---|
+| Home, Search, Watch Next | The guest fixtures exercise ad slots and ordinary cards. Confirm first frame, expected cards, focus and navigation on Android TV with both account modes. |
+| Music | Google documents the Music tab inside the YouTube TV app. The guest TV capture observes `FEtopics_music` and shared Browse/Player routes. Check song and playlist playback, auto-advance, audio-only behavior where offered, and signed-in library navigation. |
+| Shorts and Live | TV navigation and selected Shorts endpoints are recorded in the client evidence. Verify sustained playback, seeking where offered, and first frame in both account modes. |
+| Sign-in, activation, Subscriptions, Library, history | Keep the service navigation and account data functional. Signed-in responses require independent device evidence. |
+| Standalone Music website, other sites and opaque initiators | The native boundary regression uses a reserved fixture to check that these origins bypass the matcher. It also exercises absent initiator with a TV referrer in a foreign factory. Android integration execution is pending. |
+
+References: [official Music device guidance](https://support.google.com/youtubemusic/answer/9231765) and [observed TV journeys](evidence/2026-12-05-tv-client-cloud.md).
 
 Every feature is accepted in both modes ([requirement](FEATURES.md#owner-approved-architecture-baseline-2026-12-01)). The rules rest on guest captures only ([2026-12-05](evidence/2026-12-05-tv-client-cloud.md), Live 2026-12-07); no signed-in response has been captured. Run each row on the same APK and device, first signed out, then signed in, with FluxShield on and off, and record pass, fail or not offered. Keep codes, tokens, cookies and account identifiers out of reports and captures.
 

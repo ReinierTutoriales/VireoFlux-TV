@@ -224,10 +224,10 @@ index cfc24f8..d0bc7cc 100644
  }
 diff --git a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java
 new file mode 100644
-index 0000000..f5d9144
+index 0000000000..d75d0f0f0f
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,300 @@
 +package dev.cobalt.app;
 +
 +import android.content.Context;
@@ -238,16 +238,19 @@ index 0000000..f5d9144
 +import androidx.annotation.VisibleForTesting;
 +import dev.cobalt.browser.CobaltContentBrowserClient;
 +import java.io.ByteArrayOutputStream;
++import java.io.DataInputStream;
++import java.io.DataOutputStream;
 +import java.io.File;
++import java.io.FileNotFoundException;
 +import java.io.FileOutputStream;
 +import java.io.IOException;
 +import java.io.InputStream;
 +import java.net.HttpURLConnection;
 +import java.net.URI;
++import java.util.Arrays;
 +import java.util.concurrent.ExecutorService;
 +import java.util.concurrent.Executors;
 +import java.util.concurrent.Future;
-+import java.util.concurrent.atomic.AtomicBoolean;
 +
 +/**
 + * Keeps FluxShield rules current through the signed rule channel (ADR 0004).
@@ -270,8 +273,10 @@ index 0000000..f5d9144
 +  private static final int READ_TIMEOUT_MS = 20_000;
 +  private static final String PREF_GENERATION = "rules_channel_generation";
 +  private static final String PREF_LAST_CHECK = "rules_channel_last_check_ms";
-+  /** Stored rules are restored once per process; the native engine outlives activities. */
-+  private static final AtomicBoolean sRestoreAttempted = new AtomicBoolean();
++  private static final String SNAPSHOT_FILE = "rules-snapshot.v1";
++  // The engine and rule files outlive individual activities. AtomicFile itself does not lock.
++  private static final Object RULES_STORAGE_LOCK = new Object();
++  private static boolean sRestoreAttempted;
 +
 +  private final SharedPreferences mPrefs;
 +  private final File mDir;
@@ -307,17 +312,20 @@ index 0000000..f5d9144
 +  }
 +
 +  private void run() {
-+    if (sRestoreAttempted.compareAndSet(false, true)) {
-+      restoreStoredRules();
++    synchronized (RULES_STORAGE_LOCK) {
++      if (!sRestoreAttempted) {
++        restoreStoredRules();
++        sRestoreAttempted = true;
++      }
++      if (!CobaltContentBrowserClient.isContentEngineEnabled()) {
++        return;
++      }
++      long now = System.currentTimeMillis();
++      if (!isCheckDue(now, mPrefs.getLong(PREF_LAST_CHECK, 0))) {
++        return;
++      }
++      mPrefs.edit().putLong(PREF_LAST_CHECK, now).apply();
 +    }
-+    if (!CobaltContentBrowserClient.isContentEngineEnabled()) {
-+      return;
-+    }
-+    long now = System.currentTimeMillis();
-+    if (!isCheckDue(now, mPrefs.getLong(PREF_LAST_CHECK, 0))) {
-+      return;
-+    }
-+    mPrefs.edit().putLong(PREF_LAST_CHECK, now).apply();
 +    try {
 +      checkForUpdate();
 +    } catch (IOException e) {
@@ -350,13 +358,20 @@ index 0000000..f5d9144
 +    if (rules.length != size) {
 +      throw new IOException("rule size does not match the manifest");
 +    }
-+    if (CobaltContentBrowserClient.applySignedRules(manifest, signature, rules) != generation) {
-+      Log.w(TAG, "Signed rules rejected by the content engine.");
-+      return;
++    synchronized (RULES_STORAGE_LOCK) {
++      if (!isAcceptable(
++          generation, mPrefs.getLong(PREF_GENERATION, 0),
++          CobaltContentBrowserClient.getContentEngineGeneration())) {
++        return;
++      }
++      if (CobaltContentBrowserClient.applySignedRules(manifest, signature, rules) != generation) {
++        Log.w(TAG, "Signed rules rejected by the content engine.");
++        return;
++      }
++      store(manifest, signature, rules);
++      mPrefs.edit().putLong(PREF_GENERATION, generation).apply();
++      Log.i(TAG, "Activated rule generation " + Long.toUnsignedString(generation));
 +    }
-+    store(manifest, signature, rules);
-+    mPrefs.edit().putLong(PREF_GENERATION, generation).apply();
-+    Log.i(TAG, "Activated rule generation " + Long.toUnsignedString(generation));
 +  }
 +
 +  /**
@@ -370,55 +385,100 @@ index 0000000..f5d9144
 +  }
 +
 +  private void restoreStoredRules() {
-+    File manifestFile = new File(mDir, "rules.manifest");
-+    if (!manifestFile.exists()) {
-+      return;
-+    }
-+    try {
-+      byte[] manifest = new AtomicFile(manifestFile).readFully();
-+      byte[] signature = new AtomicFile(new File(mDir, "rules.manifest.sig")).readFully();
-+      long[] info = CobaltContentBrowserClient.verifyRulesManifest(manifest, signature);
-+      long active = CobaltContentBrowserClient.getContentEngineGeneration();
-+      if (info != null && info.length == 2 && Long.compareUnsigned(info[0], active) <= 0) {
-+        return; // Already active.
-+      }
-+      byte[] rules = new AtomicFile(new File(mDir, "rules.txt")).readFully();
-+      if (CobaltContentBrowserClient.applySignedRules(manifest, signature, rules) != 0) {
++    AtomicFile snapshot = new AtomicFile(new File(mDir, SNAPSHOT_FILE));
++    try (DataInputStream in = new DataInputStream(snapshot.openRead())) {
++      byte[] manifest = readStoredManifest(in);
++      byte[] signature = readStoredPart(in, SIGNATURE_BYTES);
++      if (restoreCandidate(manifest, signature, in)) {
 +        return;
 +      }
++    } catch (FileNotFoundException e) {
++      // Upgrades from the original channel layout still have separate files.
 +    } catch (IOException e) {
-+      Log.w(TAG, "Stored rules unreadable: " + e.getMessage());
++      Log.w(TAG, "Stored snapshot unreadable: " + e.getMessage());
 +    }
-+    // Unverifiable: discard and fetch the current generation from the channel again.
-+    deleteStored();
++
++    try (InputStream manifest = new AtomicFile(new File(mDir, "rules.manifest")).openRead();
++        InputStream signature = new AtomicFile(new File(mDir, "rules.manifest.sig")).openRead();
++        DataInputStream rules = new DataInputStream(
++            new AtomicFile(new File(mDir, "rules.txt")).openRead())) {
++      restoreCandidate(readBounded(manifest, MAX_MANIFEST_BYTES),
++          readBounded(signature, SIGNATURE_BYTES), rules);
++    } catch (FileNotFoundException e) {
++      // No previously installed rules. The APK contains the offline baseline.
++    } catch (IOException e) {
++      Log.w(TAG, "Legacy rule snapshot unreadable: " + e.getMessage());
++    }
++  }
++
++  private boolean restoreCandidate(byte[] manifest, byte[] signature, DataInputStream in)
++      throws IOException {
++    long[] info = CobaltContentBrowserClient.verifyRulesManifest(manifest, signature);
++    if (info == null || info.length != 2 || info[1] <= 0 || info[1] > Integer.MAX_VALUE) {
++      return false;
++    }
++    long generation = info[0];
++    long stored = mPrefs.getLong(PREF_GENERATION, 0);
++    long active = CobaltContentBrowserClient.getContentEngineGeneration();
++    if (Long.compareUnsigned(generation, stored) < 0) {
++      return false;
++    }
++    if (Long.compareUnsigned(generation, active) <= 0) {
++      return true;
++    }
++
++    byte[] rules = readStoredPart(in, (int) info[1]);
++    if (in.read() != -1 ||
++        CobaltContentBrowserClient.applySignedRules(manifest, signature, rules) != generation) {
++      return false;
++    }
++    // Recover the watermark if the process stopped after the snapshot was written.
++    mPrefs.edit().putLong(PREF_GENERATION, generation).apply();
++    return true;
 +  }
 +
 +  private void store(byte[] manifest, byte[] signature, byte[] rules) throws IOException {
-+    if (!mDir.isDirectory() && !mDir.mkdirs()) {
-+      throw new IOException("cannot create " + mDir);
-+    }
-+    // Write the rules before the manifest that describes them; restore re-verifies all three.
-+    write(new File(mDir, "rules.txt"), rules);
-+    write(new File(mDir, "rules.manifest.sig"), signature);
-+    write(new File(mDir, "rules.manifest"), manifest);
-+  }
-+
-+  private static void write(File file, byte[] bytes) throws IOException {
-+    AtomicFile atomic = new AtomicFile(file);
-+    FileOutputStream out = atomic.startWrite();
++    AtomicFile snapshot = new AtomicFile(new File(mDir, SNAPSHOT_FILE));
++    FileOutputStream stream = snapshot.startWrite();
 +    try {
-+      out.write(bytes);
-+      atomic.finishWrite(out);
++      DataOutputStream out = new DataOutputStream(stream);
++      writeStoredSnapshot(out, manifest, signature, rules);
++      snapshot.finishWrite(stream);
 +    } catch (IOException e) {
-+      atomic.failWrite(out);
++      snapshot.failWrite(stream);
 +      throw e;
 +    }
++    // AtomicFile.finishWrite has no result. Confirm the new manifest before advancing the floor.
++    try (DataInputStream in = new DataInputStream(snapshot.openRead())) {
++      if (!Arrays.equals(readStoredManifest(in), manifest)) {
++        throw new IOException("rule snapshot was not committed");
++      }
++    }
 +  }
 +
-+  private void deleteStored() {
-+    for (String name : new String[] {"rules.manifest", "rules.manifest.sig", "rules.txt"}) {
-+      new AtomicFile(new File(mDir, name)).delete();
++  @VisibleForTesting
++  static void writeStoredSnapshot(DataOutputStream out, byte[] manifest, byte[] signature,
++      byte[] rules) throws IOException {
++    out.writeInt(manifest.length);
++    out.write(manifest);
++    out.write(signature);
++    out.write(rules);
++  }
++
++  @VisibleForTesting
++  static byte[] readStoredManifest(DataInputStream in) throws IOException {
++    int length = in.readInt();
++    if (length <= 0 || length > MAX_MANIFEST_BYTES) {
++      throw new IOException("stored manifest length out of bounds");
 +    }
++    return readStoredPart(in, length);
++  }
++
++  @VisibleForTesting
++  static byte[] readStoredPart(DataInputStream in, int length) throws IOException {
++    byte[] bytes = new byte[length];
++    in.readFully(bytes);
++    return bytes;
 +  }
 +
 +  /** Downloads one channel file of at most {@code limit} bytes over HTTPS. */
@@ -1525,10 +1585,10 @@ index 0000000..d3f9a61
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..93d830b
+index 0000000000..3ed77f8b46
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,680 @@
+@@ -0,0 +1,742 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1714,8 +1774,17 @@ index 0000000..93d830b
 +class TestURLLoaderClient final : public network::mojom::URLLoaderClient,
 +                                  public mojo::DataPipeDrainer::Client {
 + public:
-+  explicit TestURLLoaderClient(bool auto_follow_redirects = true)
-+      : auto_follow_redirects_(auto_follow_redirects) {}
++  explicit TestURLLoaderClient(bool auto_follow_redirects = true,
++                               bool defer_body_reads = false)
++      : auto_follow_redirects_(auto_follow_redirects),
++        defer_body_reads_(defer_body_reads) {}
++
++  bool has_held_body() const { return held_body_.is_valid(); }
++
++  void StartBodyReads() {
++    body_drainer_ =
++        std::make_unique<mojo::DataPipeDrainer>(this, std::move(held_body_));
++  }
 +
 +  mojo::PendingRemote<network::mojom::URLLoaderClient> BindNewRemote() {
 +    return receiver_.BindNewPipeAndPassRemote();
@@ -1746,9 +1815,10 @@ index 0000000..93d830b
 +                         std::optional<mojo_base::BigBuffer>) override {
 +    content_length_ = head->content_length;
 +    if (body.is_valid()) {
-+      // Drain concurrently, as a renderer does, so bounded pipes make progress.
-+      body_drainer_ =
-+          std::make_unique<mojo::DataPipeDrainer>(this, std::move(body));
++      held_body_ = std::move(body);
++      if (!defer_body_reads_) {
++        StartBodyReads();
++      }
 +    }
 +  }
 +  void OnDataAvailable(base::span<const uint8_t> data) override {
@@ -1779,6 +1849,8 @@ index 0000000..93d830b
 +
 + private:
 +  const bool auto_follow_redirects_;
++  const bool defer_body_reads_;
++  mojo::ScopedDataPipeConsumerHandle held_body_;
 +  bool saw_redirect_ = false;
 +  network::URLLoaderCompletionStatus completion_status_{net::ERR_IO_PENDING};
 +  base::RunLoop run_loop_;
@@ -1822,10 +1894,11 @@ index 0000000..93d830b
 +  }
 +
 +  scoped_refptr<network::SharedURLLoaderFactory> BuildInterceptedFactory(
-+      FakeTerminalURLLoaderFactory* terminal) {
++      FakeTerminalURLLoaderFactory* terminal,
++      const char* initiator = kTvOrigin) {
 +    network::URLLoaderFactoryBuilder builder;
 +    MaybeInterceptURLLoaderFactory(
-+        builder, url::Origin::Create(GURL("https://app.example.com")),
++        builder, url::Origin::Create(GURL(initiator)),
 +        /*is_navigation=*/false);
 +    return std::move(builder).Finish(terminal->BindNewRemote());
 +  }
@@ -1834,8 +1907,9 @@ index 0000000..93d830b
 +                     const GURL& url,
 +                     network::mojom::RequestDestination destination,
 +                     TestURLLoaderClient* out_client = nullptr,
-+                     const char* initiator = "https://app.example.com",
-+                     const char* method = "GET") {
++                     const char* initiator = kTvOrigin,
++                     const char* method = "GET",
++                     bool wait_for_completion = true) {
 +    TestURLLoaderClient local_client;
 +    TestURLLoaderClient* client = out_client ? out_client : &local_client;
 +
@@ -1843,13 +1917,17 @@ index 0000000..93d830b
 +    request.url = url;
 +    request.method = method;
 +    request.destination = destination;
-+    request.request_initiator = url::Origin::Create(GURL(initiator));
++    if (initiator) {
++      request.request_initiator = url::Origin::Create(GURL(initiator));
++    } else {
++      request.referrer = GURL(kTvOrigin);
++    }
 +
 +    factory->CreateLoaderAndStart(
 +        client->BindLoaderReceiver(), /*request_id=*/1, /*options=*/0, request,
 +        client->BindNewRemote(),
 +        net::MutableNetworkTrafficAnnotationTag(TRAFFIC_ANNOTATION_FOR_TESTS));
-+    return client->RunUntilComplete();
++    return wait_for_completion ? client->RunUntilComplete() : net::ERR_IO_PENDING;
 +  }
 +
 +  // Issues a player-style fetch from |initiator|; returns the delivered body.
@@ -1894,6 +1972,50 @@ index 0000000..93d830b
 +            expected);
 +  EXPECT_EQ(error, net::OK);
 +  EXPECT_EQ(content_length, static_cast<int64_t>(expected.size()));
++}
++
++TEST_F(ContentEngineEndToEndTest,
++       StreamsOverBudgetResponseWhenTheConsumerIsSlow) {
++  FakeTerminalURLLoaderFactory terminal;
++  const std::string original(17 * 1024 * 1024, 'x');
++  terminal.SetResponse("application/json", original);
++  auto factory = BuildInterceptedFactory(&terminal);
++  TestURLLoaderClient client(/*auto_follow_redirects=*/true,
++                             /*defer_body_reads=*/true);
++  ExecuteRequest(factory.get(), GURL(kPlayerUrl),
++                 network::mojom::RequestDestination::kEmpty, &client,
++                 kTvOrigin, "POST", /*wait_for_completion=*/false);
++
++  // Keep the downstream pipe full while the entire upstream body is available.
++  task_environment_.RunUntilIdle();
++  ASSERT_TRUE(client.has_held_body());
++  EXPECT_EQ(client.completion_status().error_code, net::ERR_IO_PENDING);
++  client.StartBodyReads();
++  ASSERT_EQ(client.RunUntilComplete(), net::OK);
++  EXPECT_TRUE(client.body() == original);
++  EXPECT_EQ(client.completion_status().decoded_body_length,
++            static_cast<int64_t>(original.size()));
++}
++
++TEST_F(ContentEngineEndToEndTest, LimitsNetworkFilteringToTheTvServiceOrigin) {
++  FakeTerminalURLLoaderFactory terminal;
++  auto tv_factory = BuildInterceptedFactory(&terminal);
++  const GURL blocked("https://tracker.vireoflux.invalid/ad.js");
++  using Dest = network::mojom::RequestDestination;
++  EXPECT_EQ(
++      ExecuteRequest(tv_factory.get(), blocked, Dest::kScript, nullptr, kTvOrigin),
++      net::ERR_BLOCKED_BY_CLIENT);
++  EXPECT_EQ(ExecuteRequest(tv_factory.get(), blocked, Dest::kScript, nullptr,
++                           "https://music.youtube.com"),
++            net::OK);
++  EXPECT_EQ(ExecuteRequest(tv_factory.get(), blocked, Dest::kScript, nullptr,
++                           "data:text/html,opaque"),
++            net::OK);
++
++  auto external_factory =
++      BuildInterceptedFactory(&terminal, "https://app.example.com");
++  EXPECT_EQ(ExecuteRequest(external_factory.get(), blocked, Dest::kScript,
++                           nullptr, nullptr), net::OK);
 +}
 +
 +TEST_F(ContentEngineEndToEndTest, LeavesResponsesOutsidePrunerScopeUnchanged) {
@@ -2211,12 +2333,13 @@ index 0000000..93d830b
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000..273d5de
+index 0000000000..9f599c9ba1
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,690 @@
+@@ -0,0 +1,668 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
++#include <algorithm>
 +#include <cstdint>
 +#include <memory>
 +#include <optional>
@@ -2225,7 +2348,6 @@ index 0000000..273d5de
 +#include <utility>
 +#include <vector>
 +
-+#include "base/containers/circular_deque.h"
 +#include "base/containers/span.h"
 +#include "base/functional/bind.h"
 +#include "base/location.h"
@@ -2243,8 +2365,8 @@ index 0000000..273d5de
 +#include "mojo/public/cpp/bindings/receiver_set.h"
 +#include "mojo/public/cpp/bindings/remote.h"
 +#include "mojo/public/cpp/system/data_pipe.h"
-+#include "mojo/public/cpp/system/data_pipe_drainer.h"
 +#include "mojo/public/cpp/system/data_pipe_producer.h"
++#include "mojo/public/cpp/system/simple_watcher.h"
 +#include "mojo/public/cpp/system/string_data_source.h"
 +#include "net/base/net_errors.h"
 +#include "net/base/request_priority.h"
@@ -2267,37 +2389,24 @@ index 0000000..273d5de
 +
 +std::string ResolveSourceUrl(const network::ResourceRequest& request,
 +                             const std::string& factory_initiator_url) {
-+  if (request.request_initiator.has_value() &&
-+      !request.request_initiator->opaque()) {
-+    GURL initiator_url = request.request_initiator->GetURL();
-+    if (initiator_url.is_valid()) {
-+      return initiator_url.spec();
++  if (request.request_initiator.has_value()) {
++    if (request.request_initiator->opaque()) {
++      return std::string();
 +    }
++    return request.request_initiator->GetURL().spec();
 +  }
-+  if (!factory_initiator_url.empty()) {
-+    return factory_initiator_url;
-+  }
-+  GURL cookie_site = request.site_for_cookies.RepresentativeUrl();
-+  if (cookie_site.is_valid()) {
-+    return cookie_site.spec();
-+  }
-+  if (request.referrer.is_valid()) {
-+    return request.referrer.spec();
-+  }
-+  return std::string();
++  // Factory context supplied by Chromium is sufficient for requests without
++  // an explicit initiator. Cookie and referrer context do not identify it.
++  return factory_initiator_url;
 +}
 +
 +// Downstream pipe for rewritten or re-streamed player responses.
 +constexpr uint32_t kDownstreamPipeCapacityBytes = 256 * 1024;
 +
-+// Upper bound on body bytes queued for the downstream pipe while streaming an
-+// over-budget response through unchanged: the buffered budget plus the chunk
-+// that overflowed it. Exceeding it fails the request instead of growing
-+// without limit.
-+constexpr size_t kMaxQueuedDownstreamBytes = 16 * 1024 * 1024;
++// Once the prune budget is exceeded, write one bounded chunk at a time.
++constexpr size_t kStreamingChunkBytes = 64 * 1024;
 +
-+// Response pruning applies only to fetches issued by the authorized TV
-+// document origin.
++// FluxShield processes only requests from the YouTube TV service origin.
 +bool IsAuthorizedTvInitiator(const std::string& source_url) {
 +  GURL source(source_url);
 +  return source.is_valid() && source.SchemeIs(url::kHttpsScheme) &&
@@ -2321,8 +2430,7 @@ index 0000000..273d5de
 +// through a new data pipe; every other response keeps its original pipe.
 +class RedirectFilteringURLLoader final
 +    : public network::mojom::URLLoader,
-+      public network::mojom::URLLoaderClient,
-+      public mojo::DataPipeDrainer::Client {
++      public network::mojom::URLLoaderClient {
 + public:
 +  static void Start(
 +      mojo::PendingReceiver<network::mojom::URLLoader> downstream_loader,
@@ -2432,8 +2540,17 @@ index 0000000..273d5de
 +    body_mode_ = BodyMode::kBuffering;
 +    pending_head_ = std::move(head);
 +    pending_cached_metadata_ = std::move(cached_metadata);
-+    body_drainer_ =
-+        std::make_unique<mojo::DataPipeDrainer>(this, std::move(body));
++    body_consumer_ = std::move(body);
++    if (body_watcher_.Watch(
++            body_consumer_.get(),
++            MOJO_HANDLE_SIGNAL_READABLE | MOJO_HANDLE_SIGNAL_PEER_CLOSED,
++            MOJO_WATCH_CONDITION_SATISFIED,
++            base::BindRepeating(&RedirectFilteringURLLoader::OnBodyReadable,
++                                weak_factory_.GetWeakPtr())) != MOJO_RESULT_OK) {
++      Fail(net::ERR_FAILED);
++      return;
++    }
++    body_watcher_.ArmOrNotify();
 +  }
 +
 +  void OnReceiveRedirect(const net::RedirectInfo& redirect_info,
@@ -2483,44 +2600,57 @@ index 0000000..273d5de
 +    MaybeFinishBody();
 +  }
 +
-+  // mojo::DataPipeDrainer::Client. The drainer touches its own state after
-+  // these return, so they never destroy |this| synchronously.
-+  void OnDataAvailable(base::span<const uint8_t> data) override {
++  void OnBodyReadable(MojoResult notification,
++                      const mojo::HandleSignalsState&) {
++    if (notification == MOJO_RESULT_CANCELLED) {
++      Fail(net::ERR_ABORTED);
++      return;
++    }
++    base::span<const uint8_t> available;
++    const MojoResult result = body_consumer_->BeginReadData(
++        MOJO_READ_DATA_FLAG_NONE, available);
++    if (result == MOJO_RESULT_SHOULD_WAIT) {
++      body_watcher_.ArmOrNotify();
++      return;
++    }
++    if (result == MOJO_RESULT_FAILED_PRECONDITION) {
++      body_watcher_.Cancel();
++      body_consumer_.reset();
++      body_complete_ = true;
++      MaybeFinishBody();
++      return;
++    }
++    if (result != MOJO_RESULT_OK) {
++      Fail(net::ERR_FAILED);
++      return;
++    }
++
++    const auto data =
++        available.first(std::min(kStreamingChunkBytes, available.size()));
 +    if (body_mode_ == BodyMode::kBuffering) {
-+      if (buffered_body_.size() + data.size() <=
-+          vireoflux_response_max_bytes()) {
++      if (buffered_body_.size() + data.size() <= vireoflux_response_max_bytes()) {
 +        buffered_body_.append(reinterpret_cast<const char*>(data.data()),
 +                              data.size());
++        body_consumer_->EndReadData(data.size());
++        body_watcher_.ArmOrNotify();
 +        return;
 +      }
-+      // Over budget: deliver the original bytes unchanged.
++
++      // Leave the overflow bytes in the upstream pipe. Once the buffered
++      // prefix reaches the downstream pipe, OnWriteComplete resumes reading.
++      body_consumer_->EndReadData(0);
 +      if (!StartDownstreamBody()) {
-+        PostFail(net::ERR_INSUFFICIENT_RESOURCES);
++        Fail(net::ERR_INSUFFICIENT_RESOURCES);
 +        return;
 +      }
 +      body_mode_ = BodyMode::kStreaming;
-+      std::string buffered = std::move(buffered_body_);
-+      buffered_body_.clear();
-+      if (!EnqueueDownstream(std::move(buffered))) {
-+        PostFail(net::ERR_INSUFFICIENT_RESOURCES);
-+        return;
-+      }
-+    }
-+    if (body_mode_ != BodyMode::kStreaming) {
++      WriteDownstream(std::exchange(buffered_body_, std::string()));
 +      return;
 +    }
-+    if (!EnqueueDownstream(
-+            std::string(reinterpret_cast<const char*>(data.data()),
-+                        data.size()))) {
-+      PostFail(net::ERR_INSUFFICIENT_RESOURCES);
-+    }
-+  }
 +
-+  void OnDataComplete() override {
-+    body_complete_ = true;
-+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-+        FROM_HERE, base::BindOnce(&RedirectFilteringURLLoader::MaybeFinishBody,
-+                                  weak_factory_.GetWeakPtr()));
++    std::string chunk(reinterpret_cast<const char*>(data.data()), data.size());
++    body_consumer_->EndReadData(data.size());
++    WriteDownstream(std::move(chunk));
 +  }
 +
 +  bool ShouldPruneResponse(
@@ -2530,8 +2660,7 @@ index 0000000..273d5de
 +        !head.headers || head.headers->response_code() != 200 ||
 +        head.mime_type != "application/json" ||
 +        head.content_length >
-+            static_cast<int64_t>(vireoflux_response_max_bytes()) ||
-+        !IsAuthorizedTvInitiator(source_url_)) {
++            static_cast<int64_t>(vireoflux_response_max_bytes())) {
 +      return false;
 +    }
 +    return ContentEngineService::GetInstance()->ShouldPruneResponse(
@@ -2544,7 +2673,6 @@ index 0000000..273d5de
 +    }
 +    if (body_mode_ == BodyMode::kBuffering) {
 +      body_mode_ = BodyMode::kPruning;
-+      body_drainer_.reset();
 +      base::ThreadPool::PostTaskAndReplyWithResult(
 +          FROM_HERE,
 +          {base::TaskPriority::USER_BLOCKING,
@@ -2569,11 +2697,7 @@ index 0000000..273d5de
 +      return;
 +    }
 +    body_mode_ = BodyMode::kStreaming;
-+    if (!EnqueueDownstream(std::move(body))) {
-+      Fail(net::ERR_INSUFFICIENT_RESOURCES);
-+      return;
-+    }
-+    MaybeCompleteDownstream();
++    WriteDownstream(std::move(body));
 +  }
 +
 +  // Sends the held response head with a new pipe that this loader produces.
@@ -2592,57 +2716,40 @@ index 0000000..273d5de
 +    return true;
 +  }
 +
-+  // Queues |chunk| for the downstream pipe. Returns false when the bounded
-+  // queue would overflow; the caller then fails the request.
-+  bool EnqueueDownstream(std::string chunk) {
++  // Keep at most one pending write. The upstream watch stays disarmed until
++  // that write completes, letting Mojo propagate downstream backpressure.
++  void WriteDownstream(std::string chunk) {
 +    if (chunk.empty()) {
-+      return true;
-+    }
-+    if (queued_bytes_ + chunk.size() > kMaxQueuedDownstreamBytes) {
-+      return false;
-+    }
-+    queued_bytes_ += chunk.size();
-+    write_queue_.push_back(std::move(chunk));
-+    PumpWrites();
-+    return true;
-+  }
-+
-+  void PumpWrites() {
-+    if (write_in_flight_ || write_queue_.empty() || !body_producer_) {
++      MaybeCompleteDownstream();
 +      return;
 +    }
-+    write_in_flight_ = true;
-+    current_write_ = std::move(write_queue_.front());
-+    write_queue_.pop_front();
-+    // The producer never runs the callback after it is destroyed, and |this|
-+    // owns it.
++    current_write_ = std::move(chunk);
 +    body_producer_->Write(
 +        std::make_unique<mojo::StringDataSource>(
 +            base::span<const char>(current_write_),
 +            mojo::StringDataSource::AsyncWritingMode::
 +                STRING_STAYS_VALID_UNTIL_COMPLETION),
 +        base::BindOnce(&RedirectFilteringURLLoader::OnWriteComplete,
-+                       base::Unretained(this)));
++                       weak_factory_.GetWeakPtr()));
 +  }
 +
 +  void OnWriteComplete(MojoResult result) {
-+    write_in_flight_ = false;
-+    queued_bytes_ -= current_write_.size();
 +    if (result != MOJO_RESULT_OK) {
-+      // The consumer closed the body pipe.
 +      Fail(net::ERR_FAILED);
 +      return;
 +    }
 +    delivered_bytes_ += static_cast<int64_t>(current_write_.size());
 +    current_write_.clear();
-+    PumpWrites();
++    if (body_consumer_.is_valid()) {
++      body_watcher_.ArmOrNotify();
++      return;
++    }
 +    MaybeCompleteDownstream();
 +  }
 +
 +  void MaybeCompleteDownstream() {
 +    if (body_mode_ != BodyMode::kStreaming || !body_complete_ ||
-+        !upstream_status_.has_value() || write_in_flight_ ||
-+        !write_queue_.empty()) {
++        !upstream_status_.has_value() || !current_write_.empty()) {
 +      return;
 +    }
 +    // Closing the producer signals end of body before completion.
@@ -2652,20 +2759,14 @@ index 0000000..273d5de
 +    CompleteAndDestroy(status);
 +  }
 +
-+  void PostFail(int net_error) {
-+    body_mode_ = BodyMode::kFailed;
-+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-+        FROM_HERE, base::BindOnce(&RedirectFilteringURLLoader::Fail,
-+                                  weak_factory_.GetWeakPtr(), net_error));
-+  }
-+
 +  void Fail(int net_error) {
 +    CompleteAndDestroy(network::URLLoaderCompletionStatus(net_error));
 +  }
 +
 +  void CompleteAndDestroy(const network::URLLoaderCompletionStatus& status) {
 +    completed_ = true;
-+    body_drainer_.reset();
++    body_watcher_.Cancel();
++    body_consumer_.reset();
 +    body_producer_.reset();
 +    if (downstream_client_.is_bound()) {
 +      downstream_client_->OnComplete(status);
@@ -2704,7 +2805,6 @@ index 0000000..273d5de
 +    kBuffering,
 +    kPruning,
 +    kStreaming,
-+    kFailed,
 +  };
 +
 +  const std::string source_url_;
@@ -2716,15 +2816,14 @@ index 0000000..273d5de
 +  BodyMode body_mode_ = BodyMode::kPassthrough;
 +  network::mojom::URLResponseHeadPtr pending_head_;
 +  std::optional<mojo_base::BigBuffer> pending_cached_metadata_;
-+  std::unique_ptr<mojo::DataPipeDrainer> body_drainer_;
++  mojo::ScopedDataPipeConsumerHandle body_consumer_;
++  mojo::SimpleWatcher body_watcher_{FROM_HERE,
++                                    mojo::SimpleWatcher::ArmingPolicy::MANUAL};
 +  std::string buffered_body_;
 +  bool body_complete_ = false;
 +  std::optional<network::URLLoaderCompletionStatus> upstream_status_;
-+  std::unique_ptr<mojo::DataPipeProducer> body_producer_;
-+  base::circular_deque<std::string> write_queue_;
 +  std::string current_write_;
-+  size_t queued_bytes_ = 0;
-+  bool write_in_flight_ = false;
++  std::unique_ptr<mojo::DataPipeProducer> body_producer_;
 +  int64_t delivered_bytes_ = 0;
 +
 +  mojo::Receiver<network::mojom::URLLoader> loader_receiver_{this};
@@ -2774,7 +2873,9 @@ index 0000000..273d5de
 +    // The Settings page request still goes through the filtering loader while
 +    // the FluxShield switch is off, only to receive the VireoFlux TV category;
 +    // with the switch off nothing is blocked or pruned.
++    std::string source_url = ResolveSourceUrl(request, factory_initiator_url_);
 +    if (!request.url.is_valid() || !request.url.SchemeIsHTTPOrHTTPS() ||
++        !IsAuthorizedTvInitiator(source_url) ||
 +        (!service->IsEnabled() &&
 +         !ContentEngineService::IsSettingsEntryRequest(request.url))) {
 +      target_factory_->CreateLoaderAndStart(std::move(loader), request_id,
@@ -2783,7 +2884,6 @@ index 0000000..273d5de
 +      return;
 +    }
 +
-+    std::string source_url = ResolveSourceUrl(request, factory_initiator_url_);
 +    std::string resource_type(
 +        MapToAdblockResourceType(request.destination, is_navigation_));
 +

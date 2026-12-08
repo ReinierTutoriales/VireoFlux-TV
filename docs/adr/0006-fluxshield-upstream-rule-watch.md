@@ -1,6 +1,6 @@
 # ADR 0006 — FluxShield upstream rule watch and update policy
 
-Status: accepted. Host-verified; the first scheduled run and the signed channel activation are pending.
+Status: accepted. The daily watcher and the signed rules channel are active. The watcher last reported success on December 7, 2026, in [run 47898687932](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47898687932). A live comparison against the eight configured source files on December 8 reported no reviewable changes.
 
 ## Context
 - YouTube changes its ad delivery often. The reference filter lists react within hours to days: uBlock Origin uAssets (`filters.txt`, `quick-fixes.txt`, `privacy.txt`, `unbreak.txt`) and the EasyList and EasyPrivacy lists that uBlock Origin enables by default.
@@ -19,6 +19,7 @@ Status: accepted. Host-verified; the first scheduled run and the signed channel 
   - `rejected` gives the reason.
   - Every ad-data key that upstream removes must be pruned by a `!vf-prune` rule, or rejected with a reason.
   - `update-lock` records new entries as `pending`. `verify-docs-and-locks.mjs` and the unit tests fail on any pending or inconsistent decision, so an unreviewed change cannot merge.
+- **Known-fix check.** Before designing a solution for a FluxShield failure, check the latest upstream watch, the relevant upstream change history and the pinned Cobalt implementation. If a maintained fix covers the same TV request, response path or renderer, confirm its match on the TV client and adapt the smallest relevant rule or supported platform change. Record the source revision, matching evidence and playback regression check. If the fix is already covered, record that decision and keep one implementation.
 - **Adoption criteria.**
   - Network block or prune-key data only; no scriptlets, no `redirect` resources.
   - A rule is adopted only when the current TV client requests the target, checked by passive observation or in its scripts.

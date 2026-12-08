@@ -11,14 +11,15 @@ FluxShield rules change whenever YouTube changes its ad and telemetry endpoints 
 - **Android adapter.** `VireoFluxRulesUpdater` (patch 0001) runs on one low-priority daemon thread, started from `MainActivity.onStart`:
   - It restores the last verified release from app-private storage once per process, re-verifying it natively.
   - Only while FluxShield is on, at most every 12 hours, it downloads the manifest and signature over HTTPS from the `fluxshield-rules` release of this repository. Each response is bounded; timeouts are 10 s to connect and 20 s to read.
-  - It downloads the rules only for a generation newer than the active one and not older than the highest generation ever activated (rollback protection).
-  - After native activation it stores the three files with `AtomicFile`, rules first.
+  - It downloads the rules only for a generation newer than the active one and not older than the persisted generation floor (rollback protection).
+  - After native activation it writes the manifest, signature and rule bytes as one app-private `AtomicFile` snapshot. A process-wide lock coordinates restore, check timing and commit across activities. The watermark advances after opening the committed snapshot and matching its manifest.
+  - Restore verifies the manifest before allocating the signed rule length, checks exact input consumption, then verifies and activates in native code. It can read the older three-file layout when the new snapshot is missing or invalid, subject to the generation floor. Pending physical validation covers an interrupted write and an offline restart. [Android AtomicFile contract](https://developer.android.com/reference/android/util/AtomicFile)
   - There is no polling while the app is idle.
 - **Publishing.** [rules-release.yml](../../.github/workflows/rules-release.yml) runs on rule-list changes on `main` or manual dispatch, in the protected `fluxshield-rules` environment. It signs with the `RULES_SIGNING_KEY` secret, checks the result against the committed anchors, uploads the rules before the manifest, and keeps the three newest rule files. The release is a prerelease that is never marked latest, so FluxUpdate's app-release check ignores it. [rules-release.mjs](../../tooling/rules-release.mjs) implements keygen, sign and verify with Node's built-in Ed25519.
 - **Generation.** The release tool uses the Unix time of signing, so generations always grow. The bundled list is generation 1, so any channel release supersedes it until the next APK.
 - **Rule grammar (2026-12-07).** A list that needs a newer rule syntax announces it with a fifth manifest line, `grammar <n>`. Grammar 1 is written by omission, so lists every engine reads keep the four-line format.
-  - The release tool derives the grammar from the rules and refuses to verify a release whose manifest understates it. Grammar 2 means an `=@` prune test (ADR 0005).
-  - The module accepts grammars up to `RULES_GRAMMAR` (2). It rejects a newer one in `vireoflux_rules_manifest_verify`, before the rules are downloaded, and the active rules stay in place.
+  - The release tool derives the grammar from the rules and refuses to verify a release whose manifest understates it. Grammar 2 means an `=@` prune test and grammar 3 adds the `unless` gate (ADR 0005).
+  - The module accepts grammars up to `RULES_GRAMMAR` (3). It rejects a newer one in `vireoflux_rules_manifest_verify`, before the rules are downloaded, and the active rules stay in place.
   - Engines older than the `grammar` line reject such a manifest as non-canonical, with the same effect.
   - Reason: generation 1796641576 published the first `=@` rule in a four-line manifest. Engines built before grammar 2 downloaded it every 12 hours and rejected it only when compiling it.
   - The fluxshield-rules workflow also runs when `tooling/rules-release.mjs` changes, so a manifest format change reaches the published channel.

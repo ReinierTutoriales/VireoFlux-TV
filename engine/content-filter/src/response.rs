@@ -639,18 +639,25 @@ impl<'a> Scanner<'a, '_> {
             self.skip_ws();
             self.expect(b':')?;
             self.skip_ws();
-            self.path.push(Seg::Key(key));
-            if record && !pruned && !self.open.is_empty() {
-                self.check_elements(None);
+            let record_child = record && !pruned;
+            if record_child && !self.elements.is_empty() {
+                self.path.push(Seg::Key(key));
+                if !self.open.is_empty() {
+                    self.check_elements(None);
+                }
+                let scanned = self.value(depth, true);
+                self.path.pop();
+                scanned?;
+            } else {
+                self.value(depth, record_child)?;
             }
-            let scanned = self.value(depth, record && !pruned);
-            self.path.pop();
-            scanned?;
-            members.push(Span {
-                start: key_start,
-                end: self.pos,
-                pruned,
-            });
+            if record && !self.members.is_empty() {
+                members.push(Span {
+                    start: key_start,
+                    end: self.pos,
+                    pruned,
+                });
+            }
             self.skip_ws();
             match self.peek()? {
                 b',' => {
@@ -704,27 +711,31 @@ impl<'a> Scanner<'a, '_> {
         }
         let mut elements: Vec<Span> = Vec::new();
         loop {
-            let start = self.pos;
-            let nested_removals = self.removals.len();
-            self.path.push(Seg::Element);
-            self.open.push(Open {
-                base: self.path.len(),
-                matched: false,
-            });
-            let scanned = self.value(depth, record);
-            let matched = self.open.pop().is_some_and(|open| open.matched);
-            self.path.pop();
-            scanned?;
-            let pruned = record && matched;
-            if pruned {
-                // The whole element goes; ranges recorded inside it would overlap.
-                self.removals.truncate(nested_removals);
+            if record && !self.elements.is_empty() {
+                let start = self.pos;
+                let nested_removals = self.removals.len();
+                self.path.push(Seg::Element);
+                self.open.push(Open {
+                    base: self.path.len(),
+                    matched: false,
+                });
+                let scanned = self.value(depth, true);
+                let pruned = self.open.pop().is_some_and(|open| open.matched);
+                self.path.pop();
+                scanned?;
+                if pruned {
+                    // The whole element goes; ranges recorded inside it would overlap.
+                    self.removals.truncate(nested_removals);
+                }
+                elements.push(Span {
+                    start,
+                    end: self.pos,
+                    pruned,
+                });
+            } else {
+                // Keep validating the bytes without tracking array elements that cannot match.
+                self.value(depth, record)?;
             }
-            elements.push(Span {
-                start,
-                end: self.pos,
-                pruned,
-            });
             self.skip_ws();
             match self.peek()? {
                 b',' => {
@@ -938,6 +949,17 @@ mod tests {
         let output = pruned(&format!(r#"{{"items":{input}}}"#));
         assert_eq!(output, r#"{"items":[{"k":[{}]}]}"#);
         assert_valid(&output);
+    }
+
+    #[test]
+    fn validates_subtrees_without_recording_removals_inside_a_removed_member() {
+        let body = r#"{"adPlacements":[{"adSlots":[1,2,3]}],"keep":[{"adSlots":[4],"x":5}]}"#;
+        assert_eq!(pruned(body), r#"{"keep":[{"x":5}]}"#);
+        let malformed = br#"{"adPlacements":[{"adSlots":[1,]}],"keep":true}"#;
+        assert!(matches!(
+            run("https://www.youtube.com/youtubei/v1/player", malformed),
+            PruneOutcome::Unchanged
+        ));
     }
 
     #[test]
