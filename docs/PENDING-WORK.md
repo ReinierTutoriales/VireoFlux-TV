@@ -27,6 +27,8 @@ Device gates, in this order:
    - Whether the TV client already handles number keys.
    - Whether the dim and black layers cover video drawn on a separate surface.
    - QR scanning from viewing distance.
+   - Auto quality bound (patch 0007): with Auto on a 1080p output, check that playback stays at or below 1080p; change the output resolution in system settings, return to the app, and check that the bound follows the new mode.
+   - Rule storage: after the first signed rule update on a device that ran an earlier build, check that only `rules-snapshot.v1` remains in the app's `vireoflux-rules` folder.
    - Settings restore and reset after an app restart.
 
 ## 2. Features: implemented host-only and not implemented
