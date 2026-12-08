@@ -222,6 +222,27 @@ Host-verified 2026-12-06; engine build verified 2026-12-07 (below); no device ru
 - **FluxCaptions finding (2026-12-07, open).** The TV player script (`tv-player-es6`, player 05692067) renders on-demand captions in its own DOM (`ytp-caption-window-container`, `SPAN.ytp-caption-segment` with inline styles) and reads `video.textTracks` only for HLS live streams. FluxCaptions selects `textTracks` and styles `video::cue`, so it has no effect on on-demand captions. Its fixed `preferredLanguage` (`en`, no menu row) can also turn off a live caption track the user chose. Owner decision pending: remove FluxCaptions in favor of the client's own subtitle settings, or retarget it to the player DOM.
 - **Pending device gates.** Release check through the native fetch; SponsorBlock segments and DeArrow titles and thumbnails with the features enabled; codec preference changes the selected format; `bmgr` backup set holds only `vireoflux_backup.xml`; `versionName` shown in the Updates panel.
 
+## Cobalt 27 runtime features (patch 0007)
+
+Host-verified 2026-12-08; no engine build or device run yet.
+- **Source.** In 27.lts.22 (`5b112bd`), `cobalt/browser/features.cc` defines the Cobalt features. Most ship `FEATURE_DISABLED_BY_DEFAULT` for Finch experiments. `CobaltActivity.appendMetaDataArgs` reads the activity meta-data `cobalt.ENABLE_FEATURES` (semicolon list) in every build type. The upstream manifest already uses it for `EnablePerfettoSystemTracing`.
+- **Enabled.**
+  - `CobaltStartupPreconnect` opens a socket to the launch URL origin while WebContents creation is still deferred (`cobalt_browser_main_parts.cc`).
+  - `CobaltFlushHttpServerPropertiesOnPause` writes Alt-Svc and broken-QUIC data on pause instead of on a 60 s timer, so a TV that kills the app in the background keeps them for the next start.
+  - `CobaltFreezeOnBackground` sends the page freeze and resume events when the activity stops and starts (`CobaltActivity.onStop`/`onStart`). It does not affect the Starboard lifecycle path.
+  - `EnableCobaltMemoryPressureEvaluator` registers the Cobalt and Android OS memory pressure evaluators. The budget comes from the device RAM tier (`cobalt_system_memory_pressure_evaluator.cc`), and the evaluator polls every 10 s.
+  - `CobaltAsyncAudioSinkCreate` creates and destroys Starboard audio sinks on one background sequence instead of the renderer main thread (`cobalt_audio_device_factory.cc`).
+- **Left off.**
+  - Diagnostics, ablation, metrics and test features.
+  - `DisableSplashScreen`: the splash is the upstream default.
+  - `CobaltSkipTrustedHeaderClient`: it changes the network header path that patch 0001 sits next to.
+- **Already on upstream.** The Android switch defaults (`cobalt_switch_defaults_android.cc`) already enable the compositor tile reclaim features, smart DOM storage flushing, two raster threads, the 25 MiB HTTP cache and the hermetic font list.
+- **Checks.** Patches 0001 to 0007 apply in order to `27.lts.22` (`git apply --cached` on a clean index of `5b112bd`). `tests/regression/cobalt-runtime-features.test.ts` pins the enabled list.
+- **Pending device gates.**
+  - Logcat shows `CobaltSystemMemoryPressureEvaluator registered successfully.`
+  - Playback with sound, pause and resume, Home and return, and voice search work.
+  - Cold start with `tooling/measure-tv-baseline.ps1`, against the previous APK built the same way.
+
 ## Original audio and playback info
 
 Host-verified 2026-12-07; no device run yet. Evidence: the TV player script (`tv-player-es6`, player 05692067) registers `getAudioTrack`, `setAudioTrack`, `getAvailableAudioTracks`, `showVideoInfo`, `hideVideoInfo`, `isVideoInfoVisible` and `getStatsForNerds` as public player methods, and its audio track objects expose `getId`, `getIsDefault` and `getIsAutoDubbed`.
