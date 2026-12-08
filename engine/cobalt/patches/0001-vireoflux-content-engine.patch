@@ -1622,10 +1622,10 @@ index 0000000..a490d2e
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000000..6c58089464
+index 0000000000..0b4d90bf09
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,775 @@
+@@ -0,0 +1,789 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -2038,6 +2038,20 @@ index 0000000000..6c58089464
 +  EXPECT_EQ(fetch(static_cast<int64_t>(original.size())), capped);
 +  // Unknown length: the response keeps its own pipe and is not inspected.
 +  EXPECT_EQ(fetch(-1), original);
++  // A body larger than its declared length (as after decompression) is held
++  // only up to the streaming limit, then delivered unchanged and complete,
++  // including when its first chunk already exceeds that limit.
++  {
++    const std::string large = original + std::string(64 * 1024, '\0');
++    terminal.SetResponse("application/vnd.yt-ump", large,
++                         static_cast<int64_t>(original.size()));
++    TestURLLoaderClient client;
++    EXPECT_EQ(ExecuteRequest(factory.get(), GURL(kStreamUrl),
++                             network::mojom::RequestDestination::kEmpty,
++                             &client, kTvOrigin, "POST"),
++              net::OK);
++    EXPECT_TRUE(client.body() == large);
++  }
 +
 +  ContentEngineService::GetInstance()->SetEnabled(false);
 +  EXPECT_EQ(fetch(static_cast<int64_t>(original.size())), original);
@@ -2403,10 +2417,10 @@ index 0000000000..6c58089464
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000000..fe4c81530e
+index 0000000000..c4cfe40683
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,680 @@
+@@ -0,0 +1,698 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -2496,8 +2510,10 @@ index 0000000000..fe4c81530e
 +// HTTP(S) request passed the initial load check, so redirect hops are
 +// re-evaluated before FollowRedirect can proceed. Authorized TV API responses
 +// with a prune rule for the current options are buffered up to
-+// vireoflux_response_max_bytes(), pruned off the calling sequence and re-served
-+// through a new data pipe; every other response keeps its original pipe.
++// vireoflux_response_max_bytes(), and small streaming responses with a wait
++// cap up to vireoflux_stream_policy_max_bytes(). Both are rewritten off the
++// calling sequence and re-served through a new data pipe; every other response
++// keeps its original pipe.
 +class RedirectFilteringURLLoader final
 +    : public network::mojom::URLLoader,
 +      public network::mojom::URLLoaderClient {
@@ -2602,7 +2618,8 @@ index 0000000000..fe4c81530e
 +    if (!downstream_client_.is_bound()) {
 +      return;
 +    }
-+    if (!ShouldPruneResponse(*head, body)) {
++    buffer_limit_ = PruneBufferLimit(*head, body);
++    if (buffer_limit_ == 0) {
 +      downstream_client_->OnReceiveResponse(std::move(head), std::move(body),
 +                                            std::move(cached_metadata));
 +      return;
@@ -2698,7 +2715,7 @@ index 0000000000..fe4c81530e
 +    const auto data =
 +        available.first(std::min(kStreamingChunkBytes, available.size()));
 +    if (body_mode_ == BodyMode::kBuffering) {
-+      if (buffered_body_.size() + data.size() <= vireoflux_response_max_bytes()) {
++      if (buffered_body_.size() + data.size() <= buffer_limit_) {
 +        buffered_body_.append(reinterpret_cast<const char*>(data.data()),
 +                              data.size());
 +        body_consumer_->EndReadData(data.size());
@@ -2723,29 +2740,37 @@ index 0000000000..fe4c81530e
 +    WriteDownstream(std::move(chunk));
 +  }
 +
-+  bool ShouldPruneResponse(
++  // How many body bytes to hold for rewriting, or 0 to pass the response
++  // through on its original pipe. Past the limit, the held bytes are forwarded
++  // unchanged and the rest streams.
++  size_t PruneBufferLimit(
 +      const network::mojom::URLResponseHead& head,
 +      const mojo::ScopedDataPipeConsumerHandle& body) const {
 +    if (!body.is_valid() || resource_type_ != "xmlhttprequest" ||
 +        !head.headers || head.headers->response_code() != 200) {
-+      return false;
++      return 0;
 +    }
-+    // Streaming responses are held only when they declare a small length, so
-+    // responses carrying media keep their original pipe with no added copy.
++    // Streaming responses are held only when they declare a small length, and
++    // never beyond the streaming limit: a response that turns out larger (for
++    // example after decompression) carries media and streams on at once.
 +    if (head.mime_type == "application/vnd.yt-ump") {
++      const size_t limit = vireoflux_stream_policy_max_bytes();
 +      return head.content_length > 0 &&
-+             head.content_length <=
-+                 static_cast<int64_t>(vireoflux_stream_policy_max_bytes()) &&
-+             ContentEngineService::GetInstance()->ShouldRewriteStreamResponse(
-+                 current_url_);
++                     head.content_length <= static_cast<int64_t>(limit) &&
++                     ContentEngineService::GetInstance()
++                         ->ShouldRewriteStreamResponse(current_url_)
++                 ? limit
++                 : 0;
 +    }
++    const size_t limit = vireoflux_response_max_bytes();
 +    if (head.mime_type != "application/json" ||
-+        head.content_length >
-+            static_cast<int64_t>(vireoflux_response_max_bytes())) {
-+      return false;
++        head.content_length > static_cast<int64_t>(limit)) {
++      return 0;
 +    }
 +    return ContentEngineService::GetInstance()->ShouldPruneResponse(
-+        current_url_);
++               current_url_)
++               ? limit
++               : 0;
 +  }
 +
 +  void MaybeFinishBody() {
@@ -2801,6 +2826,12 @@ index 0000000000..fe4c81530e
 +  // that write completes, letting Mojo propagate downstream backpressure.
 +  void WriteDownstream(std::string chunk) {
 +    if (chunk.empty()) {
++      // Nothing to wait for: resume the upstream body if it is still open,
++      // for example when the first chunk already exceeds the buffer limit.
++      if (body_consumer_.is_valid()) {
++        body_watcher_.ArmOrNotify();
++        return;
++      }
 +      MaybeCompleteDownstream();
 +      return;
 +    }
@@ -2895,6 +2926,7 @@ index 0000000000..fe4c81530e
 +  bool completed_ = false;
 +
 +  BodyMode body_mode_ = BodyMode::kPassthrough;
++  size_t buffer_limit_ = 0;
 +  network::mojom::URLResponseHeadPtr pending_head_;
 +  std::optional<mojo_base::BigBuffer> pending_cached_metadata_;
 +  mojo::ScopedDataPipeConsumerHandle body_consumer_;
