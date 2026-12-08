@@ -6,7 +6,8 @@ describe('validation plan', () => {
     const plan = planValidation(['docs/ROADMAP.md', 'tests/unit/core-contracts.test.ts', 'engine/cobalt/build-config/README.md']);
     expect(plan.apk).toBe('none');
     expect(plan.checks.map((c) => c.id)).toEqual(['docs', 'typescript']);
-    expect(formatPlan(plan)).toContain('Do not dispatch cobalt-engine');
+    expect(formatPlan(plan)).toContain('Verify that an APK exists');
+    expect(formatPlan(planValidation([]))).toContain('No engine build is required by this diff');
   });
 
   it('treats runtime modules as bundle-only APK changes', () => {

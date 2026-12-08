@@ -78,7 +78,7 @@ export function planValidation(files) {
 }
 
 const DECISION = {
-  none: 'Do not dispatch cobalt-engine. The last APK built from the base already contains this change set.',
+  none: 'No engine build is required by this diff. Verify that an APK exists for the intended revision and configuration before device testing.',
   rules:
     'Rule data only. Do not dispatch cobalt-engine: after merge the fluxshield-rules workflow signs and publishes the list, and TVs activate it without a new APK. The bundled copy refreshes with the next APK.',
   bundle:

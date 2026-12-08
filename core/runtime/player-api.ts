@@ -47,7 +47,7 @@ export function findPlayerApi(video: Element | null | undefined): Partial<TvPlay
   return null;
 }
 
-export function isPlayerAudioTrack(value: unknown): value is PlayerAudioTrack {
+function isPlayerAudioTrack(value: unknown): value is PlayerAudioTrack {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -60,6 +60,8 @@ export function isPlayerAudioTrack(value: unknown): value is PlayerAudioTrack {
 export type OriginalAudioResult =
   /** The automatically dubbed track was replaced by the original track. */
   | 'switched'
+  /** The player accepted a request but has not confirmed the selected track. */
+  | 'requested'
   /** The current track is not automatically dubbed; nothing to do for this session. */
   | 'original'
   /** The tracks are not known yet; try again later in the same session. */
@@ -100,8 +102,11 @@ export function selectOriginalAudio(api: Partial<TvPlayerApi> | null): OriginalA
     }
     // Called with the track only: the meaning of the player's optional second argument is not
     // documented, so it is left at the player's default.
-    api.setAudioTrack(original);
-    return 'switched';
+    if (api.setAudioTrack(original) === false) return 'unavailable';
+    const selected: unknown = api.getAudioTrack();
+    return isPlayerAudioTrack(selected) && selected.getId() === original.getId()
+      ? 'switched'
+      : 'requested';
   } catch {
     return 'unavailable';
   }

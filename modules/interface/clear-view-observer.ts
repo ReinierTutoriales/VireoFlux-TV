@@ -15,10 +15,10 @@ interface StoredCardState {
 
 const MAX_PENDING_CARDS = 24;
 
-export const CLEAR_VIEW_ROOT_SELECTOR = 'ytlr-app, ytlr-browse-renderer, #browse-page, main';
+const CLEAR_VIEW_ROOT_SELECTOR = 'ytlr-app, ytlr-browse-renderer, #browse-page, main';
 export const CLEAR_VIEW_CARD_SELECTOR =
   'yt-lockup-view-model, ytlr-tile-renderer, a[href*="v="], [data-video-id]';
-export const CLEAR_VIEW_ORDERED_TITLE_SELECTORS = [
+const CLEAR_VIEW_ORDERED_TITLE_SELECTORS = [
   'yt-lockup-metadata-view-model > yt-core-attributed-string',
   'ytlr-tile-metadata-renderer > div > yt-formatted-string',
   'ytlr-tile-metadata-renderer [id*="title"]',
@@ -72,6 +72,9 @@ export class ClearViewDomObserver {
     if (root && typeof MutationObserver !== 'undefined') {
       this.mutations = new MutationObserver((records) => {
         if (this.disposed) return;
+        if (records.some((record) => record.removedNodes.length > 0)) {
+          this.pruneDisconnected();
+        }
         for (const record of records) {
           if (record.type === 'attributes' && record.target instanceof Element) {
             if (
@@ -88,9 +91,6 @@ export class ClearViewDomObserver {
               }
             }
             continue;
-          }
-          if (record.removedNodes.length > 0) {
-            this.pruneDisconnected();
           }
           for (const node of record.addedNodes) {
             if (node instanceof Element) {
@@ -235,7 +235,7 @@ export class ClearViewDomObserver {
     entries.forEach(([el], index) => {
       const resolved = results[index];
       const stored = this.originals.get(el);
-      if (!resolved || !stored) return;
+      if (!el.isConnected || !resolved || !stored) return;
       // Verify the DOM card has not been recycled to a different videoId while awaiting network.
       if (extractVideoIdFromElement(el) !== resolved.videoId) {
         return;
