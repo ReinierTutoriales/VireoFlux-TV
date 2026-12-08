@@ -34,6 +34,7 @@
 ! Ad data is removed from responses by the prune rules below; this is a fallback. User-choice
 ! elements (paid promotion notices, end screens, reminders) are hidden only by option-gated prune rules.
 www.youtube.com##ytlr-ad-slot-renderer
+www.youtube.com##ytlr-tv-masthead-renderer
 
 ! FluxShield response pruning (read by the native pruner; the network matcher ignores comments).
 ! Syntax: !vf-prune <endpoints> member <key> [if <option>]
@@ -43,6 +44,8 @@ www.youtube.com##ytlr-ad-slot-renderer
 !vf-prune player,next,browse,search,reel/* member adSlots
 !vf-prune player,next,browse,search,reel/* member playerAds
 !vf-prune next,browse,search,guide element adSlotRenderer
+! Home masthead: an ad shelf listed beside adSlotRenderer and carrying its own ad badge.
+!vf-prune browse element tvMastheadRenderer
 ! Ad entries in the Shorts sequence.
 !vf-prune reel/* element command.reelWatchEndpoint.adClientParams.isAd=true
 ! FluxClarity options.

@@ -1139,6 +1139,7 @@ mod tests {
             .to_str()
             .unwrap();
         assert!(css_str.contains("ytlr-ad-slot-renderer"));
+        assert!(css_str.contains("ytlr-tv-masthead-renderer"));
         // Paid promotion notices are a user option (prune rule gated by clarity.paid-overlay), never
         // hidden unconditionally by cosmetic rules.
         assert!(!css_str.contains("ytlr-paid-content-overlay-renderer"));
@@ -1736,6 +1737,16 @@ mod tests {
         // A threshold option without a number enables nothing for that rule.
         let (_, out) = prune(handle, search, "feed.watched", results);
         assert!(String::from_utf8(out).unwrap().contains(":95"));
+
+        // The Home masthead is an ad section beside the shelves: it goes, the shelves stay.
+        let browse = "https://www.youtube.com/youtubei/v1/browse";
+        let home = br#"{"contents":{"sectionListRenderer":{"contents":[{"tvMastheadRenderer":{"adBadge":{"metadataBadgeRenderer":{"style":"BADGE_STYLE_TYPE_AD_STARK"}}}},{"shelfRenderer":{"title":"kept"}}]}}}"#;
+        let (status, out) = prune(handle, browse, "", home);
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            r#"{"contents":{"sectionListRenderer":{"contents":[{"shelfRenderer":{"title":"kept"}}]}}}"#
+        );
 
         let next = "https://www.youtube.com/youtubei/v1/next";
         let watch = br#"{"endscreen":{"x":1},"paidContentOverlay":{"y":1},"messages":[{"youThereRenderer":{}},{"other":1}],"v":1}"#;
