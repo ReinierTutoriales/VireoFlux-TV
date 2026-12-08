@@ -79,6 +79,9 @@ def node_stable():
               if re.fullmatch(r"v\d+\.\d+\.\d+", entry["version"])]
     return max(stable, key=version).lstrip("v")
 
+def npm_stable():
+    return json.loads(fetch("https://registry.npmjs.org/npm"))["dist-tags"]["latest"]
+
 # Server categories that are not skip segments: a highlight point, chapters and a whole-video label.
 NON_SKIP_CATEGORIES = {"poi_highlight", "chapter", "exclusive_access"}
 
@@ -163,6 +166,12 @@ def main():
             rows.append(("Action:" + repo, ", ".join(sorted(tags)), "-", "Align every workflow on one pin"))
     check("sccache binary", sccache_binary(), lambda: release("mozilla/sccache", r"v\d+\.\d+\.\d+"))
     check("Node.js", re.sub(r"^[^\d]*", "", npm.get("engines", {}).get("node", "")), node_stable)
+    npm_engine = re.sub(r"^[^\d]*", "", npm.get("engines", {}).get("npm", ""))
+    check("npm", npm_engine, npm_stable)
+    npm_pins = {pin for path in (ROOT / ".github/workflows").glob("*.yml")
+                for pin in re.findall(r"npm install -g npm@(\S+)", path.read_text())}
+    if npm_pins and npm_pins != {npm_engine}:
+        rows.append(("npm (workflows)", ", ".join(sorted(npm_pins)), npm_engine, "Align workflow npm pins with engines.npm"))
     try:
         result = subprocess.run(["cargo", "update", "--dry-run"], cwd=ROOT / "engine/content-filter",
                                 capture_output=True, text=True, timeout=900)
