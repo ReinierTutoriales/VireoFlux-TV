@@ -44,6 +44,12 @@ export interface FluxUISettingItem {
   readonly kind?: 'switch' | 'stepper' | 'action';
   readonly getValue: (settings: VireoFluxSettings) => boolean;
   readonly getDisplayValue?: (settings: VireoFluxSettings) => string;
+  /**
+   * For `stepper` rows: the values the row cycles through and the current one, exposed as
+   * `aria-valuenow`, `aria-valuemin` and `aria-valuemax`. Numbers are announced as themselves;
+   * named choices by their position, with `aria-valuetext` giving the name.
+   */
+  readonly getRange?: (settings: VireoFluxSettings) => StepRange;
   readonly toggle: (current: VireoFluxSettings) => VireoFluxSettings;
   readonly step?: (current: VireoFluxSettings, direction: 1 | -1) => VireoFluxSettings;
   /**
@@ -51,6 +57,28 @@ export interface FluxUISettingItem {
    * closes first so the action applies to the content underneath.
    */
   readonly run?: () => Promise<string | null>;
+}
+
+/** Values a stepper cycles through and its current value. */
+export interface StepRange {
+  readonly values: readonly (number | string)[];
+  readonly current: number | string;
+}
+
+/**
+ * ARIA value attributes for a stepper: the number itself for numeric values, otherwise the
+ * 1-based position among the choices. `null` when the current value is not among them.
+ */
+export function stepperAriaValues(
+  range: StepRange,
+): { now: number; min: number; max: number } | null {
+  const index = range.values.indexOf(range.current);
+  if (index < 0) return null;
+  const numbers = range.values.filter((value): value is number => typeof value === 'number');
+  if (numbers.length === range.values.length && typeof range.current === 'number') {
+    return { now: range.current, min: Math.min(...numbers), max: Math.max(...numbers) };
+  }
+  return { now: index + 1, min: 1, max: range.values.length };
 }
 
 /** Builds a one-shot action row that never changes settings. */
@@ -161,6 +189,7 @@ export function stepItem(
   getValue: (s: VireoFluxSettings) => boolean,
   getDisplayValue: (s: VireoFluxSettings) => string,
   step: (s: VireoFluxSettings, dir: 1 | -1) => VireoFluxSettings,
+  getRange?: (s: VireoFluxSettings) => StepRange,
 ): FluxUISettingItem {
   return {
     id,
@@ -170,6 +199,7 @@ export function stepItem(
     description,
     getValue,
     getDisplayValue,
+    ...(getRange ? { getRange } : {}),
     toggle: (s) => step(s, 1),
     step,
   };
@@ -263,6 +293,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
         ),
       },
     }),
+    (s) => ({ values: WATCHED_PERCENT_STEPS, current: s.contentFilter.hideWatchedAtPercent }),
   ),
   ...GUIDE_ENTRIES.map((entry) =>
     boolItem(
@@ -304,6 +335,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
         defaultRate: cycleArray(s.smartSpeed.presets, s.smartSpeed.defaultRate, dir, 1),
       },
     }),
+    (s) => ({ values: s.smartSpeed.presets, current: s.smartSpeed.defaultRate }),
   ),
   stepItem(
     'smartSpeed.preferredQuality',
@@ -324,6 +356,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
         ),
       },
     }),
+    (s) => ({ values: QUALITY_CYCLE, current: s.smartSpeed.preferredQuality ?? 'auto' }),
   ),
   boolItem(
     'ui.numberKeySeek',
@@ -381,6 +414,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
           },
         },
       }),
+      (s) => ({ values: SKIP_POLICY_CYCLE, current: s.smartSkip.categoryPolicies[category] }),
     ),
   ),
   boolItem(
@@ -440,6 +474,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
         dimAfterMinutes: cycleArray(DIM_AFTER_MINUTES_STEPS, s.display.dimAfterMinutes, dir, 0),
       },
     }),
+    (s) => ({ values: DIM_AFTER_MINUTES_STEPS, current: s.display.dimAfterMinutes }),
   ),
   boolItem(
     'captions.enabled',
@@ -463,6 +498,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
         fontSizePercent: cycleArray(CAPTION_SIZE_CYCLE, s.captions.fontSizePercent, dir, 100),
       },
     }),
+    (s) => ({ values: CAPTION_SIZE_CYCLE, current: s.captions.fontSizePercent }),
   ),
   boolItem(
     'ui.theme',
@@ -1202,6 +1238,16 @@ export class FluxUIModule implements FeatureModule {
         const shown = hasMessage(valueKey) ? formatMessage(locale, valueKey) : raw;
         view.value.textContent = shown;
         view.row.setAttribute('aria-valuetext', shown);
+        const aria = item.getRange ? stepperAriaValues(item.getRange(settings)) : null;
+        if (aria) {
+          view.row.setAttribute('aria-valuenow', String(aria.now));
+          view.row.setAttribute('aria-valuemin', String(aria.min));
+          view.row.setAttribute('aria-valuemax', String(aria.max));
+        } else {
+          for (const name of ['aria-valuenow', 'aria-valuemin', 'aria-valuemax']) {
+            view.row.removeAttribute(name);
+          }
+        }
       } else if (item.kind !== 'action') {
         view.row.setAttribute('aria-checked', String(checked));
       }

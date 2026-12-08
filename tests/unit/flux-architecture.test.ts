@@ -18,7 +18,10 @@ import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
-import { FluxUIModule, formatClockText } from '../../modules/interface/flux-ui.js';
+import { FluxUIModule, formatClockText, stepperAriaValues } from '../../modules/interface/flux-ui.js';
+
+/** Quality choices the stepper cycles through: Auto and the fixed resolutions. */
+const QUALITY_CHOICES = 6;
 import {
   formatMessage,
   localizeSkipCategory,
@@ -790,6 +793,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().contentFilter.hideWatchedAtPercent).toBe(50);
     expect(textOf(watchedRow, 'vf-value')).toBe('50%');
+    // Numeric steppers expose the value itself and its range.
+    expect(watchedRow?.getAttribute('role')).toBe('spinbutton');
+    expect(watchedRow?.getAttribute('aria-valuenow')).toBe('50');
+    expect(watchedRow?.getAttribute('aria-valuemin')).toBe('0');
+    expect(watchedRow?.getAttribute('aria-valuemax')).toBe('100');
     await ui.handleKeyDown('ArrowLeft');
     expect(store.get().contentFilter.hideWatchedAtPercent).toBe(0);
     // Up/Down stop at the ends instead of wrapping.
@@ -816,6 +824,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
     expect(textOf(qualityRow, 'vf-value')).toBe('2160p');
     expect(qualityRow?.getAttribute('aria-valuetext')).toBe('2160p');
+    // Named choices expose their position, with the name as aria-valuetext.
+    expect(qualityRow?.getAttribute('aria-valuenow')).toBe('2');
+    expect(qualityRow?.getAttribute('aria-valuemin')).toBe('1');
+    expect(qualityRow?.getAttribute('aria-valuemax')).toBe(String(QUALITY_CHOICES));
     for (let i = 0; i < qualityPos; i += 1) await ui.handleKeyDown('ArrowUp');
     await ui.handleKeyDown('ArrowLeft');
     expect(ui.getView()).toBe('menu');
@@ -1206,5 +1218,13 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     for (const fn of listeners.get('pagehide') ?? []) {
       (fn as (ev: { persisted: boolean }) => void)({ persisted: false });
     }
+  });
+});
+
+describe('stepperAriaValues', () => {
+  it('uses the number for numeric steps and the position for named choices', () => {
+    expect(stepperAriaValues({ values: [75, 100, 125], current: 125 })).toEqual({ now: 125, min: 75, max: 125 });
+    expect(stepperAriaValues({ values: ['auto', 'manual', 'off'], current: 'manual' })).toEqual({ now: 2, min: 1, max: 3 });
+    expect(stepperAriaValues({ values: [0.5, 1, 2], current: 1.5 })).toBeNull();
   });
 });

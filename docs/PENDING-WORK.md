@@ -18,7 +18,9 @@ Device gates, in this order:
    - In the same capture, confirm the `tvMastheadRenderer` path of the masthead rule added on 2026-12-08, and check whether any tile carries an AD or SPONSORED badge outside an ad slot; see [FluxShield TV coverage](evidence/2026-12-08-fluxshield-tv-coverage.md#2-signals-found-in-the-live-tv-client-code).
    - Check that each option hides only its target.
    - Black video: play the same video with FluxShield off, on, and on with "Fast-forward video ads"; if plain "on" alone stays black, capture the first-frame timeline before attributing the cause or changing the default ([evidence](evidence/2026-12-08-fluxshield-tv-coverage.md#3b-black-video-with-fluxshield-on-the-players-preroll-check)).
-   - Streaming wait cap: in the same runs, confirm in a devel network log that small `videoplayback?sabr=1` responses are `application/vnd.yt-ump` with a declared length, that video starts within about a second, and that requests are not repeated faster than the 500 ms cap.
+   - Streaming wait cap: in the same runs, confirm in a devel network log that small `videoplayback?sabr=1` responses are `application/vnd.yt-ump` with a declared length, that waits above 500 ms arrive at the player as 500 ms, and that video starts within about a second. The cap is a maximum: shorter waits the server sends are kept, so it gives no minimum spacing between requests. Record the request rate and check that it shows no tight loop.
+   - Reduce motion: with the option on, browse every client page and play a video; confirm that no client screen stalls, because the option also stops the client's own transitions and animations.
+   - Accessibility: with TalkBack on, check that steppers announce their value (for example "Caption size, 125%" and "Preferred quality, 2160p").
    - Stitched ad fallback: during an ad that cannot be removed, check that the video is muted and fast-forwarded (rate actually kept by Cobalt), and that mute and speed return to the user's values right after it.
    - Confirm activation at document start.
 3. Player tools:
