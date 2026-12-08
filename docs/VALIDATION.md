@@ -174,6 +174,18 @@ Host review of every FluxShield step that runs per request, per response or per 
   - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
 
+## Video binding across video changes, failed loads and seeks
+
+Status: host-verified, 2026-12-08; not validated on Android TV hardware. Found in an end-to-end walk of one video on `623a045`; each case was reproduced in host tests before the fix.
+
+- Next video bound too early (`core/runtime/tv-document.ts`): the TV client can change the route to video B while the element still plays A. VireoFlux then bound B to A's playback, applied B's quality to A's player and measured A's frame rate for B, which could switch the display mode twice. While the player reports, through `getVideoData().video_id`, that the element still holds the bound previous video, B is not bound and A is released; it is bound as soon as the player reports anything else. Without that report, binding follows the route as before, so the fix never waits on a signal that might not come. Before, it self-corrected at B's `loadedmetadata`.
+- Error before metadata: binding required `readyState > 0`, and the document listened only to `loadedmetadata` and `playing`, so a load that failed first never reached the playback state. A media `error` event (captured; image and script errors are ignored) now runs the same sync, and an element with `error` set is bound and recorded as `error` with its code.
+- Seek without a video (`core/runtime/vireoflux-runtime.ts`): after unbinding, the session keeps its id in phase `idle`, so `playback.seekBy`, `playback.seekTo` and `seek.toPercent` reported success without seeking. They now act only on a bound session that has not failed.
+
+Checks run: `tests/unit/media-session-binding.test.ts` (the player still reporting A, then B; the reverse order, loaded before the route changes; no report; a failed load before metadata, with an image error ignored; seeks after unbinding) and `tests/regression/playback-efficiency.test.ts` (second switch during a hold). The new tests fail on `623a045` and pass with the fix. `npm run check` (178 tests) passed.
+
+Device gates: listed in [PENDING-WORK](PENDING-WORK.md).
+
 ## FluxDisplay pause while switching refresh rate
 
 Status: host-verified, 2026-12-08; not validated on Android TV hardware.
@@ -183,7 +195,7 @@ Why: with **Match frame rate** on and **Seamless switches only** off, the TV may
 Behavior (`modules/display/flux-display.ts`):
 - It holds only when every condition is met: the setting is on; seamless-only switching is off (a seamless switch keeps the picture); native reports at least two distinct refresh rates in `supportedRefreshRates` (with one rate no mode change is possible); the request was accepted. A request for the rate already set sends nothing and holds nothing.
 - A playing video is paused at once. A video still starting is watched instead: if it starts before the time is up, it is paused for the time left; if it starts later, it is left alone. Review finding, 2026-12-08, fixed: the frame rate is usually requested on `loadedmetadata`, once per video and before playback starts, so the first version, which held only a video already playing, would rarely have acted.
-- At most one hold is pending; a new switch replaces it. Resuming checks that the video is still paused and that the playback is the same and has not gone idle or ended.
+- At most one hold is pending; a new switch replaces it. Fixed 2026-12-08: a second switch during a hold of the same video found it paused by the hold, waited for a start that never came and left it stopped; the video now stays held for the new time and resumes once. A hold of another video is resumed when replaced. Resuming checks that the video is still paused and that the playback is the same and has not gone idle or ended.
 - A viewer resume during the hold ends it, and the timer does nothing after. Turning frame rate matching off, or disabling FluxDisplay, resumes at once. An ended playback is never resumed.
 - Limits: a viewer pause during the hold cannot be told apart from the hold itself, because pausing a paused video fires no event, so the video resumes when the hold ends. Pausing a video the player has just started rejects the player's pending `play()` call; how the TV client handles that is a device gate.
 

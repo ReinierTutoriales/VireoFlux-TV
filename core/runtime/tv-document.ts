@@ -159,6 +159,7 @@ function snapshotMirror(bridge: NativeBridgeObject | undefined): SettingsSnapsho
 
 interface PlayerStatsElement extends Element {
   getStatsForNerds?: () => { resolution?: string } | undefined;
+  getVideoData?: () => { video_id?: unknown } | undefined;
   setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
 }
 
@@ -360,6 +361,13 @@ function startTvRuntime(view: Window, doc: Document): void {
     qualityByPlayer.set(player, { setter, sessionId, quality, hasFixedQuality: quality !== 'auto..auto' });
   };
 
+  /** The video id the player that owns `video` reports, when its API offers one. */
+  const readPlayerVideoId = (video: HTMLVideoElement): string | null => {
+    const playerEl = video.closest?.<PlayerStatsElement>('#movie_player, .html5-video-player');
+    const videoId = playerEl?.getVideoData?.()?.video_id;
+    return typeof videoId === 'string' && videoId.length > 0 ? videoId : null;
+  };
+
   const readPlayerStatsFps = (video: HTMLVideoElement): number | null => {
     // The player that owns this video, not the first one in the document, which can be a preview.
     const playerEl = video.closest?.<PlayerStatsElement>('#movie_player, .html5-video-player');
@@ -455,6 +463,26 @@ function startTvRuntime(view: Window, doc: Document): void {
     handle = video.requestVideoFrameCallback(onFrame);
   };
 
+  // The TV client can change the route before it loads the next video into the same element.
+  // Binding then would give the new video the old one's playback, quality and frame rate, and could
+  // switch the display mode twice. The binding is kept back only while the player itself reports
+  // that the element still holds the bound previous video; without that report, or once the player
+  // reports anything else, binding proceeds, so it never waits on a signal that might not come.
+  let heldBack: { readonly video: HTMLVideoElement; readonly videoId: string } | null = null;
+  const holdsPreviousVideo = (video: HTMLVideoElement, id: string): boolean => {
+    const reported = readPlayerVideoId(video);
+    if (reported === null || reported === id) {
+      heldBack = null;
+      return false;
+    }
+    const { videoId } = runtime.playback.getSnapshot();
+    if (videoId !== null && videoId !== id && videoId === reported &&
+        runtime.player.getActiveVideo() === video) {
+      heldBack = { video, videoId };
+    }
+    return heldBack !== null && heldBack.video === video && heldBack.videoId === reported;
+  };
+
   const sync = (): void => {
     const current = new URL(view.location.href);
     const id = current.pathname === '/tv' || current.pathname.startsWith('/tv/')
@@ -479,7 +507,8 @@ function startTvRuntime(view: Window, doc: Document): void {
         if (playerVideos?.length === 1) video = playerVideos.item(0);
       }
     }
-    if (id && video && video.readyState > 0) {
+    if (id && video && holdsPreviousVideo(video, id)) video = null;
+    if (id && video && (video.readyState > 0 || video.error !== null)) {
       runtime.player.bind(video, { videoId: id, channelId: readPlayerChannelId(doc, id) });
       const nextSession = runtime.playback.getSnapshot().sessionId;
       applyPreferredVideoQuality(video, nextSession);
@@ -650,6 +679,16 @@ function startTvRuntime(view: Window, doc: Document): void {
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
     }
+    // A load that fails before its metadata still reaches the playback state. Other elements'
+    // errors (images, scripts) are ignored.
+    doc.addEventListener(
+      'error',
+      (event) => {
+        const target = event.target as { readonly readyState?: unknown; readonly error?: unknown } | null;
+        if (target && typeof target.readyState === 'number' && 'error' in target) sync();
+      },
+      { capture: true, signal },
+    );
     doc.addEventListener(
       'visibilitychange',
       () => {

@@ -180,6 +180,22 @@ describe('Refresh rate switch hold', () => {
     late.module.dispose();
   });
 
+  it('keeps a video held across a second switch and resumes it once', async () => {
+    vi.useFakeTimers();
+    const { module, media } = await setup({});
+    await module.applyVideoFrameRate(24, media);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await module.applyVideoFrameRate(60, media)).toBe(true);
+    expect(media.paused).toBe(true);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(media.plays).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([media.plays, media.paused]).toEqual([1, false]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(media.plays).toBe(1);
+    module.dispose();
+  });
+
   it('leaves a viewer resume alone and does not resume a video of an ended playback', async () => {
     vi.useFakeTimers();
     const resumed = await setup({});

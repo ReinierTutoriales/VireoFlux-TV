@@ -336,3 +336,107 @@ it('changes ad playback only when opted in and restores the rate when opted out'
     vi.unstubAllGlobals();
   }
 });
+
+function watchDocument(video: HTMLVideoElement, href: string) {
+  const doc = Object.assign(new EventTarget(), {
+    getElementsByTagName: () => ({ length: 1, item: () => video }),
+  });
+  const view = Object.assign(new EventTarget(), { location: { href }, document: doc });
+  Object.assign(view, { top: view });
+  return { doc, view };
+}
+
+function eventFrom(type: string, target: object): Event {
+  const event = new Event(type);
+  Object.defineProperty(event, 'target', { value: target });
+  return event;
+}
+
+it('does not bind the next video while the player still reports the previous one', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { MediaSessionBinding } = await import('../../core/runtime/media-session-binding.js');
+  const bind = vi.spyOn(MediaSessionBinding.prototype, 'bind');
+  const unbind = vi.spyOn(MediaSessionBinding.prototype, 'unbind');
+  const video = videoFixture();
+  let reported: string | null = 'aaaaaaaaaaa';
+  Object.assign(video, { closest: () => ({ getVideoData: () => ({ video_id: reported }) }) });
+  const { doc, view } = watchDocument(video, 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
+  const lastBound = () => bind.mock.calls.at(-1)?.[1]?.videoId;
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(bind).toHaveBeenCalledTimes(1));
+
+    // The route moves on while the element still plays the previous video.
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=bbbbbbbbbbb';
+    view.dispatchEvent(new Event('hashchange'));
+    doc.dispatchEvent(new Event('playing'));
+    expect(bind).toHaveBeenCalledTimes(1);
+    expect(unbind).toHaveBeenCalled();
+
+    // Once the player reports the next video, it is bound.
+    reported = 'bbbbbbbbbbb';
+    doc.dispatchEvent(new Event('loadedmetadata'));
+    expect(lastBound()).toBe('bbbbbbbbbbb');
+
+    // Loaded before the route changes (the other order): bound under the old route, then moved.
+    reported = 'ccccccccccc';
+    doc.dispatchEvent(new Event('loadedmetadata'));
+    expect(lastBound()).toBe('bbbbbbbbbbb');
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=ccccccccccc';
+    view.dispatchEvent(new Event('hashchange'));
+    expect(lastBound()).toBe('ccccccccccc');
+
+    // Without the player's report, binding follows the route as before.
+    reported = null;
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=ddddddddddd';
+    view.dispatchEvent(new Event('hashchange'));
+    expect(lastBound()).toBe('ddddddddddd');
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    bind.mockRestore();
+    unbind.mockRestore();
+  }
+});
+
+it('records a load that fails before its metadata', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { VireoFluxRuntime: Runtime } = await import('../../core/runtime/vireoflux-runtime.js');
+  const states: string[] = [];
+  const start = vi.spyOn(Runtime.prototype, 'start').mockImplementation(async function (this: InstanceType<typeof Runtime>) {
+    this.playback.on('stateChanged', ({ current }) => states.push(`${current.phase}:${current.errorCode ?? ''}`));
+  });
+  const video = Object.assign(videoFixture(), { readyState: 0 });
+  const { doc, view } = watchDocument(video, 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(start).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(states).toEqual([]);
+    // An image error is not a playback error.
+    doc.dispatchEvent(eventFrom('error', { complete: true }));
+    expect(states).toEqual([]);
+    Object.assign(video, { error: { code: 4 } });
+    doc.dispatchEvent(eventFrom('error', video));
+    expect(states.at(-1)).toBe('error:4');
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    start.mockRestore();
+  }
+});
+
+it('reports a seek as not done once no video is bound', async () => {
+  const runtime = new VireoFluxRuntime();
+  await runtime.start();
+  const video = videoFixture();
+  try {
+    runtime.player.bind(video, { videoId: 'first' });
+    expect(await runtime.commands.execute('playback.seekBy', 10)).toMatchObject({ handled: true, result: true });
+    expect(video.currentTime).toBe(10);
+    runtime.player.unbind();
+    expect(await runtime.commands.execute('playback.seekBy', 10)).toMatchObject({ handled: true, result: false });
+    expect(await runtime.commands.execute('playback.seekTo', 5)).toMatchObject({ handled: true, result: false });
+    expect(video.currentTime).toBe(10);
+  } finally {
+    await runtime.dispose();
+  }
+});

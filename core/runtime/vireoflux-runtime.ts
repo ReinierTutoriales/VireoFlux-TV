@@ -11,7 +11,7 @@ import { FluxPlaybackQueue, type QueuedVideoItem } from '../lifecycle/flux-queue
 import { FluxDim } from '../../modules/display/flux-dim.js';
 import { FluxShareOverlay } from '../../modules/interface/flux-share.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
-import { PlaybackStateMachine } from '../lifecycle/playback-state-machine.js';
+import { PlaybackStateMachine, type PlaybackSessionSnapshot } from '../lifecycle/playback-state-machine.js';
 import { BridgeGuard, redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
 import { FluxBridgeClient, type NativeBridgeTransport } from '../security/flux-bridge.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
@@ -77,6 +77,14 @@ const DEFAULT_BRIDGE_CONTEXT: BridgeCallContext = {
  * Cohesive VireoFlux TV local runtime wiring single-owner configuration, security guard,
  * FluxBridge, FluxCommand, playback session state machine, and lifecycle-managed modules.
  */
+/**
+ * Whether a seek command can act: a playback session bound to a video. Unbinding keeps the session
+ * id with the phase `idle`, and a failed load cannot seek.
+ */
+function isSeekable(snap: PlaybackSessionSnapshot): boolean {
+  return snap.sessionId > 0 && snap.phase !== 'idle' && snap.phase !== 'error';
+}
+
 export class VireoFluxRuntime {
   public readonly config: ConfigurationStore;
   public readonly bridgeGuard: BridgeGuard;
@@ -436,7 +444,7 @@ export class VireoFluxRuntime {
       validateArgs: (args): args is number => typeof args === 'number' && Number.isFinite(args) && args >= 0,
       execute: (timeSec) => {
         const snap = this.playback.getSnapshot();
-        if (snap.sessionId <= 0) return false;
+        if (!isSeekable(snap)) return false;
         seekFn(timeSec, snap.sessionId);
         return true;
       },
@@ -451,7 +459,7 @@ export class VireoFluxRuntime {
         const snap = this.playback.getSnapshot();
         const duration = snap.durationSec;
         if (
-          !this.config.get().ui.numberKeySeek || snap.sessionId <= 0 ||
+          !this.config.get().ui.numberKeySeek || !isSeekable(snap) ||
           duration === null || !Number.isFinite(duration) || duration <= 0
         ) {
           return false;
@@ -468,7 +476,7 @@ export class VireoFluxRuntime {
       validateArgs: (args): args is number => typeof args === 'number' && Number.isFinite(args),
       execute: (deltaSec) => {
         const snap = this.playback.getSnapshot();
-        if (snap.sessionId <= 0) return false;
+        if (!isSeekable(snap)) return false;
         const target = Math.max(0, snap.currentTimeSec + deltaSec);
         seekFn(target, snap.sessionId);
         return true;
