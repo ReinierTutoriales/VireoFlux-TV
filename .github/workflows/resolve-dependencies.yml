@@ -20,6 +20,8 @@ jobs:
         with:
           node-version: '26'
           cache: npm
+      - name: Use npm 12.2.3
+        run: npm install -g npm@12.2.3
       - name: Resolve latest stable npm dependencies together
         run: |
           set -euo pipefail

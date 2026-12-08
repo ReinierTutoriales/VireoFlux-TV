@@ -12,6 +12,14 @@ reps="${REPS:-3}"
 top_samples="${TOP_SAMPLES:-5}"
 video_url="${VIDEO_URL:-}"
 out_dir="${OUT_DIR:-.}"
+# One Cobalt feature to enable for this run, for example CobaltStartupPreconnect. Honored only by
+# non-gold builds (devel or qa); gold ignores intent arguments.
+enable_feature="${ENABLE_FEATURE:-}"
+start_args=()
+if [[ -n "$enable_feature" ]]; then
+  [[ "$enable_feature" =~ ^[A-Za-z][A-Za-z0-9]{0,63}$ ]] || { echo "ENABLE_FEATURE must be one feature name" >&2; exit 2; }
+  start_args=(--esa commandLineArgs "--enable-features=$enable_feature")
+fi
 
 mkdir -p "$out_dir"
 stamp="$(date +%Y%m%d-%H%M%S)"
@@ -38,26 +46,37 @@ waits=()
 for ((i = 1; i <= reps; i++)); do
   adb -s "$device" shell am force-stop "$pkg"
   sleep 2
-  start_out="$(adb -s "$device" shell am start -W -n "$component" | tr -d '\r')"
+  adb -s "$device" logcat -c
+  start_out="$(adb -s "$device" shell am start -W -n "$component" "${start_args[@]}" | tr -d '\r')"
   printf -- '--- Rep %d ---\n%s\n' "$i" "$start_out" | tee -a "$report"
   t="$(printf '%s\n' "$start_out" | awk -F': ' '/TotalTime:/{print $2; exit}')"
   w="$(printf '%s\n' "$start_out" | awk -F': ' '/WaitTime:/{print $2; exit}')"
-  [[ -n "$t" ]] && totals+=("$t")
-  [[ -n "$w" ]] && waits+=("$w")
+  [[ "$t" =~ ^[0-9]+$ ]] && totals+=("$t")
+  [[ "$w" =~ ^[0-9]+$ ]] && waits+=("$w")
   sleep 3
+  # Non-gold builds log the native command line at startup. Record it, and refuse to report a
+  # feature run whose feature did not reach it.
+  cmdline="$(adb -s "$device" logcat -d | tr -d '\r' | grep -m1 'Native CommandLine:' || true)"
+  printf 'Command line: %s\n' "${cmdline:-not logged (gold build?)}" | tee -a "$report"
+  if [[ -n "$enable_feature" ]] && ! grep -Eq -- "--enable-features=([^ ]*[,;])?${enable_feature}([,; ]|\$)" <<<"$cmdline"; then
+    echo "INVALID: $enable_feature is not on the native command line in rep $i; results not comparable." | tee -a "$report"
+    exit 3
+  fi
 done
 
-if (( ${#totals[@]} > 0 )); then
-  python3 - "${totals[@]}" "${waits[@]}" <<'PY' | tee -a "$report"
+summary() {
+  python3 - "$1" "$2" <<'PY'
 import statistics, sys
-n = len(sys.argv[1:]) // 2
-totals = [int(x) for x in sys.argv[1:1+n]]
-waits = [int(x) for x in sys.argv[1+n:]]
-print(f"TotalTime (ms): {totals} | median={statistics.median(totals)} | range={min(totals)}-{max(totals)}")
-if waits:
-    print(f"WaitTime  (ms): {waits} | median={statistics.median(waits)} | range={min(waits)}-{max(waits)}")
+name, raw = sys.argv[1], sys.argv[2]
+values = [int(x) for x in raw.split(",") if x]
+if values:
+    print(f"{name} (ms): {values} | n={len(values)} | median={statistics.median(values)} | range={min(values)}-{max(values)}")
+else:
+    print(f"{name} (ms): not reported")
 PY
-fi
+}
+summary "TotalTime" "$(IFS=,; echo "${totals[*]}")" | tee -a "$report"
+summary "WaitTime " "$(IFS=,; echo "${waits[*]}")" | tee -a "$report"
 
 section "2. Idle snapshot (after cold launch, autoplay previews off)"
 sleep 5
