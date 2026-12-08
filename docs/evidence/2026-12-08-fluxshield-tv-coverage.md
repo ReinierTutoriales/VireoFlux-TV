@@ -2,6 +2,8 @@
 
 > **Scope:** Static evidence only: guest TVHTML5 API captures and a Playwright load of `https://www.youtube.com/tv` with the Cobalt Android TV User-Agent, in a cloud Linux VM. This is **not** Cobalt or Android TV hardware evidence.
 
+The later [maintenance audit](2026-12-08-fluxshield-maintenance-audit.md) records the source-level findings and the targeted device validation plan.
+
 ## 1. Where FluxShield acts
 
 | Concern | FluxShield ([ADR 0005](../adr/0005-fluxshield-document-start-injection-and-prune-rules.md)) |
