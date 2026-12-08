@@ -224,7 +224,7 @@ Host-verified 2026-12-06; engine build verified 2026-12-07 (below); no device ru
 
 ## Cobalt 27 runtime features (patch 0007)
 
-Host-verified 2026-12-08; no engine build or device run yet.
+Host-verified 2026-12-08; no engine build or device run yet. All 30 features defined in `features.cc` and `cobalt_audio_device_factory.cc` were reviewed.
 - **Source.** In 27.lts.22 (`5b112bd`), `cobalt/browser/features.cc` defines the Cobalt features. Most ship `FEATURE_DISABLED_BY_DEFAULT` for Finch experiments. `CobaltActivity.appendMetaDataArgs` reads the activity meta-data `cobalt.ENABLE_FEATURES` (semicolon list) in every build type. The upstream manifest already uses it for `EnablePerfettoSystemTracing`.
 - **Enabled.**
   - `CobaltStartupPreconnect` opens a socket to the launch URL origin while WebContents creation is still deferred (`cobalt_browser_main_parts.cc`).
@@ -232,10 +232,14 @@ Host-verified 2026-12-08; no engine build or device run yet.
   - `CobaltFreezeOnBackground` sends the page freeze and resume events when the activity stops and starts (`CobaltActivity.onStop`/`onStart`). It does not affect the Starboard lifecycle path.
   - `EnableCobaltMemoryPressureEvaluator` registers the Cobalt and Android OS memory pressure evaluators. The budget comes from the device RAM tier (`cobalt_system_memory_pressure_evaluator.cc`), and the evaluator polls every 10 s.
   - `CobaltAsyncAudioSinkCreate` creates and destroys Starboard audio sinks on one background sequence instead of the renderer main thread (`cobalt_audio_device_factory.cc`).
-- **Left off.**
-  - Diagnostics, ablation, metrics and test features.
-  - `DisableSplashScreen`: the splash is the upstream default.
-  - `CobaltSkipTrustedHeaderClient`: it changes the network header path that patch 0001 sits next to.
+  - `CobaltSkipTrustedHeaderClient` hands the client hint headers to the network service once, when the network context is created. Without it, the browser is asked for them on every request. Patch 0001 installs the content filter before this early return in `WillCreateURLLoaderFactory`, so filtering is unchanged. Upstream unit tests cover both paths (`cobalt_content_browser_client_unittest.cc`).
+- **Left off, with the reason.** Of the 30 Cobalt features reviewed, 6 are enabled above, next to the upstream `EnablePerfettoSystemTracing`. `HangWatchRendererThreadDump`, `CobaltVirtualAddressSpaceMetrics`, `PictureInPicture` and `CobaltProcessStateSummary` are already on upstream. The other 20 have no benefit here or cause harm:
+  - `CobaltNativeMemoryAblation` and `CobaltGpuMemoryAblation` hold extra memory on purpose to test low-memory behavior.
+  - `HangWatcherLongHangKill` kills the app after a 20 s hang. `HangReporting`, `HangWatchMainThreadDump`, `HangWatchIOThreadDump`, `HangWatchThreadPoolDump` and `HangWatcherLongHangDetection` only collect hang dumps for crash reports.
+  - `CobaltMetricsInterval`, `CobaltMemoryAttributionManager` and `CobaltStabilityMetricsDeduplication` add periodic metrics collection for Google's reporting.
+  - `TestFinchFeature` does nothing. `ExperimentConfigExpiration`, `EnableUserAgentFinchToken` and `SplashScreenConfig` (splash timeout and URL parameters) belong to Google's server-side experiments.
+  - `InMemoryUpdatesMemoryBuffer` belongs to the Evergreen updater, which this APK does not use. `EnableCachedSplashFile` has no reader in 27.lts.22. `ForceVideoSplashScreen` is for tvOS.
+  - `DisableSplashScreen` and `DisableNetworkDialogDismissButton` remove a screen or a button rather than add an improvement.
 - **Already on upstream.** The Android switch defaults (`cobalt_switch_defaults_android.cc`) already enable the compositor tile reclaim features, smart DOM storage flushing, two raster threads, the 25 MiB HTTP cache and the hermetic font list.
 - **Checks.** Patches 0001 to 0007 apply in order to `27.lts.22` (`git apply --cached` on a clean index of `5b112bd`). `tests/regression/cobalt-runtime-features.test.ts` pins the enabled list.
 - **Pending device gates.**

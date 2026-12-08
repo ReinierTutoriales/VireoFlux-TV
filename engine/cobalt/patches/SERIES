@@ -51,7 +51,8 @@
 # Purpose: Turn on Cobalt 27 features that ship disabled by default, through the upstream
 #          `cobalt.ENABLE_FEATURES` activity meta-data: startup preconnect to the launch origin,
 #          HTTP server properties (Alt-Svc, QUIC) flushed on pause, page freeze in the background,
-#          the RAM-tiered memory pressure evaluator, and audio sink creation off the renderer thread.
+#          the RAM-tiered memory pressure evaluator, audio sink creation off the renderer thread, and client hint headers
+#          set once in the network service instead of per request.
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
 # Removal condition: Upstream enables these features by default, or one of them is shown to regress
 #                    playback or startup on a target TV (then drop only that feature).
