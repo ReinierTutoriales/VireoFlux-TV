@@ -35,6 +35,7 @@ Owner-neutral branches; no AI attribution or fabricated owner identity/signature
 
 
 ## Product documentation
+Document each change and technical decision in the same branch and PR as the work. Use the existing product records. Record why the change was needed, the affected behavior, the applicable official references and pinned revisions, the checks actually run and their results, and any remaining validation or follow-up. Link the supporting evidence from the relevant contract in docs/VALIDATION.md. Update docs/ROADMAP.md when delivery status changes and the relevant ADR when an architectural decision changes.
 Keep public documentation focused on VireoFlux TV requirements, verified behavior, official upstream sources and required third-party notices. Keep exploratory research separate. Preserve truthful authorship and provenance.
 
 ## Continuous evidence-driven audit
