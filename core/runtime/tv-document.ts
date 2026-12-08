@@ -211,7 +211,9 @@ function startTvRuntime(view: Window, doc: Document): void {
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const startup = readStartupCapabilities(nativeBridge);
-  const autoCeiling = autoQualityCeiling(startup.displayModeLines);
+  // The output mode can change while the app is stopped (a resolution change in system settings,
+  // another TV). The native side recomputes it after onStop, so it is read again on return.
+  let autoCeiling = autoQualityCeiling(startup.displayModeLines);
   const communityFetch =
     nativeBridge && typeof nativeBridge.requestCommunityData === 'function'
       ? createNativeCommunityFetch(view, nativeBridge, signal)
@@ -652,6 +654,11 @@ function startTvRuntime(view: Window, doc: Document): void {
       'visibilitychange',
       () => {
         if (doc.visibilityState === 'visible') {
+          const ceiling = autoQualityCeiling(readStartupCapabilities(nativeBridge).displayModeLines);
+          if (ceiling !== autoCeiling) {
+            autoCeiling = ceiling;
+            sync();
+          }
           syncClearViewObserver();
         }
       },

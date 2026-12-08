@@ -223,6 +223,43 @@ it('bounds Auto quality by the display mode and keeps fixed choices as chosen', 
   }
 });
 
+it('reads the output mode again when the app returns, so Auto follows a resolution change', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const video = videoFixture();
+  const player = { setPlaybackQualityRange: vi.fn() };
+  Object.assign(video, { closest: () => player });
+  let visibilityState = 'visible';
+  const doc = Object.assign(new EventTarget(), {
+    getElementsByTagName: () => ({ length: 1, item: () => video }),
+    querySelector: () => player,
+  });
+  Object.defineProperty(doc, 'visibilityState', { get: () => visibilityState });
+  let mode = { width: 1920, height: 1080 };
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+    VireoFluxNativeBridge: { getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: mode }) },
+  });
+  Object.assign(view, { top: view });
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(player.setPlaybackQualityRange).toHaveBeenCalled());
+    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'hd1080']);
+
+    visibilityState = 'hidden';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    mode = { width: 1280, height: 720 };
+    visibilityState = 'visible';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'hd720']);
+
+    const calls = player.setPlaybackQualityRange.mock.calls.length;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(calls);
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+  }
+});
+
 it('retries the Auto bound on the next playing event when the player refuses the first call', async () => {
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const video = videoFixture();
