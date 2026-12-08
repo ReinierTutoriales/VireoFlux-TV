@@ -152,6 +152,7 @@ Host review of every FluxShield step that runs per request, per response or per 
     - `player/ad_break`.
   - The current client switch against server-inserted ads (`rpnt` `serverContract` plus `trusted-edit-inbound-object` on `INNERTUBE_CONTEXT.client`) still returns early on `https://www.youtube.com/tv#/`. No reference list removes server-inserted ads on the TV client, and FluxShield does not either (limit recorded above).
   - The reference lists use no generic `##.class`/`###id` rule for the TV client, which matches the packaged rules and the observer change above.
+  - Server-stitched ads: a fallback mutes and fast-forwards the video only while the player root shows `ad-showing`, and restores mute and FluxSpeed afterwards. It is host-verified by unit and runtime tests; device gates are listed in the evidence note.
   - Platform techniques and live client signals are recorded in [evidence/2026-12-08-blocker-techniques.md](evidence/2026-12-08-blocker-techniques.md). The Home masthead ad (`tvMastheadRenderer`) is now pruned from `browse`, with the cosmetic fallback `ytlr-tv-masthead-renderer`. This is host-verified by the Rust prune test and the bundled CSS test; a captured response must still confirm the path.
 
 

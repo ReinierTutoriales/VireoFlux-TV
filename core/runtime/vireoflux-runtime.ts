@@ -29,6 +29,7 @@ import {
   type Scheduler,
 } from '../../modules/playback/smart-skip.js';
 import { SmartSpeedModule } from '../../modules/playback/smart-speed.js';
+import { StitchedAdSkipper } from '../../modules/playback/stitched-ad-skipper.js';
 import { FluxUpdateModule, type SupportedAbi } from '../../modules/update/flux-update.js';
 
 import { MediaSessionBinding } from './media-session-binding.js';
@@ -86,6 +87,7 @@ export class VireoFluxRuntime {
   public readonly player: MediaSessionBinding;
   public readonly registry: ModuleRegistry;
   public readonly smartSpeed: SmartSpeedModule;
+  public readonly stitchedAds: StitchedAdSkipper;
   public readonly smartSkip: SmartSkipModule;
   public readonly clearView: ClearViewModule;
   public readonly display: FluxDisplayModule;
@@ -135,7 +137,11 @@ export class VireoFluxRuntime {
       config: this.config,
       playback: this.playback,
     });
-    this.player = new MediaSessionBinding(this.playback, this.smartSpeed);
+    this.stitchedAds = new StitchedAdSkipper({
+      isEnabled: () => this.config.get().contentFilter.enabled,
+      holdSpeed: (held) => this.smartSpeed.setHeld(held),
+    });
+    this.player = new MediaSessionBinding(this.playback, this.smartSpeed, this.stitchedAds);
     this.smartSkip = new SmartSkipModule({
       config: this.config,
       playback: this.playback,
@@ -696,6 +702,9 @@ export class VireoFluxRuntime {
       }
       if (previous.display.dimAfterMinutes !== current.display.dimAfterMinutes) {
         this.dim.refresh();
+      }
+      if (previous.contentFilter.enabled !== current.contentFilter.enabled) {
+        this.stitchedAds.sync();
       }
     });
     await this.queueModuleEnablement(this.config.get());

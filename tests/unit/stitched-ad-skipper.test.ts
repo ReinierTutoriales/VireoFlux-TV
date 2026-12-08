@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import { StitchedAdSkipper, findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
+
+class FakeRoot {
+  public readonly classes = new Set<string>();
+  public readonly classList = { contains: (name: string): boolean => this.classes.has(name) };
+}
+
+class FakeMedia {
+  public muted = false;
+  private rate = 1.5;
+  public constructor(private readonly maxRate = 16) {}
+  public get playbackRate(): number {
+    return this.rate;
+  }
+  public set playbackRate(value: number) {
+    if (value > this.maxRate) throw new Error('NotSupportedError');
+    this.rate = value;
+  }
+}
+
+function harness(options: { enabled?: boolean; maxRate?: number } = {}) {
+  let enabled = options.enabled ?? true;
+  const holds: boolean[] = [];
+  let fire: (() => void) | null = null;
+  let observing = 0;
+  const skipper = new StitchedAdSkipper({
+    isEnabled: () => enabled,
+    holdSpeed: (held) => holds.push(held),
+    createObserver: (callback) => {
+      fire = callback;
+      return { observe: () => { observing += 1; }, disconnect: () => { observing -= 1; } };
+    },
+  });
+  const root = new FakeRoot();
+  const media = new FakeMedia(options.maxRate);
+  return {
+    skipper, root, media, holds,
+    showAd: (on: boolean) => { if (on) root.classes.add('ad-showing'); else root.classes.delete('ad-showing'); fire?.(); },
+    setEnabled: (value: boolean) => { enabled = value; skipper.sync(); },
+    observing: () => observing,
+  };
+}
+
+describe('StitchedAdSkipper', () => {
+  it('mutes and fast-forwards only while the player shows an ad, then restores the user state', () => {
+    const h = harness();
+    h.skipper.attach(h.media, h.root as unknown as Element);
+    expect(h.observing()).toBe(1);
+    expect(h.media.playbackRate).toBe(1.5);
+
+    h.showAd(true);
+    expect(h.skipper.isActive()).toBe(true);
+    expect(h.media.muted).toBe(true);
+    expect(h.media.playbackRate).toBe(16);
+    expect(h.holds).toEqual([true]);
+
+    h.showAd(false);
+    expect(h.skipper.isActive()).toBe(false);
+    expect(h.media.muted).toBe(false);
+    expect(h.media.playbackRate).toBe(1.5);
+    expect(h.holds).toEqual([true, false]);
+  });
+
+  it('falls back to the fastest rate the media element accepts', () => {
+    const h = harness({ maxRate: 4 });
+    h.skipper.attach(h.media, h.root as unknown as Element);
+    h.showAd(true);
+    expect(h.media.playbackRate).toBe(4);
+  });
+
+  it('keeps a user mute and holds no observer while FluxShield is off', () => {
+    const h = harness({ enabled: false });
+    h.media.muted = true;
+    h.root.classes.add('ad-showing');
+    h.skipper.attach(h.media, h.root as unknown as Element);
+    expect(h.observing()).toBe(0);
+    expect(h.skipper.isActive()).toBe(false);
+
+    h.setEnabled(true);
+    expect(h.observing()).toBe(1);
+    expect(h.skipper.isActive()).toBe(true);
+    h.setEnabled(false);
+    expect(h.observing()).toBe(0);
+    expect(h.media.muted).toBe(true);
+    expect(h.media.playbackRate).toBe(1.5);
+  });
+
+  it('restores state and disconnects when the session ends mid-ad', () => {
+    const h = harness();
+    h.skipper.attach(h.media, h.root as unknown as Element);
+    h.showAd(true);
+    h.skipper.detach();
+    expect(h.observing()).toBe(0);
+    expect(h.media.muted).toBe(false);
+    expect(h.media.playbackRate).toBe(1.5);
+    expect(h.holds).toEqual([true, false]);
+  });
+
+  it('does nothing outside a player root', () => {
+    const h = harness();
+    h.skipper.attach(h.media, null);
+    expect(h.observing()).toBe(0);
+    expect(findAdStateElement(null)).toBeNull();
+  });
+});

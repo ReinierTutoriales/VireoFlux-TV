@@ -49,11 +49,19 @@ What the current TV player script (`tv-player-es6`) shows:
 - Content/ad transitions inside one stream switch the player type (1 = content, 2 = ad) and publish `serverstitchedvideochange`.
 - The player has its own skip for stitched ads (`Unexpected failure to skip a server stitched ad` is its failure log). It exposes `getAdState`, and sets the `ad-showing`/`ad-interrupting` classes from ad slot layouts.
 
-Consequence for FluxShield: the player knows where a stitched ad starts and ends only from the ad slots and layouts in the response. FluxShield prunes those, so on a stitched response the ad would play as if it were content, with no ad state to detect. Two candidate designs need a TV capture of a stitched response first:
-1. When `daiConfig.enableServerStitchedDai` is true, keep the ad layouts and let the player module skip each stitched ad through the player's own state (seek to the layout end, or the mute-and-16x fallback).
-2. Prune `daiConfig` so that the player reports no DAI configuration. Whether the server then stops stitching is unknown, and it may break playback (one report shows live streams with `enableServerStitchedDai` stalling in another player).
-
-Neither is implemented. No published method removes stitched ads on the TV client with measured results.
+Consequence for FluxShield:
+- The Smart TV report identifies stitched responses as ones that carry no `adPlacements`, `adSlots` or `playerAds`. Native pruning therefore has nothing to remove from them. In that case the player's ad state comes from the stream, not from the pruned response (**hypothesis** until a device capture shows a stitched ad).
+- **Implemented 2026-12-08 (host-verified):** `modules/playback/stitched-ad-skipper.ts`, wired through `MediaSessionBinding`.
+  - While FluxShield is on, it observes only the `class` attribute of the bound video's player root (`.html5-video-player`).
+  - While `ad-showing` is present, it mutes the video and sets the fastest rate the media element keeps (16, 8, 4, then 2), and FluxSpeed is held. When the ad ends, or the session ends during it, the user's mute and rate are restored and FluxSpeed reapplies its rate.
+  - It never seeks and never edits requests. It is part of the local module bundle, not a page script, so ADR 0005's rule against filtering page scripts is kept.
+  - Tests: `tests/unit/stitched-ad-skipper.test.ts` and the runtime case in `tests/unit/media-session-binding.test.ts`.
+- **Not done:** pruning `daiConfig`, because its effect on the server is unknown and a report shows streams stalling with it; and editing player requests, which the published method applies to the web client only.
+- **Device gates:**
+  1. The class appears on the player root during a stitched ad.
+  2. Cobalt's media pipeline accepts a rate above 2 (otherwise 2 is used).
+  3. Audio stays muted only during the ad.
+  4. Content after the ad plays at the user's rate.
 
 ## 4. Evidence limits
 

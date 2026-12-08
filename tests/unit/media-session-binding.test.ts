@@ -259,3 +259,35 @@ it('retries the Auto bound on the next playing event when the player refuses the
     view.dispatchEvent(new Event('pagehide'));
   }
 });
+
+it('fast-forwards a stitched ad muted while FluxShield is on and hands the rate back to FluxSpeed', async () => {
+  const callbacks: Array<() => void> = [];
+  vi.stubGlobal('MutationObserver', class {
+    public constructor(callback: () => void) { callbacks.push(callback); }
+    public observe(): void {}
+    public disconnect(): void {}
+  });
+  const classes = new Set<string>();
+  const root = { classList: { contains: (name: string) => classes.has(name) } };
+  const video = Object.assign(videoFixture(), { muted: false, closest: () => root });
+  const runtime = new VireoFluxRuntime();
+  await runtime.start();
+  try {
+    await runtime.config.update((c) => ({ ...c, contentFilter: { ...c.contentFilter, enabled: true } }));
+    runtime.player.bind(video, { videoId: 'stitched' });
+    classes.add('ad-showing');
+    callbacks.forEach((callback) => callback());
+    expect(video.muted).toBe(true);
+    expect(video.playbackRate).toBe(16);
+    // FluxSpeed does not fight the ad rate while it is held.
+    video.dispatchEvent(new Event('ratechange'));
+    expect(video.playbackRate).toBe(16);
+    classes.delete('ad-showing');
+    callbacks.forEach((callback) => callback());
+    expect(video.muted).toBe(false);
+    expect(video.playbackRate).toBe(runtime.smartSpeed.resolveTargetRate());
+  } finally {
+    await runtime.dispose();
+    vi.unstubAllGlobals();
+  }
+});
