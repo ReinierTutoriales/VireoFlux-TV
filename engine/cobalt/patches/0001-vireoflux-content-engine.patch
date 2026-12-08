@@ -2396,10 +2396,10 @@ index 0000000000..6c58089464
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000000..ddd935cf13
+index 0000000000..fe4c81530e
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,679 @@
+@@ -0,0 +1,680 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -3067,12 +3067,13 @@ index 0000000000..ddd935cf13
 +  runner->PostTask(
 +      FROM_HERE,
 +      base::BindOnce(
-+          [](mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
++          [](mojo::PendingReceiver<network::mojom::URLLoaderFactory>
++                 factory_receiver,
 +             mojo::PendingRemote<network::mojom::URLLoaderFactory> target,
-+             std::string initiator_url, bool is_navigation) {
++             std::string factory_initiator_url, bool navigation) {
 +            new FilteringURLLoaderFactory(
-+                std::move(receiver), std::move(target),
-+                std::move(initiator_url), is_navigation);
++                std::move(factory_receiver), std::move(target),
++                std::move(factory_initiator_url), navigation);
 +          },
 +          std::move(receiver), std::move(target_factory),
 +          std::move(initiator_url), is_navigation));
