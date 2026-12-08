@@ -6,11 +6,17 @@ param(
   [int]$Reps = 3,
   [int]$TopSamples = 5,
   [string]$VideoUrl = "",
-  [string]$OutDir = "."
+  [string]$OutDir = ".",
+  # One Cobalt feature to enable for this run, for example CobaltStartupPreconnect. Honored only by
+  # non-gold builds (devel or qa); gold ignores intent arguments.
+  [string]$EnableFeature = ""
 )
 
 $ErrorActionPreference = "Stop"
 if ($Reps -lt 1) { throw "Reps must be >= 1" }
+if ($EnableFeature -and $EnableFeature -notmatch '^[A-Za-z][A-Za-z0-9]{0,63}$') { throw "EnableFeature must be one feature name" }
+$StartArgs = @()
+if ($EnableFeature) { $StartArgs = @("--esa", "commandLineArgs", "--enable-features=$EnableFeature") }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
@@ -45,7 +51,7 @@ $Waits = @()
 for ($i = 1; $i -le $Reps; $i++) {
   adb -s $Device shell am force-stop $Package
   Start-Sleep -Seconds 2
-  $StartOut = adb -s $Device shell am start -W -n $Component
+  $StartOut = adb -s $Device shell am start -W -n $Component @StartArgs
   "--- Rep $i ---" | Tee-Object -FilePath $Report -Append
   $StartOut | Tee-Object -FilePath $Report -Append
   $tMatch = ($StartOut | Select-String "TotalTime:\s*(\d+)")

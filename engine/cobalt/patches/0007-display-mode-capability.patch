@@ -1,0 +1,20 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+index 84b15f2..c0b7127 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+@@ -1054,6 +1054,15 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       caps.put("supportsSeamlessFrameRate", supportsSeamlessFrameRate);
+       caps.put("supportsHdr", supportsHdr);
+       caps.put("supportedRefreshRates", rates);
++      // VireoFlux TV: the mode the TV outputs now, for example 1920x1080 on a 4K-capable device set
++      // to 1080p. The bundle bounds Auto quality by it; codec support is left unchanged.
++      if (display != null) {
++        Display.Mode current = display.getMode();
++        JSONObject displayMode = new JSONObject();
++        displayMode.put("width", current.getPhysicalWidth());
++        displayMode.put("height", current.getPhysicalHeight());
++        caps.put("displayMode", displayMode);
++      }
+       caps.put("contentEngineAvailable", contentEngineAvailable);
+       caps.put("hardwareVideoCodecs", queryHardwareVideoCodecs());
+       try {

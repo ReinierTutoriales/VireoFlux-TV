@@ -12,6 +12,14 @@ reps="${REPS:-3}"
 top_samples="${TOP_SAMPLES:-5}"
 video_url="${VIDEO_URL:-}"
 out_dir="${OUT_DIR:-.}"
+# One Cobalt feature to enable for this run, for example CobaltStartupPreconnect. Honored only by
+# non-gold builds (devel or qa); gold ignores intent arguments.
+enable_feature="${ENABLE_FEATURE:-}"
+start_args=()
+if [[ -n "$enable_feature" ]]; then
+  [[ "$enable_feature" =~ ^[A-Za-z][A-Za-z0-9]{0,63}$ ]] || { echo "ENABLE_FEATURE must be one feature name" >&2; exit 2; }
+  start_args=(--esa commandLineArgs "--enable-features=$enable_feature")
+fi
 
 mkdir -p "$out_dir"
 stamp="$(date +%Y%m%d-%H%M%S)"
@@ -38,7 +46,7 @@ waits=()
 for ((i = 1; i <= reps; i++)); do
   adb -s "$device" shell am force-stop "$pkg"
   sleep 2
-  start_out="$(adb -s "$device" shell am start -W -n "$component" | tr -d '\r')"
+  start_out="$(adb -s "$device" shell am start -W -n "$component" "${start_args[@]}" | tr -d '\r')"
   printf -- '--- Rep %d ---\n%s\n' "$i" "$start_out" | tee -a "$report"
   t="$(printf '%s\n' "$start_out" | awk -F': ' '/TotalTime:/{print $2; exit}')"
   w="$(printf '%s\n' "$start_out" | awk -F': ' '/WaitTime:/{print $2; exit}')"

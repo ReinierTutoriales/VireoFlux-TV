@@ -95,6 +95,8 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
   readonly appVersion?: string;
   readonly abi?: SupportedAbi;
   readonly hardwareVideoCodecs: readonly VideoCodecPreference[];
+  /** Short edge of the display mode the TV outputs now, in pixels (patch 0007). */
+  readonly displayModeLines?: number;
 } {
   try {
     const raw: unknown = JSON.parse(bridge?.getDeviceCapabilitiesJson?.() ?? '{}');
@@ -102,14 +104,44 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
     const version = raw['appVersion'];
     const abi = SUPPORTED_ABIS.find((value) => value === raw['abi']);
     const codecs = Array.isArray(raw['hardwareVideoCodecs']) ? raw['hardwareVideoCodecs'] : [];
+    const lines = displayModeLines(raw['displayMode']);
     return {
       ...(typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? { appVersion: version } : {}),
       ...(abi ? { abi } : {}),
       hardwareVideoCodecs: HARDWARE_CODECS.filter((codec) => codecs.includes(codec)),
+      ...(lines !== undefined ? { displayModeLines: lines } : {}),
     };
   } catch {
     return { hardwareVideoCodecs: [] };
   }
+}
+
+function displayModeLines(value: unknown): number | undefined {
+  if (!isPlainRecord(value)) return undefined;
+  const { width, height } = value;
+  const valid = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) <= 16384;
+  return valid(width) && valid(height) ? Math.min(width, height) : undefined;
+}
+
+/** Player quality labels by the lines they carry, largest first. */
+const QUALITY_BY_LINES: readonly (readonly [number, string])[] = [
+  [2160, 'hd2160'],
+  [1440, 'hd1440'],
+  [1080, 'hd1080'],
+  [720, 'hd720'],
+  [480, 'large'],
+  [360, 'medium'],
+  [240, 'small'],
+  [144, 'tiny'],
+];
+
+/**
+ * The highest quality label that fits the output mode, for bounding Auto, or undefined when the
+ * mode is unknown or shows 2160 lines or more (no bound needed).
+ */
+export function autoQualityCeiling(lines: number | undefined): string | undefined {
+  if (lines === undefined || lines >= 2160) return undefined;
+  return QUALITY_BY_LINES.find(([minLines]) => minLines <= lines)?.[1] ?? 'tiny';
 }
 
 function snapshotMirror(bridge: NativeBridgeObject | undefined): SettingsSnapshotMirror | undefined {
@@ -179,6 +211,7 @@ function startTvRuntime(view: Window, doc: Document): void {
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const startup = readStartupCapabilities(nativeBridge);
+  const autoCeiling = autoQualityCeiling(startup.displayModeLines);
   const communityFetch =
     nativeBridge && typeof nativeBridge.requestCommunityData === 'function'
       ? createNativeCommunityFetch(view, nativeBridge, signal)
@@ -306,16 +339,20 @@ function startTvRuntime(view: Window, doc: Document): void {
     if (!player || typeof setter !== 'function') return;
 
     const pref = runtime.config.get().smartSpeed.preferredQuality ?? 'auto';
-    const quality = QUALITY_API_MAP[pref] ?? 'auto';
+    const fixed = QUALITY_API_MAP[pref];
+    // A fixed choice is applied as is. Auto stays automatic, bounded above by the output mode
+    // when the TV shows fewer than 2160 lines; the player still picks among the formats it has.
+    const [min, max] = fixed ? [fixed, fixed] : autoCeiling ? ['tiny', autoCeiling] : ['auto', 'auto'];
+    const quality = `${min}..${max}`;
     const previous = qualityByPlayer.get(player);
-    if (quality === 'auto' && !previous?.hasFixedQuality) return;
+    if (quality === 'auto..auto' && !previous?.hasFixedQuality) return;
     if (previous?.sessionId === sessionId && previous.quality === quality && previous.setter === setter) return;
 
     const attempt = { setter, sessionId, quality, hasFixedQuality: previous?.hasFixedQuality ?? false };
     qualityByPlayer.set(player, attempt);
     try {
-      setter.call(player, quality, quality);
-      attempt.hasFixedQuality = quality !== 'auto';
+      setter.call(player, min, max);
+      attempt.hasFixedQuality = quality !== 'auto..auto';
     } catch {
       // A rejected optional quality hint must not interrupt playback synchronization.
     }
