@@ -115,7 +115,7 @@ Second pass (2026-12-05, evening). uAssets lists re-fetched; only `privacy.txt` 
 
 ## FluxShield load review (2026-12-08)
 
-Host review of every FluxShield step that runs per request, per response or per page change, on `fix/fluxshield-generic-observer`.
+Host review of every FluxShield step that runs per request, per response or per page change, on `fix/fluxshield-generic-observer`, including where it sits in Cobalt's request path.
 - **Already bounded, unchanged.**
   - Request matching copies one reference-counted handle under the lock and matches outside it. Rule updates compile off the readers' lock.
   - Responses are buffered only for authorized `youtubei/v1` JSON with a prune rule for the current options (8 MB cap). The pruner scans raw bytes and rewrites in place, off the network sequence. Media segments keep their original body pipe.
@@ -124,6 +124,14 @@ Host review of every FluxShield step that runs per request, per response or per 
   - The engine now records at compile time whether a snapshot has such a rule, classified exactly as adblock-rust files generic class and id rules. A Rust test cross-checks the classifier against the engine for each rule form.
   - `vireoflux_content_filter_generic_hiding` reports this for the page. A `$generichide` page counts as having none. The cosmetic payload carries it as `generic`.
   - The bundle starts the `MutationObserver` only when `generic` is true. With the packaged rules it observes nothing. `hidden_selectors` answers Empty without a lookup.
+- **Cobalt request path (static invariant, no timing measured).**
+  - Cobalt 27 runs single-process on Android (`kSingleProcess` in `cobalt/app/cobalt_switch_defaults_android.cc`).
+  - FluxShield proxies page requests through `WillCreateURLLoaderFactory`, the content embedder hook for this. The factory used to bind where it was created, on the browser UI thread. Every proxied request start and every loader callback, media segments included, then ran there.
+  - Upstream treats a per-request browser round trip as a cost: `kCobaltSkipTrustedHeaderClient` moves the client hint headers into the network service to avoid it.
+  - Each FluxShield factory and its loaders now run on a thread-pool sequence of their own (`USER_BLOCKING`, `SKIP_ON_SHUTDOWN`). Messages sent before the factory binds wait in its pipe. `ContentEngineService` is already thread-safe (lock plus atomics). The pruning reply returns to that sequence.
+  - Cobalt 27.lts.22 ships no content blocker of its own, so nothing is duplicated.
+  - A filter inside the network service would remove the proxy entirely. It would need a larger patch to `//services/network`, so it is not done.
+  - Pending: the existing C++ end-to-end tests now cross sequences and run only in the engine build. Device check: playback start and seeking with FluxShield on.
 - **Fixed in the same path.** An `empty` page payload used to disable the shield even when generic rules could apply. Now `empty` with `generic` keeps generic hiding on. Turning generic off (for example on a `$generichide` page) drops generic selectors already applied.
 - **Checks.**
   - `cargo test` (42) and `clippy -D warnings`.

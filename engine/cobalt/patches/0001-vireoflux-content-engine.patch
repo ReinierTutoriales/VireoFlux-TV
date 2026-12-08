@@ -2214,7 +2214,7 @@ new file mode 100644
 index 0000000..273d5de
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,670 @@
+@@ -0,0 +1,690 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <cstdint>
@@ -2880,8 +2880,28 @@ index 0000000..273d5de
 +    }
 +  }
 +  auto [receiver, target_factory] = factory_builder.Append();
-+  new FilteringURLLoaderFactory(std::move(receiver), std::move(target_factory),
-+                                std::move(initiator_url), is_navigation);
++  // Cobalt runs single-process on Android, so a factory bound here would put
++  // every proxied request start and loader callback, media segments included,
++  // on the browser UI thread. Upstream avoids that per-request browser round
++  // trip with kCobaltSkipTrustedHeaderClient. Each factory and its loaders run
++  // on a sequence of their own instead; ContentEngineService is thread-safe.
++  // Messages sent before the factory binds wait in its pipe.
++  scoped_refptr<base::SequencedTaskRunner> runner =
++      base::ThreadPool::CreateSequencedTaskRunner(
++          {base::TaskPriority::USER_BLOCKING,
++           base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN});
++  runner->PostTask(
++      FROM_HERE,
++      base::BindOnce(
++          [](mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
++             mojo::PendingRemote<network::mojom::URLLoaderFactory> target,
++             std::string initiator_url, bool is_navigation) {
++            new FilteringURLLoaderFactory(
++                std::move(receiver), std::move(target),
++                std::move(initiator_url), is_navigation);
++          },
++          std::move(receiver), std::move(target_factory),
++          std::move(initiator_url), is_navigation));
 +}
 +
 +}  // namespace cobalt::vireoflux
@@ -2890,7 +2910,7 @@ new file mode 100644
 index 0000000..abdfaa1
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,31 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
 +
@@ -2912,7 +2932,8 @@ index 0000000..abdfaa1
 +// Appends a Mojo `URLLoaderFactory` interceptor onto `factory_builder` that
 +// evaluates initial requests and every HTTP redirect hop against
 +// `ContentEngineService` without altering `TrustedURLLoaderHeaderClient`, CORS,
-+// CSP, TLS, or Widevine/Starboard DRM pipelines.
++// CSP, TLS, or Widevine/Starboard DRM pipelines. The interceptor runs on its
++// own sequence, never on the browser UI thread.
 +void MaybeInterceptURLLoaderFactory(
 +    network::URLLoaderFactoryBuilder& factory_builder,
 +    const url::Origin& factory_initiator,
