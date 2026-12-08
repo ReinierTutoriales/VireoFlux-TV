@@ -113,7 +113,7 @@ export type FluxUITheme = 'amoled' | 'standard';
 
 export interface FluxUISettings {
   readonly enabled: boolean;
-  /** `amoled`: pure black backgrounds on the TV client and VireoFlux surfaces. */
+  /** `amoled`: pure black VireoFlux surfaces; TV client surfaces are never painted (they would hide the video). */
   readonly theme: FluxUITheme;
   readonly showClock: boolean;
   readonly clock24Hour: boolean;
