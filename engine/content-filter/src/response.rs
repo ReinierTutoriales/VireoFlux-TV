@@ -401,9 +401,7 @@ fn parse_rule(text: &str) -> Option<Rule> {
     let (option, negated) = match (words.next(), words.next(), words.next()) {
         (None, _, _) => (None, false),
         (Some("if"), Some(name), None) if is_option_name(name) => (Some(name.to_owned()), false),
-        (Some("unless"), Some(name), None) if is_option_name(name) => {
-            (Some(name.to_owned()), true)
-        }
+        (Some("unless"), Some(name), None) if is_option_name(name) => (Some(name.to_owned()), true),
         _ => return None,
     };
     let action = match kind {
