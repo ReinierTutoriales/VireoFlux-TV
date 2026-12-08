@@ -27,6 +27,8 @@ describe('FluxUI stylesheet', () => {
       expect(block).not.toContain('opacity');
     }
     expect(FLUX_UI_CSS).not.toMatch(/box-shadow|backdrop-filter|filter:blur/);
+    // Containment isolates VireoFlux layout and paint from the TV page.
+    expect(FLUX_UI_CSS).toMatch(/#vireoflux[^{]*\{[^}]*contain:strict/);
   });
 
   it('declares no URL font: the TV page font-src policy refuses data: fonts', () => {

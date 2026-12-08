@@ -1375,10 +1375,11 @@ export const FLUX_UI_CSS = [
   // AMOLED: pure black VireoFlux surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
   `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-card:#121513;--vf-line:rgba(255,255,255,.1);--vf-track:#2c332f}`,
+  // CSS containment keeps layout and paint of VireoFlux surfaces from invalidating the TV page.
   // Panel: Material 3 large shape and tonal surfaces. Per Cobalt's clients performance guide
   // (cobalt/doc/clients_performance_guide.md, 27.lts.22): no overflow clipping under rounded
   // corners, no opacity animation of the panel subtree (it needs an offscreen surface), no shadows.
-  `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none;-webkit-font-smoothing:antialiased}`,
+  `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none;-webkit-font-smoothing:antialiased;contain:strict}`,
   `${O} .vf-panel{position:absolute;inset-block-start:4.5vh;max-height:91vh;inset-inline-end:2.5vw;width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border-radius:1.4em;pointer-events:auto}`,
   `${O} .vf-panel.vf-enter{animation:vf-panel-in .24s var(--vf-ease)}`,
   `@keyframes vf-panel-in{from{transform:translateX(1.5em)}to{transform:none}}`,
@@ -1429,7 +1430,7 @@ export const FLUX_UI_CSS = [
   `${O} .vf-hint{font-size:.66em;color:var(--vf-faint);padding:.85em 1.9em 1.1em;border-top:1px solid var(--vf-line)}`,
   // Ambient surfaces
   `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.85);letter-spacing:.02em;pointer-events:none}`,
-  `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border-radius:2em;padding:.65em 1.3em}`,
+  `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;contain:layout paint style;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border-radius:2em;padding:.65em 1.3em}`,
   `#${HUD_ID}{inset-block-end:var(--vf-safe-y);inset-inline-start:var(--vf-safe-x);color:var(--vf-muted);pointer-events:none}`,
   `#${ACTION_TOAST_ID}{inset-block-start:calc(var(--vf-safe-y) + 2.2em);inset-inline-end:var(--vf-safe-x);pointer-events:none}`,
   `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);font-weight:600;padding:.75em 1.5em;outline:none;transition:transform .15s var(--vf-ease)}`,
