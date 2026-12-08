@@ -37,6 +37,24 @@ Client `7.20261206.19.00`; player scripts `tv-player-es6` `4478f82b` and a TCL v
 | `adBreakHeartbeatParams` | Player heartbeat during ad breaks. Public lists keep it on purpose; one TV script removes it. | Kept | **Keep it.** Removing it risks playback start and removes nothing visible. |
 | Player ad slots (`adSlots`, which trigger `OPPORTUNITY_TYPE_PLAYER_RESPONSE_RECEIVED`) | Schedule player ads | Pruned | No change. |
 
+## 3b. Server-stitched ads (SSAI): published methods and the TV player
+
+Published methods, by technique:
+- **Avoid the stitch (web client only).** The `/youtubei/v1/player` request body is edited (`clientScreen: "CHANNEL"` or alternative `params`, with a user-agent marker). When the player still reports a stitched ad (`getStatsForNerds().debug_info` starting with `SSAP, AD`), the video is reloaded with the next variant. The same code returns early on `https://www.youtube.com/tv#/`, so it is not applied to the TV client.
+- **Skip while it plays (a Smart TV build).** A stitched ad is recognized by a player response that carries `adBreakHeartbeatParams` without `adPlacements`, `adSlots` or `playerAds`. During the ad, the player state is checked (`ad-showing`/`ad-interrupting`, `getAdState()`, a Skip button). The ad is muted, played at 16x, and skipped, then sound and speed are restored. No success rate is published.
+
+What the current TV player script (`tv-player-es6`) shows:
+- SSAI is configured per video by `playerResponse.playerConfig.daiConfig`. Its fields are `enableDai`, `enableServerStitchedDai`, `ssaEnabledPlayback`, `enablePreroll`, and `daiType` (`DAI_TYPE_SS_DISABLED`, `DAI_TYPE_CLIENT_STITCHED`, `DAI_TYPE_UNSPECIFIED`).
+- The player reports a DAI state code derived from `daiConfig` with its streaming requests: 3 when `daiConfig` is absent.
+- Content/ad transitions inside one stream switch the player type (1 = content, 2 = ad) and publish `serverstitchedvideochange`.
+- The player has its own skip for stitched ads (`Unexpected failure to skip a server stitched ad` is its failure log). It exposes `getAdState`, and sets the `ad-showing`/`ad-interrupting` classes from ad slot layouts.
+
+Consequence for FluxShield: the player knows where a stitched ad starts and ends only from the ad slots and layouts in the response. FluxShield prunes those, so on a stitched response the ad would play as if it were content, with no ad state to detect. Two candidate designs need a TV capture of a stitched response first:
+1. When `daiConfig.enableServerStitchedDai` is true, keep the ad layouts and let the player module skip each stitched ad through the player's own state (seek to the layout end, or the mute-and-16x fallback).
+2. Prune `daiConfig` so that the player reports no DAI configuration. Whether the server then stops stitching is unknown, and it may break playback (one report shows live streams with `enableServerStitchedDai` stalling in another player).
+
+Neither is implemented. No published method removes stitched ads on the TV client with measured results.
+
 ## 4. Evidence limits
 
 - From this VM's IP, guest captures return the player as `UNPLAYABLE` or `LOGIN_REQUIRED`, and the feeds carry no ad-bearing items. The new candidate rules therefore have no captured response path yet.
