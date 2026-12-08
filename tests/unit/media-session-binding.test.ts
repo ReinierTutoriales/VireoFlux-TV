@@ -285,10 +285,10 @@ it('changes ad playback only when opted in and restores the rate when opted out'
     }));
     expect(callbacks).toHaveLength(1);
     expect(video.muted).toBe(true);
-    expect(video.playbackRate).toBe(16);
+    expect(video.playbackRate).toBe(4);
     // FluxSpeed does not fight the ad rate while it is held.
     video.dispatchEvent(new Event('ratechange'));
-    expect(video.playbackRate).toBe(16);
+    expect(video.playbackRate).toBe(4);
     await runtime.config.update((c) => ({
       ...c, contentFilter: { ...c.contentFilter, fastForwardPlayerAds: false },
     }));

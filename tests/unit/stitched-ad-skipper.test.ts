@@ -52,7 +52,7 @@ describe('StitchedAdSkipper', () => {
     h.showAd(true);
     expect(h.skipper.isActive()).toBe(true);
     expect(h.media.muted).toBe(true);
-    expect(h.media.playbackRate).toBe(16);
+    expect(h.media.playbackRate).toBe(4);
     expect(h.holds).toEqual([true]);
 
     h.showAd(false);
@@ -62,11 +62,18 @@ describe('StitchedAdSkipper', () => {
     expect(h.holds).toEqual([true, false]);
   });
 
-  it('falls back to the fastest rate the media element accepts', () => {
-    const h = harness({ maxRate: 4 });
+  it('never requests more than the engine plays, even where the element accepts more', () => {
+    const h = harness({ maxRate: 16 });
     h.skipper.attach(h.media, h.root as unknown as Element);
     h.showAd(true);
     expect(h.media.playbackRate).toBe(4);
+  });
+
+  it('falls back to the fastest rate the media element accepts', () => {
+    const h = harness({ maxRate: 2 });
+    h.skipper.attach(h.media, h.root as unknown as Element);
+    h.showAd(true);
+    expect(h.media.playbackRate).toBe(2);
   });
 
   it('keeps a user mute and holds no observer while FluxShield is off', () => {

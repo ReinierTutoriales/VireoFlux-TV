@@ -1,16 +1,21 @@
 /**
- * FluxShield "Fast-forward video ads": plays the ads the player runs muted at top speed.
+ * FluxShield "Fast-forward video ads": plays the ads the player runs muted at the engine's top speed.
  *
  * With that option, player ad schedules are kept, and ads stitched into the stream cannot be
  * pruned at all. The TV player marks its root element with `ad-showing` while an ad plays. Only
  * while that class is present, this module mutes the video and plays it at the fastest rate the
- * media element accepts. It then restores the user's mute state and lets FluxSpeed reapply its
+ * engine actually plays. It then restores the user's mute state and lets FluxSpeed reapply its
  * rate. It observes one attribute of one element, and only while `isEnabled` holds (FluxShield and
  * the option both on). It never seeks and never touches content outside an ad.
  */
 
-/** Rates tried in order; the first one the media element keeps is used. */
-const AD_RATES = [16, 8, 4, 2] as const;
+/**
+ * Rates tried in order; the first one the media element keeps is used. Cobalt's Blink accepts up
+ * to 16, but its Starboard player clamps every rate to 4 (`PlayerWorker::SetPlaybackRate`,
+ * `kMaximumPlaybackRate`, starboard/shared/starboard/player/player_worker.h at 5b112bd). A
+ * higher request would play at 4 while the page reads a rate the video never runs at.
+ */
+const AD_RATES = [4, 2] as const;
 
 export interface StitchedAdMedia {
   muted: boolean;

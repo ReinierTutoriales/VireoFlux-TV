@@ -153,7 +153,7 @@ Host review of every FluxShield step that runs per request, per response or per 
     - Code defects found: none.
     - Corrected text: the stitched-ad module comment, this contract and the runtime-evidence-optimization skill now describe the fast-forward as opt-in ("Fast-forward video ads", off by default). The skill's rule against naming third parties now keeps the required license and provenance notices.
     - Pending: the engine C++ tests and the device APK; [run 48098011631](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48098011631) was cancelled by the owner. All device gates.
-    - Open risks: the cosmetic fallbacks (`ytlr-ad-slot-renderer`, `ytlr-tv-masthead-renderer`) hide elements without moving D-pad focus, and apply only if pruning missed the data. Whether Cobalt keeps rates above 2 is unverified.
+    - Open risks: the cosmetic fallbacks (`ytlr-ad-slot-renderer`, `ytlr-tv-masthead-renderer`) hide elements without moving D-pad focus, and apply only if pruning missed the data. The ad rate is set to 4, the Starboard player's clamp at `5b112bd` (source-verified); with audio passthrough Starboard plays at 1 only, so ads are then muted but not sped up. The real rate on the device is unverified.
   - Details and device gates: [evidence/2026-12-08-fluxshield-tv-coverage.md](evidence/2026-12-08-fluxshield-tv-coverage.md).
 
 

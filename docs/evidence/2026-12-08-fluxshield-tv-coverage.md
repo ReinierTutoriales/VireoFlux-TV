@@ -39,7 +39,7 @@ What the TV player script shows:
 
 **Implemented 2026-12-08 (host-verified):** `modules/playback/stitched-ad-skipper.ts`, wired through `MediaSessionBinding`.
 - While FluxShield and "Fast-forward video ads" are both on, it observes only the `class` attribute of the bound video's player root (`.html5-video-player`).
-- While `ad-showing` is present, it mutes the video and sets the fastest rate the media element keeps (16, 8, 4, then 2), with FluxSpeed held. When the ad ends, or the session ends during it, mute and rate are restored and FluxSpeed reapplies its rate.
+- While `ad-showing` is present, it mutes the video and sets 4, the fastest rate the engine plays (2 if the element refuses 4), with FluxSpeed held. Cobalt's Blink accepts up to 16, but the Starboard player clamps every rate to 4 (`player_worker.h`, `kMaximumPlaybackRate`, at `5b112bd`), so a higher request would only make the page read a rate the video never runs at. With audio passthrough to a receiver, Starboard plays only at 1 (`audio_renderer_passthrough.cc`), so ads are muted but not sped up. When the ad ends, or the session ends during it, mute and rate are restored and FluxSpeed reapplies its rate.
 - It never seeks and never edits requests. It is part of the local module bundle, not a page script.
 - Tests: `tests/unit/stitched-ad-skipper.test.ts` and the runtime case in `tests/unit/media-session-binding.test.ts`.
 
