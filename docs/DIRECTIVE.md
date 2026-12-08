@@ -59,7 +59,7 @@ Cobalt, Chromium, Blink, V8, Starboard y sus dependencias deben actualizarse coo
 | FluxClarity | Optimización de títulos y miniaturas | Implementado en `modules/interface/clear-view.ts` (desactivado por defecto) |
 | FluxPlayback | Reproducción adaptativa, velocidad y sesión multimedia | Implementado en `core/lifecycle/` + `modules/playback/smart-speed.ts` |
 | FluxDisplay | Adaptación de frecuencia de pantalla y restauración | Implementado en `modules/display/flux-display.ts` |
-| FluxCaptions | Subtítulos, idioma y persistencia de estilos | Implementado en `modules/playback/flux-captions.ts` |
+| FluxCaptions | Estilo persistente de subtítulos (el idioma lo elige el reproductor) | Implementado en `modules/playback/flux-captions.ts` |
 | Vinculación | Vincular un teléfono con código de TV y transmitir | La provee el propio cliente de TV; VireoFlux no añade código. `FluxConnect` se eliminó el 2026-12-06 porque ningún componente leía su estado |
 | FluxUI | Panel lateral de ajustes sobre el cliente de TV sin alterarlo (D-pad, Select, Back; español/inglés) | Implementado en `modules/interface/flux-ui.ts` |
 | FluxUpdate | Verificación de publicaciones oficiales y SHA-256 | Implementado en `modules/update/flux-update.ts` |

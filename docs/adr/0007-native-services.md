@@ -23,6 +23,7 @@ Patch `0006-vireoflux-native-services.patch`, applied after 0001 to 0005 on Coba
 - One engine build covers the batch. Provider traffic remains off by default; SponsorBlock and DeArrow data are CC BY-NC-SA 4.0 ([THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES.md)).
 - Resolutions offered only in a non-preferred codec may be lost when the client queries support without a size; this is a device gate.
 - Tests: `tooling/test-native-java-logic.py`, `tests/regression/native-services.test.ts`, `tooling/test-cobalt-node-scope.sh`.
+- Patch 0007 (display mode capability) reports the current output mode. The bundle bounds Auto quality to it with the player's own quality range, so codec support stays as the decoder reports it and manual choices are untouched ([evidence](../VALIDATION.md#auto-quality-bounded-by-the-display-mode-patch-0007)).
 
 ## Removal condition
 Remove the community fetch if the engine page policy allows these providers directly; remove the codec gate if the TV client offers a codec preference; remove the backup rules if upstream ships equivalent restrictive rules.

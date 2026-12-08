@@ -103,7 +103,6 @@ export type CaptionEdgeStyle = 'none' | 'drop-shadow' | 'raised' | 'depressed' |
 
 export interface FluxCaptionsSettings {
   readonly enabled: boolean;
-  readonly preferredLanguage: string;
   readonly fontSizePercent: number;
   readonly textColor: string;
   readonly backgroundColor: string;
@@ -297,7 +296,6 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
   },
   captions: {
     enabled: false,
-    preferredLanguage: 'en',
     fontSizePercent: 100,
     textColor: '#FFFFFF',
     backgroundColor: 'rgba(0, 0, 0, 0.75)',
@@ -612,11 +610,6 @@ function migrateSettings(raw: unknown): {
     },
     captions: {
       enabled: readBoolean(captionsRaw['enabled'], DEFAULT_SETTINGS.captions.enabled),
-      preferredLanguage: sanitizeShortToken(
-        captionsRaw['preferredLanguage'],
-        16,
-        DEFAULT_SETTINGS.captions.preferredLanguage,
-      ),
       fontSizePercent: clampInt(
         captionsRaw['fontSizePercent'],
         50,

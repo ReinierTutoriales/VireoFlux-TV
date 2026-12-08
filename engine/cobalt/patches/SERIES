@@ -47,3 +47,12 @@
 # Removal condition: Upstream offers an embedder network service for allowlisted page data, a codec
 #                    preference hook in Starboard, and embedder backup rules in cobalt_apk.
 0006-vireoflux-native-services.patch
+
+
+# Purpose: Report the display mode the TV outputs now (Display.Mode physical size) in the device
+#          capabilities, so the bundle can bound Auto quality by what the screen shows. Codec
+#          support reported to the player is unchanged.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Upstream exposes the current output mode to the page, or the TV client bounds
+#                    automatic quality by it.
+0007-display-mode-capability.patch

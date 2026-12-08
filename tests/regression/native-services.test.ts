@@ -11,7 +11,7 @@ import {
   createNativeCommunityFetch,
   loadThumbnailDataUrl,
 } from '../../core/runtime/native-community-fetch.js';
-import { readStartupCapabilities } from '../../core/runtime/tv-document.js';
+import { autoQualityCeiling, readStartupCapabilities } from '../../core/runtime/tv-document.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
@@ -183,6 +183,30 @@ describe('startup capabilities', () => {
       hardwareVideoCodecs: [],
     });
     expect(readStartupCapabilities(undefined)).toEqual({ hardwareVideoCodecs: [] });
+  });
+
+  it('reads the short edge of the current display mode and rejects malformed modes', () => {
+    const read = (displayMode: unknown) =>
+      readStartupCapabilities({ getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode }) }).displayModeLines;
+    expect(read({ width: 1920, height: 1080 })).toBe(1080);
+    expect(read({ width: 1080, height: 1920 })).toBe(1080);
+    expect(read({ width: 3840, height: 2160 })).toBe(2160);
+    for (const bad of [null, [], { width: 1920 }, { width: 0, height: 1080 }, { width: 1920.5, height: 1080 },
+      { width: '1920', height: 1080 }, { width: 1920, height: 99999 }]) {
+      expect(read(bad)).toBeUndefined();
+    }
+  });
+
+  it('bounds Auto by the highest quality that fits the output mode, and not at 2160 lines', () => {
+    expect(autoQualityCeiling(undefined)).toBeUndefined();
+    expect(autoQualityCeiling(2160)).toBeUndefined();
+    expect(autoQualityCeiling(4320)).toBeUndefined();
+    expect(autoQualityCeiling(1440)).toBe('hd1440');
+    expect(autoQualityCeiling(1080)).toBe('hd1080');
+    expect(autoQualityCeiling(1200)).toBe('hd1080');
+    expect(autoQualityCeiling(720)).toBe('hd720');
+    expect(autoQualityCeiling(576)).toBe('large');
+    expect(autoQualityCeiling(100)).toBe('tiny');
   });
 });
 
