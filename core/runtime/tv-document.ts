@@ -163,6 +163,9 @@ interface PlayerStatsElement extends Element {
   setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
 }
 
+/** Route video ids kept to recognize an element that still holds an earlier video. */
+const MAX_RECENT_ROUTE_IDS = 8;
+
 const QUALITY_API_MAP: Readonly<Record<string, string>> = {
   '2160p': 'hd2160',
   '1440p': 'hd1440',
@@ -361,18 +364,29 @@ function startTvRuntime(view: Window, doc: Document): void {
     qualityByPlayer.set(player, { setter, sessionId, quality, hasFixedQuality: quality !== 'auto..auto' });
   };
 
-  /** The video id the player that owns `video` reports, when its API offers one. */
+  /**
+   * Calls an optional read of the player that owns `video` (not the first player in the document,
+   * which can be a preview). The player API is the page's own code: a missing method or one that
+   * throws yields null, so it can never stop VireoFlux.
+   */
+  const readPlayer = <T>(video: HTMLVideoElement, read: (player: PlayerStatsElement) => T): T | null => {
+    try {
+      const player = video.closest?.<PlayerStatsElement>('#movie_player, .html5-video-player');
+      return player ? read(player) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** The video id the player reports it holds, when its API offers one. */
   const readPlayerVideoId = (video: HTMLVideoElement): string | null => {
-    const playerEl = video.closest?.<PlayerStatsElement>('#movie_player, .html5-video-player');
-    const videoId = playerEl?.getVideoData?.()?.video_id;
+    const videoId = readPlayer(video, (player) => player.getVideoData?.()?.video_id);
     return typeof videoId === 'string' && videoId.length > 0 ? videoId : null;
   };
 
   const readPlayerStatsFps = (video: HTMLVideoElement): number | null => {
-    // The player that owns this video, not the first one in the document, which can be a preview.
-    const playerEl = video.closest?.<PlayerStatsElement>('#movie_player, .html5-video-player');
-    const resolutionStr = playerEl?.getStatsForNerds?.()?.resolution;
-    const match = resolutionStr?.match(/@([\d.]+)/);
+    const resolutionStr = readPlayer(video, (player) => player.getStatsForNerds?.()?.resolution);
+    const match = typeof resolutionStr === 'string' ? resolutionStr.match(/@([\d.]+)/) : null;
     if (!match?.[1]) return null;
     const parsedFps = Number.parseFloat(match[1]);
     return Number.isFinite(parsedFps) && parsedFps >= 23.9 && parsedFps <= 120 ? parsedFps : null;
@@ -463,30 +477,43 @@ function startTvRuntime(view: Window, doc: Document): void {
     handle = video.requestVideoFrameCallback(onFrame);
   };
 
-  // The TV client can change the route before it loads the next video into the same element.
-  // Binding then would give the new video the old one's playback, quality and frame rate, and could
-  // switch the display mode twice. The binding is kept back only while the player itself reports
-  // that the element still holds the bound previous video; without that report, or once the player
-  // reports anything else, binding proceeds, so it never waits on a signal that might not come.
-  let heldBack: { readonly video: HTMLVideoElement; readonly videoId: string } | null = null;
-  const holdsPreviousVideo = (video: HTMLVideoElement, id: string): boolean => {
+  // The video the route asks for and the one the element holds can differ: the TV client can change
+  // the route before it loads the next video into the same element, and quick changes (A, B, C) can
+  // leave it on an intermediate one. Binding then would give the requested video another video's
+  // playback, quality and frame rate. The route's recent video ids tell them apart: when the player
+  // reports one of them and the route asks for another, the element still holds an earlier video and
+  // is not bound until the player reports the requested one. An id the route never showed (for
+  // example an ad's) or no report at all does not hold binding back, so it never waits on a signal
+  // that might not come. A failed load belongs to the requested video, whatever the player reports.
+  const recentRouteIds: string[] = [];
+  const noteRouteId = (id: string): void => {
+    if (recentRouteIds[recentRouteIds.length - 1] === id) return;
+    const known = recentRouteIds.indexOf(id);
+    if (known >= 0) recentRouteIds.splice(known, 1);
+    recentRouteIds.push(id);
+    if (recentRouteIds.length > MAX_RECENT_ROUTE_IDS) recentRouteIds.shift();
+  };
+  const holdsEarlierVideo = (video: HTMLVideoElement, id: string): boolean => {
+    if (video.error !== null) return false;
     const reported = readPlayerVideoId(video);
-    if (reported === null || reported === id) {
-      heldBack = null;
-      return false;
-    }
-    const { videoId } = runtime.playback.getSnapshot();
-    if (videoId !== null && videoId !== id && videoId === reported &&
-        runtime.player.getActiveVideo() === video) {
-      heldBack = { video, videoId };
-    }
-    return heldBack !== null && heldBack.video === video && heldBack.videoId === reported;
+    return reported !== null && reported !== id && recentRouteIds.includes(reported);
   };
 
+  // Every event, route change and setting change runs this. A failure in it, for example from the
+  // page's own code, must not stop VireoFlux: the next event tries again.
   const sync = (): void => {
+    try {
+      syncVideo();
+    } catch {
+      // Nothing to undo: the binding and the HUD are updated by the next successful run.
+    }
+  };
+
+  const syncVideo = (): void => {
     const current = new URL(view.location.href);
     const id = current.pathname === '/tv' || current.pathname.startsWith('/tv/')
       ? watchId(current) : null;
+    if (id) noteRouteId(id);
     const videos = doc.getElementsByTagName('video');
     let video = videos.length === 1 ? videos.item(0) : null;
     if (id && videos.length > 1) {
@@ -507,7 +534,7 @@ function startTvRuntime(view: Window, doc: Document): void {
         if (playerVideos?.length === 1) video = playerVideos.item(0);
       }
     }
-    if (id && video && holdsPreviousVideo(video, id)) video = null;
+    if (id && video && holdsEarlierVideo(video, id)) video = null;
     if (id && video && (video.readyState > 0 || video.error !== null)) {
       runtime.player.bind(video, { videoId: id, channelId: readPlayerChannelId(doc, id) });
       const nextSession = runtime.playback.getSnapshot().sessionId;
