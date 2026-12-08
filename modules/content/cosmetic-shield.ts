@@ -15,7 +15,9 @@ export type GenericSelectorResolver = (
  *   (both domain-specific `url_cosmetic_resources` and dynamic `hidden_class_id_selectors`).
  * - Never substitutes static fallback selectors when the engine returns an empty/excepted list.
  * - Bounded DOM token observer with microtask coalescing, zero idle timers, and immediate
- *   invalidation when disabled or when `(url, generation)` changes.
+ *   invalidation when disabled or when `(url, generation)` changes. The observer runs only
+ *   while the engine reports generic `##.class`/`###id` rules for the page
+ *   (`setGenericHiding`); without them no class or id change of the TV page is observed.
  */
 export class CosmeticShield {
   private sheet: DocumentStylesheet | null = null;
@@ -23,6 +25,7 @@ export class CosmeticShield {
   private genericSelectors: string[] = [];
   private lastAppliedSignature = '';
   private enabled = false;
+  private genericHiding = false;
 
   private observer: MutationObserver | null = null;
   private genericResolver: GenericSelectorResolver | null = null;
@@ -37,11 +40,25 @@ export class CosmeticShield {
 
   public setGenericResolver(resolver: GenericSelectorResolver | null): void {
     this.genericResolver = resolver;
-    if (this.enabled && resolver) {
-      this.startObserving();
-    } else if (!resolver) {
-      this.stopObserving();
+    this.syncObserver();
+  }
+
+  /**
+   * Whether generic class/id hiding can match on the current page. Turning it off stops the
+   * observer and drops generic selectors already applied (for example on a `$generichide` page).
+   */
+  public setGenericHiding(active: boolean): void {
+    if (this.genericHiding === active) {
+      return;
     }
+    this.genericHiding = active;
+    if (!active && this.genericSelectors.length > 0) {
+      this.genericSelectors = [];
+      if (this.enabled) {
+        this.applyStylesheet();
+      }
+    }
+    this.syncObserver();
   }
 
   public setEnabled(enabled: boolean): void {
@@ -51,13 +68,10 @@ export class CosmeticShield {
     this.enabled = enabled;
     if (enabled) {
       this.applyStylesheet();
-      if (this.genericResolver) {
-        this.startObserving();
-      }
     } else {
-      this.stopObserving();
       this.removeStylesheet();
     }
+    this.syncObserver();
   }
 
   public setSelectors(selectors: readonly string[]): void {
@@ -76,7 +90,7 @@ export class CosmeticShield {
     this.pendingIds.clear();
     if (this.enabled) {
       this.applyStylesheet();
-      if (this.genericResolver && this.doc?.documentElement) {
+      if (this.observer && this.doc?.documentElement) {
         this.scanSubtree(this.doc.documentElement);
       }
     }
@@ -118,6 +132,14 @@ export class CosmeticShield {
     this.removeStylesheet();
   }
 
+  private syncObserver(): void {
+    if (this.enabled && this.genericHiding && this.genericResolver) {
+      this.startObserving();
+    } else {
+      this.stopObserving();
+    }
+  }
+
   private startObserving(): void {
     if (
       this.observer ||
@@ -127,7 +149,7 @@ export class CosmeticShield {
       return;
     }
     this.observer = new MutationObserver((records) => {
-      if (!this.enabled || !this.genericResolver) {
+      if (!this.enabled || !this.genericHiding || !this.genericResolver) {
         return;
       }
       for (const rec of records) {
@@ -220,7 +242,7 @@ export class CosmeticShield {
   }
 
   private async flushPendingTokens(epoch: number): Promise<void> {
-    if (!this.enabled || !this.genericResolver || epoch !== this.tokenEpoch) {
+    if (!this.enabled || !this.genericHiding || !this.genericResolver || epoch !== this.tokenEpoch) {
       return;
     }
     if (this.pendingClasses.size === 0 && this.pendingIds.size === 0) {

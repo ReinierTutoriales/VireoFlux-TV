@@ -51,6 +51,11 @@ export interface CosmeticSelectorsPayload {
   readonly status: 'ok' | 'empty' | 'error';
   readonly generation: number;
   readonly selectors: readonly string[];
+  /**
+   * True when generic `##.class` or `###id` rules can match on this page. Only then does the
+   * page report its classes and ids; any other value means there is nothing to observe.
+   */
+  readonly generic?: boolean;
 }
 
 /**
@@ -194,7 +199,7 @@ export class FluxBridgeClient {
         return {};
       case 'content.getCosmeticSelectors':
       case 'content.getGenericCosmeticSelectors':
-        return { status: 'empty', generation: 0, selectors: [] };
+        return { status: 'empty', generation: 0, selectors: [], generic: false };
       case 'settings.write':
       case 'content.setResponseOptions':
       case 'playback.setVideoCodecPreference':

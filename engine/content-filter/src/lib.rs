@@ -5,7 +5,8 @@ mod settings_entry;
 
 use adblock::Engine;
 use adblock::cosmetic_filter_cache::UrlSpecificResources;
-use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
+use adblock::filters::cosmetic::CosmeticFilterMask;
+use adblock::lists::{FilterSet, ParseOptions, ParsedLine, RuleTypes, parse_filter};
 use adblock::request::Request;
 use response::{Options, PruneRules};
 use scoped::{Scoped, extract_hostname};
@@ -31,6 +32,9 @@ struct Snapshot {
     engine: Engine,
     scoped: Option<Scoped>,
     prune: PruneRules,
+    /// Whether any generic `##.class` or `###id` rule exists. Without one, generic hiding can
+    /// match nothing, so the page does not need to report its classes and ids.
+    generic_hiding: bool,
     pages: Mutex<VecDeque<(String, Arc<PageHiding>)>>,
 }
 
@@ -40,12 +44,14 @@ impl Snapshot {
             engine,
             scoped,
             prune,
+            generic_hiding,
         } = compiled;
         Self {
             generation,
             engine,
             scoped,
             prune,
+            generic_hiding,
             pages: Mutex::new(VecDeque::with_capacity(MAX_CACHED_PAGES)),
         }
     }
@@ -230,6 +236,7 @@ unsafe fn compile_snapshot(
         // A malformed prune rule rejects the whole snapshot, like any invalid release.
         let prune = PruneRules::parse(text)?;
         let (main_rules, scoped) = scoped::partition(text);
+        let generic_hiding = has_generic_class_id_hiding(&main_rules);
         let mut filters = FilterSet::new(false);
         filters.add_filter_list(
             main_rules,
@@ -242,6 +249,7 @@ unsafe fn compile_snapshot(
             engine: Engine::new_with_filter_set(filters),
             scoped,
             prune,
+            generic_hiding,
         })
     })
     .ok()
@@ -252,6 +260,39 @@ struct Compiled {
     engine: Engine,
     scoped: Option<Scoped>,
     prune: PruneRules,
+    generic_hiding: bool,
+}
+
+/// Whether `rules` hold a rule that adblock-rust files as generic class or id hiding: a plain
+/// `##.class` or `###id` selector with no hostname, or with negated hostnames only. Exception
+/// (`#@#`) and procedural rules hide nothing generically and are not counted. Only lines with
+/// `##` are parsed, so network rules cost one substring search.
+fn has_generic_class_id_hiding(rules: &str) -> bool {
+    let options = ParseOptions {
+        rule_types: RuleTypes::CosmeticOnly,
+        ..ParseOptions::default()
+    };
+    rules
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('!') && line.contains("##"))
+        .any(|line| {
+            let Ok(ParsedLine::Cosmetic(rule)) = parse_filter(line, false, options) else {
+                return false;
+            };
+            if rule.mask.contains(CosmeticFilterMask::UNHIDE) {
+                return false;
+            }
+            let generic = if rule.has_hostname_constraint() {
+                rule.hidden_generic_rule()
+            } else {
+                Some(rule)
+            };
+            generic.is_some_and(|rule| {
+                rule.plain_css_selector()
+                    .is_some_and(|selector| selector.starts_with('.') || selector.starts_with('#'))
+            })
+        })
 }
 
 /// Returns whether the rule snapshot blocks the specified network request.
@@ -483,6 +524,9 @@ pub unsafe extern "C" fn vireoflux_content_filter_hidden_selectors(
         let Ok(active) = filter.active.read() else {
             return VireofluxCosmeticStatus::InternalError;
         };
+        if !active.generic_hiding {
+            return VireofluxCosmeticStatus::Empty;
+        }
         let page = active.page_hiding(page_key(url_str));
         if page.generichide {
             return VireofluxCosmeticStatus::Empty;
@@ -503,6 +547,35 @@ pub unsafe extern "C" fn vireoflux_content_filter_hidden_selectors(
         }
     }))
     .unwrap_or(VireofluxCosmeticStatus::InternalError)
+}
+
+/// Reports whether generic class and id hiding can match anything at `url`: the active snapshot
+/// holds a generic `##.class` or `###id` rule and the page is not excepted with `$generichide`.
+/// When false, the page need not report its classes and ids to
+/// [`vireoflux_content_filter_hidden_selectors`].
+///
+/// # Safety
+/// A non-null `filter` must be a live handle and `url` NULL or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_content_filter_generic_hiding(
+    filter: *const VireofluxContentFilter,
+    url: *const c_char,
+) -> bool {
+    // SAFETY: The caller keeps the handle live for this call.
+    let Some(filter) = (unsafe { filter.as_ref() }) else {
+        return false;
+    };
+    // SAFETY: url is NULL or NUL-terminated per the contract.
+    let Some(url) = (unsafe { optional_str(url) }) else {
+        return false;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(active) = filter.active.read() else {
+            return false;
+        };
+        active.generic_hiding && !active.page_hiding(page_key(url)).generichide
+    }))
+    .unwrap_or(false)
 }
 
 /// Releases the compiled snapshot.
@@ -830,13 +903,13 @@ mod tests {
         VireofluxContentFilter, VireofluxResponseStatus, vireoflux_content_filter_blocks,
         vireoflux_content_filter_cosmetic_selectors, vireoflux_content_filter_create,
         vireoflux_content_filter_destroy, vireoflux_content_filter_generation,
-        vireoflux_content_filter_hidden_selectors, vireoflux_content_filter_prune_response,
-        vireoflux_content_filter_replace, vireoflux_content_filter_response_applies,
-        vireoflux_response_max_bytes, vireoflux_rules_channel_available,
-        vireoflux_rules_manifest_verify,
+        vireoflux_content_filter_generic_hiding, vireoflux_content_filter_hidden_selectors,
+        vireoflux_content_filter_prune_response, vireoflux_content_filter_replace,
+        vireoflux_content_filter_response_applies, vireoflux_response_max_bytes,
+        vireoflux_rules_channel_available, vireoflux_rules_manifest_verify,
     };
     use sha2::{Digest, Sha256};
-    use std::ffi::CString;
+    use std::ffi::{CString, c_char};
     use std::ptr;
 
     #[test]
@@ -909,6 +982,27 @@ mod tests {
         assert!(
             !text.contains(".invalid") && !text.contains("vireoflux-"),
             "verification fixtures must stay in tests/fixtures, not the packaged rules"
+        );
+        // The packaged rules hold no generic class or id hiding, so the TV page never needs to
+        // report its classes and ids, and a query answers Empty without a lookup.
+        let tv = CString::new("https://www.youtube.com/tv").unwrap();
+        assert!(!unsafe { vireoflux_content_filter_generic_hiding(handle, tv.as_ptr()) });
+        let tokens = CString::new("ytlr-app ad").unwrap();
+        let mut sel_buf = vec![0 as c_char; 256];
+        let mut sel_len = 0usize;
+        assert_eq!(
+            unsafe {
+                vireoflux_content_filter_hidden_selectors(
+                    handle,
+                    tv.as_ptr(),
+                    tokens.as_ptr(),
+                    tokens.as_ptr(),
+                    sel_buf.as_mut_ptr(),
+                    sel_buf.len(),
+                    &mut sel_len,
+                )
+            },
+            super::VireofluxCosmeticStatus::Empty
         );
 
         let check = |url: &str, source: &str, kind: &str| -> bool {
@@ -1207,8 +1301,55 @@ mod tests {
         assert!(gen_str.contains(".vireoflux-generic-ad"));
         assert!(gen_str.contains("#vireoflux-generic-banner-id"));
         assert!(!gen_str.contains(".vireoflux-generic-exempt"));
+        assert!(unsafe { vireoflux_content_filter_generic_hiding(handle, cosmetic_url.as_ptr()) });
+        assert!(!unsafe {
+            vireoflux_content_filter_generic_hiding(ptr::null(), cosmetic_url.as_ptr())
+        });
 
         unsafe { vireoflux_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn generic_hiding_follows_adblock_generic_class_and_id_rules() {
+        use super::has_generic_class_id_hiding as generic;
+        use adblock::Engine;
+        use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
+        // The classifier must agree with the engine itself: a rule counts as generic exactly
+        // when adblock-rust returns a selector for the page's classes and ids.
+        let engine_matches = |rules: &str| -> bool {
+            let mut filters = FilterSet::new(false);
+            filters.add_filter_list(
+                rules.to_owned(),
+                ParseOptions {
+                    rule_types: RuleTypes::All,
+                    ..ParseOptions::default()
+                },
+            );
+            let engine = Engine::new_with_filter_set(filters);
+            let exceptions = engine
+                .url_cosmetic_resources("https://www.youtube.com/tv")
+                .exceptions;
+            !engine
+                .hidden_class_id_selectors(["ad-banner"], ["ad-frame"], &exceptions)
+                .is_empty()
+        };
+        for (rules, expected) in [
+            ("##.ad-banner", true),
+            ("###ad-frame", true),
+            ("##.ad-banner > div", true),
+            // Negated hostnames only: adblock-rust files the rule as generic.
+            ("~example.com##.ad-banner", true),
+            ("", false),
+            ("||ads.example^\n@@||cdn.example^", false),
+            ("! ##.ad-banner", false),
+            ("www.youtube.com##ytlr-ad-slot-renderer", false),
+            ("example.com##.ad-banner", false),
+            ("##ytlr-ad-slot-renderer", false),
+            ("#@#.ad-banner", false),
+        ] {
+            assert_eq!(generic(rules), expected, "classifier: {rules}");
+            assert_eq!(engine_matches(rules), expected, "engine: {rules}");
+        }
     }
 
     #[test]

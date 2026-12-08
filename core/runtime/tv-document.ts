@@ -282,7 +282,7 @@ function startTvRuntime(view: Window, doc: Document): void {
               if (operation === 'content.getCosmeticSelectors') {
                 const raw = nativeBridge.getCosmeticSelectors?.() ?? '';
                 if (!raw) {
-                  return { status: 'empty', generation: 0, selectors: [] };
+                  return { status: 'empty', generation: 0, selectors: [], generic: false };
                 }
                 return JSON.parse(raw) as Record<string, unknown>;
               }
@@ -542,7 +542,10 @@ function startTvRuntime(view: Window, doc: Document): void {
         cosmeticShield.setEnabled(false);
         return;
       }
-      if (!res.ok || res.data.status !== 'ok') {
+      // Generic hiding can apply on a page without page-specific selectors, so `empty` with
+      // generic rules still enables the shield; only the page's own list is then empty.
+      const generic = res.ok && res.data.generic === true;
+      if (!res.ok || res.data.status === 'error' || (res.data.status !== 'ok' && !generic)) {
         lastCosmeticUrl = null;
         lastCosmeticGeneration = null;
         cosmeticShield.setSelectors([]);
@@ -553,7 +556,9 @@ function startTvRuntime(view: Window, doc: Document): void {
         lastCosmeticGeneration !== null && lastCosmeticGeneration !== res.data.generation;
       lastCosmeticUrl = currentUrl;
       lastCosmeticGeneration = res.data.generation;
-      cosmeticShield.setSelectors(res.data.selectors);
+      cosmeticShield.setSelectors(res.data.status === 'ok' ? res.data.selectors : []);
+      // Without generic rules the TV page's class and id changes are not observed at all.
+      cosmeticShield.setGenericHiding(generic);
       if (genShifted && !generationChangedWithoutNav) {
         cosmeticShield.resetDynamicState();
       }

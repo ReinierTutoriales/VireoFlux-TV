@@ -713,7 +713,7 @@ new file mode 100644
 index 0000000..90d98a0
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,195 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -746,6 +746,7 @@ index 0000000..90d98a0
 +  "vireoflux_content_filter_create",
 +  "vireoflux_content_filter_destroy",
 +  "vireoflux_content_filter_generation",
++  "vireoflux_content_filter_generic_hiding",
 +  "vireoflux_content_filter_hidden_selectors",
 +  "vireoflux_content_filter_replace",
 +  "vireoflux_content_filter_prune_response",
@@ -913,7 +914,7 @@ new file mode 100644
 index 0000000..1410d0c
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,461 @@
+@@ -0,0 +1,467 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1267,19 +1268,23 @@ index 0000000..1410d0c
 +
 +std::string ContentEngineService::GetCosmeticSelectorsJson(
 +    const GURL& document_url) const {
++  // `generic` tells the page whether reporting its classes and ids can match
++  // anything; without generic class or id rules it observes nothing.
 +  auto make_payload = [](const char* status_str, uint64_t generation,
-+                         base::Value::List selectors) {
++                         base::Value::List selectors, bool generic) {
 +    base::Value::Dict dict;
 +    dict.Set("status", status_str);
 +    dict.Set("generation", static_cast<double>(generation));
 +    dict.Set("selectors", std::move(selectors));
++    dict.Set("generic", generic);
 +    return base::WriteJson(dict).value_or(
-+        "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}");
++        "{\"status\":\"error\",\"generation\":0,\"selectors\":[],"
++        "\"generic\":false}");
 +  };
 +
 +  if (!enabled_.load(std::memory_order_acquire) || !document_url.is_valid() ||
 +      !document_url.SchemeIsHTTPOrHTTPS()) {
-+    return make_payload("empty", 0, base::Value::List());
++    return make_payload("empty", 0, base::Value::List(), false);
 +  }
 +  scoped_refptr<RefCountedFilterHandle> handle;
 +  uint64_t generation = 0;
@@ -1289,19 +1294,21 @@ index 0000000..1410d0c
 +    generation = active_generation_;
 +  }
 +  if (!handle) {
-+    return make_payload("empty", generation, base::Value::List());
++    return make_payload("empty", generation, base::Value::List(), false);
 +  }
 +
++  const bool generic = vireoflux_content_filter_generic_hiding(
++      handle->get(), document_url.spec().c_str());
 +  std::string buffer(16 * 1024, '\0');
 +  size_t out_len = 0;
 +  VireofluxCosmeticStatus status = vireoflux_content_filter_cosmetic_selectors(
 +      handle->get(), document_url.spec().c_str(), buffer.data(), buffer.size(),
 +      &out_len);
 +  if (status == VIREOFLUX_COSMETIC_EMPTY) {
-+    return make_payload("empty", generation, base::Value::List());
++    return make_payload("empty", generation, base::Value::List(), generic);
 +  }
 +  if (status != VIREOFLUX_COSMETIC_OK || out_len == 0) {
-+    return make_payload("error", generation, base::Value::List());
++    return make_payload("error", generation, base::Value::List(), false);
 +  }
 +  buffer.resize(out_len);
 +  base::Value::List list;
@@ -1309,7 +1316,7 @@ index 0000000..1410d0c
 +           buffer, "\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
 +    list.Append(sel);
 +  }
-+  return make_payload("ok", generation, std::move(list));
++  return make_payload("ok", generation, std::move(list), generic);
 +}
 +
 +std::string ContentEngineService::GetHiddenClassIdSelectorsJson(
@@ -1380,7 +1387,7 @@ new file mode 100644
 index 0000000..d3f9a61
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,135 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1485,7 +1492,8 @@ index 0000000..d3f9a61
 +                                      const std::string& locale,
 +                                      std::string body);
 +
-+  // Returns structured JSON CSS hide selectors from adblock-rust for `url`.
++  // Returns structured JSON CSS hide selectors from adblock-rust for `url`, and
++  // whether generic class or id hiding can match anything there.
 +  std::string GetCosmeticSelectorsJson(const GURL& document_url) const;
 +
 +  // Returns structured JSON generic CSS hide selectors (`##.class`, `###id`)
@@ -1520,7 +1528,7 @@ new file mode 100644
 index 0000000..93d830b
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,655 @@
+@@ -0,0 +1,680 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1533,6 +1541,7 @@ index 0000000..93d830b
 +#include "base/containers/span.h"
 +#include "base/files/file_path.h"
 +#include "base/files/file_util.h"
++#include "base/json/json_reader.h"
 +#include "base/run_loop.h"
 +#include "base/test/task_environment.h"
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
@@ -1781,6 +1790,17 @@ index 0000000..93d830b
 +  mojo::Receiver<network::mojom::URLLoaderClient> receiver_{this};
 +  mojo::Remote<network::mojom::URLLoader> loader_;
 +};
++
++// The `generic` field of the cosmetic payload for `url`, or nullopt when the
++// payload is not a JSON object with that field.
++std::optional<bool> CosmeticGenericFlag(const GURL& url) {
++  std::optional<base::Value> payload = base::JSONReader::Read(
++      ContentEngineService::GetInstance()->GetCosmeticSelectorsJson(url));
++  if (!payload || !payload->is_dict()) {
++    return std::nullopt;
++  }
++  return payload->GetDict().FindBool("generic");
++}
 +
 +class ContentEngineEndToEndTest : public testing::Test {
 + protected:
@@ -2172,6 +2192,19 @@ index 0000000..93d830b
 +                           network::mojom::RequestDestination::kScript),
 +            net::OK);
 +  EXPECT_EQ(terminal.terminal_requests(), 1);
++  // The production snapshot has no generic class or id hiding, so the page is
++  // told not to observe its classes and ids.
++  EXPECT_EQ(CosmeticGenericFlag(GURL("https://www.youtube.com/tv")), false);
++}
++
++TEST_F(ContentEngineEndToEndTest, ReportsGenericHidingOfVerificationSnapshot) {
++  // The verification snapshot holds `##.class` and `###id` rules.
++  EXPECT_EQ(CosmeticGenericFlag(GURL("https://cosmetic.vireoflux.invalid/watch")),
++            true);
++  ContentEngineService::GetInstance()->SetEnabled(false);
++  EXPECT_EQ(CosmeticGenericFlag(GURL("https://cosmetic.vireoflux.invalid/watch")),
++            false);
++  ContentEngineService::GetInstance()->SetEnabled(true);
 +}
 +
 +}  // namespace

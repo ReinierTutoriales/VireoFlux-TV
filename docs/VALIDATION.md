@@ -113,6 +113,26 @@ Second pass (2026-12-05, evening). uAssets lists re-fetched; only `privacy.txt` 
 - Own rule `||youtube.com/youtubei/v1/player/ad_break` (2026-12-06: provenance rewritten; EasyList is a reference that lists the same endpoint, no list text reused). The TV player script requests this endpoint for mid-roll ad breaks. A host test asserts the block, and the existing guards keep `/youtubei/v1/player` allowed. Pending: device check that a blocked ad break does not stall playback.
 - Updates: [ADR 0006](adr/0006-fluxshield-upstream-rule-watch.md). The daily `fluxshield-upstream-watch` workflow compares upstream with `engine/content-filter/upstream/youtube-rules.lock.json`, which records a decision for each of the 48 upstream YouTube rules (3 adopted, 12 covered, 33 rejected) and the 5 ad-data keys upstream removes (all pruned by `!vf-prune` rules). `verify-docs-and-locks.mjs` and `tests/unit/fluxshield-upstream.test.ts` reject pending or inconsistent decisions. Local live check on 2026-12-05: no reviewable change. The first scheduled run is pending.
 
+## FluxShield load review (2026-12-08)
+
+Host review of every FluxShield step that runs per request, per response or per page change, on `fix/fluxshield-generic-observer`.
+- **Already bounded, unchanged.**
+  - Request matching copies one reference-counted handle under the lock and matches outside it. Rule updates compile off the readers' lock.
+  - Responses are buffered only for authorized `youtubei/v1` JSON with a prune rule for the current options (8 MB cap). The pruner scans raw bytes and rewrites in place, off the network sequence. Media segments keep their original body pipe.
+  - Rules and the upstream watch: `fluxshield-upstream.mjs check` found no reviewable change and `verify` passed. Rust dependencies are the latest stable releases on crates.io.
+- **Removed load (static invariant, no timing measured).** With cosmetic filtering on, `CosmeticShield` observed every class and id change of the whole TV document and sent new tokens to the engine. The packaged rules have no generic `##.class` or `###id` rule, so the engine could never return a selector for them.
+  - The engine now records at compile time whether a snapshot has such a rule, classified exactly as adblock-rust files generic class and id rules. A Rust test cross-checks the classifier against the engine for each rule form.
+  - `vireoflux_content_filter_generic_hiding` reports this for the page. A `$generichide` page counts as having none. The cosmetic payload carries it as `generic`.
+  - The bundle starts the `MutationObserver` only when `generic` is true. With the packaged rules it observes nothing. `hidden_selectors` answers Empty without a lookup.
+- **Fixed in the same path.** An `empty` page payload used to disable the shield even when generic rules could apply. Now `empty` with `generic` keeps generic hiding on. Turning generic off (for example on a `$generichide` page) drops generic selectors already applied.
+- **Checks.**
+  - `cargo test` (42) and `clippy -D warnings`.
+  - `check-content-filter-module.sh` on host x86_64: 16 exports equal across header, GN list and module, and the smoke test runs.
+  - `npm run check` (158).
+  - Patches 0001 to 0007 apply on `5b112bd`.
+  - The C++ tests (`ReportsGenericHidingOfVerificationSnapshot`, bundled snapshot reports `generic: false`) run only in the engine build.
+
+
 ## FluxDisplay picture-in-picture
 
 Status: host-verified; not validated on Android TV hardware.
