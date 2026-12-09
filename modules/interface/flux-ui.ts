@@ -284,7 +284,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'contentFilter.fastForwardPlayerAds',
     'Protection',
     'Fast-forward video ads',
-    'Lets video ads load and plays them muted at top speed instead of removing them; try it if videos stay black',
+    'Plays video ads muted at top speed instead of removing them; try it if videos stay black',
     (s) => s.contentFilter.fastForwardPlayerAds,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, fastForwardPlayerAds: !s.contentFilter.fastForwardPlayerAds } }),
   ),
@@ -364,7 +364,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Preferred quality',
-    'Auto follows the resolution the TV shows; a fixed choice stays until you change it',
+    'Auto follows the TV resolution; a fixed choice stays until you change it',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
     (s) => s.smartSpeed.preferredQuality ?? 'auto',
     (s, dir) => ({
@@ -1190,7 +1190,12 @@ export class FluxUIModule implements FeatureModule {
 
     const hint = doc.createElement('div');
     hint.className = 'vf-hint';
-    hint.textContent = formatMessage(locale, page ? 'panel.hintPage' : 'panel.hintMenu');
+    // "◀ ▶ to adjust" only where a row has values to step through.
+    const adjustable = page?.itemIndexes.some((index) => this.items[index]?.kind === 'stepper') ?? false;
+    hint.textContent = formatMessage(
+      locale,
+      page ? (adjustable ? 'panel.hintPage' : 'panel.hintToggle') : 'panel.hintMenu',
+    );
     panel.appendChild(hint);
 
     overlay.appendChild(panel);

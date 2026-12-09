@@ -9,6 +9,7 @@ const EN = {
   'panel.label': 'VireoFlux TV settings',
   'panel.hintMenu': 'OK to open  ·  Back to close',
   'panel.hintPage': 'OK to change  ·  ◀ ▶ to adjust  ·  Back to return',
+  'panel.hintToggle': 'OK to change  ·  Back to return',
   'shield.on': 'FluxShield on',
   'shield.off': 'FluxShield off',
   'status.on': 'On',
@@ -84,6 +85,7 @@ const ES: Record<FluxMessageKey, string> = {
   'panel.label': 'Ajustes de VireoFlux TV',
   'panel.hintMenu': 'OK para abrir  ·  Atrás para cerrar',
   'panel.hintPage': 'OK para cambiar  ·  ◀ ▶ para ajustar  ·  Atrás para volver',
+  'panel.hintToggle': 'OK para cambiar  ·  Atrás para volver',
   'shield.on': 'FluxShield activo',
   'shield.off': 'FluxShield desactivado',
   'status.on': 'Activado',
@@ -202,7 +204,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'contentFilter.fastForwardPlayerAds': {
     label: 'Acelerar anuncios de video',
-    description: 'Deja cargar los anuncios del video y los pasa en silencio a máxima velocidad en vez de quitarlos; pruébalo si los videos quedan en negro',
+    description: 'Acelera y silencia los anuncios en vez de quitarlos; úsalo si el video queda en negro',
   },
   'contentFilter.suppressStillWatching': {
     label: 'Omitir aviso de inactividad',
@@ -222,7 +224,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredQuality': {
     label: 'Calidad preferida',
-    description: 'Auto sigue la resolución que muestra la TV; una fija se mantiene hasta que la cambies',
+    description: 'Auto sigue la TV; una calidad fija se queda hasta que la cambies',
   },
   'smartSpeed.preservesPitch': {
     label: 'Mantener el tono',

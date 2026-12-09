@@ -466,6 +466,14 @@ When a row fails or a rule path is unverified, capture the response on the devic
 - **Checks (host).** `tests/unit/flux-architecture.test.ts` (menu order, quality on FluxVideo and not on FluxPlayback, a fixed quality kept after leaving the page), `tests/regression/native-services.test.ts` (codec row without hardware codecs keeps Auto), `tests/unit/flux-ui-css.test.ts` (system typeface, no `@font-face`).
 - **Device gates.** On the TV, the panel text renders in Roboto; set a fixed quality and a codec, restart the app, and check both are kept.
 
+## Review before 0.1.0: sign-in, guest mode, UI and latency (2026-12-09)
+
+- **Sign-in (source check, Cobalt `5b112bd`).** Cobalt 27 has no native account bridge: `UserAuthorizer` exists only in a stale comment of `CobaltActivity.java`, and the `h5vcc` modules hold no account API. Signing in is the TV client's own flow: guest by default, then the TV code or phone pairing ([sign in on a TV](https://support.google.com/youtube/answer/3015415)). A native Android account sign-in would need an OAuth client authorized by the service, which VireoFlux TV does not have, so none is added. VireoFlux does not touch the flow: the network list blocks only ad-stream initialization, `log_event` and `player/ad_break`, `accounts.google.com` has an exception, and the sign-in reminder prune rules run only when the user turns that option on (default off). Backup includes only `vireoflux_backup.xml`, so cookies and the session never leave the TV.
+- **Release signing (blocker).** APKs are signed with Chromium's public debug key, so the session is protected only by a key anyone has. Recorded as the 0.1.0 blocker in [PENDING-WORK](PENDING-WORK.md#1-open-gates-on-delivered-work).
+- **Latency.** No new defect found in the hot paths: the generic cosmetic observer does not start on `/tv` with the production list (the engine reports no generic rules there), ClearView observes only while it is on, and the panel clock is the only interval (60 s, while shown). No latency or memory figure is claimed; the `gold` baseline with `tooling/measure-tv-baseline.sh` is still the next measurement.
+- **UI cleanup.** Every page was rendered in Chromium at 1920 × 1080 in English and Spanish: no row overflows. The footer offered "◀ ▶ to adjust" on pages without any adjustable row (FluxClarity, FluxUI, FluxUpdate); it now shows only where a stepper exists. Three descriptions that wrapped to three lines (fast-forward ads in both languages, quality in Spanish) were shortened to two lines. Checks: `tests/unit/flux-architecture.test.ts` (footer per page).
+- **Device gates.** The sign-in journey of the matrix above, with FluxShield on and off.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

@@ -1,6 +1,6 @@
 # Pending work and implementation plan
 
-Status: plan; items marked implemented are host-verified only. Updated 2026-12-08. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
+Status: plan; items marked implemented are host-verified only. Updated 2026-12-09. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
 
 ## 1. Open gates on delivered work
 
@@ -10,6 +10,7 @@ Status: plan; items marked implemented are host-verified only. Updated 2026-12-0
 | Next device candidate (`main` after `9ad0054`, patches 0001 to 0007) | Not built: the C++ and Java changes since `b5a5021` (request proxy hold limits and reads, player request mark, rule storage migration, display mode capability) are host-verified only; engine runs on `1d0fe27` were cancelled | Build `content-engine-tests` and `full-apk` from `main` once no PR is pending, then repeat the device gates on that APK | Maintainer |
 | Signed rule channel activation | Active (2026-12-06): owner anchor in `main` (`bbc4225`), `fluxshield-rules` environment with required owner review limited to `main`, first signed release [run 47676023648](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47676023648), generation `1796576183`, verified against the anchor and byte-identical to `default-rules.txt` | Device check that the TV downloads and activates the generation | Maintainer |
 | Backup exposure | Fixed in patch 0006 and built into the APK above: backup includes only `vireoflux_backup.xml` | Verify with `adb shell bmgr` on the device | Maintainer |
+| Release signing for 0.1.0 | Blocker (found 2026-12-09): `tooling/build-cobalt.sh` sets no `android_keystore_*` GN args, so every APK is signed with the Chromium default `//build/android/chromium-debug.keystore` (public, password `chromium`; `build/config/android/config.gni` at `5b112bd`). Any APK signed with that public key installs as an update over VireoFlux TV and inherits its data, including the signed-in session. Changing the key later forces users to uninstall | Owner creates a release keystore kept outside the repository with a backup ([app signing](https://developer.android.com/studio/publish/app-signing)); then the release build signs `gold` APKs with it (v2/v3 scheme) and publishes the certificate SHA-256 with `SHA256SUMS.txt`. No release before this | Owner, then maintainer |
 | Device validation | Nothing validated on Android TV hardware | Run the device gates below on one target TV and record the device, OS and APK digest | Owner with maintainer |
 
 Device gates, in this order:

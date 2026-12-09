@@ -842,6 +842,20 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(ui.getFocusedIndex()).toBe(2);
     // The fixed choice stays stored until the user changes it.
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
+    // The footer offers Left/Right only on pages that have a stepper.
+    const hintText = (): string | undefined => textOf(livePanel(), 'vf-hint');
+    expect(hintText()).toBe('OK to open  ·  Back to close');
+    await ui.handleKeyDown('ArrowRight');
+    expect(ui.getView()).toBe('Video');
+    expect(hintText()).toBe('OK to change  ·  ◀ ▶ to adjust  ·  Back to return');
+    await ui.handleKeyDown('BrowserBack');
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowRight');
+    expect(ui.getView()).toBe('Clarity');
+    expect(hintText()).toBe('OK to change  ·  Back to return');
+    await ui.handleKeyDown('BrowserBack');
+    expect(ui.getView()).toBe('menu');
 
     // Player HUD mounts only when active and removes itself when idle.
     ui.updatePlayerHud({
