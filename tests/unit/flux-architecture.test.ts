@@ -1045,6 +1045,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       listeners: Record<string, Array<() => void>>;
       remove: () => void;
       setAttribute: () => void;
+      getAttribute: () => null;
       removeAttribute: () => void;
       focus: () => void;
       addEventListener: (ev: string, fn: () => void) => void;
@@ -1067,6 +1068,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
           node.removed = true;
         },
         setAttribute: () => undefined,
+        getAttribute: () => null,
         removeAttribute: () => undefined,
         focus: () => undefined,
         addEventListener(ev: string, fn: () => void) {

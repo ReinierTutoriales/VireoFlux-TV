@@ -556,6 +556,19 @@ When a row fails or a rule path is unverified, capture the response on the devic
   - Patches 0001 to 0007 apply in order on a clean `5b112bd` tree.
 - **Not run.** The C++ unittests and the APK build run in the next engine build from `main`. Ad hiding on the device stays a device gate.
 
+## FluxUI: no writes for unchanged settings (2026-12-09)
+
+- **Problem (static invariant, host).** Every setting change re-wrote `data-vireoflux-theme` and `data-vireoflux-reduce-motion` on the TV page root and restarted the clock timers. That included settings neither surface shows, such as the filter switch or a speed step. With the panel open, it also re-wrote every row's text and ARIA attributes. Writing equal text replaces the text node, which produces `childList` records for each subtree `MutationObserver` on the document: the TV page's own and ClearView's ([MDN: MutationObserver.observe](https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver/observe)).
+- **Change.**
+  - The surface subscription now compares `previous.ui` and `current.ui`. It re-applies the root attributes only when `theme` or `reduceMotion` changes, and the clock only when `showClock` or `clock24Hour` changes.
+  - `setText` and `setAttr` write only when the value differs. They are used for the root attributes, the clock and row refresh.
+  - The rest of FluxUI already follows [Chromium rendering guidance](https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing): `contain:strict` on the overlay, one layout read per key press, scrolling by `transform`, rows updated in place, and one key listener with an `AbortController`.
+  - adblock-rust is used as its [documentation](https://docs.rs/adblock/0.13.6/adblock/engine/struct.Engine.html) describes: the optimized `new_with_filter_set` constructor, a non-debug `FilterSet`, and no optional features. 0.13.6 is the latest stable release on crates.io (checked 2026-12-09).
+- **Checks run.**
+  - `tests/regression/flux-ui-idle-writes.test.ts`: with the previous `flux-ui.ts` it fails, with 4 root writes instead of 2; with the change it passes.
+  - `npm run check`: 211 tests, lint, typecheck, docs and locks. Bundle: 163,843 bytes.
+- **Not measured.** No frame-time or CPU figure is claimed. The device baseline (`tooling/measure-tv-baseline.sh`) is still pending.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

@@ -645,6 +645,18 @@ export type FluxUIView = 'menu' | string;
  *   setting turns VireoFlux surfaces pure black and never paints TV client surfaces.
  * - Player HUD, action toasts, skip prompt and the optional clock hold no timers while hidden.
  */
+/**
+ * Writes only when the value differs. Rewriting equal text replaces the text node, which wakes
+ * every page `MutationObserver` watching the subtree (ClearView, the TV page) for nothing.
+ */
+function setText(el: Node, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function setAttr(el: Element, name: string, value: string): void {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
 export class FluxUIModule implements FeatureModule {
   public readonly id = 'flux-ui';
 
@@ -714,9 +726,16 @@ export class FluxUIModule implements FeatureModule {
     }
     this.enabled = true;
     if (this.doc) {
-      this.surfaceConfigSub = this.config.onChange(() => {
-        this.syncSurfaceAttributes();
-        this.syncClock();
+      // Only the settings these surfaces show: other changes leave the page root and clock alone.
+      this.surfaceConfigSub = this.config.onChange(({ previous, current }) => {
+        const before = previous.ui;
+        const after = current.ui;
+        if (before.theme !== after.theme || before.reduceMotion !== after.reduceMotion) {
+          this.syncSurfaceAttributes();
+        }
+        if (before.showClock !== after.showClock || before.clock24Hour !== after.clock24Hour) {
+          this.syncClock();
+        }
       });
       this.syncSurfaceAttributes();
       this.syncClock();
@@ -1087,8 +1106,8 @@ export class FluxUIModule implements FeatureModule {
     const root = this.doc.documentElement as HTMLElement | undefined;
     if (!root || typeof root.setAttribute !== 'function') return;
     const uiSettings = this.config.get().ui;
-    root.setAttribute('data-vireoflux-theme', uiSettings.theme);
-    root.setAttribute('data-vireoflux-reduce-motion', String(uiSettings.reduceMotion));
+    setAttr(root, 'data-vireoflux-theme', uiSettings.theme);
+    setAttr(root, 'data-vireoflux-reduce-motion', String(uiSettings.reduceMotion));
   }
 
   private clearSurfaceAttributes(): void {
@@ -1295,9 +1314,9 @@ export class FluxUIModule implements FeatureModule {
     const locale = this.getLocale();
     if (this.statusEl) {
       const shieldOn = settings.contentFilter.enabled;
-      this.statusEl.setAttribute('data-on', String(shieldOn));
+      setAttr(this.statusEl, 'data-on', String(shieldOn));
       const text = this.statusEl.children[1] as HTMLElement | undefined;
-      if (text) text.textContent = formatMessage(locale, shieldOn ? 'shield.on' : 'shield.off');
+      if (text) setText(text, formatMessage(locale, shieldOn ? 'shield.on' : 'shield.off'));
     }
     for (const view of this.rows) {
       if (view.pageIndex !== null) {
@@ -1305,33 +1324,33 @@ export class FluxUIModule implements FeatureModule {
         const primary = page ? this.items[page.primaryIndex] : undefined;
         if (primary && view.value) {
           const on = primary.getValue(settings);
-          view.row.setAttribute('data-state', on ? 'on' : 'off');
-          view.value.textContent = formatMessage(locale, on ? 'status.on' : 'status.off');
+          setAttr(view.row, 'data-state', on ? 'on' : 'off');
+          setText(view.value, formatMessage(locale, on ? 'status.on' : 'status.off'));
         }
         continue;
       }
       const item = view.itemIndex === null ? undefined : this.items[view.itemIndex];
       if (!item) continue;
       const checked = item.getValue(settings);
-      view.row.setAttribute('data-state', checked ? 'on' : 'off');
+      setAttr(view.row, 'data-state', checked ? 'on' : 'off');
       if (item.kind === 'stepper' && item.getDisplayValue && view.value) {
         const raw = item.getDisplayValue(settings);
         const valueKey = `value.${raw}`;
         const shown = hasMessage(valueKey) ? formatMessage(locale, valueKey) : raw;
-        view.value.textContent = shown;
-        view.row.setAttribute('aria-valuetext', shown);
+        setText(view.value, shown);
+        setAttr(view.row, 'aria-valuetext', shown);
         const aria = item.getRange ? stepperAriaValues(item.getRange(settings)) : null;
         if (aria) {
-          view.row.setAttribute('aria-valuenow', String(aria.now));
-          view.row.setAttribute('aria-valuemin', String(aria.min));
-          view.row.setAttribute('aria-valuemax', String(aria.max));
+          setAttr(view.row, 'aria-valuenow', String(aria.now));
+          setAttr(view.row, 'aria-valuemin', String(aria.min));
+          setAttr(view.row, 'aria-valuemax', String(aria.max));
         } else {
           for (const name of ['aria-valuenow', 'aria-valuemin', 'aria-valuemax']) {
             view.row.removeAttribute(name);
           }
         }
       } else if (item.kind !== 'action') {
-        view.row.setAttribute('aria-checked', String(checked));
+        setAttr(view.row, 'aria-checked', String(checked));
       }
     }
   }
@@ -1383,7 +1402,7 @@ export class FluxUIModule implements FeatureModule {
     const updateText = (): void => {
       if (!this.clockEl) return;
       const latestUi = this.config.get().ui;
-      this.clockEl.textContent = formatClockText(new Date(), latestUi.clock24Hour);
+      setText(this.clockEl, formatClockText(new Date(), latestUi.clock24Hour));
     };
     updateText();
     this.clearClockTimers();
