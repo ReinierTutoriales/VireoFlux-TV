@@ -596,8 +596,13 @@ Owner ADB audit of the `gold` APK (`0.1.0`, versionCode `100`, armeabi-v7a, rele
     - Patch 0007 reports the TV preference as `matchContentFrameRate`. When that preference blocks a switch, FluxUI shows once where to change it and does not pause the video for a switch that will not happen.
     - The capabilities cache is cleared in `onStop()`, so a change made in the TV settings is seen on return. FluxDisplay re-reads it on resume.
   - Test: `tests/regression/frame-rate-strategy.test.ts`. Three of its four cases fail on the previous code.
+  - Follow-up ADB read on the same `gold` APK (`1e26852`):
+    - Both TVs have `settings get secure match_content_frame_rate` = `null` (never set). Android then applies its default, which the audit read as seamless only.
+    - Every mode on both TVs has an empty `alternativeRefreshRates`, so no 60 to 24 Hz change can be seamless.
+    - onn 4K offers `1920x1080` and `1280x720` modes. onn 4K Pro offers `3840x2160`, `1920x1080` and `1280x720` modes. The 1080p and 2160p modes include 24 and 23.976 Hz.
+    - So on these TVs a 24 Hz switch needs the TV setting at Always, whatever the app requests. With the default, the new build is expected to show the one-time notice and not to switch.
   - Not verified:
-    - The preference on the audited TVs was not recorded.
+    - The notice, and the switch with the TV setting at Always, await the APK of `f2c2b18`.
     - The Java change was not compiled here, because no Android SDK is in this environment. The engine build compiles it.
 
 - **FluxUI was silent with TalkBack.** Fixed on this branch.
@@ -606,7 +611,10 @@ Owner ADB audit of the `gold` APK (`0.1.0`, versionCode `100`, armeabi-v7a, rele
   - Test: `tests/regression/flux-ui-speech.test.ts`, which fails on the previous code.
   - Not verified: speech on the device.
 
-- **Reported 4K buffer on 1080p output (onn 4K): not a defect.** SurfaceFlinger showed `activeBuffer=[3840x2160]` with `geomContentCrop=[0 0 1920 1080]`, and the decoder had `frame_size_hint=1920x1080`. The crop shows 1080p frames inside a buffer sized for the largest resolution the decoder may switch to (adaptive playback, `MediaFormat.KEY_MAX_WIDTH`/`KEY_MAX_HEIGHT`). This is decoder allocation in Starboard, not a 2160p stream, so nothing was changed. To confirm, check that the player's stats for the video show 1080p.
+- **Reported 4K buffer on 1080p output (onn 4K): not a defect.** SurfaceFlinger showed `activeBuffer=[3840x2160]` with `geomContentCrop=[0 0 1920 1080]`, and the decoder had `frame_size_hint=1920x1080`. The crop shows 1080p frames inside a buffer sized for the largest resolution the decoder may switch to (adaptive playback, `MediaFormat.KEY_MAX_WIDTH`/`KEY_MAX_HEIGHT`). This is decoder allocation in Starboard, not a 2160p stream, so nothing was changed. Confirmed (follow-up, `LXb3EKWsInQ`, Auto quality and codec):
+  - The player stats show `Current / Optimal Res 1920x1080@60 / 1920x1080@60` and codec `vp09.00.51.08…` (itag 303, 1080p60 VP9), with 3 dropped of 1096 frames.
+  - SurfaceFlinger still shows `geomBufferSize=[0 0 3840 2160]`, cropped to `[0 0 1920 1080]`.
+  - The Auto ceiling from patch 0007 keeps playback at the output mode.
 
 - **Checks run.** `npm run check`: 217 tests, lint, typecheck, docs and locks. `tooling/test-native-java-logic.py`: passed. Patches 0001 to 0007 apply in order on a clean tree.
 
