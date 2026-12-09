@@ -29,6 +29,11 @@ export interface NativeCapabilities {
   readonly hardwareVideoCodecs?: readonly string[];
   /** Refresh rates of the display modes this TV offers, as native reports them. */
   readonly supportedRefreshRates?: readonly number[];
+  /**
+   * The TV's "match content frame rate" setting (patch 0007). A switch that blanks the screen
+   * happens only with `always`; `unknown` below Android 12.
+   */
+  readonly matchContentFrameRate?: 'never' | 'seamless' | 'always' | 'unknown';
 }
 
 const DEFAULT_CAPABILITIES: NativeCapabilities = {

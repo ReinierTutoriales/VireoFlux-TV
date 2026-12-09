@@ -623,6 +623,13 @@ interface FluxUIPage {
 }
 
 /** A rendered row: a technology page in the main menu, or a setting inside a page. */
+/** Cobalt's `window.h5vcc.accessibility` (27.lts `h_5_vcc_accessibility.idl`) and Web Speech. */
+type SpeechWindow = Window & {
+  readonly h5vcc?: { readonly accessibility?: { readonly textToSpeech?: boolean } };
+  readonly speechSynthesis?: SpeechSynthesis;
+  readonly SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance;
+};
+
 interface RowView {
   readonly row: HTMLButtonElement;
   readonly pageIndex: number | null;
@@ -691,6 +698,7 @@ export class FluxUIModule implements FeatureModule {
   private clockAlignTimer: ReturnType<typeof setTimeout> | null = null;
   private clockIntervalTimer: ReturnType<typeof setInterval> | null = null;
   private rows: RowView[] = [];
+  private lastSpoken = '';
   private keyController: AbortController | null = null;
   private overlayConfigSub: DisposeFn | null = null;
   private surfaceConfigSub: DisposeFn | null = null;
@@ -824,6 +832,8 @@ export class FluxUIModule implements FeatureModule {
     this.trackEl = null;
     this.statusEl = null;
     this.rows = [];
+    this.lastSpoken = '';
+    this.speech()?.cancel();
     const previousFocus = this.previousFocus as HTMLElement | null;
     this.previousFocus = null;
     if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') {
@@ -1065,6 +1075,40 @@ export class FluxUIModule implements FeatureModule {
     if (!row) return;
     row.focus({ preventScroll: true });
     this.keepRowVisible(row);
+    this.announceFocused();
+  }
+
+  /**
+   * Cobalt gives TalkBack no view of the page (27.lts `CobaltA11yHelper` exposes nine empty d-pad
+   * cells), so the TV page speaks for itself when `h5vcc.accessibility.textToSpeech` reports the
+   * system screen reader on. FluxUI does the same for the focused row: its label, then its state.
+   * Nothing is spoken when the screen reader is off or the engine has no speech synthesis.
+   */
+  private announceFocused(): void {
+    const view = this.rows[this.cursor];
+    const synth = this.speech();
+    const Utterance = (this.doc?.defaultView as SpeechWindow | null | undefined)?.SpeechSynthesisUtterance;
+    if (!view || !synth || typeof Utterance !== 'function') return;
+    const locale = this.getLocale();
+    const checked = view.row.getAttribute('aria-checked');
+    const state =
+      view.value?.textContent ||
+      (checked === null ? '' : formatMessage(locale, checked === 'true' ? 'status.on' : 'status.off'));
+    const text = [view.row.getAttribute('aria-label'), state].filter(Boolean).join('. ');
+    if (!text || text === this.lastSpoken) return;
+    this.lastSpoken = text;
+    const utterance = new Utterance(text);
+    utterance.lang = locale;
+    synth.cancel();
+    synth.speak(utterance);
+  }
+
+  /** The page's speech synthesis, only while the system screen reader is on. */
+  private speech(): SpeechSynthesis | null {
+    const view = this.doc?.defaultView as SpeechWindow | null | undefined;
+    if (view?.h5vcc?.accessibility?.textToSpeech !== true) return null;
+    const synth = view.speechSynthesis;
+    return synth && typeof synth.speak === 'function' && typeof synth.cancel === 'function' ? synth : null;
   }
 
   /**
@@ -1353,6 +1397,7 @@ export class FluxUIModule implements FeatureModule {
         setAttr(view.row, 'aria-checked', String(checked));
       }
     }
+    this.announceFocused();
   }
 
   public showSkipPrompt(label: string, onSelect: () => void, durationMs = 6000): void {

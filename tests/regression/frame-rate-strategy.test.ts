@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ConfigurationStore,
+  CURRENT_SETTINGS_SCHEMA_VERSION,
+  InMemoryStorageAdapter,
+} from '../../core/configuration/configuration-store.js';
+import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
+import { FluxBridgeClient, type NativeCapabilities } from '../../core/security/flux-bridge.js';
+import { FluxDisplayModule, LONG_FORM_SECONDS } from '../../modules/display/flux-display.js';
+
+// Regression (device audit, onn 4K and onn 4K Pro, Android 14, 2026-12-09): with a 24 fps video the
+// HUD showed 24 fps but the HDMI mode stayed at 60 Hz. The request was always seamless-only (the
+// default), and 60 to 24 Hz over HDMI is not seamless. Android's frame rate guide recommends
+// CHANGE_FRAME_RATE_ALWAYS for long videos, and the switch also needs the TV's "match content
+// frame rate" setting at Always, which the viewer is now told about.
+const TRUSTED_CTX = { origin: 'https://www.youtube.com', isTopFrame: true, documentVisibilityState: 'visible' as const };
+
+async function setup(caps: Partial<NativeCapabilities> = {}, seamlessOnly = false) {
+  const store = new ConfigurationStore();
+  await store.update((s) => ({ ...s, display: { ...s.display, enabled: true, autoFrameRate: true, seamlessOnly } }));
+  const playback = new PlaybackStateMachine();
+  playback.startSession({ videoId: 'video_fps_strategy', durationSec: 734 });
+  const hints: Array<{ fps: number; seamlessOnly: boolean }> = [];
+  const blocked: number[] = [];
+  const display = new FluxDisplayModule({
+    config: store,
+    playback,
+    bridge: new FluxBridgeClient({
+      transport: {
+        invoke: (op, payloadJson) => {
+          if (op === 'capabilities.query') {
+            return { platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true, ...caps };
+          }
+          if (op === 'display.setFrameRateHint') hints.push(JSON.parse(payloadJson) as { fps: number; seamlessOnly: boolean });
+          return true;
+        },
+      },
+    }),
+    getContext: () => TRUSTED_CTX,
+    onSwitchBlocked: (fps) => blocked.push(fps),
+  });
+  display.enable();
+  return { display, hints, blocked };
+}
+
+const media = (duration: number) => ({
+  paused: true,
+  duration,
+  pause: () => undefined,
+  play: () => undefined,
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+});
+
+describe('FluxDisplay switch strategy', () => {
+  it('lets long videos switch even when the switch blanks the screen, and keeps short ones seamless', async () => {
+    const long = await setup({ matchContentFrameRate: 'always' });
+    expect(await long.display.applyVideoFrameRate(24, media(LONG_FORM_SECONDS))).toBe(true);
+    expect(long.hints.map((h) => h.seamlessOnly)).toEqual([false]);
+    expect(long.blocked).toEqual([]);
+
+    const short = await setup({ matchContentFrameRate: 'always' });
+    expect(await short.display.applyVideoFrameRate(24, media(313))).toBe(true);
+    // Unknown or live duration stays seamless too.
+    expect(await short.display.applyVideoFrameRate(25, media(Number.NaN))).toBe(true);
+    expect(short.hints.map((h) => h.seamlessOnly)).toEqual([true, true]);
+  });
+
+  it('keeps the viewer choice of seamless switches only', async () => {
+    const { display, hints } = await setup({}, true);
+    await display.applyVideoFrameRate(24, media(7200));
+    expect(hints.map((h) => h.seamlessOnly)).toEqual([true]);
+  });
+
+  it('tells the viewer once when the TV setting keeps the switch from happening', async () => {
+    const { display, blocked } = await setup({ matchContentFrameRate: 'seamless' });
+    await display.applyVideoFrameRate(24, media(7200));
+    await display.applyVideoFrameRate(23.976, media(7200));
+    expect(blocked).toEqual([24]);
+  });
+
+  it('resets a stored seamless-only choice once, on migration to schema 6', async () => {
+    expect(new ConfigurationStore().get().display.seamlessOnly).toBe(false);
+    const storage = new InMemoryStorageAdapter();
+    storage.writeAtomic('vireoflux.settings', JSON.stringify({ schemaVersion: 5, display: { seamlessOnly: true } }));
+    expect((await new ConfigurationStore(storage).load()).display.seamlessOnly).toBe(false);
+    storage.writeAtomic(
+      'vireoflux.settings',
+      JSON.stringify({ schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION, display: { seamlessOnly: true } }),
+    );
+    expect((await new ConfigurationStore(storage).load()).display.seamlessOnly).toBe(true);
+  });
+});

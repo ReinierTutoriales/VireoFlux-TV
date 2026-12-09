@@ -173,6 +173,9 @@ export class VireoFluxRuntime {
       playback: this.playback,
       bridge: this.bridge,
       getContext,
+      onSwitchBlocked: (fps) => {
+        this.ui.showActionToast(this.ui.text('toast.frameRateBlocked', { fps: Number(fps.toFixed(3)) }), 8000);
+      },
     });
     const doc =
       options?.document !== undefined
