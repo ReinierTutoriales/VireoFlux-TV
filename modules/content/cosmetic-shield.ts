@@ -34,6 +34,8 @@ export class CosmeticShield {
   private readonly pendingClasses = new Set<string>();
   private readonly pendingIds = new Set<string>();
   private flushScheduled = false;
+  /** Epoch of the generic selector request in flight; one request at a time per epoch. */
+  private resolvingEpoch: number | null = null;
   private tokenEpoch = 0;
 
   public constructor(private readonly doc: Document | null) {}
@@ -231,14 +233,25 @@ export class CosmeticShield {
       }
     }
 
-    if (queued && !this.flushScheduled) {
-      this.flushScheduled = true;
-      const epoch = this.tokenEpoch;
-      queueMicrotask(() => {
-        this.flushScheduled = false;
-        void this.flushPendingTokens(epoch);
-      });
+    if (queued) {
+      this.scheduleFlush();
     }
+  }
+
+  /**
+   * Queues one flush of the pending tokens. While a request of the current epoch is in flight,
+   * new tokens wait in the pending sets and go out in one batch when it settles.
+   */
+  private scheduleFlush(): void {
+    if (this.flushScheduled || this.resolvingEpoch === this.tokenEpoch) {
+      return;
+    }
+    this.flushScheduled = true;
+    const epoch = this.tokenEpoch;
+    queueMicrotask(() => {
+      this.flushScheduled = false;
+      void this.flushPendingTokens(epoch);
+    });
   }
 
   private async flushPendingTokens(epoch: number): Promise<void> {
@@ -253,22 +266,27 @@ export class CosmeticShield {
     for (const c of classesBatch) this.pendingClasses.delete(c);
     for (const id of idsBatch) this.pendingIds.delete(id);
 
-    const matched = await this.genericResolver(classesBatch.join(' '), idsBatch.join(' '));
+    this.resolvingEpoch = epoch;
+    let matched: unknown;
+    try {
+      matched = await this.genericResolver(classesBatch.join(' '), idsBatch.join(' '));
+    } catch {
+      // A failed lookup hides nothing more; page playback and the stylesheet already applied go on.
+      matched = [];
+    } finally {
+      if (this.resolvingEpoch === epoch) this.resolvingEpoch = null;
+    }
     if (!this.enabled || epoch !== this.tokenEpoch) {
       return;
     }
-    if (matched.length > 0) {
-      this.appendGenericSelectors(matched);
+    const selectors = Array.isArray(matched)
+      ? matched.filter((selector): selector is string => typeof selector === 'string')
+      : [];
+    if (selectors.length > 0) {
+      this.appendGenericSelectors(selectors);
     }
-    if (
-      (this.pendingClasses.size > 0 || this.pendingIds.size > 0) &&
-      !this.flushScheduled
-    ) {
-      this.flushScheduled = true;
-      queueMicrotask(() => {
-        this.flushScheduled = false;
-        void this.flushPendingTokens(epoch);
-      });
+    if (this.pendingClasses.size > 0 || this.pendingIds.size > 0) {
+      this.scheduleFlush();
     }
   }
 

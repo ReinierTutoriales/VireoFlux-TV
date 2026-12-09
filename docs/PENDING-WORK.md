@@ -34,6 +34,7 @@ Device gates, in this order:
    - Auto quality bound (patch 0007): with Auto on a 1080p output, check that playback stays at or below 1080p; change the output resolution in system settings, return to the app, and check that the bound follows the new mode.
    - Rule storage: after the first signed rule update on a device that ran an earlier build, check that only `rules-snapshot.v1` remains in the app's `vireoflux-rules` folder.
    - Settings restore and reset after an app restart.
+   - FluxUI and brand (2026-12-09): on every page longer than the panel (FluxShield, FluxSkip), hold Down to the last row and back up, and check that the focused row always stays inside the panel. Check the launcher icon in the apps row and the banner on the home screen, and that neither shows Cobalt artwork.
 
 ## 2. Features: implemented host-only and not implemented
 

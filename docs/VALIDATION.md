@@ -434,6 +434,29 @@ Before a round, confirm which rule generation is active, from the TV alone. The 
 
 When a row fails or a rule path is unverified, capture the response on the device with identifiers removed, add it as a test fixture and write the regression test before changing the rule.
 
+## FluxUI list scrolling, brand assets and logo palette (2026-12-09)
+
+- **Problem (device, onn 4K, Android 14, `devel` APK of `b64b8f6`).** On pages longer than the panel, such as FluxSkip with nine categories, moving focus down with the remote left the focused row below the panel; the list did not scroll. The panel called `focus()` and `scrollIntoView({ block: 'nearest' })` on the row inside an `overflow-y:auto` list. On the device, neither moved the list. Why the engine does not scroll that container is not established.
+- **Change.**
+  - The list now clips (`overflow:hidden`) and holds a track. On every focus move FluxUI reads the row's offset and the list height once, and moves the track with `translateY` just far enough to show the row with a quarter row of room (`listScrollOffset`, clamped to both ends). Focus uses `preventScroll`, and any scroll the engine applies to the clipped list is reset, so the transform is the only scroll. Only transform changes, as the Cobalt clients performance guide asks.
+  - Brand: the owner's logo is now the app identity. `tooling/build-brand-assets.py` defines the emblem once (ring and V with a play arrow, traced from the owner's reference artwork) and generates the launcher icon, the TV banner, the panel mark and preview SVGs under `assets/brand/`. `--check` fails when any output is stale.
+  - Launcher icon (patch 0002): an adaptive icon of vector layers (`mipmap-anydpi-v26/ic_app.xml`, with background, foreground and monochrome layers) and a layer-list fallback for launchers before Android 8.0. The ring's outer diameter is 65 dp on the 108 dp canvas, inside the 66 dp safe zone, so it is as large as possible without being cut by any mask shape ([adaptive icons](https://developer.android.com/develop/ui/views/launch/icon_design_adaptive)).
+  - TV banner (patch 0002): a 320 × 180 dp opaque vector with the emblem, the name "VireoFlux" and a "TV" badge ([TV app icon guidelines](https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines)). The wordmark is the bundled FluxUI font at weight 700 converted to outlines and sized to fill the space up to a 16 dp margin. The reference artwork's "android tv" badge became "TV": the Android brand guidelines do not allow "Android" in a product logo.
+  - The upstream PNG icon and banner are no longer listed in `cobalt_shell_java_resources`, so no Cobalt artwork is packaged. The manifest keeps `@mipmap/ic_app` and `@drawable/app_banner`, so no manifest change is needed.
+  - Panel: the "V" letter mark is replaced by the emblem in the logo's gradient. The palette is the Material 3 dark Fidelity scheme generated from the logo cyan `#15C3D3` with Google's `@material/material-color-utilities` 0.4.0 (run once as a tool; nothing is added to the APK or `package.json`). On the light focused row, accent elements use the scheme's inverse primary (`#006972`, white content) instead of the light primary, which had too little contrast there. Text sizes are now exactly the Material 3 type scale with 1em as 16sp; the base size is unchanged, so rows keep the TV client's own 81 px height.
+- **Checks (host).**
+  - Chromium (Playwright, 1920 × 1080): with FluxSkip open, nine ArrowDown presses keep the focused last row ("Filler", 858–954 px) inside the list (140–977 px). No console errors. The main menu and the FluxSkip page render with the new palette and emblem.
+  - Brand previews rendered in Chromium: the icon under circle and rounded-square masks fills the safe zone without clipping; the banner reads at full and half size. All generated XML and SVG files parse.
+  - Tests: `tests/unit/flux-ui-scroll.test.ts` (offset rule, both ends, CSS contract). The patch series applies in order to `27.lts.22` (`git apply --cached` on a clean index of `5b112bd`).
+- **Not verified.** The vector resources have not been compiled by `aapt2` here; the next engine build does that. Launcher icon and banner appearance on the TV, and scrolling with the remote on the device, are device gates.
+
+## FluxShield generic cosmetic lookups: one request at a time (2026-12-09)
+
+- **Problem (code review).** CosmeticShield cleared its pending flag before awaiting the native generic selector lookup, so page changes during a lookup started another one in parallel. A native answer without a selector array threw out of the flush as an unhandled rejection. Stale answers were already dropped by the page epoch.
+- **Change.** One lookup is in flight per page epoch. Tokens seen meanwhile wait and go out in one batch when it settles. A failed lookup counts as no match. Only string selectors from the answer are used. A reset to a new page is never held back by a lookup from the old one.
+- **Checks.** `tests/regression/cosmetic-single-flight.test.ts`. The single-request test fails on the previous code.
+- **Not claimed.** No performance gain is measured. This removes parallel bridge calls and one error path.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).
