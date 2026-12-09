@@ -482,6 +482,13 @@ When a row fails or a rule path is unverified, capture the response on the devic
 - **Checks (host).** Both links, the video link and boundary lengths 42, 43 and 78 decode with jsQR 1.4.0 (used only as a check, not added to the project). The rendered overlay in Chromium decodes to the exact links. Tests: `tests/regression/player-tools.test.ts` (version per length, version 4 golden, fixed-link refusal), `tests/regression/native-services.test.ts` (each action shows its link).
 - **Device gates.** Scan both codes from the TV with a phone camera at sofa distance.
 
+## Engine build failure: launcher PNGs left unlisted (2026-12-09)
+
+- **Failure.** The `android-arm` `gold` full APK of `main` `c3f42cf` ([run 48220996562](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48220996562)) stopped at `//cobalt/shell/android:cobalt_shell_java_resources`: "Found files not listed in the sources list of the BUILD.gn target", naming the five upstream PNGs (`mipmap-{mdpi,hdpi,xhdpi,xxhdpi}/ic_app.png`, `drawable-xhdpi/app_banner.png`). Patch 0002 had taken them out of `sources` for the vector icon and banner but left the files, and `build/android/gyp/prepare_resources.py` (`_CheckAllFilesListed`, pinned `5b112bd`) rejects unlisted files. No APK was produced and nothing was released.
+- **Why the host checks missed it.** The series apply check and the brand test check what the patch adds and lists, not the resource directory as a whole.
+- **Fix.** Patch 0002 now deletes the five PNGs. The patch is written with full blob ids, so `git apply --index` verifies each upstream blob (ids match `5b112bd`) and deletes it without embedding binary data. Applied in order on `5b112bd` with the PNGs present, the series leaves the shell resource directory exactly equal to the target's `sources` list. `tests/unit/engine-patch-resources.test.ts` checks the rule for every patch in `SERIES` (removed sources deleted, added resources listed, binary deletions with full ids) and fails on the previous patch. The build-audit skill records the rule.
+- **Not verified here.** `aapt2` compilation of the vector icon and banner: `dl.google.com` is not reachable from this environment. Static review: `minSdk` is 26, so vector gradients (API 24) and the adaptive icon are supported; all XML parses and declares the `aapt` namespace where it uses `aapt:attr`. The next engine build is the check.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

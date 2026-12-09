@@ -1,5 +1,5 @@
 diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
-index b9266f0..f45aa7c 100644
+index b9266f00c1fe34213a7a1bed6f24be07a5463b21..f45aa7c71414d2242109ec1e7b9603ca7044d211 100644
 --- a/cobalt/android/BUILD.gn
 +++ b/cobalt/android/BUILD.gn
 @@ -20,14 +20,12 @@ jinja_template("cobalt_manifest") {
@@ -21,7 +21,7 @@ index b9266f0..f45aa7c 100644
    } else {
      variables += [ "debuggable=true" ]
 diff --git a/cobalt/shell/android/BUILD.gn b/cobalt/shell/android/BUILD.gn
-index 4ca0cc6..9518351 100644
+index 4ca0cc6b0655ae4e3894ef718c6ccab6e6404309..95183513adc7b18c3b59c5ae29144ac9bd502f29 100644
 --- a/cobalt/shell/android/BUILD.gn
 +++ b/cobalt/shell/android/BUILD.gn
 @@ -27,12 +27,13 @@ generate_jni("cobalt_shell_jni_headers") {
@@ -43,9 +43,13 @@ index 4ca0cc6..9518351 100644
      "java/res/values/colors.xml",
      "java/res/values/ids.xml",
      "java/res/values/overlayable.xml",
+diff --git a/cobalt/shell/android/java/res/drawable-xhdpi/app_banner.png b/cobalt/shell/android/java/res/drawable-xhdpi/app_banner.png
+deleted file mode 100644
+index fd47a4d06cac00ec072c7aa79c188f2b44ef417d..0000000000000000000000000000000000000000
+Binary files a/cobalt/shell/android/java/res/drawable-xhdpi/app_banner.png and /dev/null differ
 diff --git a/cobalt/shell/android/java/res/drawable/app_banner.xml b/cobalt/shell/android/java/res/drawable/app_banner.xml
 new file mode 100644
-index 0000000..05b58fc
+index 0000000000000000000000000000000000000000..05b58fcda8810474fab0b2c71727864440628ada
 --- /dev/null
 +++ b/cobalt/shell/android/java/res/drawable/app_banner.xml
 @@ -0,0 +1,31 @@
@@ -82,7 +86,7 @@ index 0000000..05b58fc
 +</vector>
 diff --git a/cobalt/shell/android/java/res/drawable/ic_app_background.xml b/cobalt/shell/android/java/res/drawable/ic_app_background.xml
 new file mode 100644
-index 0000000..71c4ae2
+index 0000000000000000000000000000000000000000..71c4ae21302a386d94fde64c26ea3a3836c16795
 --- /dev/null
 +++ b/cobalt/shell/android/java/res/drawable/ic_app_background.xml
 @@ -0,0 +1,14 @@
@@ -102,7 +106,7 @@ index 0000000..71c4ae2
 +</vector>
 diff --git a/cobalt/shell/android/java/res/drawable/ic_app_foreground.xml b/cobalt/shell/android/java/res/drawable/ic_app_foreground.xml
 new file mode 100644
-index 0000000..fdbc6af
+index 0000000000000000000000000000000000000000..fdbc6af482a41354a3bd7fa91a936cf7244dc618
 --- /dev/null
 +++ b/cobalt/shell/android/java/res/drawable/ic_app_foreground.xml
 @@ -0,0 +1,20 @@
@@ -128,7 +132,7 @@ index 0000000..fdbc6af
 +</vector>
 diff --git a/cobalt/shell/android/java/res/drawable/ic_app_monochrome.xml b/cobalt/shell/android/java/res/drawable/ic_app_monochrome.xml
 new file mode 100644
-index 0000000..d1e2252
+index 0000000000000000000000000000000000000000..d1e22524a0b1d6adc82b80f38f4a0fa21a06acd5
 --- /dev/null
 +++ b/cobalt/shell/android/java/res/drawable/ic_app_monochrome.xml
 @@ -0,0 +1,8 @@
@@ -142,7 +146,7 @@ index 0000000..d1e2252
 +</vector>
 diff --git a/cobalt/shell/android/java/res/mipmap-anydpi-v26/ic_app.xml b/cobalt/shell/android/java/res/mipmap-anydpi-v26/ic_app.xml
 new file mode 100644
-index 0000000..7f169bd
+index 0000000000000000000000000000000000000000..7f169bd0e1c1066f36eb9a14ec4a89b0ee8edd38
 --- /dev/null
 +++ b/cobalt/shell/android/java/res/mipmap-anydpi-v26/ic_app.xml
 @@ -0,0 +1,7 @@
@@ -153,9 +157,25 @@ index 0000000..7f169bd
 +    <foreground android:drawable="@drawable/ic_app_foreground" />
 +    <monochrome android:drawable="@drawable/ic_app_monochrome" />
 +</adaptive-icon>
+diff --git a/cobalt/shell/android/java/res/mipmap-hdpi/ic_app.png b/cobalt/shell/android/java/res/mipmap-hdpi/ic_app.png
+deleted file mode 100644
+index 44469e7e2b5291eaf2d501a0372fd985f7de2eea..0000000000000000000000000000000000000000
+Binary files a/cobalt/shell/android/java/res/mipmap-hdpi/ic_app.png and /dev/null differ
+diff --git a/cobalt/shell/android/java/res/mipmap-mdpi/ic_app.png b/cobalt/shell/android/java/res/mipmap-mdpi/ic_app.png
+deleted file mode 100644
+index 8cd39ca8a0258d64153a848d45e5bdac304dd518..0000000000000000000000000000000000000000
+Binary files a/cobalt/shell/android/java/res/mipmap-mdpi/ic_app.png and /dev/null differ
+diff --git a/cobalt/shell/android/java/res/mipmap-xhdpi/ic_app.png b/cobalt/shell/android/java/res/mipmap-xhdpi/ic_app.png
+deleted file mode 100644
+index 4e12e564eeed46fdaa5b4c595f271dd71aa03ef4..0000000000000000000000000000000000000000
+Binary files a/cobalt/shell/android/java/res/mipmap-xhdpi/ic_app.png and /dev/null differ
+diff --git a/cobalt/shell/android/java/res/mipmap-xxhdpi/ic_app.png b/cobalt/shell/android/java/res/mipmap-xxhdpi/ic_app.png
+deleted file mode 100644
+index 3948b1eb7a613064bd74883ae3abd41c446244fe..0000000000000000000000000000000000000000
+Binary files a/cobalt/shell/android/java/res/mipmap-xxhdpi/ic_app.png and /dev/null differ
 diff --git a/cobalt/shell/android/java/res/mipmap/ic_app.xml b/cobalt/shell/android/java/res/mipmap/ic_app.xml
 new file mode 100644
-index 0000000..b4f1fdb
+index 0000000000000000000000000000000000000000..b4f1fdb44a02b181d8bd75ad64429ef4704794e7
 --- /dev/null
 +++ b/cobalt/shell/android/java/res/mipmap/ic_app.xml
 @@ -0,0 +1,6 @@
@@ -166,7 +186,7 @@ index 0000000..b4f1fdb
 +    <item android:drawable="@drawable/ic_app_foreground" />
 +</layer-list>
 diff --git a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2 b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
-index 3ecd390..6bfe265 100644
+index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..6bfe26582f5d37d328d325f8f0e4db3d7356b0e9 100644
 --- a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
 +++ b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
 @@ -57,7 +57,7 @@
