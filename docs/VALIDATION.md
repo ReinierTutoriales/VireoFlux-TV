@@ -532,6 +532,30 @@ When a row fails or a rule path is unverified, capture the response on the devic
   - The keystore, the secrets and the committed certificate are owner steps in `docs/PENDING-WORK.md`. Gold run 48269427529 (main `52cf0ad`) was cancelled in the build step and produced no APK.
 - **Lockfile.** `@rolldown/pluginutils` 1.1.1 → 1.1.2 with npm 12.2.3 (`npm update @rolldown/pluginutils`). It is in the `^1.0.0` range Rolldown 1.4.0 requires; only that entry changed.
 
+## FluxShield simplification: unused matcher and generic hiding removed (2026-12-09)
+
+- **Why.** Two FluxShield paths matched no rule we ship. They were removed as unused code. The change claims no speed-up.
+  - **`$to=` / `$denyallow=` matcher.** `src/scoped.rs` was a second request matcher for these options, which adblock-rust 0.13.6 does not parse. No rule in `default-rules.txt` or in the reviewed upstream lock uses them; `fluxshield-upstream.mjs` classifies third-party `denyallow` rules as not applicable. One matcher remains: `Engine::check_network_request`.
+  - **Generic `##.class` / `###id` hiding.** This was the page observer, the `content.getGenericCosmeticSelectors` bridge operation, and the FFI calls `vireoflux_content_filter_generic_hiding` and `vireoflux_content_filter_hidden_selectors` with their page cache. The production list has no generic rule, so since 2026-12-08 the observer never started on `/tv`.
+  - Page selectors still come only from `url_cosmetic_resources`, exceptions included.
+- **Supersedes.** The generic parts of "FluxShield load review (2026-12-08)" and "FluxShield generic cosmetic lookups: one request at a time (2026-12-09)". Their regression test `tests/regression/cosmetic-single-flight.test.ts` covered only the removed lookup and was deleted.
+- **Changed.**
+  - Rust module, header, verification fixture (denyallow and generic lines dropped, SHA-256 recomputed) and `tests/network_smoke.cc`.
+  - Patch 0001: the JNI and C++ hidden-selector path, the `generic` payload field and two GN exports. Its unittest now checks `status` on the verification snapshot.
+  - Patch 0004: the Java bridge method.
+  - Patch 0006: hunk context only.
+  - TS: `CosmeticShield` now keeps only the engine selector stylesheet. `tv-document.ts` applies selectors when the status is `ok` and an empty list otherwise, and disables on error. `BridgeGuard` and `FluxBridgeClient` lost the operation.
+  - The diff is 15 files, +119 / −1680 lines.
+  - Module bundle: 168,736 → 163,709 bytes.
+- **Checks run (host).**
+  - `cargo test --release --locked`: 57 passed. This includes `replace_publishes_only_newer_generations`, which replaces the coverage of the removed tests.
+  - `cargo clippy --all-targets -D warnings`: clean. `cargo fmt --check`: clean.
+  - `tooling/check-content-filter-module.sh` (x86-64): exports match the header, and `network_smoke.cc` passes.
+  - `tooling/test-native-java-logic.py`: passed.
+  - `npm run check`: 27 files, 210 tests, lint, typecheck, docs and locks.
+  - Patches 0001 to 0007 apply in order on a clean `5b112bd` tree.
+- **Not run.** The C++ unittests and the APK build run in the next engine build from `main`. Ad hiding on the device stays a device gate.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

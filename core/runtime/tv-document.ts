@@ -76,7 +76,6 @@ interface WindowWithNativeBridge extends Window {
     setFrameRateHint?: (fps: number, seamlessOnly: boolean) => string;
     restoreFrameRate?: () => string;
     getCosmeticSelectors?: () => string;
-    getGenericCosmeticSelectors?: (classes: string, ids: string) => string;
     setResponseOptions?: (options: string) => boolean;
     requestCommunityData?: (token: string, url: string, etag: string) => boolean;
     setVideoCodecPreference?: (preference: string) => boolean;
@@ -290,7 +289,7 @@ function startTvRuntime(view: Window, doc: Document): void {
               if (operation === 'content.getCosmeticSelectors') {
                 const raw = nativeBridge.getCosmeticSelectors?.() ?? '';
                 if (!raw) {
-                  return { status: 'empty', generation: 0, selectors: [], generic: false };
+                  return { status: 'empty', generation: 0, selectors: [] };
                 }
                 return JSON.parse(raw) as Record<string, unknown>;
               }
@@ -308,30 +307,11 @@ function startTvRuntime(view: Window, doc: Document): void {
                 }
                 return false;
               }
-              if (operation === 'content.getGenericCosmeticSelectors') {
-                const parsed = JSON.parse(payloadJson) as { classes?: unknown; ids?: unknown };
-                const classes = typeof parsed.classes === 'string' ? parsed.classes : '';
-                const ids = typeof parsed.ids === 'string' ? parsed.ids : '';
-                const raw = nativeBridge.getGenericCosmeticSelectors?.(classes, ids) ?? '';
-                if (!raw) {
-                  return { status: 'empty', generation: 0, selectors: [] };
-                }
-                return JSON.parse(raw) as Record<string, unknown>;
-              }
               return false;
             },
           },
         }
       : {}),
-  });
-
-  cosmeticShield.setGenericResolver(async (classes, ids) => {
-    if (signal.aborted) return [];
-    const res = await runtime.bridge.getGenericCosmeticSelectors(bridgeContext(), classes, ids);
-    if (!res.ok || res.data.status !== 'ok') {
-      return [];
-    }
-    return res.data.selectors;
   });
 
   const qualityByPlayer = new WeakMap<PlayerStatsElement, {
@@ -599,44 +579,22 @@ function startTvRuntime(view: Window, doc: Document): void {
       return;
     }
 
-    const generationChangedWithoutNav =
-      lastCosmeticUrl === currentUrl &&
-      lastCosmeticGeneration !== null &&
-      !generationStillValid;
-    if (generationChangedWithoutNav) {
-      cosmeticShield.resetDynamicState();
-    }
-
     const gen = ++cosmeticGeneration;
     void runtime.bridge.getCosmeticSelectors(bridgeContext()).then((res) => {
       if (signal.aborted || gen !== cosmeticGeneration) return;
       const latest = runtime.config.get().contentFilter;
-      if (!latest.enabled || !latest.cosmeticFiltering) {
-        lastCosmeticUrl = null;
-        lastCosmeticGeneration = null;
-        cosmeticShield.setEnabled(false);
-        return;
-      }
-      // Generic hiding can apply on a page without page-specific selectors, so `empty` with
-      // generic rules still enables the shield; only the page's own list is then empty.
-      const generic = res.ok && res.data.generic === true;
-      if (!res.ok || res.data.status === 'error' || (res.data.status !== 'ok' && !generic)) {
+      if (!latest.enabled || !latest.cosmeticFiltering || !res.ok || res.data.status === 'error') {
         lastCosmeticUrl = null;
         lastCosmeticGeneration = null;
         cosmeticShield.setSelectors([]);
         cosmeticShield.setEnabled(false);
         return;
       }
-      const genShifted =
-        lastCosmeticGeneration !== null && lastCosmeticGeneration !== res.data.generation;
+      // An empty list is a valid answer for this page and generation: remember it too, so the
+      // page is not asked again until it navigates or the rules change.
       lastCosmeticUrl = currentUrl;
       lastCosmeticGeneration = res.data.generation;
       cosmeticShield.setSelectors(res.data.status === 'ok' ? res.data.selectors : []);
-      // Without generic rules the TV page's class and id changes are not observed at all.
-      cosmeticShield.setGenericHiding(generic);
-      if (genShifted && !generationChangedWithoutNav) {
-        cosmeticShield.resetDynamicState();
-      }
       cosmeticShield.setEnabled(true);
     });
   };

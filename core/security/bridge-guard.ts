@@ -8,7 +8,6 @@ export type AllowedBridgeOperation =
   | 'display.setFrameRateHint'
   | 'display.restoreFrameRate'
   | 'content.getCosmeticSelectors'
-  | 'content.getGenericCosmeticSelectors'
   | 'content.setResponseOptions'
   | 'playback.setVideoCodecPreference';
 
@@ -19,7 +18,6 @@ const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>(
   'display.setFrameRateHint',
   'display.restoreFrameRate',
   'content.getCosmeticSelectors',
-  'content.getGenericCosmeticSelectors',
   'content.setResponseOptions',
   'playback.setVideoCodecPreference',
 ]);
@@ -158,7 +156,6 @@ export class BridgeGuard {
     if (
       (envelope.operation === 'settings.write' ||
         envelope.operation === 'display.setFrameRateHint' ||
-        envelope.operation === 'content.getGenericCosmeticSelectors' ||
         envelope.operation === 'content.setResponseOptions' ||
         envelope.operation === 'playback.setVideoCodecPreference') &&
       envelope.payload === undefined
@@ -224,16 +221,6 @@ export class BridgeGuard {
           ok: false,
           code: 'INVALID_PAYLOAD',
           reason: 'Invalid video codec preference payload',
-        };
-      }
-      if (
-        envelope.operation === 'content.getGenericCosmeticSelectors' &&
-        !isValidGenericCosmeticPayload(envelope.payload)
-      ) {
-        return {
-          ok: false,
-          code: 'INVALID_PAYLOAD',
-          reason: 'Invalid generic cosmetic token payload',
         };
       }
     }
@@ -371,20 +358,5 @@ function isValidVideoCodecPayload(payload: Readonly<Record<string, unknown>>): b
   return (
     Object.keys(payload).length === 1 &&
     VIDEO_CODEC_PREFERENCES.some((name) => name === codec)
-  );
-}
-
-function isValidGenericCosmeticPayload(payload: Readonly<Record<string, unknown>>): boolean {
-  const keys = Object.keys(payload);
-  if (keys.length !== 2) {
-    return false;
-  }
-  const classes = payload['classes'];
-  const ids = payload['ids'];
-  return (
-    typeof classes === 'string' &&
-    typeof ids === 'string' &&
-    classes.length <= 8192 &&
-    ids.length <= 8192
   );
 }

@@ -59,24 +59,6 @@ VireofluxCosmeticStatus vireoflux_content_filter_cosmetic_selectors(
     size_t out_cap,
     size_t* out_len);
 
-// Returns whether generic class or id hiding can match anything at `url`: the active snapshot
-// holds a generic `##.class` or `###id` rule and the page is not excepted with `$generichide`.
-// When false, the page need not report its classes and ids. False for a NULL `filter`.
-bool vireoflux_content_filter_generic_hiding(const VireofluxContentFilter* filter,
-                                             const char* url);
-
-// Writes newline-delimited generic CSS hide selectors (`##.class`, `###id`) matching the
-// whitespace-separated `classes` and `ids` observed at `url`, honoring `$generichide` and `#@#`
-// exceptions cached per rule generation.
-VireofluxCosmeticStatus vireoflux_content_filter_hidden_selectors(
-    const VireofluxContentFilter* filter,
-    const char* url,
-    const char* classes,
-    const char* ids,
-    char* out_buf,
-    size_t out_cap,
-    size_t* out_len);
-
 typedef enum VireofluxResponseStatus {
   VIREOFLUX_RESPONSE_PRUNED = 0,
   VIREOFLUX_RESPONSE_UNCHANGED = 1,
