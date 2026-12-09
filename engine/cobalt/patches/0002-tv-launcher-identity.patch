@@ -1,14 +1,17 @@
 diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
-index b9266f00c1fe34213a7a1bed6f24be07a5463b21..f45aa7c71414d2242109ec1e7b9603ca7044d211 100644
+index b9266f00c1fe34213a7a1bed6f24be07a5463b21..dc527f685b83961d3cf11dd9438d4ef39de04bae 100644
 --- a/cobalt/android/BUILD.gn
 +++ b/cobalt/android/BUILD.gn
-@@ -20,14 +20,12 @@ jinja_template("cobalt_manifest") {
+@@ -20,14 +20,15 @@ jinja_template("cobalt_manifest") {
    input = "//cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2"
    output = cobalt_manifest
    variables = [
 -    "manifest_package=dev.cobalt.coat",
 +    "manifest_package=com.reiniertutoriales.vireofluxtv",
 +    "launcher_label=VireoFlux TV",
++    # Empty, not "false": template variables are strings and only an empty one is falsy.
++    # No advertising ID permission, so Android 13+ returns a zeroed ID to the page.
++    "enable_ad_id_permission=",
      "build_type=$build_type",
    ]
  
@@ -186,10 +189,28 @@ index 0000000000000000000000000000000000000000..b4f1fdb44a02b181d8bd75ad64429ef4
 +    <item android:drawable="@drawable/ic_app_foreground" />
 +</layer-list>
 diff --git a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2 b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
-index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..6bfe26582f5d37d328d325f8f0e4db3d7356b0e9 100644
+index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..4b403c6f3f022a9fae513caad37bed32614a56ff 100644
 --- a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
 +++ b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
-@@ -57,7 +57,7 @@
+@@ -26,17 +26,11 @@
+     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+     <uses-feature android:glEsVersion="0x00020000" android:required="true"/>
+ 
+-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+-    <uses-permission android:name="android.permission.CAMERA"/>
+     <uses-permission android:name="android.permission.INTERNET"/>
+     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+-    <uses-permission android:name="android.permission.VIBRATE"/>
+     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+-    <uses-permission android:name="android.permission.GET_ACCOUNTS"/>
+     <!-- This is needed when targeting API 28+ to use foreground services -->
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+@@ -57,7 +51,7 @@
              android:zygotePreloadName="org.chromium.content_public.app.ZygotePreload"
              android:debuggable="{{ debuggable }}"
              android:enableOnBackInvokedCallback="true"
@@ -198,3 +219,24 @@ index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..6bfe26582f5d37d328d325f8f0e4db3d
          {% if debuggable == 'true' %}
          <profileable android:shell="true" android:enabled="true" />
          {% endif %}
+@@ -137,20 +131,6 @@
+         <meta-data android:name="org.chromium.content.browser.SMART_CLIP_PROVIDER"
+                    android:value="org.chromium.content.browser.SmartClipProvider" />
+ 
+-        <service android:name="org.chromium.content_shell_apk.ChildProcessLauncherTestHelperService"
+-            android:process=":ChildProcessLauncherHelper" />
+-
+-        <!-- The following entries are for ChildProcessLauncherTest. They should eventually be moved
+-             to base. -->
+-        {% set num_test_services = 2 %}
+-        <meta-data android:name="org.chromium.content.browser.NUM_TEST_SERVICES"
+-                   android:value="{{ num_test_services }}"/>
+-        {% for i in range(num_test_services) %}
+-        <service android:name="org.chromium.content_shell_apk.TestChildProcessService{{ i }}"
+-                 android:process=":test_child_service_process{{ i }}"
+-                 android:isolatedProcess="true"
+-                 android:exported="false" />
+-        {% endfor %}
+         {% block extra_application_definitions_for_test %}
+         {% endblock %}
+ 

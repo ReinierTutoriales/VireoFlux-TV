@@ -499,6 +499,25 @@ When a row fails or a rule path is unverified, capture the response on the devic
 - **Result.** FluxUI CSS 28,309 → 23,364 characters (icon and emblem URIs 17,096 → 12,789); module bundle 169,608 → 168,575 bytes. Rendering is unchanged: the menu, a focused row with its filled icon and a page header render pixel-identical before and after in Chromium at 1920 × 1080. Tests: `tests/unit/flux-ui-css.test.ts` (focus rule only for differing icons, minimal escaping, no prefixed mask), `tests/unit/brand-assets.test.ts`.
 - **Not claimed.** No startup, memory or frame time change is measured; the stylesheet is built once per document.
 
+## Native platform review: least-privilege manifest (2026-12-09)
+
+- **Why.** ADR 0002 requires the release manifest to keep only permissions a verified product path uses and to drop test-only services. Patch 0002 set the identity but left the upstream permission set and the child-process test services in place.
+- **Evidence the removed entries are unused.** In Cobalt 27.lts.22 (`5b112bd`) Java, only `RECORD_AUDIO` is requested at runtime (`AudioPermissionRequester`), and `AdvertisingId.java` is the only user of the advertising ID. No Java or native path uses `ACCESS_COARSE_LOCATION`, `CAMERA`, `VIBRATE`, `WRITE_EXTERNAL_STORAGE` or `GET_ACCOUNTS`. Chromium `ChildProcessLauncherHelperImpl` reads only `NUM_SANDBOXED_SERVICES` and `NUM_PRIVILEGED_SERVICES`, so the test helper service, `NUM_TEST_SERVICES` and `TestChildProcessService*` serve only instrumentation tests.
+- **Changes (patch 0002).**
+  - Manifest template: removes those five permissions, the duplicate `ACCESS_NETWORK_STATE` and the three test-service entries.
+  - `cobalt/android/BUILD.gn`: `enable_ad_id_permission=` (empty). Template variables are strings and only an empty one is falsy, so `false` would keep the permission. Without it, Android 13+ returns a zeroed advertising ID.
+- **Rendered result.** The template rendered with the build variables contains `ACCESS_NETWORK_STATE`, `INTERNET`, `MODIFY_AUDIO_SETTINGS`, `RECORD_AUDIO`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, and 45 child services (40 sandboxed, 5 privileged), with no test references. The series 0001–0007 applies to a clean `5b112bd` tree. Test: `tests/unit/engine-manifest.test.ts`.
+- **Pending.** The next engine build compiles the manifest. Device check: voice search, playback in the background service, sign-in and guest mode on the onn 4K.
+
+## Baseline Profiles evaluation (2026-12-09)
+
+- **Decision.** Not adopted now.
+- **Reasons.**
+  - Chromium 138 `build/config/android/config.gni` sets `enable_baseline_profiles = false`, because bundletool does not support baseline profiles in non-base splits, and `enable_startup_profiles = false`, because of R8 `checkdiscard`. Turning either on would be an engine patch against the upstream default.
+  - A profile is generated on a device or emulator with Macrobenchmark. Neither is available to CI here.
+  - Cobalt startup runs mostly in native C++ and the web app. Baseline Profiles cover only ART-compiled Java and Kotlin, so the possible gain is bounded and unmeasured.
+- **Next step.** Measure cold and warm startup of the gold APK with `tooling/measure-tv-baseline.sh` first. Reconsider a profile only if that measurement shows a Java startup share worth optimizing.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).
