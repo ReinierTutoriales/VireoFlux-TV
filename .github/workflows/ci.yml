@@ -55,22 +55,33 @@ jobs:
 
           while IFS= read -r file; do
             [[ -z "$file" ]] && continue
+            routed=false
             case "$file" in
               *.md|docs/*|.github/workflows/*|engine/cobalt/upstream.lock|engine/cobalt/patches/*|tooling/verify-docs-and-locks.mjs)
                 docs_or_locks=true
+                routed=true
                 ;;
             esac
             case "$file" in
-              package.json|package-lock.json|tsconfig.json|.oxlintrc.json|vitest.config.ts|core/*|modules/*|tests/*|tooling/bundle-modules.mjs|.github/workflows/ci.yml)
+              package.json|package-lock.json|tsconfig.json|.oxlintrc.json|vitest.config.ts|core/*|modules/*|tests/*|assets/*|tooling/*.py|tooling/*.mjs|.github/workflows/ci.yml)
                 ts_or_modules=true
+                routed=true
                 ;;
             esac
             case "$file" in
               engine/cobalt/*|engine/content-filter/*|tooling/*.sh|tooling/*verify-cobalt-apk.py|tooling/test-native-java-logic.py|.github/workflows/cobalt-engine.yml|.github/workflows/cobalt-engine-job.yml|.github/workflows/ci.yml)
                 cobalt_tooling=true
                 docs_or_locks=true
+                routed=true
                 ;;
             esac
+            # Fail closed: a path no rule names runs every check instead of none.
+            if [[ "$routed" == false ]]; then
+              echo "Unrouted path, running every check: $file"
+              docs_or_locks=true
+              ts_or_modules=true
+              cobalt_tooling=true
+            fi
           done <<< "$changed"
 
           {

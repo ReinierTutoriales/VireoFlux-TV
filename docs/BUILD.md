@@ -53,6 +53,25 @@ A `full-apk` run takes hours. Dispatch it only when a closed batch needs an APK,
 
 CI writes the same plan into the `route-changes` job summary of every pull request.
 
+## Release signing and publication
+
+The engine build signs every APK with Chromium's public debug key. The `release-apk` workflow re-signs a gold APK with the owner's release key and drafts the GitHub release. The owner reviews and publishes the draft.
+
+1. Dispatch `cobalt-engine` on `main` with `android-arm`, `gold` and `full-apk`.
+2. Dispatch `release-apk` on `main` with that run's id. The workflow:
+   1. Accepts only a successful `cobalt-engine` dispatch on `main`.
+   2. Checks out the commit that run built.
+   3. Verifies the downloaded APK with `tooling/verify-cobalt-apk.py`.
+   4. Signs it with `tooling/sign-release-apk.sh`, using `apksigner` from the build-tools revision in `upstream.lock`.
+   5. Verifies it again with `--apksigner` and `--expected-cert engine/cobalt/release-certificate.sha256`.
+   6. Drafts the release `v<version>`. The draft holds the APK and the `<sha256>  <apk>` line FluxUpdate reads.
+3. The `release-apk` environment holds the four secrets and requires owner review:
+   - `RELEASE_KEYSTORE_BASE64`
+   - `RELEASE_KEY_ALIAS`
+   - `RELEASE_KEYSTORE_PASSWORD`
+   - `RELEASE_KEY_PASSWORD`
+4. The committed certificate digest pins the signer identity. A replaced keystore secret fails the certificate check instead of publishing ([apksigner](https://developer.android.com/tools/apksigner), [app signing](https://developer.android.com/studio/publish/app-signing)).
+
 ## Native Content Engine library and Cobalt GN integration
 
 `engine/content-filter` builds a static library with a C ABI around the `adblock` crate (adblock-rust) 0.13.6, packaged as its own shared module, with Rust 1.100.1 and a locked dependency graph (`adblock = "=0.13.6"`, `sha2 = "=0.11.2"`). The matcher verifies UTF-8 rule text against a trusted 32-byte SHA-256 digest and evaluates network requests with the initiator URL, ABP resource type, and HTTP method.

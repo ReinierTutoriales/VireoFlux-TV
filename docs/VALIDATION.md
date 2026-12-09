@@ -519,6 +519,19 @@ When a row fails or a rule path is unverified, capture the response on the devic
   - Cobalt startup runs mostly in native C++ and the web app. Baseline Profiles cover only ART-compiled Java and Kotlin, so the possible gain is bounded and unmeasured.
 - **Next step.** Measure cold and warm startup of the gold APK with `tooling/measure-tv-baseline.sh` first. Reconsider a profile only if that measurement shows a Java startup share worth optimizing.
 
+## Audit of main 52cf0ad: codec sync and CI routing (2026-12-09)
+
+- **FluxVideo codec sync (confirmed from code, reproduced in a unit test).** `tv-document.ts` stored the applied codec only when native answered. Choosing AV1 and returning to Auto before the answer compared Auto with the previous value (`auto`) and sent nothing, so the menu showed Auto while native kept AV1. FluxShield response options had the same pattern. Both now use `core/runtime/latest-value-sync.ts`: one send in flight, a change made meanwhile is sent once it settles, unchanged values send nothing, a failure retries on the next change. Test: `tests/unit/latest-value-sync.test.ts`. Device check pending: switch codec on the onn 4K and read the player panel.
+- **CI routing (confirmed).** The `route-changes` job matched no rule for `assets/*`, `tooling/build-brand-assets.py` or `tooling/build-ui-assets.py`, so a PR changing only those ran no test. They now run the TypeScript tests, and any path no rule names runs every check. Test: `tests/unit/ci-routing.test.ts`, which runs the router taken from `ci.yml`.
+- **Sync after a failed send (second audit, confirmed and reproduced).** With Auto → AV1 → VP9, a failed AV1 send ended the loop, so VP9, chosen while AV1 was in flight, never reached native. The loop now continues when a newer value is waiting. A failure alone still does not retry, so a failing native is not called in a loop. Tests: "sends VP9 chosen while the AV1 send failed" and "does not retry a failed value by itself".
+- **Release signing (blocker stands).**
+  - `tooling/verify-cobalt-apk.py --apksigner` now requires a valid signature with exactly one signer and the v2 or v3 scheme, and reports the certificate SHA-256. `--expected-cert` compares that digest with the committed release certificate.
+  - The verifier also requires uncompressed native libraries to be page aligned, so a re-signed APK that would not load them in place fails.
+  - The engine job reports the signer, using Cobalt's pinned `apksigner`. The `release-apk` workflow re-signs gold with the owner key and drafts the release (docs/BUILD.md).
+  - Tests: `tooling/test-verify-cobalt-apk.py`, with a fake `apksigner` for release key, debug key, invalid signature, two signers and v1 only; and an unaligned library. `apksigner` and `keytool` are not run here: `dl.google.com` is blocked in this environment. The first real run is the `release-apk` dispatch.
+  - The keystore, the secrets and the committed certificate are owner steps in `docs/PENDING-WORK.md`. Gold run 48269427529 (main `52cf0ad`) was cancelled in the build step and produced no APK.
+- **Lockfile.** `@rolldown/pluginutils` 1.1.1 → 1.1.2 with npm 12.2.3 (`npm update @rolldown/pluginutils`). It is in the `^1.0.0` range Rolldown 1.4.0 requires; only that entry changed.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

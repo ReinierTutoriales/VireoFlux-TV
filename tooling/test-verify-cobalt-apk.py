@@ -1,6 +1,7 @@
 """Exercise the bundled rule contract against the final APK verifier."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -28,6 +29,28 @@ def shared_object(machine=183, stack_flags=6, relro=True, dynamic=((30, 8),)):
     return header + table + entries
 
 
+def write_library(archive, name, data, aligned=True):
+    """Stores a native library the way zipalign -p does: its data starts on a page boundary."""
+    info = zipfile.ZipInfo(name)
+    data_offset = archive.fp.tell() + 30 + len(name.encode())
+    info.extra = bytes((-data_offset) % 4096 + (0 if aligned else 1))
+    archive.writestr(info, data)
+
+
+FAKE_APKSIGNER = """#!/bin/sh
+cat <<OUT
+Verifies
+Verified using v1 scheme (JAR signing): true
+Verified using v2 scheme (APK Signature Scheme v2): $FAKE_V2
+Number of signers: $FAKE_SIGNERS
+Signer #1 certificate DN: CN=Fixture
+Signer #1 certificate SHA-256 digest: $FAKE_DIGEST
+OUT
+exit $FAKE_EXIT
+"""
+RELEASE_DIGEST = "ab" * 32
+
+
 MODULES = {
     "missing module": None,
     "non-ELF module": b"fixture",
@@ -47,6 +70,7 @@ class BundledRulesTest(unittest.TestCase):
         metadata = json.dumps({"bundleSha256": hashlib.sha256(bundle).hexdigest()}).encode()
         for label, data, compression, error in (
             ("valid", rules, zipfile.ZIP_STORED, None),
+            ("unaligned library", rules, zipfile.ZIP_STORED, "not page aligned"),
             ("unnamed APK", rules, zipfile.ZIP_STORED, "does not state version, ABI arm64-v8a"),
             ("APK named for another ABI", rules, zipfile.ZIP_STORED, "does not state version, ABI arm64-v8a"),
             ("manifest without ABI", rules, zipfile.ZIP_STORED, "APK ABI or size mismatch"),
@@ -74,10 +98,11 @@ class BundledRulesTest(unittest.TestCase):
                 apk.parent.mkdir()
                 with zipfile.ZipFile(apk, "w") as archive:
                     archive.writestr("AndroidManifest.xml", b"fixture")
-                    archive.writestr("lib/arm64-v8a/libfixture.so", b"fixture")
+                    write_library(archive, "lib/arm64-v8a/libfixture.so", b"fixture",
+                                  aligned=label != "unaligned library")
                     module = MODULES.get(label, shared_object())
                     if module is not None:
-                        archive.writestr("lib/arm64-v8a/libvireoflux_content_filter.so", module)
+                        write_library(archive, "lib/arm64-v8a/libvireoflux_content_filter.so", module)
                     archive.writestr("assets/vireoflux/modules/manifest.json",
                                      metadata + b" " if label == "changed metadata" else metadata)
                     if label != "missing bundle":
@@ -107,6 +132,45 @@ class BundledRulesTest(unittest.TestCase):
                     self.assertIn("lib/arm64-v8a/libvireoflux_content_filter.so", components)
                     self.assertEqual(components["assets/vireoflux"]["files"], 3)
                     self.assertIn("| Component | Files |", result.stdout)
+
+
+class SignatureTest(unittest.TestCase):
+    def test_release_certificate(self):
+        sys.path.insert(0, str(TOOLING))
+        verifier = __import__("verify-cobalt-apk")
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            apksigner = temp / "apksigner"
+            apksigner.write_text(FAKE_APKSIGNER)
+            apksigner.chmod(0o755)
+            expected = temp / "release-certificate.sha256"
+            expected.write_text(":".join(RELEASE_DIGEST[i:i + 2] for i in range(0, 64, 2)).upper() + "\n")
+            for label, env, cert, error in (
+                ("release key", {}, expected, None),
+                ("any key without expectation", {"FAKE_DIGEST": "cd" * 32}, None, None),
+                ("debug key", {"FAKE_DIGEST": "cd" * 32}, expected, "is not the release certificate"),
+                ("does not verify", {"FAKE_EXIT": "1"}, expected, "does not verify"),
+                ("two signers", {"FAKE_SIGNERS": "2"}, expected, "exactly one signer"),
+                ("v1 only", {"FAKE_V2": "false"}, expected, "v2 or v3"),
+            ):
+                with self.subTest(label=label):
+                    values = {"FAKE_V2": "true", "FAKE_SIGNERS": "1", "FAKE_DIGEST": RELEASE_DIGEST,
+                              "FAKE_EXIT": "0", **env}
+                    old = {key: os.environ.get(key) for key in values}
+                    os.environ.update(values)
+                    try:
+                        if error:
+                            with self.assertRaisesRegex(ValueError, error):
+                                verifier.check_signature(temp / "app.apk", apksigner, cert)
+                        else:
+                            self.assertEqual(verifier.check_signature(temp / "app.apk", apksigner, cert),
+                                             values["FAKE_DIGEST"])
+                    finally:
+                        for key, value in old.items():
+                            if value is None:
+                                os.environ.pop(key, None)
+                            else:
+                                os.environ[key] = value
 
 
 if __name__ == "__main__":
