@@ -532,6 +532,84 @@ When a row fails or a rule path is unverified, capture the response on the devic
   - The keystore, the secrets and the committed certificate are owner steps in `docs/PENDING-WORK.md`. Gold run 48269427529 (main `52cf0ad`) was cancelled in the build step and produced no APK.
 - **Lockfile.** `@rolldown/pluginutils` 1.1.1 → 1.1.2 with npm 12.2.3 (`npm update @rolldown/pluginutils`). It is in the `^1.0.0` range Rolldown 1.4.0 requires; only that entry changed.
 
+## FluxShield simplification: unused matcher and generic hiding removed (2026-12-09)
+
+- **Why.** Two FluxShield paths matched no rule we ship. They were removed as unused code. The change claims no speed-up.
+  - **`$to=` / `$denyallow=` matcher.** `src/scoped.rs` was a second request matcher for these options, which adblock-rust 0.13.6 does not parse. No rule in `default-rules.txt` or in the reviewed upstream lock uses them; `fluxshield-upstream.mjs` classifies third-party `denyallow` rules as not applicable. One matcher remains: `Engine::check_network_request`.
+  - **Generic `##.class` / `###id` hiding.** This was the page observer, the `content.getGenericCosmeticSelectors` bridge operation, and the FFI calls `vireoflux_content_filter_generic_hiding` and `vireoflux_content_filter_hidden_selectors` with their page cache. The production list has no generic rule, so since 2026-12-08 the observer never started on `/tv`.
+  - Page selectors still come only from `url_cosmetic_resources`, exceptions included.
+- **Supersedes.** The generic parts of "FluxShield load review (2026-12-08)" and "FluxShield generic cosmetic lookups: one request at a time (2026-12-09)". Their regression test `tests/regression/cosmetic-single-flight.test.ts` covered only the removed lookup and was deleted.
+- **Changed.**
+  - Rust module, header, verification fixture (denyallow and generic lines dropped, SHA-256 recomputed) and `tests/network_smoke.cc`.
+  - Patch 0001: the JNI and C++ hidden-selector path, the `generic` payload field and two GN exports. Its unittest now checks `status` on the verification snapshot.
+  - Patch 0004: the Java bridge method.
+  - Patch 0006: hunk context only.
+  - TS: `CosmeticShield` now keeps only the engine selector stylesheet. `tv-document.ts` applies selectors when the status is `ok` and an empty list otherwise, and disables on error. `BridgeGuard` and `FluxBridgeClient` lost the operation.
+  - The diff is 15 files, +119 / −1680 lines.
+  - Module bundle: 168,736 → 163,709 bytes.
+- **Checks run (host).**
+  - `cargo test --release --locked`: 57 passed. This includes `replace_publishes_only_newer_generations`, which replaces the coverage of the removed tests.
+  - `cargo clippy --all-targets -D warnings`: clean. `cargo fmt --check`: clean.
+  - `tooling/check-content-filter-module.sh` (x86-64): exports match the header, and `network_smoke.cc` passes.
+  - `tooling/test-native-java-logic.py`: passed.
+  - `npm run check`: 27 files, 210 tests, lint, typecheck, docs and locks.
+  - Patches 0001 to 0007 apply in order on a clean `5b112bd` tree.
+- **Not run.** The C++ unittests and the APK build run in the next engine build from `main`. Ad hiding on the device stays a device gate.
+
+## FluxUI: no writes for unchanged settings (2026-12-09)
+
+- **Problem (static invariant, host).** Every setting change re-wrote `data-vireoflux-theme` and `data-vireoflux-reduce-motion` on the TV page root and restarted the clock timers. That included settings neither surface shows, such as the filter switch or a speed step. With the panel open, it also re-wrote every row's text and ARIA attributes. Writing equal text replaces the text node, which produces `childList` records for each subtree `MutationObserver` on the document: the TV page's own and ClearView's ([MDN: MutationObserver.observe](https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver/observe)).
+- **Change.**
+  - The surface subscription now compares `previous.ui` and `current.ui`. It re-applies the root attributes only when `theme` or `reduceMotion` changes, and the clock only when `showClock` or `clock24Hour` changes.
+  - `setText` and `setAttr` write only when the value differs. They are used for the root attributes, the clock and row refresh.
+  - The rest of FluxUI already follows [Chromium rendering guidance](https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing): `contain:strict` on the overlay, one layout read per key press, scrolling by `transform`, rows updated in place, and one key listener with an `AbortController`.
+  - adblock-rust is used as its [documentation](https://docs.rs/adblock/0.13.6/adblock/engine/struct.Engine.html) describes: the optimized `new_with_filter_set` constructor, a non-debug `FilterSet`, and no optional features. 0.13.6 is the latest stable release on crates.io (checked 2026-12-09).
+- **Checks run.**
+  - `tests/regression/flux-ui-idle-writes.test.ts`: with the previous `flux-ui.ts` it fails, with 4 root writes instead of 2; with the change it passes.
+  - `npm run check`: 211 tests, lint, typecheck, docs and locks. Bundle: 163,843 bytes.
+- **Not measured.** No frame-time or CPU figure is claimed. The device baseline (`tooling/measure-tv-baseline.sh`) is still pending.
+
+## Device audit on onn 4K and onn 4K Pro (2026-12-09)
+
+Owner ADB audit of the `gold` APK (`0.1.0`, versionCode `100`, armeabi-v7a, release certificate `788e8e56…`) on two Android 14 devices: onn 4K (`1920x1080 @ 60 Hz` output) and onn 4K Pro (`3840x2160 @ 60 Hz`, HDR).
+
+- **Measured on the devices.**
+
+  | Measure | onn 4K | onn 4K Pro |
+  |---|---|---|
+  | Cold start `TotalTime` (5 runs, median) | 608 ms | 458 ms |
+  | Idle CPU (median) | 1.0% | 2.0% |
+  | CPU over 5 min of playback (median) | 47.0% | 49.5% |
+  | PSS after 5 min | 285.9 MB | 450.8 MB |
+
+  - The earlier `devel` APK took 3978 ms to start on the onn 4K (one sample). Builds and samples differ, so this is not a controlled comparison.
+  - FluxShield passed on both: with it off a pre-roll ad played, with it on playback started directly. Rule generation `1796763442` was active.
+  - D-pad focus, HOME and resume (`HOT` 66 ms and 92 ms) and `RUNNING_LOW` passed. No FATAL, ANR or `SecurityError`.
+
+- **24 fps did not switch the HDMI mode.** Fixed on this branch.
+  - Cause: the request was always `CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS`, because `display.seamlessOnly` defaulted to true, and a 60 to 24 Hz HDMI change is not seamless.
+  - [Android's frame rate guide](https://developer.android.com/media/optimize/performance/frame-rate) recommends `CHANGE_FRAME_RATE_ALWAYS` for long videos and recommends against it for playback of several minutes or less.
+  - [`DisplayManager.getMatchContentFrameRateUserPreference`](https://developer.android.com/reference/android/hardware/display/DisplayManager#getMatchContentFrameRateUserPreference()) documents that a non-seamless switch happens only when the user has chosen "always".
+  - Change:
+    - Videos of at least 10 minutes ask with `ALWAYS`. Shorter, live and unknown-length videos stay seamless.
+    - `seamlessOnly` defaults to false. Schema 6 resets stored values once; the viewer can turn it on again.
+    - Patch 0007 reports the TV preference as `matchContentFrameRate`. When that preference blocks a switch, FluxUI shows once where to change it and does not pause the video for a switch that will not happen.
+    - The capabilities cache is cleared in `onStop()`, so a change made in the TV settings is seen on return. FluxDisplay re-reads it on resume.
+  - Test: `tests/regression/frame-rate-strategy.test.ts`. Three of its four cases fail on the previous code.
+  - Not verified:
+    - The preference on the audited TVs was not recorded.
+    - The Java change was not compiled here, because no Android SDK is in this environment. The engine build compiles it.
+
+- **FluxUI was silent with TalkBack.** Fixed on this branch.
+  - Cause: Cobalt 27.lts gives TalkBack no view of the page. `CobaltA11yHelper` exposes nine empty d-pad cells. The page is expected to speak through Web Speech while `h5vcc.accessibility.textToSpeech` is true (`h_5_vcc_accessibility.idl`, `CobaltTextToSpeechHelper`; read from the upstream `27.lts` branch).
+  - Change: FluxUI speaks the focused row's label and state, and any change to that state. Speech happens only while the system screen reader is on, and stops when the panel closes.
+  - Test: `tests/regression/flux-ui-speech.test.ts`, which fails on the previous code.
+  - Not verified: speech on the device.
+
+- **Reported 4K buffer on 1080p output (onn 4K): not a defect.** SurfaceFlinger showed `activeBuffer=[3840x2160]` with `geomContentCrop=[0 0 1920 1080]`, and the decoder had `frame_size_hint=1920x1080`. The crop shows 1080p frames inside a buffer sized for the largest resolution the decoder may switch to (adaptive playback, `MediaFormat.KEY_MAX_WIDTH`/`KEY_MAX_HEIGHT`). This is decoder allocation in Starboard, not a 2160p stream, so nothing was changed. To confirm, check that the player's stats for the video show 1080p.
+
+- **Checks run.** `npm run check`: 217 tests, lint, typecheck, docs and locks. `tooling/test-native-java-logic.py`: passed. Patches 0001 to 0007 apply in order on a clean tree.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).
@@ -549,7 +627,7 @@ Same device/firmware, network, account/content and video quality; separate cold/
 | D-pad/previews | no stuck focus or frozen UI; repeated key and long press covered |
 | Exit video | thumbnails and settings responsive; compare timing baseline |
 | Cold deep link | requested target opens exactly once |
-| AFR | verify actual display mode or report unsupported |
+| AFR | verify actual display mode or report unsupported; record `settings get secure match_content_frame_rate` and `dumpsys display` `mActiveModeId` with a video of at least 10 minutes |
 | Fonts | multilingual glyph coverage and no clipping |
 | Offline/CDN failure | own modules available locally; graceful service error |
 | Settings | independent keys and migration tests; host: `tests/regression/settings-persistence-and-shield.test.ts` covers persistence across store instances, in-memory fallback when Web Storage is denied, and FluxShield rollback when native does not confirm. `tests/regression/player-tools.test.ts` covers CFG-01 (a failed write leaves memory equal to storage), ordered concurrent updates, backup, restore and reset. Device persistence across relaunch is pending. |

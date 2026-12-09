@@ -7,10 +7,18 @@ import type { FluxBridgeClient, NativeCapabilities } from '../../core/security/f
 
 const MIN_VALID_FPS = 23.9;
 const MAX_VALID_FPS = 120;
+/**
+ * Videos at least this long may switch even when the switch blanks the screen. Android's frame
+ * rate guide recommends CHANGE_FRAME_RATE_ALWAYS for long videos such as movies and recommends
+ * against it for playback of several minutes or less.
+ */
+export const LONG_FORM_SECONDS = 10 * 60;
 
 /** The part of a media element the switch hold needs. */
 export interface SwitchHoldMedia {
   readonly paused: boolean;
+  /** Length in seconds; NaN or Infinity (live) while unknown. */
+  readonly duration?: number;
   pause(): void;
   play(): Promise<void> | void;
   addEventListener(type: 'play', listener: () => void): void;
@@ -39,6 +47,12 @@ export class FluxDisplayModule implements FeatureModule {
   private enabled = false;
   private capabilities: NativeCapabilities | null = null;
   private lastRequestedFps: number | null = null;
+  private lastSeamlessOnly = true;
+  /** Duration of the video of the last request, for a request sent again without the video. */
+  private lastDuration: number | undefined;
+  /** Whether the viewer was told that the TV settings block a switch, once while enabled. */
+  private toldBlocked = false;
+  private readonly onSwitchBlocked: ((fps: number) => void) | undefined;
   /** The pending pause around a refresh rate switch; null when none is pending. */
   private hold: SwitchHold | null = null;
 
@@ -47,7 +61,10 @@ export class FluxDisplayModule implements FeatureModule {
     readonly playback: PlaybackStateMachine;
     readonly bridge: FluxBridgeClient;
     readonly getContext: () => BridgeCallContext;
+    /** Called once when the TV's frame rate setting keeps a requested switch from happening. */
+    readonly onSwitchBlocked?: (fps: number) => void;
   }) {
+    this.onSwitchBlocked = deps.onSwitchBlocked;
     this.config = deps.config;
     this.playback = deps.playback;
     this.bridge = deps.bridge;
@@ -90,6 +107,7 @@ export class FluxDisplayModule implements FeatureModule {
     }
     void this.restoreIfNeeded();
     this.capabilities = null;
+    this.toldBlocked = false;
   }
 
   public dispose(): void {
@@ -119,7 +137,13 @@ export class FluxDisplayModule implements FeatureModule {
     }
 
     const normalizedFps = normalizeFrameRate(rawFps);
-    if (this.lastRequestedFps !== null && Math.abs(this.lastRequestedFps - normalizedFps) < 0.001) {
+    // Seamless only unless the viewer allows blanking switches and the video is long enough.
+    const seamlessOnly = this.config.get().display.seamlessOnly || !isLongForm(media?.duration ?? this.lastDuration);
+    if (
+      this.lastRequestedFps !== null &&
+      Math.abs(this.lastRequestedFps - normalizedFps) < 0.001 &&
+      this.lastSeamlessOnly === seamlessOnly
+    ) {
       return true;
     }
 
@@ -141,7 +165,7 @@ export class FluxDisplayModule implements FeatureModule {
     const result = await this.bridge.setFrameRateHint(
       this.getContext(),
       normalizedFps,
-      this.config.get().display.seamlessOnly,
+      seamlessOnly,
       sessionId > 0 ? sessionId : undefined,
     );
     if (!result.ok || !result.data) {
@@ -162,7 +186,18 @@ export class FluxDisplayModule implements FeatureModule {
       return false;
     }
     this.lastRequestedFps = normalizedFps;
-    if (media) this.holdForSwitch(media, caps, sessionId);
+    this.lastSeamlessOnly = seamlessOnly;
+    if (media?.duration !== undefined) this.lastDuration = media.duration;
+    if (!seamlessOnly) {
+      const pref = caps.matchContentFrameRate;
+      if ((pref === 'seamless' || pref === 'never') && !this.toldBlocked) {
+        // The TV keeps the request until its setting allows the switch; say where to change it.
+        this.toldBlocked = true;
+        this.onSwitchBlocked?.(normalizedFps);
+      } else if (pref !== 'seamless' && pref !== 'never' && media) {
+        this.holdForSwitch(media, caps, sessionId);
+      }
+    }
     return true;
   }
 
@@ -174,19 +209,21 @@ export class FluxDisplayModule implements FeatureModule {
     const fps = this.lastRequestedFps;
     if (fps === null) return;
     this.lastRequestedFps = null;
+    // The TV settings may have changed while the app was away; native re-reads them after onStop.
+    this.capabilities = null;
     await this.applyVideoFrameRate(fps);
   }
 
   /**
    * Keeps the video still while the TV may change mode, for `switchHoldMs` from the request.
-   * Skipped when only seamless switches are allowed (they keep the picture) and when the display
-   * offers a single refresh rate (no mode change is possible). A playing video is paused at once.
+   * Called only for switches that may blank the screen; skipped when the display offers a single
+   * refresh rate (no mode change is possible). A playing video is paused at once.
    * A video still starting is watched instead: if it starts before the time is up, it is paused
    * for the rest. One hold at most: a new switch replaces the pending one.
    */
   private holdForSwitch(media: SwitchHoldMedia, caps: NativeCapabilities, sessionId: number): void {
-    const { switchHoldMs, seamlessOnly } = this.config.get().display;
-    if (switchHoldMs <= 0 || seamlessOnly || distinctRates(caps.supportedRefreshRates) < 2) {
+    const { switchHoldMs } = this.config.get().display;
+    if (switchHoldMs <= 0 || distinctRates(caps.supportedRefreshRates) < 2) {
       return;
     }
     // A switch during a hold of the same video keeps it held: the video is paused by the hold, not
@@ -274,6 +311,10 @@ export class FluxDisplayModule implements FeatureModule {
     }
     await this.bridge.restoreFrameRate(this.getContext());
   }
+}
+
+function isLongForm(duration: number | undefined): boolean {
+  return typeof duration === 'number' && Number.isFinite(duration) && duration >= LONG_FORM_SECONDS;
 }
 
 function distinctRates(rates: readonly number[] | undefined): number {

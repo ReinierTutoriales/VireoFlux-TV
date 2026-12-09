@@ -561,68 +561,6 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     shield.dispose();
   });
 
-  it('observes the page and asks for generic selectors only while the engine reports generic rules', async () => {
-    const observed: string[] = [];
-    class FakeObserver {
-      public constructor(private readonly onRecords: MutationCallback) {}
-      public observe(): void {
-        observed.push('observe');
-        activeObserver = this.onRecords;
-      }
-      public disconnect(): void {
-        observed.push('disconnect');
-        activeObserver = null;
-      }
-    }
-    let activeObserver: MutationCallback | null = null;
-    vi.stubGlobal('MutationObserver', FakeObserver);
-    try {
-      const styles: Array<{ id: string; textContent: string; removed: boolean }> = [];
-      const card = { nodeType: 1, id: '', className: 'ad-banner card' };
-      const descendants = { length: 1, item: (i: number) => (i === 0 ? card : null) };
-      const fakeDoc = {
-        documentElement: { nodeType: 1, id: '', className: '', querySelectorAll: () => descendants },
-        head: { appendChild: (el: (typeof styles)[number]) => styles.push(el) },
-        getElementById: (id: string) => styles.find((el) => !el.removed && el.id === id) ?? null,
-        createElement: () => {
-          const node = { id: '', textContent: '', removed: false, remove: () => { node.removed = true; } };
-          return node;
-        },
-      } as unknown as Document;
-
-      const queries: string[] = [];
-      const shield = new CosmeticShield(fakeDoc);
-      shield.setGenericResolver(async (classes) => {
-        queries.push(classes);
-        return classes.split(' ').includes('ad-banner') ? ['.ad-banner'] : [];
-      });
-      shield.setSelectors(['ytlr-ad-slot-renderer']);
-      shield.setEnabled(true);
-      await Promise.resolve();
-      // The packaged rules have no generic class or id rules: nothing is observed or asked.
-      expect(observed).toEqual([]);
-      expect(activeObserver).toBeNull();
-      expect(queries).toEqual([]);
-
-      shield.setGenericHiding(true);
-      await new Promise((r) => setTimeout(r, 0));
-      expect(observed).toEqual(['observe']);
-      expect(queries).toEqual(['ad-banner card']);
-      expect(shield.getActiveSelectors()).toEqual(['ytlr-ad-slot-renderer', '.ad-banner']);
-
-      // A page excepted with $generichide: stop observing and drop the generic selectors.
-      shield.setGenericHiding(false);
-      expect(observed).toEqual(['observe', 'disconnect']);
-      expect(shield.getActiveSelectors()).toEqual(['ytlr-ad-slot-renderer']);
-      expect(styles.filter((s) => !s.removed).map((s) => s.textContent)).toEqual([
-        'ytlr-ad-slot-renderer{display:none!important}',
-      ]);
-      shield.dispose();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
   it('renders the technology menu and pages with switches and steppers, localizes, and cleans up on disable', async () => {
     expect(formatClockText(new Date(2026, 0, 1, 0, 5), true)).toBe('00:05');
     expect(formatClockText(new Date(2026, 0, 1, 13, 7), false)).toBe('1:07 PM');
@@ -1107,6 +1045,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       listeners: Record<string, Array<() => void>>;
       remove: () => void;
       setAttribute: () => void;
+      getAttribute: () => null;
       removeAttribute: () => void;
       focus: () => void;
       addEventListener: (ev: string, fn: () => void) => void;
@@ -1129,6 +1068,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
           node.removed = true;
         },
         setAttribute: () => undefined,
+        getAttribute: () => null,
         removeAttribute: () => undefined,
         focus: () => undefined,
         addEventListener(ev: string, fn: () => void) {
@@ -1186,12 +1126,6 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
             selectors: activeSelectors,
           });
         },
-        getGenericCosmeticSelectors: () =>
-          JSON.stringify({
-            status: 'empty',
-            generation: liveGeneration,
-            selectors: [],
-          }),
       },
       addEventListener: (ev: string, fn: () => void) => {
         (listeners.get(ev) ?? listeners.set(ev, []).get(ev))?.push(fn);

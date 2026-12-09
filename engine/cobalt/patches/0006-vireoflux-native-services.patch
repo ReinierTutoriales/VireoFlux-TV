@@ -1,5 +1,5 @@
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
-index ddca090c43..06609033b4 100644
+index ddca090..0660903 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
 @@ -1087,6 +1087,19 @@ public class BaseStarboardBridge {
@@ -23,7 +23,7 @@ index ddca090c43..06609033b4 100644
    protected long getPlayServicesVersion() {
      try {
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index ce5875eeac..7cabf3a41a 100644
+index 2eb0de8..5d29e8c 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -20,6 +20,9 @@ import android.content.Context;
@@ -65,7 +65,7 @@ index ce5875eeac..7cabf3a41a 100644
  import java.util.concurrent.atomic.AtomicInteger;
  import org.chromium.base.ActivityState;
  import org.chromium.base.ApplicationStatus;
-@@ -133,6 +144,36 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -141,6 +152,36 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
                    "guide.hide-gaming",
                    "guide.hide-news",
                    "guide.hide-sports")));
@@ -102,7 +102,7 @@ index ce5875eeac..7cabf3a41a 100644
    private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
    @Nullable private WebContentsObserver mVireoFluxObserver;
    @Nullable private WebContents mVireoFluxObservedWebContents;
-@@ -975,12 +1016,252 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1015,12 +1056,252 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
        caps.put("contentEngineAvailable", contentEngineAvailable);
@@ -355,9 +355,9 @@ index ce5875eeac..7cabf3a41a 100644
    private static final class VireoFluxBridgeObject implements CobaltJavaScriptAndroidObject {
      private final CobaltActivity mActivity;
      private final Context mContext;
-@@ -1103,6 +1384,68 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
-       return CobaltContentBrowserClient.getHiddenClassIdSelectors(
-           committed.getSpec(), classes, ids);
+@@ -1125,6 +1406,68 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       }
+       return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
      }
 +
 +    @CobaltJavaScriptInterface
@@ -424,7 +424,7 @@ index ce5875eeac..7cabf3a41a 100644
    }
  
    /**
-@@ -1238,6 +1581,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1260,6 +1603,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        unregisterDisplayListener();
      }
      mVireoFluxDisplayGeneration.incrementAndGet();
@@ -433,10 +433,10 @@ index ce5875eeac..7cabf3a41a 100644
        mVireoFluxObserver.observe(null);
        mVireoFluxObserver = null;
 diff --git a/cobalt/shell/android/BUILD.gn b/cobalt/shell/android/BUILD.gn
-index 4ca0cc6b06..d95fdf13fd 100644
+index 9518351..8a42333 100644
 --- a/cobalt/shell/android/BUILD.gn
 +++ b/cobalt/shell/android/BUILD.gn
-@@ -40,6 +40,8 @@ android_resources("cobalt_shell_java_resources") {
+@@ -41,6 +41,8 @@ android_resources("cobalt_shell_java_resources") {
      "java/res/values/strings.xml",
      "java/res/values/styles.xml",
      "java/res/values-es/strings.xml",
@@ -447,7 +447,7 @@ index 4ca0cc6b06..d95fdf13fd 100644
    deps = [ "//third_party/androidx:androidx_leanback_leanback_java" ]
 diff --git a/cobalt/shell/android/java/res/xml/vireoflux_backup_rules.xml b/cobalt/shell/android/java/res/xml/vireoflux_backup_rules.xml
 new file mode 100644
-index 0000000000..41d5b1bfa2
+index 0000000..41d5b1b
 --- /dev/null
 +++ b/cobalt/shell/android/java/res/xml/vireoflux_backup_rules.xml
 @@ -0,0 +1,5 @@
@@ -458,7 +458,7 @@ index 0000000000..41d5b1bfa2
 +</full-backup-content>
 diff --git a/cobalt/shell/android/java/res/xml/vireoflux_data_extraction_rules.xml b/cobalt/shell/android/java/res/xml/vireoflux_data_extraction_rules.xml
 new file mode 100644
-index 0000000000..40795fe3ce
+index 0000000..40795fe
 --- /dev/null
 +++ b/cobalt/shell/android/java/res/xml/vireoflux_data_extraction_rules.xml
 @@ -0,0 +1,11 @@
@@ -474,10 +474,10 @@ index 0000000000..40795fe3ce
 +    </device-transfer>
 +</data-extraction-rules>
 diff --git a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2 b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
-index 6bfe26582f..9cd253a605 100644
+index cd131d3..cdd70e8 100644
 --- a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
 +++ b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
-@@ -57,6 +57,9 @@
+@@ -51,6 +51,9 @@
              android:zygotePreloadName="org.chromium.content_public.app.ZygotePreload"
              android:debuggable="{{ debuggable }}"
              android:enableOnBackInvokedCallback="true"
@@ -488,7 +488,7 @@ index 6bfe26582f..9cd253a605 100644
          {% if debuggable == 'true' %}
          <profileable android:shell="true" android:enabled="true" />
 diff --git a/starboard/android/shared/base_starboard_bridge.cc b/starboard/android/shared/base_starboard_bridge.cc
-index 9eb227d38d..b8511cbaef 100644
+index 9eb227d..b8511cb 100644
 --- a/starboard/android/shared/base_starboard_bridge.cc
 +++ b/starboard/android/shared/base_starboard_bridge.cc
 @@ -453,6 +453,13 @@ std::string StarboardBridge::GetBuildFingerprint(JNIEnv* env) const {
@@ -506,7 +506,7 @@ index 9eb227d38d..b8511cbaef 100644
    SB_DCHECK(env);
    return static_cast<int64_t>(Java_BaseStarboardBridge_getPlayServicesVersion(
 diff --git a/starboard/android/shared/media_is_video_supported.cc b/starboard/android/shared/media_is_video_supported.cc
-index d0d981a1fa..2080e3ec78 100644
+index d0d981a..2080e3e 100644
 --- a/starboard/android/shared/media_is_video_supported.cc
 +++ b/starboard/android/shared/media_is_video_supported.cc
 @@ -18,15 +18,45 @@
@@ -579,7 +579,7 @@ index d0d981a1fa..2080e3ec78 100644
        mime, require_secure_playback, needs_hdr_capable_decoder,
        must_support_tunnel_mode, Size(frame_width, frame_height), bitrate, fps);
 diff --git a/starboard/android/shared/starboard_bridge.h b/starboard/android/shared/starboard_bridge.h
-index e43fa4a771..20ef128dd3 100644
+index e43fa4a..20ef128 100644
 --- a/starboard/android/shared/starboard_bridge.h
 +++ b/starboard/android/shared/starboard_bridge.h
 @@ -18,6 +18,7 @@

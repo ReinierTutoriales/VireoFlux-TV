@@ -623,6 +623,13 @@ interface FluxUIPage {
 }
 
 /** A rendered row: a technology page in the main menu, or a setting inside a page. */
+/** Cobalt's `window.h5vcc.accessibility` (27.lts `h_5_vcc_accessibility.idl`) and Web Speech. */
+type SpeechWindow = Window & {
+  readonly h5vcc?: { readonly accessibility?: { readonly textToSpeech?: boolean } };
+  readonly speechSynthesis?: SpeechSynthesis;
+  readonly SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance;
+};
+
 interface RowView {
   readonly row: HTMLButtonElement;
   readonly pageIndex: number | null;
@@ -645,6 +652,18 @@ export type FluxUIView = 'menu' | string;
  *   setting turns VireoFlux surfaces pure black and never paints TV client surfaces.
  * - Player HUD, action toasts, skip prompt and the optional clock hold no timers while hidden.
  */
+/**
+ * Writes only when the value differs. Rewriting equal text replaces the text node, which wakes
+ * every page `MutationObserver` watching the subtree (ClearView, the TV page) for nothing.
+ */
+function setText(el: Node, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function setAttr(el: Element, name: string, value: string): void {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
 export class FluxUIModule implements FeatureModule {
   public readonly id = 'flux-ui';
 
@@ -679,6 +698,7 @@ export class FluxUIModule implements FeatureModule {
   private clockAlignTimer: ReturnType<typeof setTimeout> | null = null;
   private clockIntervalTimer: ReturnType<typeof setInterval> | null = null;
   private rows: RowView[] = [];
+  private lastSpoken = '';
   private keyController: AbortController | null = null;
   private overlayConfigSub: DisposeFn | null = null;
   private surfaceConfigSub: DisposeFn | null = null;
@@ -714,9 +734,16 @@ export class FluxUIModule implements FeatureModule {
     }
     this.enabled = true;
     if (this.doc) {
-      this.surfaceConfigSub = this.config.onChange(() => {
-        this.syncSurfaceAttributes();
-        this.syncClock();
+      // Only the settings these surfaces show: other changes leave the page root and clock alone.
+      this.surfaceConfigSub = this.config.onChange(({ previous, current }) => {
+        const before = previous.ui;
+        const after = current.ui;
+        if (before.theme !== after.theme || before.reduceMotion !== after.reduceMotion) {
+          this.syncSurfaceAttributes();
+        }
+        if (before.showClock !== after.showClock || before.clock24Hour !== after.clock24Hour) {
+          this.syncClock();
+        }
       });
       this.syncSurfaceAttributes();
       this.syncClock();
@@ -805,6 +832,8 @@ export class FluxUIModule implements FeatureModule {
     this.trackEl = null;
     this.statusEl = null;
     this.rows = [];
+    this.lastSpoken = '';
+    this.speech()?.cancel();
     const previousFocus = this.previousFocus as HTMLElement | null;
     this.previousFocus = null;
     if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') {
@@ -1046,6 +1075,40 @@ export class FluxUIModule implements FeatureModule {
     if (!row) return;
     row.focus({ preventScroll: true });
     this.keepRowVisible(row);
+    this.announceFocused();
+  }
+
+  /**
+   * Cobalt gives TalkBack no view of the page (27.lts `CobaltA11yHelper` exposes nine empty d-pad
+   * cells), so the TV page speaks for itself when `h5vcc.accessibility.textToSpeech` reports the
+   * system screen reader on. FluxUI does the same for the focused row: its label, then its state.
+   * Nothing is spoken when the screen reader is off or the engine has no speech synthesis.
+   */
+  private announceFocused(): void {
+    const view = this.rows[this.cursor];
+    const synth = this.speech();
+    const Utterance = (this.doc?.defaultView as SpeechWindow | null | undefined)?.SpeechSynthesisUtterance;
+    if (!view || !synth || typeof Utterance !== 'function') return;
+    const locale = this.getLocale();
+    const checked = view.row.getAttribute('aria-checked');
+    const state =
+      view.value?.textContent ||
+      (checked === null ? '' : formatMessage(locale, checked === 'true' ? 'status.on' : 'status.off'));
+    const text = [view.row.getAttribute('aria-label'), state].filter(Boolean).join('. ');
+    if (!text || text === this.lastSpoken) return;
+    this.lastSpoken = text;
+    const utterance = new Utterance(text);
+    utterance.lang = locale;
+    synth.cancel();
+    synth.speak(utterance);
+  }
+
+  /** The page's speech synthesis, only while the system screen reader is on. */
+  private speech(): SpeechSynthesis | null {
+    const view = this.doc?.defaultView as SpeechWindow | null | undefined;
+    if (view?.h5vcc?.accessibility?.textToSpeech !== true) return null;
+    const synth = view.speechSynthesis;
+    return synth && typeof synth.speak === 'function' && typeof synth.cancel === 'function' ? synth : null;
   }
 
   /**
@@ -1087,8 +1150,8 @@ export class FluxUIModule implements FeatureModule {
     const root = this.doc.documentElement as HTMLElement | undefined;
     if (!root || typeof root.setAttribute !== 'function') return;
     const uiSettings = this.config.get().ui;
-    root.setAttribute('data-vireoflux-theme', uiSettings.theme);
-    root.setAttribute('data-vireoflux-reduce-motion', String(uiSettings.reduceMotion));
+    setAttr(root, 'data-vireoflux-theme', uiSettings.theme);
+    setAttr(root, 'data-vireoflux-reduce-motion', String(uiSettings.reduceMotion));
   }
 
   private clearSurfaceAttributes(): void {
@@ -1295,9 +1358,9 @@ export class FluxUIModule implements FeatureModule {
     const locale = this.getLocale();
     if (this.statusEl) {
       const shieldOn = settings.contentFilter.enabled;
-      this.statusEl.setAttribute('data-on', String(shieldOn));
+      setAttr(this.statusEl, 'data-on', String(shieldOn));
       const text = this.statusEl.children[1] as HTMLElement | undefined;
-      if (text) text.textContent = formatMessage(locale, shieldOn ? 'shield.on' : 'shield.off');
+      if (text) setText(text, formatMessage(locale, shieldOn ? 'shield.on' : 'shield.off'));
     }
     for (const view of this.rows) {
       if (view.pageIndex !== null) {
@@ -1305,35 +1368,36 @@ export class FluxUIModule implements FeatureModule {
         const primary = page ? this.items[page.primaryIndex] : undefined;
         if (primary && view.value) {
           const on = primary.getValue(settings);
-          view.row.setAttribute('data-state', on ? 'on' : 'off');
-          view.value.textContent = formatMessage(locale, on ? 'status.on' : 'status.off');
+          setAttr(view.row, 'data-state', on ? 'on' : 'off');
+          setText(view.value, formatMessage(locale, on ? 'status.on' : 'status.off'));
         }
         continue;
       }
       const item = view.itemIndex === null ? undefined : this.items[view.itemIndex];
       if (!item) continue;
       const checked = item.getValue(settings);
-      view.row.setAttribute('data-state', checked ? 'on' : 'off');
+      setAttr(view.row, 'data-state', checked ? 'on' : 'off');
       if (item.kind === 'stepper' && item.getDisplayValue && view.value) {
         const raw = item.getDisplayValue(settings);
         const valueKey = `value.${raw}`;
         const shown = hasMessage(valueKey) ? formatMessage(locale, valueKey) : raw;
-        view.value.textContent = shown;
-        view.row.setAttribute('aria-valuetext', shown);
+        setText(view.value, shown);
+        setAttr(view.row, 'aria-valuetext', shown);
         const aria = item.getRange ? stepperAriaValues(item.getRange(settings)) : null;
         if (aria) {
-          view.row.setAttribute('aria-valuenow', String(aria.now));
-          view.row.setAttribute('aria-valuemin', String(aria.min));
-          view.row.setAttribute('aria-valuemax', String(aria.max));
+          setAttr(view.row, 'aria-valuenow', String(aria.now));
+          setAttr(view.row, 'aria-valuemin', String(aria.min));
+          setAttr(view.row, 'aria-valuemax', String(aria.max));
         } else {
           for (const name of ['aria-valuenow', 'aria-valuemin', 'aria-valuemax']) {
             view.row.removeAttribute(name);
           }
         }
       } else if (item.kind !== 'action') {
-        view.row.setAttribute('aria-checked', String(checked));
+        setAttr(view.row, 'aria-checked', String(checked));
       }
     }
+    this.announceFocused();
   }
 
   public showSkipPrompt(label: string, onSelect: () => void, durationMs = 6000): void {
@@ -1383,7 +1447,7 @@ export class FluxUIModule implements FeatureModule {
     const updateText = (): void => {
       if (!this.clockEl) return;
       const latestUi = this.config.get().ui;
-      this.clockEl.textContent = formatClockText(new Date(), latestUi.clock24Hour);
+      setText(this.clockEl, formatClockText(new Date(), latestUi.clock24Hour));
     };
     updateText();
     this.clearClockTimers();

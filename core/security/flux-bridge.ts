@@ -29,6 +29,11 @@ export interface NativeCapabilities {
   readonly hardwareVideoCodecs?: readonly string[];
   /** Refresh rates of the display modes this TV offers, as native reports them. */
   readonly supportedRefreshRates?: readonly number[];
+  /**
+   * The TV's "match content frame rate" setting (patch 0007). A switch that blanks the screen
+   * happens only with `always`; `unknown` below Android 12.
+   */
+  readonly matchContentFrameRate?: 'never' | 'seamless' | 'always' | 'unknown';
 }
 
 const DEFAULT_CAPABILITIES: NativeCapabilities = {
@@ -53,11 +58,6 @@ export interface CosmeticSelectorsPayload {
   readonly status: 'ok' | 'empty' | 'error';
   readonly generation: number;
   readonly selectors: readonly string[];
-  /**
-   * True when generic `##.class` or `###id` rules can match on this page. Only then does the
-   * page report its classes and ids; any other value means there is nothing to observe.
-   */
-  readonly generic?: boolean;
 }
 
 /**
@@ -160,17 +160,6 @@ export class FluxBridgeClient {
     });
   }
 
-  public getGenericCosmeticSelectors(
-    context: BridgeCallContext,
-    classes: string,
-    ids: string,
-  ): Promise<BridgeInvokeResult<CosmeticSelectorsPayload>> {
-    return this.invoke<CosmeticSelectorsPayload>(context, {
-      operation: 'content.getGenericCosmeticSelectors',
-      payload: { classes, ids },
-    });
-  }
-
   /** Applies validated FluxShield response options natively; true once native accepted them. */
   public setResponseOptions(
     context: BridgeCallContext,
@@ -200,8 +189,7 @@ export class FluxBridgeClient {
       case 'settings.read':
         return {};
       case 'content.getCosmeticSelectors':
-      case 'content.getGenericCosmeticSelectors':
-        return { status: 'empty', generation: 0, selectors: [], generic: false };
+        return { status: 'empty', generation: 0, selectors: [] };
       case 'settings.write':
       case 'content.setResponseOptions':
       case 'playback.setVideoCodecPreference':

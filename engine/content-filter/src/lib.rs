@@ -1,128 +1,48 @@
 mod channel;
 mod request_policy;
 mod response;
-mod scoped;
 mod settings_entry;
 mod stream_policy;
 
 use adblock::Engine;
-use adblock::cosmetic_filter_cache::UrlSpecificResources;
-use adblock::filters::cosmetic::CosmeticFilterMask;
-use adblock::lists::{FilterSet, ParseOptions, ParsedLine, RuleTypes, parse_filter};
+use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
 use adblock::request::Request;
 use response::{Options, PruneRules};
-use scoped::{Scoped, extract_hostname};
 use sha2::{Digest, Sha256};
-use std::collections::{HashSet, VecDeque};
 use std::ffi::{CStr, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::slice;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Mutex, RwLock};
 
 const MAX_RULES_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RULE_LINES: usize = 50_000;
-const MAX_CACHED_PAGES: usize = 16;
-
-struct PageHiding {
-    generichide: bool,
-    exceptions: HashSet<String>,
-}
-
 struct Snapshot {
     generation: u64,
     engine: Engine,
-    scoped: Option<Scoped>,
     prune: PruneRules,
     /// Wait cap for streaming responses, from the `!vf-sabr` rule, if the snapshot has one.
     stream_backoff_cap: Option<u32>,
     /// Player request mark, from the `!vf-request` rule, if the snapshot has one.
     no_ad_playback: Option<request_policy::NoAdPlayback>,
-    /// Whether any generic `##.class` or `###id` rule exists. Without one, generic hiding can
-    /// match nothing, so the page does not need to report its classes and ids.
-    generic_hiding: bool,
-    pages: Mutex<VecDeque<(String, Arc<PageHiding>)>>,
 }
 
 impl Snapshot {
     fn new(generation: u64, compiled: Compiled) -> Self {
         let Compiled {
             engine,
-            scoped,
             prune,
             stream_backoff_cap,
             no_ad_playback,
-            generic_hiding,
         } = compiled;
         Self {
             generation,
             engine,
-            scoped,
             prune,
             stream_backoff_cap,
             no_ad_playback,
-            generic_hiding,
-            pages: Mutex::new(VecDeque::with_capacity(MAX_CACHED_PAGES)),
         }
     }
-
-    fn remember_page(&self, key: &str, resources: &UrlSpecificResources) -> Arc<PageHiding> {
-        let page = Arc::new(PageHiding {
-            generichide: resources.generichide,
-            exceptions: resources.exceptions.clone(),
-        });
-        let mut pages = self.pages.lock().unwrap_or_else(|e| e.into_inner());
-        pages.retain(|(known, _)| known != key);
-        pages.truncate(MAX_CACHED_PAGES - 1);
-        pages.push_front((key.to_owned(), Arc::clone(&page)));
-        page
-    }
-
-    fn page_hiding(&self, key: &str) -> Arc<PageHiding> {
-        {
-            let mut pages = self.pages.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(idx) = pages.iter().position(|(known, _)| known == key) {
-                let entry = pages.remove(idx).unwrap();
-                let page = Arc::clone(&entry.1);
-                pages.push_front(entry);
-                return page;
-            }
-        }
-        let resources = self.engine.url_cosmetic_resources(key);
-        self.remember_page(key, &resources)
-    }
-
-    fn check_request(&self, request: &Request, source_url: &str) -> bool {
-        let result = self.engine.check_network_request(request);
-        if result.should_block() {
-            return true;
-        }
-        let Some(scoped_res) = self
-            .scoped
-            .as_ref()
-            .and_then(|s| s.check(request, extract_hostname(source_url)))
-        else {
-            return false;
-        };
-        if !scoped_res.should_block() {
-            return false;
-        }
-        if !scoped_res.important
-            && (result.exception.is_some()
-                || self
-                    .engine
-                    .check_network_request_subset(request, true, false)
-                    .exception
-                    .is_some())
-        {
-            return false;
-        }
-        true
-    }
-}
-
-fn page_key(url: &str) -> &str {
-    url.split('#').next().unwrap_or(url)
 }
 
 pub struct VireofluxContentFilter {
@@ -247,11 +167,9 @@ unsafe fn compile_snapshot(
         let prune = PruneRules::parse(text)?;
         let stream_backoff_cap = stream_policy::parse_cap(text)?;
         let no_ad_playback = request_policy::parse_rule(text)?;
-        let (main_rules, scoped) = scoped::partition(text);
-        let generic_hiding = has_generic_class_id_hiding(&main_rules);
         let mut filters = FilterSet::new(false);
         filters.add_filter_list(
-            main_rules,
+            text.to_owned(),
             ParseOptions {
                 rule_types: RuleTypes::All,
                 ..ParseOptions::default()
@@ -259,11 +177,9 @@ unsafe fn compile_snapshot(
         );
         Some(Compiled {
             engine: Engine::new_with_filter_set(filters),
-            scoped,
             prune,
             stream_backoff_cap,
             no_ad_playback,
-            generic_hiding,
         })
     })
     .ok()
@@ -272,43 +188,9 @@ unsafe fn compile_snapshot(
 
 struct Compiled {
     engine: Engine,
-    scoped: Option<Scoped>,
     prune: PruneRules,
     stream_backoff_cap: Option<u32>,
     no_ad_playback: Option<request_policy::NoAdPlayback>,
-    generic_hiding: bool,
-}
-
-/// Whether `rules` hold a rule that adblock-rust files as generic class or id hiding: a plain
-/// `##.class` or `###id` selector with no hostname, or with negated hostnames only. Exception
-/// (`#@#`) and procedural rules hide nothing generically and are not counted. Only lines with
-/// `##` are parsed, so network rules cost one substring search.
-fn has_generic_class_id_hiding(rules: &str) -> bool {
-    let options = ParseOptions {
-        rule_types: RuleTypes::CosmeticOnly,
-        ..ParseOptions::default()
-    };
-    rules
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.starts_with('!') && line.contains("##"))
-        .any(|line| {
-            let Ok(ParsedLine::Cosmetic(rule)) = parse_filter(line, false, options) else {
-                return false;
-            };
-            if rule.mask.contains(CosmeticFilterMask::UNHIDE) {
-                return false;
-            }
-            let generic = if rule.has_hostname_constraint() {
-                rule.hidden_generic_rule()
-            } else {
-                Some(rule)
-            };
-            generic.is_some_and(|rule| {
-                rule.plain_css_selector()
-                    .is_some_and(|selector| selector.starts_with('.') || selector.starts_with('#'))
-            })
-        })
 }
 
 /// Returns whether the rule snapshot blocks the specified network request.
@@ -356,7 +238,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_blocks(
         filter
             .active
             .read()
-            .is_ok_and(|active| active.check_request(&request, source_url))
+            .is_ok_and(|active| active.engine.check_network_request(&request).should_block())
     }))
     .unwrap_or(false)
 }
@@ -364,7 +246,6 @@ pub unsafe extern "C" fn vireoflux_content_filter_blocks(
 const MAX_COSMETIC_SELECTORS: usize = 256;
 const MAX_COSMETIC_SELECTOR_BYTES: usize = 256;
 const MAX_COSMETIC_TOTAL_BYTES: usize = 16 * 1024;
-const MAX_TOKEN_INPUT_BYTES: usize = 16 * 1024;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -476,9 +357,9 @@ pub unsafe extern "C" fn vireoflux_content_filter_cosmetic_selectors(
         let Ok(active) = filter.active.read() else {
             return VireofluxCosmeticStatus::InternalError;
         };
-        let key = page_key(url_str);
-        let resources = active.engine.url_cosmetic_resources(key);
-        active.remember_page(key, &resources);
+        let resources = active
+            .engine
+            .url_cosmetic_resources(url_str.split('#').next().unwrap_or(url_str));
         // SAFETY: out_buf/out_cap/out_len were validated above.
         unsafe {
             write_validated_selectors(
@@ -490,108 +371,6 @@ pub unsafe extern "C" fn vireoflux_content_filter_cosmetic_selectors(
         }
     }))
     .unwrap_or(VireofluxCosmeticStatus::InternalError)
-}
-
-/// Writes newline-delimited generic CSS hide selectors (`##.class`, `###id`) matching the
-/// space-separated `classes` and `ids` observed at `url`, honoring `$generichide` and `#@#`.
-///
-/// # Safety
-/// A non-null `filter` must be a live handle, `url`, `classes`, and `ids` NUL-terminated UTF-8
-/// strings, `out_len` writable, and `out_buf` writable for `out_cap` bytes when `out_cap > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_hidden_selectors(
-    filter: *const VireofluxContentFilter,
-    url: *const c_char,
-    classes: *const c_char,
-    ids: *const c_char,
-    out_buf: *mut c_char,
-    out_cap: usize,
-    out_len: *mut usize,
-) -> VireofluxCosmeticStatus {
-    if !out_len.is_null() {
-        // SAFETY: Caller provides writable out_len when non-null.
-        unsafe { *out_len = 0 };
-    }
-    if filter.is_null() || url.is_null() || classes.is_null() || ids.is_null() || out_len.is_null()
-    {
-        return VireofluxCosmeticStatus::InvalidInput;
-    }
-    if out_cap > 0 && out_buf.is_null() {
-        return VireofluxCosmeticStatus::InvalidInput;
-    }
-
-    // SAFETY: Caller guarantees live handle and NUL-terminated C strings.
-    let (filter, url_res, classes_res, ids_res) = unsafe {
-        (
-            &*filter,
-            CStr::from_ptr(url).to_str(),
-            CStr::from_ptr(classes).to_str(),
-            CStr::from_ptr(ids).to_str(),
-        )
-    };
-    let (Ok(url_str), Ok(classes_str), Ok(ids_str)) = (url_res, classes_res, ids_res) else {
-        return VireofluxCosmeticStatus::InvalidInput;
-    };
-    if classes_str.len() > MAX_TOKEN_INPUT_BYTES || ids_str.len() > MAX_TOKEN_INPUT_BYTES {
-        return VireofluxCosmeticStatus::InvalidInput;
-    }
-
-    catch_unwind(AssertUnwindSafe(|| {
-        let Ok(active) = filter.active.read() else {
-            return VireofluxCosmeticStatus::InternalError;
-        };
-        if !active.generic_hiding {
-            return VireofluxCosmeticStatus::Empty;
-        }
-        let page = active.page_hiding(page_key(url_str));
-        if page.generichide {
-            return VireofluxCosmeticStatus::Empty;
-        }
-        let matched = active.engine.hidden_class_id_selectors(
-            classes_str.split_ascii_whitespace(),
-            ids_str.split_ascii_whitespace(),
-            &page.exceptions,
-        );
-        // SAFETY: out_buf/out_cap/out_len were validated above.
-        unsafe {
-            write_validated_selectors(
-                matched.iter().map(String::as_str),
-                out_buf,
-                out_cap,
-                out_len,
-            )
-        }
-    }))
-    .unwrap_or(VireofluxCosmeticStatus::InternalError)
-}
-
-/// Reports whether generic class and id hiding can match anything at `url`: the active snapshot
-/// holds a generic `##.class` or `###id` rule and the page is not excepted with `$generichide`.
-/// When false, the page need not report its classes and ids to
-/// [`vireoflux_content_filter_hidden_selectors`].
-///
-/// # Safety
-/// A non-null `filter` must be a live handle and `url` NULL or a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_generic_hiding(
-    filter: *const VireofluxContentFilter,
-    url: *const c_char,
-) -> bool {
-    // SAFETY: The caller keeps the handle live for this call.
-    let Some(filter) = (unsafe { filter.as_ref() }) else {
-        return false;
-    };
-    // SAFETY: url is NULL or NUL-terminated per the contract.
-    let Some(url) = (unsafe { optional_str(url) }) else {
-        return false;
-    };
-    catch_unwind(AssertUnwindSafe(|| {
-        let Ok(active) = filter.active.read() else {
-            return false;
-        };
-        active.generic_hiding && !active.page_hiding(page_key(url)).generichide
-    }))
-    .unwrap_or(false)
 }
 
 /// Releases the compiled snapshot.
@@ -1123,7 +902,6 @@ mod tests {
         VireofluxContentFilter, VireofluxResponseStatus, vireoflux_content_filter_blocks,
         vireoflux_content_filter_cosmetic_selectors, vireoflux_content_filter_create,
         vireoflux_content_filter_destroy, vireoflux_content_filter_generation,
-        vireoflux_content_filter_generic_hiding, vireoflux_content_filter_hidden_selectors,
         vireoflux_content_filter_prune_response, vireoflux_content_filter_replace,
         vireoflux_content_filter_request_applies, vireoflux_content_filter_response_applies,
         vireoflux_content_filter_rewrite_request, vireoflux_content_filter_stream_applies,
@@ -1132,7 +910,7 @@ mod tests {
         vireoflux_rules_channel_available, vireoflux_rules_manifest_verify,
     };
     use sha2::{Digest, Sha256};
-    use std::ffi::{CString, c_char};
+    use std::ffi::CString;
     use std::ptr;
 
     #[test]
@@ -1206,214 +984,11 @@ mod tests {
             !text.contains(".invalid") && !text.contains("vireoflux-"),
             "verification fixtures must stay in tests/fixtures, not the packaged rules"
         );
-        // The packaged rules hold no generic class or id hiding, so the TV page never needs to
-        // report its classes and ids, and a query answers Empty without a lookup.
-        let tv = CString::new("https://www.youtube.com/tv").unwrap();
-        assert!(!unsafe { vireoflux_content_filter_generic_hiding(handle, tv.as_ptr()) });
-        let tokens = CString::new("ytlr-app ad").unwrap();
-        let mut sel_buf = vec![0 as c_char; 256];
-        let mut sel_len = 0usize;
-        assert_eq!(
-            unsafe {
-                vireoflux_content_filter_hidden_selectors(
-                    handle,
-                    tv.as_ptr(),
-                    tokens.as_ptr(),
-                    tokens.as_ptr(),
-                    sel_buf.as_mut_ptr(),
-                    sel_buf.len(),
-                    &mut sel_len,
-                )
-            },
-            super::VireofluxCosmeticStatus::Empty
-        );
-
-        let check = |url: &str, source: &str, kind: &str| -> bool {
-            let c_url = CString::new(url).unwrap();
-            let c_source = CString::new(source).unwrap();
-            let c_kind = CString::new(kind).unwrap();
-            let c_method = CString::new("GET").unwrap();
-            unsafe {
-                vireoflux_content_filter_blocks(
-                    handle,
-                    c_url.as_ptr(),
-                    c_source.as_ptr(),
-                    c_kind.as_ptr(),
-                    c_method.as_ptr(),
-                )
-            }
-        };
-
-        assert!(check(
-            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
-            "https://www.youtube.com/tv",
-            "script",
-        ));
-        assert!(check(
-            "https://www.youtube.com/api/stats/ads?ver=2",
-            "https://www.youtube.com/tv",
-            "xmlhttprequest",
-        ));
-        assert!(!check(
-            "https://rr1---sn-4g5e6nsz.googlevideo.com/videoplayback",
-            "https://www.youtube.com/tv",
-            "media",
-        ));
-        assert!(!check(
-            "https://accounts.google.com/ServiceLogin",
-            "https://www.youtube.com/tv",
-            "document",
-        ));
-        // TV ad-stream initialization is blocked despite the googlevideo exception; content
-        // initialization and playback are not.
-        assert!(check(
-            "https://rr1---sn-4g5e6nsz.googlevideo.com/initplayback?source=youtube&oeis=1&c=TVHTML5&oad=3200&ovd=1",
-            "https://www.youtube.com/tv",
-            "xmlhttprequest",
-        ));
-        assert!(!check(
-            "https://rr1---sn-4g5e6nsz.googlevideo.com/initplayback?source=youtube&oeis=1&c=TVHTML5&ovd=1",
-            "https://www.youtube.com/tv",
-            "xmlhttprequest",
-        ));
-        assert!(!check(
-            "https://rr1---sn-4g5e6nsz.googlevideo.com/initplayback?source=youtube&c=WEB&oad=3200",
-            "https://www.youtube.com/tv",
-            "xmlhttprequest",
-        ));
-        assert!(check(
-            "https://www.youtube.com/youtubei/v1/log_event?alt=json",
-            "https://www.youtube.com/tv",
-            "xmlhttprequest",
-        ));
-        // Mid-roll ad-break requests of the TV player are blocked; the player request itself is
-        // covered by the false-positive guards below.
-        assert!(check(
-            "https://www.youtube.com/youtubei/v1/player/ad_break?prettyPrint=false",
-            "https://www.youtube.com/tv",
-            "xmlhttprequest",
-        ));
-        // Ad-serving SDK and tag hosts are blocked as third-party requests.
-        assert!(check(
-            "https://imasdk.googleapis.com/js/sdkloader/ima3.js",
-            "https://www.youtube.com/tv",
-            "script",
-        ));
-        assert!(check(
-            "https://www.googletagservices.com/tag/js/gpt.js",
-            "https://www.youtube.com/tv",
-            "script",
-        ));
-        // False-positive guards: the TV surface's own player, API, artwork and media stay allowed.
-        for (url, kind) in [
-            (
-                "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-                "xmlhttprequest",
-            ),
-            ("https://www.youtube.com/youtubei/v1/next", "xmlhttprequest"),
-            (
-                "https://youtubei.googleapis.com/youtubei/v1/browse",
-                "xmlhttprequest",
-            ),
-            (
-                "https://www.youtube.com/s/player/0123abcd/tv-player-ias.vflset/base.js",
-                "script",
-            ),
-            ("https://i.ytimg.com/vi/abcDEF12345/hqdefault.jpg", "image"),
-            (
-                "https://rr3---sn-a5mekn6r.googlevideo.com/videoplayback?itag=399",
-                "xmlhttprequest",
-            ),
-        ] {
-            assert!(
-                !check(url, "https://www.youtube.com/tv", kind),
-                "false positive: {url}"
-            );
-        }
-
-        let mut bad_digest = digest;
-        bad_digest[0] ^= 0xff;
-        assert!(!unsafe {
-            vireoflux_content_filter_replace(
-                handle,
-                2,
-                rules.as_ptr(),
-                rules.len(),
-                bad_digest.as_ptr(),
-            )
-        });
-        assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
-
-        let tv_url = CString::new("https://www.youtube.com/tv#/watch?v=dQw4w9WgXcQ").unwrap();
-        let mut css_buf = vec![0 as std::ffi::c_char; 2048];
-        let mut out_len = 0usize;
-        let status = unsafe {
-            vireoflux_content_filter_cosmetic_selectors(
-                handle,
-                tv_url.as_ptr(),
-                css_buf.as_mut_ptr(),
-                css_buf.len(),
-                &mut out_len,
-            )
-        };
-        assert_eq!(status, super::VireofluxCosmeticStatus::Ok);
-        assert!(out_len > 0);
-        let css_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
-            .to_str()
-            .unwrap();
-        assert!(css_str.contains("ytlr-ad-slot-renderer"));
-        assert!(css_str.contains("ytlr-tv-masthead-renderer"));
-        // Paid promotion notices are a user option (prune rule gated by clarity.paid-overlay), never
-        // hidden unconditionally by cosmetic rules.
-        assert!(!css_str.contains("ytlr-paid-content-overlay-renderer"));
-        assert!(!css_str.contains("ytlr-feed-nudge-renderer"));
-
-        // Verify Empty on unmatched domain, BufferTooSmall on tiny buffer, InvalidInput on null.
-        let other_url = CString::new("https://example.org/").unwrap();
-        assert_eq!(
-            unsafe {
-                vireoflux_content_filter_cosmetic_selectors(
-                    handle,
-                    other_url.as_ptr(),
-                    css_buf.as_mut_ptr(),
-                    css_buf.len(),
-                    &mut out_len,
-                )
-            },
-            super::VireofluxCosmeticStatus::Empty
-        );
-        let mut tiny = [0 as std::ffi::c_char; 4];
-        assert_eq!(
-            unsafe {
-                vireoflux_content_filter_cosmetic_selectors(
-                    handle,
-                    tv_url.as_ptr(),
-                    tiny.as_mut_ptr(),
-                    tiny.len(),
-                    &mut out_len,
-                )
-            },
-            super::VireofluxCosmeticStatus::BufferTooSmall
-        );
-        assert!(out_len > tiny.len());
-        assert_eq!(
-            unsafe {
-                vireoflux_content_filter_cosmetic_selectors(
-                    std::ptr::null(),
-                    tv_url.as_ptr(),
-                    css_buf.as_mut_ptr(),
-                    css_buf.len(),
-                    &mut out_len,
-                )
-            },
-            super::VireofluxCosmeticStatus::InvalidInput
-        );
-
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
 
     #[test]
-    fn verification_fixtures_cover_exceptions_scopes_and_cosmetics() {
+    fn verification_fixtures_cover_exceptions_and_cosmetics() {
         let rules = include_bytes!("../tests/fixtures/verification-rules.txt");
         let sha_hex = include_str!("../tests/fixtures/verification-rules.sha256").trim();
         let digest = Sha256::digest(rules);
@@ -1471,18 +1046,6 @@ mod tests {
             "https://app.example.com/",
             "subdocument",
         ));
-        // Scoped `$denyallow=` fixture: blocks third-party ad beacon except on allowed host.
-        assert!(check(
-            "https://scoped-ad.vireoflux.invalid/pixel.js",
-            "https://www.youtube.com/tv",
-            "script",
-        ));
-        assert!(!check(
-            "https://cdn-allowed.vireoflux.invalid/ad-sdk/pixel.js",
-            "https://www.youtube.com/tv",
-            "script",
-        ));
-
         let mut css_buf = vec![0 as std::ffi::c_char; 2048];
         let mut out_len = 0usize;
         // Verify cosmetic exception (#@#) excludes `.vireoflux-exempted-slot`.
@@ -1503,165 +1066,56 @@ mod tests {
         assert!(ex_str.contains(".vireoflux-ad-slot"));
         assert!(!ex_str.contains(".vireoflux-exempted-slot"));
 
-        // Verify generic `##.class` / `###id` hidden selectors and `#@#.class` page exception.
-        let classes =
-            CString::new("vireoflux-generic-ad vireoflux-generic-exempt safe-card").unwrap();
-        let ids = CString::new("vireoflux-generic-banner-id").unwrap();
-        let status_gen = unsafe {
-            vireoflux_content_filter_hidden_selectors(
-                handle,
-                cosmetic_url.as_ptr(),
-                classes.as_ptr(),
-                ids.as_ptr(),
-                css_buf.as_mut_ptr(),
-                css_buf.len(),
-                &mut out_len,
-            )
-        };
-        assert_eq!(status_gen, super::VireofluxCosmeticStatus::Ok);
-        let gen_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
-            .to_str()
-            .unwrap();
-        assert!(gen_str.contains(".vireoflux-generic-ad"));
-        assert!(gen_str.contains("#vireoflux-generic-banner-id"));
-        assert!(!gen_str.contains(".vireoflux-generic-exempt"));
-        assert!(unsafe { vireoflux_content_filter_generic_hiding(handle, cosmetic_url.as_ptr()) });
-        assert!(!unsafe {
-            vireoflux_content_filter_generic_hiding(ptr::null(), cosmetic_url.as_ptr())
-        });
-
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
 
     #[test]
-    fn generic_hiding_follows_adblock_generic_class_and_id_rules() {
-        use super::has_generic_class_id_hiding as generic;
-        use adblock::Engine;
-        use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
-        // The classifier must agree with the engine itself: a rule counts as generic exactly
-        // when adblock-rust returns a selector for the page's classes and ids.
-        let engine_matches = |rules: &str| -> bool {
-            let mut filters = FilterSet::new(false);
-            filters.add_filter_list(
-                rules.to_owned(),
-                ParseOptions {
-                    rule_types: RuleTypes::All,
-                    ..ParseOptions::default()
-                },
-            );
-            let engine = Engine::new_with_filter_set(filters);
-            let exceptions = engine
-                .url_cosmetic_resources("https://www.youtube.com/tv")
-                .exceptions;
-            !engine
-                .hidden_class_id_selectors(["ad-banner"], ["ad-frame"], &exceptions)
-                .is_empty()
-        };
-        for (rules, expected) in [
-            ("##.ad-banner", true),
-            ("###ad-frame", true),
-            ("##.ad-banner > div", true),
-            // Negated hostnames only: adblock-rust files the rule as generic.
-            ("~example.com##.ad-banner", true),
-            ("", false),
-            ("||ads.example^\n@@||cdn.example^", false),
-            ("! ##.ad-banner", false),
-            ("www.youtube.com##ytlr-ad-slot-renderer", false),
-            ("example.com##.ad-banner", false),
-            ("##ytlr-ad-slot-renderer", false),
-            ("#@#.ad-banner", false),
-        ] {
-            assert_eq!(generic(rules), expected, "classifier: {rules}");
-            assert_eq!(engine_matches(rules), expected, "engine: {rules}");
-        }
-    }
-
-    #[test]
-    fn scoped_rules_and_generation_replacement_invalidate_page_hiding() {
-        let gen1 = b"##.gen1-ad\ncosmetic.test#@#.gen1-ad\n/ad-sdk/*$script,domain=tv.test,denyallow=cdn.tv.test\n@@||partner.tv.test/ad-sdk/allow.js$script\n";
+    fn replace_publishes_only_newer_generations() {
+        let gen1 = b"||ads.tv.test^\n";
         let gen1_sha = Sha256::digest(gen1);
         let handle = unsafe {
             vireoflux_content_filter_create(gen1.as_ptr(), gen1.len(), gen1_sha.as_ptr())
         };
         assert!(!handle.is_null());
         assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
-
-        let check = |url: &str, src: &str| -> bool {
-            let cu = CString::new(url).unwrap();
-            let cs = CString::new(src).unwrap();
-            let ck = CString::new("script").unwrap();
-            let cm = CString::new("GET").unwrap();
+        let blocks = |url: &str| -> bool {
+            let (u, s, k, m) = (
+                CString::new(url).unwrap(),
+                CString::new("https://tv.test/watch").unwrap(),
+                CString::new("script").unwrap(),
+                CString::new("GET").unwrap(),
+            );
             unsafe {
                 vireoflux_content_filter_blocks(
                     handle,
-                    cu.as_ptr(),
-                    cs.as_ptr(),
-                    ck.as_ptr(),
-                    cm.as_ptr(),
+                    u.as_ptr(),
+                    s.as_ptr(),
+                    k.as_ptr(),
+                    m.as_ptr(),
                 )
             }
         };
-        assert!(check(
-            "https://ads.other.test/ad-sdk/init.js",
-            "https://tv.test/watch"
-        ));
-        assert!(!check(
-            "https://cdn.tv.test/ad-sdk/init.js",
-            "https://tv.test/watch"
-        ));
-        assert!(!check(
-            "https://partner.tv.test/ad-sdk/allow.js",
-            "https://tv.test/watch"
-        ));
+        assert!(blocks("https://ads.tv.test/sdk.js"));
 
-        // On cosmetic.test, `.gen1-ad` is exempted in generation 1.
-        let url = CString::new("https://cosmetic.test/page").unwrap();
-        let cls = CString::new("gen1-ad").unwrap();
-        let ids = CString::new("").unwrap();
-        let mut buf = vec![0 as std::ffi::c_char; 256];
-        let mut len = 0usize;
-        assert_eq!(
-            unsafe {
-                vireoflux_content_filter_hidden_selectors(
-                    handle,
-                    url.as_ptr(),
-                    cls.as_ptr(),
-                    ids.as_ptr(),
-                    buf.as_mut_ptr(),
-                    buf.len(),
-                    &mut len,
-                )
-            },
-            super::VireofluxCosmeticStatus::Empty
-        );
-
-        // Replace with generation 2 removing the exception without changing URL: cached PageHiding must drop!
-        let gen2 = b"##.gen1-ad\n";
+        let gen2 = b"||beacon.tv.test^\n";
         let gen2_sha = Sha256::digest(gen2);
-        assert!(unsafe {
+        let replace = |generation: u64, sha: &[u8]| unsafe {
             vireoflux_content_filter_replace(
                 handle,
-                2,
+                generation,
                 gen2.as_ptr(),
                 gen2.len(),
-                gen2_sha.as_ptr(),
+                sha.as_ptr(),
             )
-        });
+        };
+        // A wrong digest or a generation that is not newer leaves the active rules in place.
+        assert!(!replace(2, &gen1_sha));
+        assert!(!replace(1, &gen2_sha));
+        assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
+        assert!(replace(2, &gen2_sha));
         assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 2);
-        assert_eq!(
-            unsafe {
-                vireoflux_content_filter_hidden_selectors(
-                    handle,
-                    url.as_ptr(),
-                    cls.as_ptr(),
-                    ids.as_ptr(),
-                    buf.as_mut_ptr(),
-                    buf.len(),
-                    &mut len,
-                )
-            },
-            super::VireofluxCosmeticStatus::Ok
-        );
+        assert!(!blocks("https://ads.tv.test/sdk.js"));
+        assert!(blocks("https://beacon.tv.test/event"));
 
         unsafe { vireoflux_content_filter_destroy(handle) };
     }

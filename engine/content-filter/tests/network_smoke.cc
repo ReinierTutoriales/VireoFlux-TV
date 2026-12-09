@@ -87,11 +87,12 @@ int main() {
 
   char css_buf[128] = {};
   size_t out_len = 0;
-  require(vireoflux_content_filter_hidden_selectors(
-              filter, "https://example.net/", "some-class", "some-id", css_buf,
-              sizeof(css_buf), &out_len) == VIREOFLUX_COSMETIC_EMPTY);
-  require(!vireoflux_content_filter_generic_hiding(filter, "https://example.net/"));
-  require(!vireoflux_content_filter_generic_hiding(nullptr, "https://example.net/"));
+  require(vireoflux_content_filter_cosmetic_selectors(
+              filter, "https://example.net/", css_buf, sizeof(css_buf),
+              &out_len) == VIREOFLUX_COSMETIC_EMPTY);
+  require(vireoflux_content_filter_cosmetic_selectors(
+              nullptr, "https://example.net/", css_buf, sizeof(css_buf),
+              &out_len) == VIREOFLUX_COSMETIC_INVALID_INPUT);
   constexpr char prune_rules[] =
       "!vf-prune player,next,browse member playerAds\n"
       "!vf-prune browse element s.t=\"SHORTS\" if feed.shorts\n";

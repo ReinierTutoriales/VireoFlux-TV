@@ -78,6 +78,8 @@ describe('Frame rate request', () => {
 describe('Refresh rate switch hold', () => {
   class FakeMedia extends EventTarget {
     public paused = false;
+    /** A movie: long enough for a switch that may blank the screen. */
+    public duration = 3600;
     public pauses = 0;
     public plays = 0;
     public pause(): void {

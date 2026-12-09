@@ -1,8 +1,16 @@
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 84b15f2..c0b7127 100644
+index 5d29e8c..989b5e1 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-@@ -1054,6 +1054,15 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -21,6 +21,7 @@ import android.content.Intent;
+ import android.content.SharedPreferences;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
++import android.hardware.display.DisplayManager;
+ import android.media.MediaCodecInfo;
+ import android.media.MediaCodecList;
+ import android.net.Uri;
+@@ -1055,6 +1056,19 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsSeamlessFrameRate", supportsSeamlessFrameRate);
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
@@ -15,6 +23,37 @@ index 84b15f2..c0b7127 100644
 +        displayMode.put("height", current.getPhysicalHeight());
 +        caps.put("displayMode", displayMode);
 +      }
++      // VireoFlux TV: the user's "match content frame rate" choice. A switch that blanks the screen
++      // happens only with "always", whatever strategy the app requests (DisplayManager, API 31).
++      // Read with the rest; onStop() drops the cache, so a change made in TV settings is seen.
++      caps.put("matchContentFrameRate", matchContentFrameRatePreference());
        caps.put("contentEngineAvailable", contentEngineAvailable);
        caps.put("hardwareVideoCodecs", queryHardwareVideoCodecs());
        try {
+@@ -1070,6 +1084,26 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+     return mCachedCapabilitiesJson;
+   }
+ 
++  private String matchContentFrameRatePreference() {
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
++      return "unknown";
++    }
++    DisplayManager displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
++    if (displayManager == null) {
++      return "unknown";
++    }
++    switch (displayManager.getMatchContentFrameRateUserPreference()) {
++      case DisplayManager.MATCH_CONTENT_FRAMERATE_NEVER:
++        return "never";
++      case DisplayManager.MATCH_CONTENT_FRAMERATE_SEAMLESSS_ONLY:
++        return "seamless";
++      case DisplayManager.MATCH_CONTENT_FRAMERATE_ALWAYS:
++        return "always";
++      default:
++        return "unknown";
++    }
++  }
++
+   /** Codecs with a hardware decoder, in the order FluxUI offers them. */
+   private static JSONArray queryHardwareVideoCodecs() {
+     boolean av1 = false;

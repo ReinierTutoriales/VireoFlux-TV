@@ -4,7 +4,7 @@ export const SETTINGS_STORAGE_KEY = 'vireoflux.settings';
 /** Previous settings text, kept before a migration, a restore or a reset. */
 export const SETTINGS_BACKUP_KEY = 'vireoflux.settings.backup';
 const MAX_BACKUP_CHARS = 64 * 1024;
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 5;
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 6;
 
 export type SkipPolicy = 'auto' | 'manual' | 'off';
 
@@ -301,7 +301,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
   display: {
     enabled: false,
     autoFrameRate: false,
-    seamlessOnly: true,
+    seamlessOnly: false,
     restoreOnExit: true,
     dimAfterMinutes: 0,
     switchHoldMs: 0,
@@ -495,7 +495,8 @@ function migrateSettings(raw: unknown): {
 
   // Schema 3 is the first schema any build persisted: the runtime bridge and schema 3 landed
   // together. Schema 4 adds the FluxShield response options and schema 5 FluxDim and FluxSeek, all
-  // off by default. Another
+  // off by default. Schema 6 makes `display.seamlessOnly` false by default and resets stored values
+  // once: with true, a TV connected over HDMI never switched to the video's refresh rate. Another
   // version or a missing field is sanitized field by field to defaults.
   const didMigrate = raw['schemaVersion'] !== CURRENT_SETTINGS_SCHEMA_VERSION;
 
@@ -610,10 +611,10 @@ function migrateSettings(raw: unknown): {
         displayRaw['autoFrameRate'],
         DEFAULT_SETTINGS.display.autoFrameRate,
       ),
-      seamlessOnly: readBoolean(
-        displayRaw['seamlessOnly'],
-        DEFAULT_SETTINGS.display.seamlessOnly,
-      ),
+      seamlessOnly:
+        typeof raw['schemaVersion'] === 'number' && raw['schemaVersion'] >= 6
+          ? readBoolean(displayRaw['seamlessOnly'], DEFAULT_SETTINGS.display.seamlessOnly)
+          : DEFAULT_SETTINGS.display.seamlessOnly,
       restoreOnExit: readBoolean(
         displayRaw['restoreOnExit'],
         DEFAULT_SETTINGS.display.restoreOnExit,
