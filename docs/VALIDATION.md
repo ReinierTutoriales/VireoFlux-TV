@@ -489,6 +489,16 @@ When a row fails or a rule path is unverified, capture the response on the devic
 - **Fix.** Patch 0002 now deletes the five PNGs. The patch is written with full blob ids, so `git apply --index` verifies each upstream blob (ids match `5b112bd`) and deletes it without embedding binary data. Applied in order on `5b112bd` with the PNGs present, the series leaves the shell resource directory exactly equal to the target's `sources` list. `tests/unit/engine-patch-resources.test.ts` checks the rule for every patch in `SERIES` (removed sources deleted, added resources listed, binary deletions with full ids) and fails on the previous patch. The build-audit skill records the rule.
 - **Not verified here.** `aapt2` compilation of the vector icon and banner: `dl.google.com` is not reachable from this environment. Static review: Cobalt builds set `minSdk` 24 (`build/config/android/config.gni` at `5b112bd`, `is_cobalt`), so vector gradients (API 24) work on every supported TV; Android 8.0 and later use the adaptive icon in `mipmap-anydpi-v26`, and Android 7.x uses the vector layer-list in `mipmap/`, so both are needed; all XML parses and declares the `aapt` namespace where it uses `aapt:attr`. The next engine build is the check.
 
+## Minimization review (2026-12-09)
+
+- **Audit.** No dead code: every exported production symbol is used by production code (one constant, `QR_MAX_BYTES`, is used only by tests as a capacity contract); every file under `core/` and `modules/` is in the bundle (esbuild metafile); no runtime npm dependencies, and the six development dependencies are all used. The bundle is already minified (syntax, whitespace, identifiers) with tree shaking; the Rust module already uses fat LTO and one codegen unit, measured in `Cargo.toml`.
+- **Changes.**
+  - Three Material Symbols (`update`, `back`, `chevron`) have identical outline and filled paths. The generator now writes one path for them, and the CSS has no focus rule for them, since it changed nothing.
+  - SVG masks were percent-encoded with `encodeURIComponent`. They now escape only `%`, `#`, `"`, `<` and `>`, which is all a quoted CSS `url()` with a data URL needs.
+  - `-webkit-mask` duplicates removed: Chromium 138 (Cobalt 27) supports the unprefixed `mask` (since Chrome 120), and the emblem URI was written twice. `-webkit-font-smoothing` removed: it has no effect outside macOS.
+- **Result.** FluxUI CSS 28,309 → 23,364 characters (icon and emblem URIs 17,096 → 12,789); module bundle 169,608 → 168,575 bytes. Rendering is unchanged: the menu, a focused row with its filled icon and a page header render pixel-identical before and after in Chromium at 1920 × 1080. Tests: `tests/unit/flux-ui-css.test.ts` (focus rule only for differing icons, minimal escaping, no prefixed mask), `tests/unit/brand-assets.test.ts`.
+- **Not claimed.** No startup, memory or frame time change is measured; the stylesheet is built once per document.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

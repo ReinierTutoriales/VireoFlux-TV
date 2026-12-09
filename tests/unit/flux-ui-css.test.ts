@@ -35,11 +35,32 @@ describe('FluxUI stylesheet', () => {
     expect(FLUX_UI_CSS).toContain('--vf-font:Roboto,"Noto Sans",sans-serif');
   });
 
-  it('draws every icon in outline and filled form', () => {
-    for (const [name, icon] of Object.entries(FLUX_ICONS)) {
+  it('draws every icon, with a focus rule only when the filled form differs', () => {
+    const focusRules = (name: string): number =>
+      FLUX_UI_CSS.split(`.vireoflux-setting-row:focus .vf-icon[data-icon="${name}"]`).length - 1;
+    for (const [name, entry] of Object.entries(FLUX_ICONS)) {
+      const icon: { readonly outline: string; readonly filled?: string } = entry;
       expect(icon.outline, name).toMatch(/^[Mm][\d.\- ]/);
-      expect(icon.filled, name).toMatch(/^[Mm][\d.\- ]/);
       expect(FLUX_UI_CSS).toContain(`.vf-icon[data-icon="${name}"]`);
+      if (icon.filled === undefined) {
+        expect(focusRules(name), name).toBe(0);
+      } else {
+        expect(icon.filled, name).toMatch(/^[Mm][\d.\- ]/);
+        expect(icon.filled, name).not.toBe(icon.outline);
+        expect(focusRules(name), name).toBe(1);
+      }
     }
+  });
+
+  it('embeds SVG masks with only the characters a CSS url string needs escaped', () => {
+    const uris = FLUX_UI_CSS.match(/url\("data:image\/svg\+xml,[^"]*"\)/g) ?? [];
+    expect(uris.length).toBeGreaterThan(0);
+    for (const uri of uris) {
+      const body = uri.slice('url("data:image/svg+xml,'.length, -2);
+      expect(body).not.toMatch(/[#<>"]/);
+      expect(body).not.toMatch(/%(?![0-9A-F]{2})/);
+      expect(decodeURIComponent(body)).toMatch(/^<svg xmlns='http:\/\/www\.w3\.org\/2000\/svg'/);
+    }
+    expect(FLUX_UI_CSS).not.toContain('-webkit-mask');
   });
 });

@@ -63,7 +63,7 @@ describe('VireoFlux TV brand assets', () => {
   });
 
   it('uses the emblem as the settings panel mark', () => {
-    expect(FLUX_UI_CSS).toContain(encodeURIComponent(FLUX_EMBLEM_RING));
-    expect(FLUX_UI_CSS).toContain(encodeURIComponent(FLUX_EMBLEM_V));
+    expect(FLUX_UI_CSS).toContain(FLUX_EMBLEM_RING);
+    expect(FLUX_UI_CSS).toContain(FLUX_EMBLEM_V);
   });
 });
