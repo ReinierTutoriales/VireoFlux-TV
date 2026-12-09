@@ -63,7 +63,11 @@ def main() -> None:
     for name, symbol in ICONS.items():
         outline = icon_path(args.icons, symbol, False)
         filled = icon_path(args.icons, symbol, True)
-        lines.append(f"  {name}: {{ outline: '{outline}', filled: '{filled}' }},")
+        # Symbols whose filled form equals the outline (arrows, update) carry one path only.
+        if filled == outline:
+            lines.append(f"  {name}: {{ outline: '{outline}' }},")
+        else:
+            lines.append(f"  {name}: {{ outline: '{outline}', filled: '{filled}' }},")
     lines += ["} as const;", "", "export type FluxIcon = keyof typeof FLUX_ICONS;", ""]
     (ROOT / "modules/interface/flux-icons.ts").write_text("\n".join(lines))
     print(f"{len(ICONS)} icons")

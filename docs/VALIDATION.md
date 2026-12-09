@@ -482,6 +482,43 @@ When a row fails or a rule path is unverified, capture the response on the devic
 - **Checks (host).** Both links, the video link and boundary lengths 42, 43 and 78 decode with jsQR 1.4.0 (used only as a check, not added to the project). The rendered overlay in Chromium decodes to the exact links. Tests: `tests/regression/player-tools.test.ts` (version per length, version 4 golden, fixed-link refusal), `tests/regression/native-services.test.ts` (each action shows its link).
 - **Device gates.** Scan both codes from the TV with a phone camera at sofa distance.
 
+## Engine build failure: launcher PNGs left unlisted (2026-12-09)
+
+- **Failure.** The `android-arm` `gold` full APK of `main` `c3f42cf` ([run 48220996562](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48220996562)) stopped at `//cobalt/shell/android:cobalt_shell_java_resources`: "Found files not listed in the sources list of the BUILD.gn target", naming the five upstream PNGs (`mipmap-{mdpi,hdpi,xhdpi,xxhdpi}/ic_app.png`, `drawable-xhdpi/app_banner.png`). Patch 0002 had taken them out of `sources` for the vector icon and banner but left the files, and `build/android/gyp/prepare_resources.py` (`_CheckAllFilesListed`, pinned `5b112bd`) rejects unlisted files. No APK was produced and nothing was released.
+- **Why the host checks missed it.** The series apply check and the brand test check what the patch adds and lists, not the resource directory as a whole.
+- **Fix.** Patch 0002 now deletes the five PNGs. The patch is written with full blob ids, so `git apply --index` verifies each upstream blob (ids match `5b112bd`) and deletes it without embedding binary data. Applied in order on `5b112bd` with the PNGs present, the series leaves the shell resource directory exactly equal to the target's `sources` list. `tests/unit/engine-patch-resources.test.ts` checks the rule for every patch in `SERIES` (removed sources deleted, added resources listed, binary deletions with full ids) and fails on the previous patch. The build-audit skill records the rule.
+- **Not verified here.** `aapt2` compilation of the vector icon and banner: `dl.google.com` is not reachable from this environment. Static review: Cobalt builds set `minSdk` 24 (`build/config/android/config.gni` at `5b112bd`, `is_cobalt`), so vector gradients (API 24) work on every supported TV; Android 8.0 and later use the adaptive icon in `mipmap-anydpi-v26`, and Android 7.x uses the vector layer-list in `mipmap/`, so both are needed; all XML parses and declares the `aapt` namespace where it uses `aapt:attr`. The next engine build is the check.
+
+## Minimization review (2026-12-09)
+
+- **Audit.** No dead code: every exported production symbol is used by production code (one constant, `QR_MAX_BYTES`, is used only by tests as a capacity contract); every file under `core/` and `modules/` is in the bundle (esbuild metafile); no runtime npm dependencies, and the six development dependencies are all used. The bundle is already minified (syntax, whitespace, identifiers) with tree shaking; the Rust module already uses fat LTO and one codegen unit, measured in `Cargo.toml`.
+- **Changes.**
+  - Three Material Symbols (`update`, `back`, `chevron`) have identical outline and filled paths. The generator now writes one path for them, and the CSS has no focus rule for them, since it changed nothing.
+  - SVG masks were percent-encoded with `encodeURIComponent`. They now escape only `%`, `#`, `"`, `<` and `>`, which is all a quoted CSS `url()` with a data URL needs.
+  - `-webkit-mask` duplicates removed: Chromium 138 (Cobalt 27) supports the unprefixed `mask` (since Chrome 120), and the emblem URI was written twice. `-webkit-font-smoothing` removed: it has no effect outside macOS.
+- **Result.** FluxUI CSS 28,309 → 23,364 characters (icon and emblem URIs 17,096 → 12,789); module bundle 169,608 → 168,575 bytes. Rendering is unchanged: the menu, a focused row with its filled icon and a page header render pixel-identical before and after in Chromium at 1920 × 1080. Tests: `tests/unit/flux-ui-css.test.ts` (focus rule only for differing icons, minimal escaping, no prefixed mask), `tests/unit/brand-assets.test.ts`.
+- **Not claimed.** No startup, memory or frame time change is measured; the stylesheet is built once per document.
+
+## Native platform review: least-privilege manifest (2026-12-09)
+
+- **Why.** ADR 0002 requires the release manifest to keep only permissions a verified product path uses and to drop test-only services. Patch 0002 set the identity but left the upstream permission set and the child-process test services in place.
+- **Evidence the removed entries are unused.** In Cobalt 27.lts.22 (`5b112bd`) Java, only `RECORD_AUDIO` is requested at runtime (`AudioPermissionRequester`), and `AdvertisingId.java` is the only user of the advertising ID. No Java or native path uses `ACCESS_COARSE_LOCATION`, `CAMERA`, `VIBRATE`, `WRITE_EXTERNAL_STORAGE` or `GET_ACCOUNTS`. Chromium `ChildProcessLauncherHelperImpl` reads only `NUM_SANDBOXED_SERVICES` and `NUM_PRIVILEGED_SERVICES`, so the test helper service, `NUM_TEST_SERVICES` and `TestChildProcessService*` serve only instrumentation tests.
+- **Changes (patch 0002).**
+  - Manifest template: removes those five permissions, the duplicate `ACCESS_NETWORK_STATE` and the three test-service entries.
+  - Perfetto system tracing: upstream Cobalt forces `EnablePerfettoSystemTracing` through `cobalt.ENABLE_FEATURES`, which `CobaltActivity` passes as `--enable-features`, so it was on in gold too. Chromium 138 `services/tracing/public/cpp/tracing_features.cc` disables it by default on Android. It is now set only when `debuggable` is `true` (qa and debug builds keep Perfetto for measurement).
+  - `cobalt/android/BUILD.gn`: `enable_ad_id_permission=` (empty). Template variables are strings and only an empty one is falsy, so `false` would keep the permission. Without it, Android 13+ returns a zeroed advertising ID.
+- **Rendered result.** The template rendered with the build variables contains `ACCESS_NETWORK_STATE`, `INTERNET`, `MODIFY_AUDIO_SETTINGS`, `RECORD_AUDIO`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, and 45 child services (40 sandboxed, 5 privileged), with no test references; with `debuggable=false` it has no `cobalt.ENABLE_FEATURES` entry. The series 0001–0007 applies to a clean `5b112bd` tree. Test: `tests/unit/engine-manifest.test.ts`.
+- **Pending.** The next engine build compiles the manifest. Device check: voice search, playback in the background service, sign-in and guest mode on the onn 4K.
+
+## Baseline Profiles evaluation (2026-12-09)
+
+- **Decision.** Not adopted now.
+- **Reasons.**
+  - Chromium 138 `build/config/android/config.gni` sets `enable_baseline_profiles = false`, because bundletool does not support baseline profiles in non-base splits, and `enable_startup_profiles = false`, because of R8 `checkdiscard`. Turning either on would be an engine patch against the upstream default.
+  - A profile is generated on a device or emulator with Macrobenchmark. Neither is available to CI here.
+  - Cobalt startup runs mostly in native C++ and the web app. Baseline Profiles cover only ART-compiled Java and Kotlin, so the possible gain is bounded and unmeasured.
+- **Next step.** Measure cold and warm startup of the gold APK with `tooling/measure-tv-baseline.sh` first. Reconsider a profile only if that measurement shows a Java startup share worth optimizing.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

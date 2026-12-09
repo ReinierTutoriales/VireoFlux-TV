@@ -1467,14 +1467,23 @@ function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
 }
 
 /** Material Symbols Rounded paths as CSS masks, drawn in the current text color. */
+/**
+ * An SVG as a CSS `url("data:…")`. Only the characters that would end the CSS string or change
+ * the URL (`%`, `#`, `"`, `<`, `>`) are escaped; percent-encoding every space and quote, as
+ * `encodeURIComponent` does, made the icon CSS about a third larger.
+ */
+function svgUrl(svg: string): string {
+  return `url("data:image/svg+xml,${svg.replace(/[%#"<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}")`;
+}
+
 function iconMask(path: string): string {
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'><path d='${path}'/></svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+  return svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'><path d='${path}'/></svg>`);
 }
 
 function brandMask(): string {
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill-rule='evenodd' d='${FLUX_EMBLEM_RING}'/><path d='${FLUX_EMBLEM_V}'/></svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+  return svgUrl(
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill-rule='evenodd' d='${FLUX_EMBLEM_RING}'/><path d='${FLUX_EMBLEM_V}'/></svg>`,
+  );
 }
 
 const O = `#${OVERLAY_ID}`;
@@ -1501,7 +1510,7 @@ export const FLUX_UI_CSS = [
   // Panel: Material 3 large shape and tonal surfaces. Per Cobalt's clients performance guide
   // (cobalt/doc/clients_performance_guide.md, 27.lts.22): no overflow clipping under rounded
   // corners, no opacity animation of the panel subtree (it needs an offscreen surface), no shadows.
-  `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none;-webkit-font-smoothing:antialiased;contain:strict}`,
+  `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none;contain:strict}`,
   `${O} .vf-panel{position:absolute;inset-block-start:4.5vh;max-height:91vh;inset-inline-end:2.5vw;width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border-radius:1.4em;pointer-events:auto}`,
   `${O} .vf-panel.vf-enter{animation:vf-panel-in .24s var(--vf-ease)}`,
   `@keyframes vf-panel-in{from{transform:translateX(1.5em)}to{transform:none}}`,
@@ -1509,7 +1518,7 @@ export const FLUX_UI_CSS = [
   `${O} .vf-brand{display:flex;align-items:center;gap:.6em;min-width:0}`,
   `${O} .vf-back{width:1.2em;height:1.2em;color:var(--vf-muted)}`,
   // The VireoFlux TV emblem (tooling/build-brand-assets.py) in the logo's own cyan gradient.
-  `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:linear-gradient(135deg,#4be6f0,#0a8fa0);-webkit-mask:${brandMask()} center/contain no-repeat;mask:${brandMask()} center/contain no-repeat}`,
+  `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:linear-gradient(135deg,#4be6f0,#0a8fa0);mask:${brandMask()} center/contain no-repeat}`,
   `${O} .vf-title{font-size:1.375em;font-weight:600;letter-spacing:-.01em;white-space:nowrap}`,
   `${O} .vf-status{display:inline-flex;align-items:center;gap:.45em;padding:.35em .75em;border-radius:1em;background:var(--vf-card);font-size:.75em;font-weight:500;color:var(--vf-muted);white-space:nowrap}`,
   `${O} .vf-dot{width:.55em;height:.55em;border-radius:50%;background:var(--vf-faint)}`,
@@ -1521,11 +1530,15 @@ export const FLUX_UI_CSS = [
   // Rows: focus scales and inverts like the TV client's own lists; only transform and colors change.
   `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.8em;width:100%;min-height:3.4em;flex-shrink:0;margin:0;padding:.75em 1em .75em .8em;border:0;border-radius:1em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
   `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.03)}`,
-  `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.2em;height:1.2em;background:currentColor;-webkit-mask:var(--vf-icon) center/contain no-repeat;mask:var(--vf-icon) center/contain no-repeat}`,
-  ...(Object.keys(FLUX_ICONS) as FluxIcon[]).map(
-    (name) =>
-      `.vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(FLUX_ICONS[name].outline)}}${O} .vireoflux-setting-row:focus .vf-icon[data-icon="${name}"],${O} .vf-header .vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(FLUX_ICONS[name].filled)}}`,
-  ),
+  `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.2em;height:1.2em;background:currentColor;mask:var(--vf-icon) center/contain no-repeat}`,
+  // Outline at rest, filled on focus and in the header (Material 3); one rule when both are equal.
+  ...(Object.keys(FLUX_ICONS) as FluxIcon[]).map((name) => {
+    const icon: { readonly outline: string; readonly filled?: string } = FLUX_ICONS[name];
+    const rest = `.vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(icon.outline)}}`;
+    return icon.filled === undefined
+      ? rest
+      : `${rest}${O} .vireoflux-setting-row:focus .vf-icon[data-icon="${name}"],${O} .vf-header .vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(icon.filled)}}`;
+  }),
   `${O} .vf-flip{transform:scaleX(-1)}`,
   `${O} .vf-icon-chip{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:2.1em;height:2.1em;border-radius:50%;background:var(--vf-accent-soft);color:var(--vf-accent)}`,
   `${O} .vireoflux-setting-row:focus .vf-icon-chip{background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
