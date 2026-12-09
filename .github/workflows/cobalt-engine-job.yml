@@ -277,7 +277,11 @@ jobs:
           BUILD_TYPE: ${{ inputs.build_type }}
         run: |
           set -euo pipefail
-          python3 tooling/verify-cobalt-apk.py ".work/cobalt/src/out/${PLATFORM}_${BUILD_TYPE}"
+          # Signature check with the build-tools Cobalt pins; release signing happens in release-apk.yml.
+          apksigner=".work/cobalt/src/third_party/android_sdk/public/build-tools/$(jq -r .android_tv.public_build_tools engine/cobalt/upstream.lock)/apksigner"
+          signature=()
+          if [[ -x "$apksigner" ]]; then signature=(--apksigner "$apksigner"); fi
+          python3 tooling/verify-cobalt-apk.py ".work/cobalt/src/out/${PLATFORM}_${BUILD_TYPE}" "${signature[@]}"
 
       - name: Name the APK artifact
         id: artifact

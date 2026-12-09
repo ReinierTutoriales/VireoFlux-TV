@@ -34,6 +34,30 @@ describe('latestValueSync', () => {
     expect(native.sent).toEqual(['auto', 'av1', 'auto']);
   });
 
+  it('regression: sends VP9 chosen while the AV1 send failed', async () => {
+    let value = 'auto';
+    const native = controlledSend();
+    const sync = latestValueSync(() => value, native.send, new AbortController().signal);
+    sync();
+    await native.answer();
+    value = 'av1';
+    sync();
+    value = 'vp9';
+    sync();
+    await native.answer(false);
+    await native.answer();
+    expect(native.sent).toEqual(['auto', 'av1', 'vp9']);
+  });
+
+  it('does not retry a failed value by itself', async () => {
+    const native = controlledSend();
+    const sync = latestValueSync(() => 'x', native.send, new AbortController().signal);
+    sync();
+    await native.answer(false);
+    await native.answer(false);
+    expect(native.sent).toEqual(['x']);
+  });
+
   it('sends nothing for an unchanged value and only the latest of several changes', async () => {
     let value = 'a';
     const native = controlledSend();

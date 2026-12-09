@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import os
+import subprocess
 from pathlib import Path
 import struct
 import sys
@@ -110,7 +111,43 @@ def report_sizes(out: Path, apk_bytes: int, breakdown: list[dict]) -> None:
             stream.write(f"### APK size: {apk_bytes:,} bytes\n\n{table}\n")
 
 
-def verify(out: Path) -> None:
+PAGE_SIZE = 4096
+CERT_DIGEST = re.compile(r"^Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})$", re.M)
+
+
+def check_native_alignment(archive: zipfile.ZipFile, abi: str) -> None:
+    """Uncompressed native libraries load in place only when page aligned; re-signing must keep it."""
+    for info in archive.infolist():
+        if info.filename.startswith(f"lib/{abi}/") and info.compress_type == zipfile.ZIP_STORED:
+            archive.fp.seek(info.header_offset + 26)
+            name_length, extra_length = struct.unpack("<HH", archive.fp.read(4))
+            if (info.header_offset + 30 + name_length + extra_length) % PAGE_SIZE:
+                raise ValueError(f"Uncompressed native library not page aligned: {info.filename}")
+
+
+def check_signature(apk: Path, apksigner: Path, expected_cert: Path | None) -> str:
+    """Verifies the APK signature with apksigner and returns the signer certificate SHA-256."""
+    result = subprocess.run([str(apksigner), "verify", "--verbose", "--print-certs", str(apk)],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ValueError(f"APK signature does not verify: {result.stderr.strip() or result.stdout.strip()}")
+    if not re.search(r"^Number of signers: 1$", result.stdout, re.M):
+        raise ValueError("APK must have exactly one signer")
+    if not re.search(r"^Verified using v[23] scheme \(APK Signature Scheme v[23]\): true$", result.stdout, re.M):
+        raise ValueError("APK is not signed with APK Signature Scheme v2 or v3")
+    digests = CERT_DIGEST.findall(result.stdout)
+    if len(digests) != 1:
+        raise ValueError("APK signer certificate SHA-256 not reported")
+    if expected_cert is not None:
+        expected = expected_cert.read_text().strip().lower().replace(":", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise ValueError(f"Expected certificate SHA-256 is malformed: {expected_cert}")
+        if digests[0] != expected:
+            raise ValueError(f"APK signer certificate {digests[0]} is not the release certificate {expected}")
+    return digests[0]
+
+
+def verify(out: Path, apksigner: Path | None = None, expected_cert: Path | None = None) -> None:
     manifest = json.loads((out / "vireoflux-artifact-manifest.json").read_text())
     abi = {"android-arm64": "arm64-v8a", "android-arm": "armeabi-v7a", "android-x86": "x86"}[manifest["platform"]]
     name = manifest["apk_file"]
@@ -152,15 +189,32 @@ def verify(out: Path) -> None:
         with archive.open(bundle) as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != expected["bundleSha256"]:
                 raise ValueError("Module bundle SHA-256 mismatch")
+        check_native_alignment(archive, abi)
         if archive.testzip() is not None:
             raise ValueError("APK ZIP integrity check failed")
         breakdown = size_breakdown(archive, abi)
     report_sizes(out, apk.stat().st_size, breakdown)
     print(f"Verified APK integrity, native ABI {abi} and content filter module")
+    if expected_cert is not None and apksigner is None:
+        raise ValueError("Checking the release certificate needs --apksigner")
+    if apksigner is not None:
+        digest = check_signature(apk, apksigner, expected_cert)
+        print(f"Verified APK signature; signer certificate SHA-256 {digest}"
+              + (" matches the release certificate" if expected_cert else ""))
 
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "--module":
         check_shared_object(Path(sys.argv[2]).read_bytes(), sys.argv[3])
         print(f"Verified {sys.argv[3]} module hardening: {sys.argv[2]}")
     else:
-        verify(Path(sys.argv[1]))
+        import argparse
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("out", type=Path, help="Build output directory with vireoflux-artifact-manifest.json")
+        parser.add_argument("--apksigner", type=Path, help="apksigner used to verify the signature")
+        parser.add_argument("--expected-cert", type=Path,
+                            help="File with the SHA-256 of the only certificate allowed to sign the APK")
+        args = parser.parse_args()
+        try:
+            verify(args.out, args.apksigner, args.expected_cert)
+        except ValueError as error:
+            sys.exit(str(error))

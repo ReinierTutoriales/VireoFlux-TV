@@ -3,7 +3,8 @@
  *
  * One send is in flight at a time. A change made while a send is in flight is sent once that
  * send settles, so native ends on the latest value even when the user changes it back before
- * native answered. A failed send stops the loop; the next call retries.
+ * native answered. A failed send is not retried by itself, so a failing native is not called in
+ * a loop; a value chosen while it was in flight is still sent, and the next call retries.
  */
 export function latestValueSync<T>(
   read: () => T,
@@ -21,8 +22,8 @@ export function latestValueSync<T>(
         const value = read();
         if (signal.aborted || (applied && Object.is(applied.value, value))) return;
         const ok = await send(value);
-        if (signal.aborted || !ok) return;
-        applied = { value };
+        if (signal.aborted) return;
+        if (ok) applied = { value };
       } while (dirty);
     } finally {
       running = false;

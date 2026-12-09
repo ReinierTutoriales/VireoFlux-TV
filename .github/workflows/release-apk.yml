@@ -1,0 +1,138 @@
+name: release-apk
+
+# Signs the gold APK of a successful cobalt-engine run on main with the release key and drafts the
+# GitHub release FluxUpdate reads. The owner reviews and publishes the draft.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'cobalt-engine run that built the gold full APK on main'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The environment guards the release key secrets with owner review.
+    environment:
+      name: release-apk
+      deployment: false
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Check the engine run
+        id: run
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" \
+            --jq '[.path, .head_branch, .event, .conclusion, .head_sha] | @tsv' > run.tsv
+          IFS=$'\t' read -r path branch event conclusion sha < run.tsv
+          if [[ "$path" != .github/workflows/cobalt-engine.yml || "$branch" != main || "$event" != workflow_dispatch || "$conclusion" != success ]]; then
+            echo "Run $RUN_ID is not a successful cobalt-engine dispatch on main ($path, $branch, $event, $conclusion)" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the built commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.run.outputs.sha }}
+          persist-credentials: false
+
+      - name: Download the gold APK artifact
+        id: apk
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts?per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and (.name | test("^VireoFlux-TV-[0-9]+\\.[0-9]+\\.[0-9]+-[a-z0-9_-]+-gold-[0-9a-f]{7}$")))] | if length == 1 then .[0].id else error("expected one gold APK artifact") end' > artifact.id
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          gh api "repos/$GH_REPO/actions/artifacts/$(cat artifact.id)/zip" > "$RUNNER_TEMP/apk.zip"
+          unzip -q "$RUNNER_TEMP/apk.zip" -d "$out"
+          echo "out=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Locate apksigner
+        id: tools
+        run: |
+          set -euo pipefail
+          # The build-tools revision Cobalt pins, from the repository lock.
+          version=$(jq -r .android_tv.public_build_tools engine/cobalt/upstream.lock)
+          tools="$ANDROID_HOME/build-tools/$version"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;$version" >/dev/null
+          fi
+          "$tools/apksigner" --version
+          echo "apksigner=$tools/apksigner" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the built APK
+        env:
+          OUT: ${{ steps.apk.outputs.out }}
+        run: python3 tooling/verify-cobalt-apk.py "$OUT"
+
+      - name: Sign with the release key
+        env:
+          OUT: ${{ steps.apk.outputs.out }}
+          APKSIGNER: ${{ steps.tools.outputs.apksigner }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if ! grep -Eq '^([0-9A-Fa-f]{2}:?){32}$' engine/cobalt/release-certificate.sha256 2>/dev/null || [[ -z "$RELEASE_KEYSTORE_BASE64" ]]; then
+            echo "Release signing is not configured: commit engine/cobalt/release-certificate.sha256 and set the release-apk secrets" >&2
+            exit 1
+          fi
+          export RELEASE_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$RELEASE_KEYSTORE"' EXIT
+          (umask 077 && printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RELEASE_KEYSTORE")
+          bash tooling/sign-release-apk.sh "$OUT" "$APKSIGNER"
+
+      - name: Verify the release signature and certificate
+        env:
+          OUT: ${{ steps.apk.outputs.out }}
+          APKSIGNER: ${{ steps.tools.outputs.apksigner }}
+        run: python3 tooling/verify-cobalt-apk.py "$OUT" --apksigner "$APKSIGNER" --expected-cert engine/cobalt/release-certificate.sha256
+
+      - name: Draft the release
+        env:
+          OUT: ${{ steps.apk.outputs.out }}
+          SHA: ${{ steps.run.outputs.sha }}
+        run: |
+          set -euo pipefail
+          manifest="$OUT/vireoflux-artifact-manifest.json"
+          apk_file=$(jq -r .apk_file "$manifest")
+          version=$(sed -E 's/^VireoFlux-TV-([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/' <<< "$apk_file")
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists" >&2
+            exit 1
+          fi
+          # FluxUpdate reads the "<sha256>  <apk>" line and the certificate line documents the signer.
+          {
+            echo "VireoFlux TV $version"
+            echo
+            echo '```'
+            echo "$(jq -r .apk_sha256 "$manifest")  $apk_file"
+            echo '```'
+            echo
+            echo "Signing certificate SHA-256: \`$(tr -d '\n' < engine/cobalt/release-certificate.sha256)\`"
+            echo "Built from $SHA by cobalt-engine run $RUN_ID."
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --draft --target "$SHA" --title "VireoFlux TV $version" \
+            --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
+          echo "Drafted $tag with $apk_file" >> "$GITHUB_STEP_SUMMARY"
