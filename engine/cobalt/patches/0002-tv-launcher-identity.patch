@@ -189,7 +189,7 @@ index 0000000000000000000000000000000000000000..b4f1fdb44a02b181d8bd75ad64429ef4
 +    <item android:drawable="@drawable/ic_app_foreground" />
 +</layer-list>
 diff --git a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2 b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
-index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..4b403c6f3f022a9fae513caad37bed32614a56ff 100644
+index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..cd131d3cc5fcf0b993425509525a1ac7ede9d6d5 100644
 --- a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
 +++ b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
 @@ -26,17 +26,11 @@
@@ -219,7 +219,20 @@ index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..4b403c6f3f022a9fae513caad37bed32
          {% if debuggable == 'true' %}
          <profileable android:shell="true" android:enabled="true" />
          {% endif %}
-@@ -137,20 +131,6 @@
+@@ -72,9 +66,10 @@
+             <meta-data android:name="cobalt.ENABLE_SPLASH_SCREEN" android:value="true"/>
+             <meta-data android:name="cobalt.EVERGREEN_LITE" android:value="false"/>
+             {# ENABLE_FEATURES accepts a semi-colon-separated list of Chromium features. #}
+-            {# Always enable Perfetto tracing for 1P CoAT development. Although this manifest is shared with 3P AOSP, this metadata is
+-               only read by 1P CoAT (and does not affect production Kimono or 3P AOSP). #}
++            {# Perfetto system tracing only in debuggable builds: Chromium disables it by default on Android. #}
++            {% if debuggable == 'true' %}
+             <meta-data android:name="cobalt.ENABLE_FEATURES" android:value="EnablePerfettoSystemTracing"/>
++            {% endif %}
+             <meta-data android:name="android.app.lib_name" android:value="cobalt"/>
+             <intent-filter>
+               <action android:name="android.intent.action.MAIN"/>
+@@ -137,20 +132,6 @@
          <meta-data android:name="org.chromium.content.browser.SMART_CLIP_PROVIDER"
                     android:value="org.chromium.content.browser.SmartClipProvider" />
  
