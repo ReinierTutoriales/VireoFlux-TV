@@ -519,6 +519,12 @@ When a row fails or a rule path is unverified, capture the response on the devic
   - Cobalt startup runs mostly in native C++ and the web app. Baseline Profiles cover only ART-compiled Java and Kotlin, so the possible gain is bounded and unmeasured.
 - **Next step.** Measure cold and warm startup of the gold APK with `tooling/measure-tv-baseline.sh` first. Reconsider a profile only if that measurement shows a Java startup share worth optimizing.
 
+## Audit of main 52cf0ad: codec sync and CI routing (2026-12-09)
+
+- **FluxVideo codec sync (confirmed from code, reproduced in a unit test).** `tv-document.ts` stored the applied codec only when native answered. Choosing AV1 and returning to Auto before the answer compared Auto with the previous value (`auto`) and sent nothing, so the menu showed Auto while native kept AV1. FluxShield response options had the same pattern. Both now use `core/runtime/latest-value-sync.ts`: one send in flight, a change made meanwhile is sent once it settles, unchanged values send nothing, a failure retries on the next change. Test: `tests/unit/latest-value-sync.test.ts`. Device check pending: switch codec on the onn 4K and read the player panel.
+- **CI routing (confirmed).** The `route-changes` job matched no rule for `assets/*`, `tooling/build-brand-assets.py` or `tooling/build-ui-assets.py`, so a PR changing only those ran no test. They now run the TypeScript tests, and any path no rule names runs every check. Test: `tests/unit/ci-routing.test.ts`, which runs the router taken from `ci.yml`.
+- **Release signing.** Unchanged: the blocker row in `docs/PENDING-WORK.md` stands until the owner decides. The 0.1.0 gold build is not published before that.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

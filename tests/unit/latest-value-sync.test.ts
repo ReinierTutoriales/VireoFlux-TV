@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { latestValueSync } from '../../core/runtime/latest-value-sync.js';
+
+/** A send whose answers the test releases one by one. */
+function controlledSend(): { sent: string[]; send: (value: string) => Promise<boolean>; answer: (ok?: boolean) => Promise<void> } {
+  const sent: string[] = [];
+  const waiting: ((ok: boolean) => void)[] = [];
+  return {
+    sent,
+    send: (value) => {
+      sent.push(value);
+      return new Promise((resolve) => waiting.push(resolve));
+    },
+    answer: async (ok = true) => {
+      waiting.shift()?.(ok);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    },
+  };
+}
+
+describe('latestValueSync', () => {
+  it('regression: sends Auto again when the user returns to it before native answered AV1', async () => {
+    let value = 'auto';
+    const native = controlledSend();
+    const sync = latestValueSync(() => value, native.send, new AbortController().signal);
+    sync();
+    await native.answer();
+    value = 'av1';
+    sync();
+    value = 'auto';
+    sync();
+    await native.answer();
+    await native.answer();
+    expect(native.sent).toEqual(['auto', 'av1', 'auto']);
+  });
+
+  it('sends nothing for an unchanged value and only the latest of several changes', async () => {
+    let value = 'a';
+    const native = controlledSend();
+    const sync = latestValueSync(() => value, native.send, new AbortController().signal);
+    sync();
+    value = 'b';
+    sync();
+    value = 'c';
+    sync();
+    await native.answer();
+    await native.answer();
+    sync();
+    expect(native.sent).toEqual(['a', 'c']);
+  });
+
+  it('retries a failed value on the next call and stops after abort', async () => {
+    const value = 'x';
+    const native = controlledSend();
+    const controller = new AbortController();
+    const sync = latestValueSync(() => value, native.send, controller.signal);
+    sync();
+    await native.answer(false);
+    sync();
+    await native.answer();
+    controller.abort();
+    sync();
+    expect(native.sent).toEqual(['x', 'x']);
+  });
+});

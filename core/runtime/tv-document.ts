@@ -13,6 +13,7 @@ import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
 import { encodeResponseOptions } from '../../modules/content/response-options.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from './vireoflux-runtime.js';
 import { findPlayerWith } from './player-api.js';
+import { latestValueSync } from './latest-value-sync.js';
 
 function watchId(url: URL): string | null {
   const route = url.hash.startsWith('#/')
@@ -673,22 +674,30 @@ function startTvRuntime(view: Window, doc: Document): void {
       new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key)),
     );
     syncClearViewObserver();
-    let appliedResponseOptions: string | null = null;
-    const syncResponseOptions = async (): Promise<void> => {
-      const options = encodeResponseOptions(runtime.config.get().contentFilter);
-      if (!nativeBridge || signal.aborted || options === appliedResponseOptions) return;
-      const result = await runtime.bridge.setResponseOptions(bridgeContext(), options);
-      if (!signal.aborted && result.ok && result.data === true) appliedResponseOptions = options;
-    };
-    void syncResponseOptions();
-    let appliedVideoCodec: VideoCodecPreference | null = null;
-    const syncVideoCodec = async (): Promise<void> => {
-      const codec = effectiveVideoCodec(runtime.config.get().smartSpeed.preferredCodec, startup.hardwareVideoCodecs);
-      if (!nativeBridge?.setVideoCodecPreference || signal.aborted || codec === appliedVideoCodec) return;
-      const result = await runtime.bridge.setVideoCodecPreference(bridgeContext(), codec);
-      if (!signal.aborted && result.ok && result.data === true) appliedVideoCodec = codec;
-    };
-    void syncVideoCodec();
+    // Each sends only changed values, and the latest one even if it changes while native answers.
+    const noSync = (): void => undefined;
+    const syncResponseOptions = nativeBridge
+      ? latestValueSync(
+          () => encodeResponseOptions(runtime.config.get().contentFilter),
+          async (options) => {
+            const result = await runtime.bridge.setResponseOptions(bridgeContext(), options);
+            return result.ok && result.data === true;
+          },
+          signal,
+        )
+      : noSync;
+    syncResponseOptions();
+    const syncVideoCodec = nativeBridge?.setVideoCodecPreference
+      ? latestValueSync(
+          () => effectiveVideoCodec(runtime.config.get().smartSpeed.preferredCodec, startup.hardwareVideoCodecs),
+          async (codec) => {
+            const result = await runtime.bridge.setVideoCodecPreference(bridgeContext(), codec);
+            return result.ok && result.data === true;
+          },
+          signal,
+        )
+      : noSync;
+    syncVideoCodec();
     runtime.config.onChange(({ previous, current }) => {
       syncClearViewObserver();
       const matchingWas = previous.display.enabled && previous.display.autoFrameRate;
@@ -709,9 +718,9 @@ function startTvRuntime(view: Window, doc: Document): void {
           if (!signal.aborted) sync();
         });
       }
-      // Deduplicated by the encoded option string; unrelated changes send nothing.
-      void syncResponseOptions();
-      void syncVideoCodec();
+      // Deduplicated by value; unrelated changes send nothing.
+      syncResponseOptions();
+      syncVideoCodec();
     });
     // One automatic update check per document; FluxUpdate itself caches results for hours.
     const updateTimer = setTimeout(() => {
