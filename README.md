@@ -1,5 +1,7 @@
 # VireoFlux TV
 
+<img src="assets/brand/vireoflux-banner.svg" alt="VireoFlux TV" width="480">
+
 **Stream smarter.**
 
 Next-generation video streaming client for Android TV and Google TV. Engineered for performance, privacy, modularity, and seamless playback.

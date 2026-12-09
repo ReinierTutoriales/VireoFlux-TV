@@ -1,6 +1,6 @@
 # Pending work and implementation plan
 
-Status: plan; items marked implemented are host-verified only. Updated 2026-12-08. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
+Status: plan; items marked implemented are host-verified only. Updated 2026-12-09. Platform choices follow the current official Android documentation linked in each section. Statements marked **hypothesis** need device evidence before implementation starts. Scope stays under [FEATURES.md](FEATURES.md). Evidence goes to [VALIDATION.md](VALIDATION.md) and progress to [ROADMAP.md](ROADMAP.md).
 
 ## 1. Open gates on delivered work
 
@@ -10,6 +10,7 @@ Status: plan; items marked implemented are host-verified only. Updated 2026-12-0
 | Next device candidate (`main` after `9ad0054`, patches 0001 to 0007) | Not built: the C++ and Java changes since `b5a5021` (request proxy hold limits and reads, player request mark, rule storage migration, display mode capability) are host-verified only; engine runs on `1d0fe27` were cancelled | Build `content-engine-tests` and `full-apk` from `main` once no PR is pending, then repeat the device gates on that APK | Maintainer |
 | Signed rule channel activation | Active (2026-12-06): owner anchor in `main` (`bbc4225`), `fluxshield-rules` environment with required owner review limited to `main`, first signed release [run 47676023648](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47676023648), generation `1796576183`, verified against the anchor and byte-identical to `default-rules.txt` | Device check that the TV downloads and activates the generation | Maintainer |
 | Backup exposure | Fixed in patch 0006 and built into the APK above: backup includes only `vireoflux_backup.xml` | Verify with `adb shell bmgr` on the device | Maintainer |
+| Release signing for 0.1.0 | Blocker (found 2026-12-09): `tooling/build-cobalt.sh` sets no `android_keystore_*` GN args, so every APK is signed with the Chromium default `//build/android/chromium-debug.keystore` (public, password `chromium`; `build/config/android/config.gni` at `5b112bd`). Any APK signed with that public key installs as an update over VireoFlux TV and inherits its data, including the signed-in session. Changing the key later forces users to uninstall | Owner creates a release keystore kept outside the repository with a backup ([app signing](https://developer.android.com/studio/publish/app-signing)); then the release build signs `gold` APKs with it (v2/v3 scheme) and publishes the certificate SHA-256 with `SHA256SUMS.txt`. No release before this | Owner, then maintainer |
 | Device validation | Nothing validated on Android TV hardware | Run the device gates below on one target TV and record the device, OS and APK digest | Owner with maintainer |
 
 Device gates, in this order:
@@ -34,12 +35,15 @@ Device gates, in this order:
    - Auto quality bound (patch 0007): with Auto on a 1080p output, check that playback stays at or below 1080p; change the output resolution in system settings, return to the app, and check that the bound follows the new mode.
    - Rule storage: after the first signed rule update on a device that ran an earlier build, check that only `rules-snapshot.v1` remains in the app's `vireoflux-rules` folder.
    - Settings restore and reset after an app restart.
+   - FluxUI and brand (2026-12-09): on every page longer than the panel (FluxShield, FluxSkip), hold Down to the last row and back up, and check that the focused row always stays inside the panel. Check the launcher icon in the apps row and the banner on the home screen, and that neither shows Cobalt artwork.
+   - FluxVideo and system typeface (2026-12-09): the panel text renders in the system Roboto; on FluxVideo set a fixed quality and a codec, restart the app, and check both are kept and Auto still follows the TV's display mode.
+   - FluxSupport (2026-12-09): scan the donation and repository QR codes with a phone camera from the sofa; both open the exact link.
 
 ## 2. Features: implemented host-only and not implemented
 
 ### FluxCodec: codec preference (AV1, VP9, AVC)
 - **Implemented 2026-12-06, host-verified only** (patch 0006, [ADR 0007](adr/0007-native-services.md)).
-  - `capabilities.query` lists the hardware video decoders from `MediaCodecList`. FluxUI offers Auto plus those codecs, and hides the row when native reports none. Native receives the stored choice only when this TV decodes it in hardware, otherwise Auto, so a choice restored from another TV cannot force a software decoder.
+  - `capabilities.query` lists the hardware video decoders from `MediaCodecList`. FluxUI offers Auto plus those codecs on the FluxVideo page; the row stays visible with Auto alone when native reports none. Native receives the stored choice only when this TV decodes it in hardware, otherwise Auto, so a choice restored from another TV cannot force a software decoder.
   - The bridge method `setVideoCodecPreference` accepts only `auto`, `av1`, `vp9` or `avc` (BridgeGuard and Java) and stores it in SharedPreferences.
   - `MediaIsVideoSupported` reads the preference over JNI. It reports another selectable codec as unsupported only when the preferred codec has a decoder for the same stream requirements (secure, HDR, tunnel, size, bitrate, frame rate).
 - **Rejected.** Overriding `MediaSource.isTypeSupported` in the page, and pruning formats from the player response.
@@ -82,6 +86,10 @@ Device gates, in this order:
 ### Cobalt 27.lts.22 and Android build tools
 - **Adopted 2026-12-06.** Tag `27.lts.22` dereferences to `5b112bd0155049c22771f98910d8c207dc94cd18` (build 1041506, Evergreen 7.22.2). It descends from `27.lts.21` with 23 cherry-picks and no DEPS change. Patches 0001 to 0006 apply. The engine build is pending.
 - **Not adopted.** Build Tools 37.0.0 and NDK 30.0.16248370: Cobalt's DEPS does not pin them, and they are taken only as the engine pins them. Blocker recorded; recheck at the next Cobalt release.
+
+### Rust lock: serde 1.0.230 (2026-12-09)
+- **Adopted.** `serde`, `serde_core` and `serde_derive` 1.0.229 → 1.0.230 (crates.io, published 2026-12-08, not yanked), pulled in by `adblock` 0.13.6. The source diff removes configuration paths for old compilers and raises the minimum Rust to 1.71; the project uses 1.100.1. Only `Cargo.lock` changes.
+- **Checks.** `cargo test --locked` (58 passed), `cargo clippy --all-targets -D warnings`, `cargo fmt --check`, and a release build for `aarch64-linux-android`. The `armv7-linux-androideabi` target is not installed here; the CI native job and the next engine build cover it.
 
 ### Native screen brightness (dropped from FluxDim)
 FluxDim uses a black layer in the page. Native window brightness would need an engine patch and gives no measured benefit, so it is not planned. Reconsider only if the device check shows that the layer cannot cover the video.

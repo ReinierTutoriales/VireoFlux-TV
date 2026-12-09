@@ -15,6 +15,7 @@ import { autoQualityCeiling, readStartupCapabilities } from '../../core/runtime/
 import { effectiveVideoCodec, VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
+import { REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
 
 const CTX = { origin: 'https://www.youtube.com', isTopFrame: true, documentVisibilityState: 'visible' as const };
 const SEGMENTS = 'https://sponsor.ajay.app/api/skipSegments/1a2b';
@@ -269,13 +270,17 @@ describe('preferred video codec', () => {
     expect(guard.validate(CTX, { operation: 'playback.setVideoCodecPreference' }).ok).toBe(false);
   });
 
-  it('offers only the hardware codecs native reports, and no row without them', async () => {
+  it('offers only the hardware codecs native reports, and only Auto without them', async () => {
     const withCodecs = new VireoFluxRuntime({ hardwareVideoCodecs: ['vp9', 'avc'] });
     const without = new VireoFluxRuntime();
     try {
       await withCodecs.start();
       await without.start();
-      expect(without.ui.getItemIndex('smartSpeed.preferredCodec')).toBe(-1);
+      // The row is always in FluxVideo; a TV that reports no hardware codec can only choose Auto.
+      const autoOnly = without.ui.getItemIndex('smartSpeed.preferredCodec');
+      expect(autoOnly).toBeGreaterThanOrEqual(0);
+      await without.ui.stepRow(autoOnly, 1);
+      expect(without.config.get().smartSpeed.preferredCodec).toBe('auto');
       await withCodecs.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
       withCodecs.ui.enable();
       const index = withCodecs.ui.getItemIndex('smartSpeed.preferredCodec');
@@ -343,6 +348,22 @@ describe('manual update check', () => {
     } finally {
       await known.dispose();
       await unknown.dispose();
+    }
+  });
+});
+
+describe('FluxSupport page', () => {
+  it('shows the donation and repository links as QR codes', async () => {
+    const runtime = new VireoFluxRuntime();
+    try {
+      await runtime.start();
+      const shown = vi.spyOn(runtime.share, 'showLink').mockReturnValue(true);
+      await runtime.ui.activateRow(runtime.ui.getItemIndex('support.donate'));
+      await runtime.ui.activateRow(runtime.ui.getItemIndex('support.repository'));
+      expect(shown.mock.calls.map((call) => call[0])).toEqual([SUPPORT_URL, REPOSITORY_URL]);
+      expect(SUPPORT_URL).toBe('https://www.paypal.com/paypalme/ReinierTutoriales');
+    } finally {
+      await runtime.dispose();
     }
   });
 });
