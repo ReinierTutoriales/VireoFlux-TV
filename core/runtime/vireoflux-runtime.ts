@@ -200,7 +200,7 @@ export class VireoFluxRuntime {
         ...codecItems(options?.hardwareVideoCodecs ?? []),
         actionItem(
           'playback.info',
-          'Playback',
+          'Video',
           'Playback info',
           "Shows or hides the player's panel: codec, resolution and frames",
           async () => {
@@ -806,14 +806,16 @@ export function effectiveVideoCodec(
   return preference !== 'auto' && hardware.includes(preference) ? preference : 'auto';
 }
 
-/** Codec row, offered only when native reports at least one hardware codec. */
+/**
+ * Codec row of FluxVideo. Always shown; its choices are Auto plus the hardware codecs native
+ * reports, so a TV that reports none offers only Auto. The stored choice is never rewritten here.
+ */
 function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeof stepItem>[] {
   const choices: readonly VideoCodecPreference[] = ['auto', ...hardware.filter((codec) => codec !== 'auto')];
-  if (choices.length < 2) return [];
   return [
     stepItem(
       'smartSpeed.preferredCodec',
-      'Playback',
+      'Video',
       'Preferred codec',
       'Used when this TV decodes it in hardware; otherwise Auto',
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) !== 'auto',

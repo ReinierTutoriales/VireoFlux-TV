@@ -17,7 +17,6 @@ import type { BridgeCallContext } from '../../core/security/bridge-guard.js';
 import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/runtime/document-stylesheet.js';
 import type { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { FLUX_EMBLEM_RING, FLUX_EMBLEM_V } from './flux-brand.js';
-import { FLUX_FONT_FAMILY, FLUX_FONT_WOFF2_BASE64 } from './flux-font.js';
 import { FLUX_ICONS, type FluxIcon } from './flux-icons.js';
 import {
   formatMessage,
@@ -31,6 +30,7 @@ import {
 export type FluxUISettingCategory =
   | 'Protection'
   | 'Playback'
+  | 'Video'
   | 'Skip'
   | 'Clarity'
   | 'Display'
@@ -362,9 +362,9 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   ),
   stepItem(
     'smartSpeed.preferredQuality',
-    'Playback',
+    'Video',
     'Preferred quality',
-    'Highest resolution to request',
+    'Auto follows the resolution the TV shows; a fixed choice stays until you change it',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
     (s) => s.smartSpeed.preferredQuality ?? 'auto',
     (s, dir) => ({
@@ -603,6 +603,7 @@ interface FluxUIPageInfo {
 const PAGE_INFO: Readonly<Record<FluxUISettingCategory, FluxUIPageInfo>> = {
   Protection: { title: 'FluxShield', icon: 'shield', primaryId: 'contentFilter.enabled' },
   Playback: { title: 'FluxPlayback', icon: 'speed', primaryId: 'smartSpeed.enabled' },
+  Video: { title: 'FluxVideo', icon: 'quality' },
   Skip: { title: 'FluxSkip', icon: 'skip', primaryId: 'smartSkip.enabled' },
   Clarity: { title: 'FluxClarity', icon: 'clarity', primaryId: 'clearView.enabled' },
   Display: { title: 'FluxDisplay', icon: 'display', primaryId: 'display.autoFrameRate' },
@@ -1410,7 +1411,6 @@ export class FluxUIModule implements FeatureModule {
     }
     this.sheet = createDocumentStylesheet(doc, STYLE_ID);
     this.sheet?.replace(FLUX_UI_CSS);
-    installFluxFont(doc);
   }
 
   private unmountDom(): void {
@@ -1459,31 +1459,6 @@ function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
   });
 }
 
-const fontDocuments = new WeakSet<Document>();
-
-/**
- * Adds the bundled Google Sans Flex subset (OFL 1.1) to `doc` once, from bytes rather than a URL:
- * the TV page's `font-src` policy refuses `data:` fonts, and binary FontFace sources are not
- * fetched. Without the FontFace API the panel keeps the Roboto fallback.
- */
-export function installFluxFont(doc: Document): boolean {
-  const FontFaceCtor = (doc.defaultView as (Window & { FontFace?: typeof FontFace }) | null)?.FontFace;
-  if (fontDocuments.has(doc) || !FontFaceCtor || !doc.fonts || typeof atob !== 'function') {
-    return false;
-  }
-  fontDocuments.add(doc);
-  const binary = atob(FLUX_FONT_WOFF2_BASE64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  try {
-    const face = new FontFaceCtor(FLUX_FONT_FAMILY, bytes.buffer, { weight: '400 700', style: 'normal' });
-    doc.fonts.add(face);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Material Symbols Rounded paths as CSS masks, drawn in the current text color. */
 function iconMask(path: string): string {
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'><path d='${path}'/></svg>`;
@@ -1500,7 +1475,8 @@ const O = `#${OVERLAY_ID}`;
 /**
  * Only VireoFlux elements are styled; AMOLED only changes VireoFlux surface colors. Sizes derive
  * from one viewport-relative base (24px at 1920 wide) so 720p, 1080p and 4K keep proportions.
- * Material 3 for TV: Google Sans Flex text, Material Symbols Rounded icons (filled when focused),
+ * Material 3 for TV: the system typeface (Roboto on Android TV, nothing bundled or downloaded),
+ * Material Symbols Rounded icons (filled when focused),
  * tonal surfaces, a 1.03 focus scale and Material 3 switches. Colors are the Material 3 dark
  * Fidelity scheme of the logo cyan #15C3D3 (material-color-utilities 0.4.0); on the light focused
  * row, accents use its inverse primary. Text sizes follow the Material 3 type scale with 1em as
@@ -1510,7 +1486,7 @@ const O = `#${OVERLAY_ID}`;
  * animation and focus change only transform and colors.
  */
 export const FLUX_UI_CSS = [
-  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:"${FLUX_FONT_FAMILY}",Roboto,"Noto Sans",Arial,sans-serif;--vf-panel:#1a2122;--vf-card:#252b2c;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
+  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-card:#252b2c;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
   // AMOLED: pure black VireoFlux surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
   `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-card:#161d1e;--vf-line:#252b2c;--vf-track:#252b2c}`,

@@ -4,8 +4,8 @@
 The emblem (a ring around a V that ends in a play arrow) is defined once below, in the units of
 the owner's reference artwork (emblem centre at the origin, outer ring radius 262). Every output
 is drawn from that definition, so the launcher icon, the TV banner and the settings panel mark
-stay identical. The wordmark is set in the bundled FluxUI font (modules/interface/flux-font.ts,
-Google Sans Flex subset, SIL OFL 1.1) at weight 700 and converted to outlines.
+stay identical. The wordmark is set in Google Sans Flex (SIL OFL 1.1, the pinned upstream file
+checked by SHA-256) at weight 700 and converted to outlines; no font ships in the app.
 
 Outputs:
   assets/brand/vireoflux-emblem.svg          emblem on transparent background, 512 x 512
@@ -22,16 +22,15 @@ Android sizes follow the official guidance:
   - TV banner: 320 x 180 dp, opaque, with the app name as text.
     https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines
 
-Usage: python3 tooling/build-brand-assets.py [--check]
+Usage: python3 tooling/build-brand-assets.py --font GoogleSansFlex[ROND,opsz,slnt,wdth,wght].ttf [--check]
+  --font is ofl/googlesansflex from google/fonts at FONT_COMMIT.
 With --check nothing is written; the command fails if any output differs from what it would write.
 """
 
 import argparse
-import base64
+import hashlib
 import io
-import math
 import pathlib
-import re
 import sys
 
 from fontTools.pens.svgPathPen import SVGPathPen
@@ -40,6 +39,10 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+FONT_COMMIT = "1179807583d55291a13604e30b6affd988d08bb4"
+FONT_SHA256 = "a9ac770798857d5e8ac593ced42b22e40a7c08cec98319f92b0eccc2783a77ba"
+# Text optical size, normal width, no rounding, upright, bold.
+FONT_AXES = {"opsz": 24, "wdth": 100, "ROND": 0, "slnt": 0, "wght": 700}
 
 # Emblem, reference units, centre at (0, 0), y down.
 RING_OUTER = 262.0
@@ -85,13 +88,12 @@ def emblem_paths(cx: float, cy: float, outer: float) -> tuple[str, str]:
     return ring, v
 
 
-def load_font() -> TTFont:
-    source = (ROOT / "modules/interface/flux-font.ts").read_text(encoding="utf-8")
-    match = re.search(r"FLUX_FONT_WOFF2_BASE64\s*=\s*['\"`]([^'\"`]+)", source)
-    if not match:
-        sys.exit("flux-font.ts: font data not found")
-    font = TTFont(io.BytesIO(base64.b64decode(match.group(1))))
-    return instancer.instantiateVariableFont(font, {"wght": 700})
+def load_font(path: pathlib.Path) -> TTFont:
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != FONT_SHA256:
+        sys.exit(f"font sha256 {digest} != pinned {FONT_SHA256}")
+    return instancer.instantiateVariableFont(TTFont(io.BytesIO(data)), FONT_AXES)
 
 
 def text_path(font: TTFont, text: str, x: float, baseline: float, size: float) -> tuple[str, float]:
@@ -279,8 +281,8 @@ def brand_ts() -> str:
             f"export const FLUX_EMBLEM_V = '{v}';\n")
 
 
-def outputs() -> dict[pathlib.Path, str]:
-    font = load_font()
+def outputs(font_path: pathlib.Path) -> dict[pathlib.Path, str]:
+    font = load_font(font_path)
     banner = Banner(font)
     files = {
         ROOT / "assets/brand/vireoflux-emblem.svg": emblem_svg(),
@@ -295,10 +297,11 @@ def outputs() -> dict[pathlib.Path, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--font", type=pathlib.Path, required=True)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     stale = []
-    for path, text in outputs().items():
+    for path, text in outputs(args.font).items():
         current = path.read_text(encoding="utf-8") if path.exists() else None
         if current == text:
             continue

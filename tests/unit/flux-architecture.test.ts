@@ -731,6 +731,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(menuRows.map((r) => r.dataset['page'])).toEqual([
       'Protection',
       'Playback',
+      'Video',
       'Skip',
       'Clarity',
       'Display',
@@ -741,6 +742,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(menuRows.map((r) => textOf(r, 'vf-row-label'))).toEqual([
       'FluxShield',
       'FluxPlayback',
+      'FluxVideo',
       'FluxSkip',
       'FluxClarity',
       'FluxDisplay',
@@ -751,7 +753,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(walk(menuRows[0]).find((c) => c.className === 'vf-icon')?.dataset['icon']).toBe('shield');
     expect(textOf(menuRows[0], 'vf-row-desc')).toBe('Ad blocking');
     expect(textOf(menuRows[0], 'vf-state')).toBe('Off');
-    expect(textOf(menuRows[6], 'vf-state')).toBeUndefined();
+    expect(textOf(menuRows[2], 'vf-state')).toBeUndefined();
+    expect(textOf(menuRows[7], 'vf-state')).toBeUndefined();
     expect(textOf(livePanel(), 'vf-status-text')).toBe('FluxShield off');
     expect(fakeDoc.activeElement).toBe(menuRows[0]);
 
@@ -812,11 +815,17 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
     expect(ui.getView()).toBe('Playback');
+    // Quality has its own page, FluxVideo, next to FluxPlayback.
+    expect(liveRows().map((r) => r.dataset['id'])).not.toContain('smartSpeed.preferredQuality');
+    await ui.handleKeyDown('BrowserBack');
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowRight');
+    expect(ui.getView()).toBe('Video');
 
     // Steppers change with Left/Right and show localized values.
-    const playbackIds = liveRows().map((r) => r.dataset['id']);
-    const qualityPos = playbackIds.indexOf('smartSpeed.preferredQuality');
-    expect(qualityPos).toBeGreaterThan(0);
+    const videoIds = liveRows().map((r) => r.dataset['id']);
+    const qualityPos = videoIds.indexOf('smartSpeed.preferredQuality');
+    expect(qualityPos).toBe(0);
     const qualityRow = liveRows()[qualityPos];
     expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
     for (let i = 0; i < qualityPos; i += 1) await ui.handleKeyDown('ArrowDown');
@@ -828,10 +837,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(qualityRow?.getAttribute('aria-valuenow')).toBe('2');
     expect(qualityRow?.getAttribute('aria-valuemin')).toBe('1');
     expect(qualityRow?.getAttribute('aria-valuemax')).toBe(String(QUALITY_CHOICES));
-    for (let i = 0; i < qualityPos; i += 1) await ui.handleKeyDown('ArrowUp');
-    await ui.handleKeyDown('ArrowLeft');
+    await ui.handleKeyDown('BrowserBack');
     expect(ui.getView()).toBe('menu');
-    expect(ui.getFocusedIndex()).toBe(1);
+    expect(ui.getFocusedIndex()).toBe(2);
+    // The fixed choice stays stored until the user changes it.
+    expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
 
     // Player HUD mounts only when active and removes itself when idle.
     ui.updatePlayerHud({

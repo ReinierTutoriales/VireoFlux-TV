@@ -14,7 +14,8 @@ const EN = {
   'status.on': 'On',
   'status.off': 'Off',
   'page.Protection': 'Ad blocking',
-  'page.Playback': 'Speed, quality and pitch',
+  'page.Playback': 'Speed and pitch',
+  'page.Video': 'Quality and codec',
   'page.Skip': 'Segment skipping',
   'page.Clarity': 'Clear titles and thumbnails',
   'page.Display': 'Frame rate and picture-in-picture',
@@ -88,7 +89,8 @@ const ES: Record<FluxMessageKey, string> = {
   'status.on': 'Activado',
   'status.off': 'Desactivado',
   'page.Protection': 'Bloqueo de anuncios',
-  'page.Playback': 'Velocidad, calidad y tono',
+  'page.Playback': 'Velocidad y tono',
+  'page.Video': 'Calidad y códec',
   'page.Skip': 'Salto de segmentos',
   'page.Clarity': 'Títulos y miniaturas claros',
   'page.Display': 'Frecuencia e imagen en imagen',
@@ -220,7 +222,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredQuality': {
     label: 'Calidad preferida',
-    description: 'Resolución máxima que se solicita',
+    description: 'Auto sigue la resolución que muestra la TV; una fija se mantiene hasta que la cambies',
   },
   'smartSpeed.preservesPitch': {
     label: 'Mantener el tono',

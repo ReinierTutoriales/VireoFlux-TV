@@ -269,13 +269,17 @@ describe('preferred video codec', () => {
     expect(guard.validate(CTX, { operation: 'playback.setVideoCodecPreference' }).ok).toBe(false);
   });
 
-  it('offers only the hardware codecs native reports, and no row without them', async () => {
+  it('offers only the hardware codecs native reports, and only Auto without them', async () => {
     const withCodecs = new VireoFluxRuntime({ hardwareVideoCodecs: ['vp9', 'avc'] });
     const without = new VireoFluxRuntime();
     try {
       await withCodecs.start();
       await without.start();
-      expect(without.ui.getItemIndex('smartSpeed.preferredCodec')).toBe(-1);
+      // The row is always in FluxVideo; a TV that reports no hardware codec can only choose Auto.
+      const autoOnly = without.ui.getItemIndex('smartSpeed.preferredCodec');
+      expect(autoOnly).toBeGreaterThanOrEqual(0);
+      await without.ui.stepRow(autoOnly, 1);
+      expect(without.config.get().smartSpeed.preferredCodec).toBe('auto');
       await withCodecs.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
       withCodecs.ui.enable();
       const index = withCodecs.ui.getItemIndex('smartSpeed.preferredCodec');

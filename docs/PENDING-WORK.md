@@ -35,12 +35,13 @@ Device gates, in this order:
    - Rule storage: after the first signed rule update on a device that ran an earlier build, check that only `rules-snapshot.v1` remains in the app's `vireoflux-rules` folder.
    - Settings restore and reset after an app restart.
    - FluxUI and brand (2026-12-09): on every page longer than the panel (FluxShield, FluxSkip), hold Down to the last row and back up, and check that the focused row always stays inside the panel. Check the launcher icon in the apps row and the banner on the home screen, and that neither shows Cobalt artwork.
+   - FluxVideo and system typeface (2026-12-09): the panel text renders in the system Roboto; on FluxVideo set a fixed quality and a codec, restart the app, and check both are kept and Auto still follows the TV's display mode.
 
 ## 2. Features: implemented host-only and not implemented
 
 ### FluxCodec: codec preference (AV1, VP9, AVC)
 - **Implemented 2026-12-06, host-verified only** (patch 0006, [ADR 0007](adr/0007-native-services.md)).
-  - `capabilities.query` lists the hardware video decoders from `MediaCodecList`. FluxUI offers Auto plus those codecs, and hides the row when native reports none. Native receives the stored choice only when this TV decodes it in hardware, otherwise Auto, so a choice restored from another TV cannot force a software decoder.
+  - `capabilities.query` lists the hardware video decoders from `MediaCodecList`. FluxUI offers Auto plus those codecs on the FluxVideo page; the row stays visible with Auto alone when native reports none. Native receives the stored choice only when this TV decodes it in hardware, otherwise Auto, so a choice restored from another TV cannot force a software decoder.
   - The bridge method `setVideoCodecPreference` accepts only `auto`, `av1`, `vp9` or `avc` (BridgeGuard and Java) and stores it in SharedPreferences.
   - `MediaIsVideoSupported` reads the preference over JNI. It reports another selectable codec as unsupported only when the preferred codec has a decoder for the same stream requirements (secure, HDR, tunnel, size, bitrate, frame rate).
 - **Rejected.** Overriding `MediaSource.isTypeSupported` in the page, and pruning formats from the player response.
