@@ -87,6 +87,10 @@ Device gates, in this order:
 - **Adopted 2026-12-06.** Tag `27.lts.22` dereferences to `5b112bd0155049c22771f98910d8c207dc94cd18` (build 1041506, Evergreen 7.22.2). It descends from `27.lts.21` with 23 cherry-picks and no DEPS change. Patches 0001 to 0006 apply. The engine build is pending.
 - **Not adopted.** Build Tools 37.0.0 and NDK 30.0.16248370: Cobalt's DEPS does not pin them, and they are taken only as the engine pins them. Blocker recorded; recheck at the next Cobalt release.
 
+### Rust lock: serde 1.0.230 (2026-12-09)
+- **Adopted.** `serde`, `serde_core` and `serde_derive` 1.0.229 → 1.0.230 (crates.io, published 2026-12-08, not yanked), pulled in by `adblock` 0.13.6. The source diff removes configuration paths for old compilers and raises the minimum Rust to 1.71; the project uses 1.100.1. Only `Cargo.lock` changes.
+- **Checks.** `cargo test --locked` (58 passed), `cargo clippy --all-targets -D warnings`, `cargo fmt --check`, and a release build for `aarch64-linux-android`. The `armv7-linux-androideabi` target is not installed here; the CI native job and the next engine build cover it.
+
 ### Native screen brightness (dropped from FluxDim)
 FluxDim uses a black layer in the page. Native window brightness would need an engine patch and gives no measured benefit, so it is not planned. Reconsider only if the device check shows that the layer cannot cover the video.
 
