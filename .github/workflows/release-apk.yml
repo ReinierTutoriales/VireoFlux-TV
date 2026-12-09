@@ -122,17 +122,28 @@ jobs:
             echo "Release $tag already exists" >&2
             exit 1
           fi
-          # FluxUpdate reads the "<sha256>  <apk>" line and the certificate line documents the signer.
-          {
-            echo "VireoFlux TV $version"
-            echo
-            echo '```'
-            echo "$(jq -r .apk_sha256 "$manifest")  $apk_file"
-            echo '```'
-            echo
-            echo "Signing certificate SHA-256: \`$(tr -d '\n' < engine/cobalt/release-certificate.sha256)\`"
-            echo "Built from $SHA by cobalt-engine run $RUN_ID."
-          } > "$RUNNER_TEMP/notes.md"
+          # FluxUpdate reads the "<sha256>  <apk>" line anywhere in the notes; keep it exactly.
+          sha256=$(jq -r .apk_sha256 "$manifest")
+          cert=$(tr -d '\n' < engine/cobalt/release-certificate.sha256)
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          **VireoFlux TV $version** para Android TV / Google TV · for Android TV / Google TV.
+
+          ### Instalar · Install
+          1. Descarga \`$apk_file\` (abajo, en *Assets*) · Download \`$apk_file\` from *Assets* below.
+          2. Instálalo en la TV con un instalador de archivos o \`adb install -r\` · Install it on the TV with a file installer or \`adb install -r\`.
+          3. Se instala encima de la versión anterior y conserva tus ajustes y tu sesión · It updates the previous version and keeps your settings and sign-in.
+
+          ### Verificar · Verify
+          \`\`\`
+          $sha256  $apk_file
+          \`\`\`
+          Certificado de firma SHA-256 · Signing certificate SHA-256: \`$cert\`
+
+          ### Cambios · Changes
+          [Commits de esta versión · Commits in this release](https://github.com/$GH_REPO/commits/$SHA)
+
+          Compilado desde $SHA por cobalt-engine run $RUN_ID · Built from $SHA by cobalt-engine run $RUN_ID.
+          NOTES
           gh release create "$tag" --draft --target "$SHA" --title "VireoFlux TV $version" \
             --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
           echo "Drafted $tag with $apk_file" >> "$GITHUB_STEP_SUMMARY"

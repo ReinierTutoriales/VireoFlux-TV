@@ -72,9 +72,18 @@ jobs:
           OUT: ${{ steps.sign.outputs.dir }}
         run: |
           set -euo pipefail
+          # The channel is a prerelease and never "Latest", so the releases page and FluxUpdate
+          # (releases/latest) show only app versions. The text is rewritten on every publish.
+          title="FluxShield rules · automatic channel, not an app release"
+          notes="Canal de reglas de FluxShield. **No es una versión de la app y no hay nada que instalar:** VireoFlux TV descarga estas reglas solo y verifica su firma. Las versiones de la app son las entradas *VireoFlux TV x.y.z*.
+
+          FluxShield rule channel. **Not an app release and nothing to install:** VireoFlux TV downloads these rules itself and verifies their signature. App releases are the *VireoFlux TV x.y.z* entries.
+
+          Details: [ADR 0004](https://github.com/$GH_REPO/blob/main/docs/adr/0004-fluxshield-signed-rule-channel.md)."
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "FluxShield rules" --prerelease --latest=false \
-              --notes "Signed FluxShield rule channel. Not an app release; see docs/adr/0004-fluxshield-signed-rule-channel.md."
+            gh release create "$TAG" --title "$title" --prerelease --latest=false --notes "$notes"
+          else
+            gh release edit "$TAG" --title "$title" --prerelease --latest=false --notes "$notes"
           fi
           # Rules first, then the manifest that points to them, so readers never see a dangling manifest.
           gh release upload "$TAG" "$OUT"/rules-*.txt --clobber
