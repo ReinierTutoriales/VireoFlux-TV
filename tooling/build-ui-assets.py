@@ -29,6 +29,7 @@ ICONS = {
     "captions": "closed_caption",
     "interface": "palette",
     "update": "update",
+    "support": "volunteer_activism",
     "generic": "info",
     "back": "arrow_back",
     "chevron": "chevron_right",

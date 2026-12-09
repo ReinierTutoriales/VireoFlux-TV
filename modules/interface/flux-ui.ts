@@ -36,7 +36,8 @@ export type FluxUISettingCategory =
   | 'Display'
   | 'Captions'
   | 'Interface'
-  | 'Updates';
+  | 'Updates'
+  | 'Support';
 
 export interface FluxUISettingItem {
   readonly id: string;
@@ -610,6 +611,7 @@ const PAGE_INFO: Readonly<Record<FluxUISettingCategory, FluxUIPageInfo>> = {
   Captions: { title: 'FluxCaptions', icon: 'captions', primaryId: 'captions.enabled' },
   Interface: { title: 'FluxUI', icon: 'interface' },
   Updates: { title: 'FluxUpdate', icon: 'update', primaryId: 'update.autoCheck' },
+  Support: { title: 'FluxSupport', icon: 'support' },
 };
 
 interface FluxUIPage {
@@ -633,7 +635,7 @@ export type FluxUIView = 'menu' | string;
 /**
  * FluxUI: the VireoFlux TV settings surface, drawn over the TV client.
  * - A right-side panel. The main menu lists each technology (FluxShield, FluxPlayback, FluxSkip,
- *   FluxClarity, FluxDisplay, FluxCaptions, FluxUI, FluxUpdate) with its icon and state; OK opens
+ *   FluxClarity, FluxDisplay, FluxCaptions, FluxUI, FluxUpdate, FluxSupport) with its icon and state; OK opens
  *   its page of switches and value steppers. The focused card is inverted for 10-foot legibility.
  * - D-pad: Up/Down move, OK or Right opens a page, Left/Right step values, OK toggles, Back
  *   returns to the menu and then closes, restoring the previous focus.

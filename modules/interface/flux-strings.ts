@@ -23,6 +23,7 @@ const EN = {
   'page.Captions': 'Subtitle style and size',
   'page.Interface': 'AMOLED theme, clock and motion',
   'page.Updates': 'Official releases',
+  'page.Support': 'Donate and source code',
   'value.auto': 'Auto',
   'value.manual': 'Ask',
   'value.off': 'Off',
@@ -45,6 +46,8 @@ const EN = {
   'share.caption': 'Scan to open this video on your phone',
   'share.noVideo': 'Start a video to share it',
   'share.unavailable': 'Sharing is not available on this TV',
+  'support.donateCaption': 'Scan to support VireoFlux TV with PayPal',
+  'support.repositoryCaption': 'Scan to open the source code and releases',
   'vault.restored': 'Previous settings restored',
   'vault.noBackup': 'No previous settings saved',
   'vault.reset': 'Settings reset. Restore brings them back',
@@ -99,6 +102,7 @@ const ES: Record<FluxMessageKey, string> = {
   'page.Captions': 'Estilo y tamaño de subtítulos',
   'page.Interface': 'Tema AMOLED, reloj y movimiento',
   'page.Updates': 'Versiones oficiales',
+  'page.Support': 'Donar y código fuente',
   'value.auto': 'Automático',
   'value.manual': 'Preguntar',
   'value.off': 'Desactivado',
@@ -121,6 +125,8 @@ const ES: Record<FluxMessageKey, string> = {
   'share.caption': 'Escanea para abrir este video en tu teléfono',
   'share.noVideo': 'Reproduce un video para compartirlo',
   'share.unavailable': 'Compartir no está disponible en esta TV',
+  'support.donateCaption': 'Escanea para apoyar VireoFlux TV con PayPal',
+  'support.repositoryCaption': 'Escanea para abrir el código fuente y las versiones',
   'vault.restored': 'Ajustes anteriores restaurados',
   'vault.noBackup': 'No hay ajustes anteriores guardados',
   'vault.reset': 'Ajustes restablecidos. Restaurar los recupera',
@@ -324,6 +330,14 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   'smartSkip.channelExemption': {
     label: 'Saltos en este canal',
     description: 'Activa o quita los saltos para el canal del video actual',
+  },
+  'support.donate': {
+    label: 'Apoyar con PayPal',
+    description: 'Muestra un código QR para donar desde el teléfono',
+  },
+  'support.repository': {
+    label: 'Código fuente y versiones',
+    description: 'Muestra un código QR del repositorio oficial',
   },
   'update.checkNow': {
     label: 'Buscar actualizaciones',

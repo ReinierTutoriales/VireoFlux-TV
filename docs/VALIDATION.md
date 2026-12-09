@@ -474,6 +474,14 @@ When a row fails or a rule path is unverified, capture the response on the devic
 - **UI cleanup.** Every page was rendered in Chromium at 1920 × 1080 in English and Spanish: no row overflows. The footer offered "◀ ▶ to adjust" on pages without any adjustable row (FluxClarity, FluxUI, FluxUpdate); it now shows only where a stepper exists. Three descriptions that wrapped to three lines (fast-forward ads in both languages, quality in Spanish) were shortened to two lines. Checks: `tests/unit/flux-architecture.test.ts` (footer per page).
 - **Device gates.** The sign-in journey of the matrix above, with FluxShield on and off.
 
+## FluxSupport: donation and repository links (2026-12-09)
+
+- **Request (owner).** A section to support the project. The owner gave the donation link `https://www.paypal.com/paypalme/ReinierTutoriales`.
+- **Change.** A FluxSupport page ("Donate and source code") at the end of the menu, with two actions. Each shows a QR code drawn on the TV, so a phone opens the link; the TV opens no browser and makes no request. The overlay accepts only the two fixed links (`SUPPORT_URL`, `REPOSITORY_URL` in `modules/interface/flux-share.ts`); any other URL is refused. Page icon: Material Symbols `volunteer_activism` from the pinned icon commit. Layout and wording are original.
+- **QR encoder.** Both links are 49 bytes, over the 42 bytes of the version 3-M symbol. The encoder now picks version 3-M up to 42 bytes (unchanged output, the existing golden still matches) and version 4-L (33 × 33, one block of 80 data and 20 error correction codewords) up to 78 bytes. Level L is enough for a lit, flat screen.
+- **Checks (host).** Both links, the video link and boundary lengths 42, 43 and 78 decode with jsQR 1.4.0 (used only as a check, not added to the project). The rendered overlay in Chromium decodes to the exact links. Tests: `tests/regression/player-tools.test.ts` (version per length, version 4 golden, fixed-link refusal), `tests/regression/native-services.test.ts` (each action shows its link).
+- **Device gates.** Scan both codes from the TV with a phone camera at sofa distance.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

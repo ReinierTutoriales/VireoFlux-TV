@@ -12,8 +12,15 @@ const AUTO_CLOSE_MS = 60_000;
 const CSS =
   `#${OVERLAY_ID}{position:fixed;inset:0;z-index:2147483646;display:flex;flex-direction:column;` +
   'align-items:center;justify-content:center;gap:24px;background:rgba(0,0,0,.85);color:#fff;' +
-  'font:500 28px/1.3 sans-serif;text-align:center}' +
-  `#${OVERLAY_ID} canvas{width:${(29 + QUIET_ZONE * 2) * MODULE_PX}px;image-rendering:pixelated}`;
+  'font:500 28px/1.3 Roboto,"Noto Sans",sans-serif;text-align:center}' +
+  `#${OVERLAY_ID} canvas{image-rendering:pixelated}`;
+
+/** Owner donation page (PayPal.Me), shown as given by the owner. */
+export const SUPPORT_URL = 'https://www.paypal.com/paypalme/ReinierTutoriales';
+/** Official repository: source, releases and the update channel. */
+export const REPOSITORY_URL = 'https://github.com/ReinierTutoriales/VireoFlux-TV';
+/** The only fixed links FluxUI shows as a QR code. */
+const FIXED_LINKS: ReadonlySet<string> = new Set([SUPPORT_URL, REPOSITORY_URL]);
 
 /** Video ids are 11 URL-safe characters; anything else is not shared. */
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -24,8 +31,9 @@ export function shareUrlFor(videoId: string): string | null {
 }
 
 /**
- * FluxShare shows the current video as a QR code generated on the TV, so a phone camera can open
- * it. No network request is made. Any remote key, or one minute, closes it; the key is consumed.
+ * FluxShare shows the current video, or one of the fixed VireoFlux links, as a QR code generated
+ * on the TV, so a phone camera can open it. No network request is made. Any remote key, or one
+ * minute, closes it; the key is consumed.
  */
 export class FluxShareOverlay {
   private overlay: HTMLElement | null = null;
@@ -38,10 +46,19 @@ export class FluxShareOverlay {
 
   /** Returns false when there is no document, the id is invalid or the TV cannot draw. */
   public show(videoId: string, caption: string): boolean {
-    const doc = this.doc;
     const url = shareUrlFor(videoId);
-    const modules = url ? encodeQr(url) : null;
-    if (!doc?.body || !url || !modules) return false;
+    return url ? this.present(url, caption) : false;
+  }
+
+  /** Shows a fixed VireoFlux link (donation or repository); any other URL is refused. */
+  public showLink(url: string, caption: string): boolean {
+    return FIXED_LINKS.has(url) ? this.present(url, caption) : false;
+  }
+
+  private present(url: string, caption: string): boolean {
+    const doc = this.doc;
+    const modules = encodeQr(url);
+    if (!doc?.body || !modules) return false;
     const canvas = doc.createElement('canvas');
     const context = canvas.getContext?.('2d');
     if (!context) return false;

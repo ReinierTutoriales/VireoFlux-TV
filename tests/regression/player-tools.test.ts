@@ -11,7 +11,12 @@ import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machin
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { FluxDim } from '../../modules/display/flux-dim.js';
 import { encodeQr, QR_MAX_BYTES } from '../../modules/interface/flux-qr.js';
-import { FluxShareOverlay, shareUrlFor } from '../../modules/interface/flux-share.js';
+import {
+  FluxShareOverlay,
+  REPOSITORY_URL,
+  shareUrlFor,
+  SUPPORT_URL,
+} from '../../modules/interface/flux-share.js';
 
 /** Decoded with OpenCV's QRCodeDetector when this golden was recorded (2026-12-05). */
 const GOLDEN_URL = 'https://youtu.be/dQw4w9WgXcQ';
@@ -45,6 +50,43 @@ const GOLDEN = [
     '10111010100000100110100100101',
     '10000010001011010110100111010',
     '11111110101010000110110111010'
+];
+
+/** Version 4-L symbol of the repository link, decoded with jsQR 1.4.0 when recorded (2026-12-09). */
+const GOLDEN_V4 = [
+  '111111100010111101111111001111111',
+  '100000101010011110000110101000001',
+  '101110100000110100111110001011101',
+  '101110101110101101000010001011101',
+  '101110100100000110001110001011101',
+  '100000101101100000001110101000001',
+  '111111101010101010101010101111111',
+  '000000000111001010011101100000000',
+  '111110111101000011010010010101010',
+  '001101001010111101011001001000111',
+  '111101100010011110101010000111010',
+  '110000010000110100101110011010100',
+  '100011111110101101100010110111000',
+  '011000011000000111111111001100011',
+  '110011110001100000000000011110010',
+  '010010010001001010010100111100100',
+  '000011100011000010001011110110010',
+  '111101010110111100011001001001011',
+  '101101111000011110001100111001010',
+  '101111010110110100100111010000100',
+  '100001101010101100010011100010010',
+  '101110011000000110011101001001011',
+  '100011111001100001000100011101010',
+  '100000010111001010111110111111100',
+  '100110111001000010101011111110001',
+  '000000001100111101101000100011101',
+  '111111101010011111001111101011010',
+  '100000100110110101111101100011110',
+  '101110101000101100010010111110000',
+  '101110101100000110110101110110011',
+  '101110101101100000101111110001100',
+  '100000101111001010010110000101100',
+  '111111101001000010101011101001010',
 ];
 
 describe('FluxVault (regression CFG-01: memory and storage diverged after a failed write)', () => {
@@ -125,6 +167,39 @@ describe('FluxShare QR', () => {
   it('encodes the canonical link exactly as the decoded golden', () => {
     const rows = encodeQr(GOLDEN_URL)?.map((row) => row.map((d) => (d ? '1' : '0')).join(''));
     expect(rows).toEqual(GOLDEN);
+  });
+
+  it('uses version 3-M up to 42 bytes and version 4-L up to 78', () => {
+    expect(encodeQr('x'.repeat(42))).toHaveLength(29);
+    expect(encodeQr('x'.repeat(43))).toHaveLength(33);
+    expect(QR_MAX_BYTES).toBe(78);
+    expect(encodeQr(SUPPORT_URL)).toHaveLength(33);
+    const rows = encodeQr(REPOSITORY_URL)?.map((row) => row.map((d) => (d ? '1' : '0')).join(''));
+    expect(rows).toEqual(GOLDEN_V4);
+  });
+
+  it('shows only the fixed VireoFlux links', () => {
+    const appended: unknown[] = [];
+    const doc = {
+      defaultView: new EventTarget(),
+      activeElement: null,
+      body: { appendChild: (node: unknown) => appended.push(node) },
+      createElement: (tag: string) => ({
+        tagName: tag,
+        ownerDocument: { activeElement: null },
+        setAttribute: () => undefined,
+        append: () => undefined,
+        remove: () => undefined,
+        getContext: () => ({ fillRect: () => undefined, fillStyle: '' }),
+      }),
+    } as unknown as Document;
+    const share = new FluxShareOverlay(doc);
+    expect(share.showLink('https://example.com/', 'x')).toBe(false);
+    expect(share.showLink(`${SUPPORT_URL}?x=1`, 'x')).toBe(false);
+    expect(appended).toHaveLength(0);
+    expect(share.showLink(SUPPORT_URL, 'Donate')).toBe(true);
+    expect(share.showLink(REPOSITORY_URL, 'Source')).toBe(true);
+    share.dispose();
   });
 
   it('rejects text over capacity and invalid video ids', () => {

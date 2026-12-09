@@ -37,6 +37,7 @@ Device gates, in this order:
    - Settings restore and reset after an app restart.
    - FluxUI and brand (2026-12-09): on every page longer than the panel (FluxShield, FluxSkip), hold Down to the last row and back up, and check that the focused row always stays inside the panel. Check the launcher icon in the apps row and the banner on the home screen, and that neither shows Cobalt artwork.
    - FluxVideo and system typeface (2026-12-09): the panel text renders in the system Roboto; on FluxVideo set a fixed quality and a codec, restart the app, and check both are kept and Auto still follows the TV's display mode.
+   - FluxSupport (2026-12-09): scan the donation and repository QR codes with a phone camera from the sofa; both open the exact link.
 
 ## 2. Features: implemented host-only and not implemented
 

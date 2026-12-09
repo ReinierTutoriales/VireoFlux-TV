@@ -9,7 +9,7 @@ import {
 import type { DisposeFn } from '../events/typed-event-bus.js';
 import { FluxPlaybackQueue, type QueuedVideoItem } from '../lifecycle/flux-queue.js';
 import { FluxDim } from '../../modules/display/flux-dim.js';
-import { FluxShareOverlay } from '../../modules/interface/flux-share.js';
+import { FluxShareOverlay, REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine, type PlaybackSessionSnapshot } from '../lifecycle/playback-state-machine.js';
 import { BridgeGuard, redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
@@ -257,6 +257,26 @@ export class VireoFluxRuntime {
             const videoId = this.playback.getSnapshot().videoId;
             if (!videoId) return Promise.resolve(this.ui.text('share.noVideo'));
             const shown = this.share.show(videoId, this.ui.text('share.caption'));
+            return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
+          },
+        ),
+        actionItem(
+          'support.donate',
+          'Support',
+          'Support with PayPal',
+          'Shows a QR code to donate from your phone',
+          () => {
+            const shown = this.share.showLink(SUPPORT_URL, this.ui.text('support.donateCaption'));
+            return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
+          },
+        ),
+        actionItem(
+          'support.repository',
+          'Support',
+          'Source code and releases',
+          'Shows a QR code of the official repository',
+          () => {
+            const shown = this.share.showLink(REPOSITORY_URL, this.ui.text('support.repositoryCaption'));
             return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
           },
         ),

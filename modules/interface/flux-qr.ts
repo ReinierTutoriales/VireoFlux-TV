@@ -1,13 +1,22 @@
 /**
- * Minimal QR Code encoder for FluxShare: version 3 (29x29), error correction level M, byte mode,
- * one Reed-Solomon block. It holds up to 42 bytes, enough for a canonical short video link.
- * Runs locally with no network or third-party code. Returns rows of dark (true) modules.
+ * Minimal QR Code encoder for FluxUI: byte mode, one Reed-Solomon block, in the smallest of two
+ * symbols that fits. Version 3-M (29x29) holds 42 bytes, enough for a short video link; version
+ * 4-L (33x33) holds 78 bytes, for longer fixed links shown on a lit screen. Runs locally with no
+ * network or third-party code. Returns rows of dark (true) modules.
  */
-const SIZE = 29; // version 3
-const DATA_CODEWORDS = 44;
-const EC_CODEWORDS = 26;
-export const QR_MAX_BYTES = 42;
-const ALIGNMENT_CENTER = 22;
+interface QrSpec {
+  readonly size: number;
+  readonly dataCodewords: number;
+  readonly ecCodewords: number;
+  readonly alignmentCenter: number;
+  /** Error correction level indicator of the format information: M = 00, L = 01. */
+  readonly levelBits: number;
+  readonly maxBytes: number;
+}
+
+const V3_M: QrSpec = { size: 29, dataCodewords: 44, ecCodewords: 26, alignmentCenter: 22, levelBits: 0b00, maxBytes: 42 };
+const V4_L: QrSpec = { size: 33, dataCodewords: 80, ecCodewords: 20, alignmentCenter: 26, levelBits: 0b01, maxBytes: 78 };
+export const QR_MAX_BYTES = V4_L.maxBytes;
 
 const GF_EXP = new Uint8Array(512);
 const GF_LOG = new Uint8Array(256);
@@ -40,21 +49,20 @@ function rsDivisor(degree: number): number[] {
   return result;
 }
 
-const EC_DIVISOR = rsDivisor(EC_CODEWORDS);
-
-function rsRemainder(data: readonly number[]): number[] {
-  const result = new Array<number>(EC_CODEWORDS).fill(0);
+function rsRemainder(data: readonly number[], degree: number): number[] {
+  const divisor = rsDivisor(degree);
+  const result = new Array<number>(degree).fill(0);
   for (const byte of data) {
     const factor = byte ^ (result.shift() ?? 0);
     result.push(0);
-    for (let i = 0; i < EC_CODEWORDS; i += 1) {
-      result[i] = (result[i] ?? 0) ^ gfMul(EC_DIVISOR[i] ?? 0, factor);
+    for (let i = 0; i < degree; i += 1) {
+      result[i] = (result[i] ?? 0) ^ gfMul(divisor[i] ?? 0, factor);
     }
   }
   return result;
 }
 
-function dataCodewords(bytes: Uint8Array): number[] {
+function dataCodewords(bytes: Uint8Array, dataCount: number): number[] {
   const bits: number[] = [];
   const push = (value: number, length: number): void => {
     for (let i = length - 1; i >= 0; i -= 1) bits.push((value >>> i) & 1);
@@ -62,7 +70,7 @@ function dataCodewords(bytes: Uint8Array): number[] {
   push(0b0100, 4); // byte mode
   push(bytes.length, 8); // character count, versions 1-9
   for (const byte of bytes) push(byte, 8);
-  const capacity = DATA_CODEWORDS * 8;
+  const capacity = dataCount * 8;
   push(0, Math.min(4, capacity - bits.length)); // terminator
   push(0, (8 - (bits.length % 8)) % 8);
   const out: number[] = [];
@@ -71,25 +79,31 @@ function dataCodewords(bytes: Uint8Array): number[] {
     for (let j = 0; j < 8; j += 1) byte = (byte << 1) | (bits[i + j] ?? 0);
     out.push(byte);
   }
-  for (let pad = 0xec; out.length < DATA_CODEWORDS; pad ^= 0xec ^ 0x11) out.push(pad);
+  for (let pad = 0xec; out.length < dataCount; pad ^= 0xec ^ 0x11) out.push(pad);
   return out;
 }
 
 class Grid {
-  public readonly dark = new Uint8Array(SIZE * SIZE);
-  public readonly fixed = new Uint8Array(SIZE * SIZE);
+  public readonly dark: Uint8Array;
+  public readonly fixed: Uint8Array;
+
+  public constructor(public readonly spec: QrSpec) {
+    this.dark = new Uint8Array(spec.size * spec.size);
+    this.fixed = new Uint8Array(spec.size * spec.size);
+  }
 
   public get(x: number, y: number): boolean {
-    return this.dark[y * SIZE + x] === 1;
+    return this.dark[y * this.spec.size + x] === 1;
   }
 
   public setFixed(x: number, y: number, isDark: boolean): void {
-    this.dark[y * SIZE + x] = isDark ? 1 : 0;
-    this.fixed[y * SIZE + x] = 1;
+    this.dark[y * this.spec.size + x] = isDark ? 1 : 0;
+    this.fixed[y * this.spec.size + x] = 1;
   }
 }
 
 function drawFinder(grid: Grid, cx: number, cy: number): void {
+  const SIZE = grid.spec.size;
   for (let dy = -4; dy <= 4; dy += 1) {
     for (let dx = -4; dx <= 4; dx += 1) {
       const x = cx + dx;
@@ -102,7 +116,8 @@ function drawFinder(grid: Grid, cx: number, cy: number): void {
 }
 
 function drawFormatBits(grid: Grid, mask: number): void {
-  const data = mask; // level M has format bits 00
+  const SIZE = grid.spec.size;
+  const data = (grid.spec.levelBits << 3) | mask;
   let rem = data;
   for (let i = 0; i < 10; i += 1) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
   const bits = ((data << 10) | rem) ^ 0x5412;
@@ -118,6 +133,8 @@ function drawFormatBits(grid: Grid, mask: number): void {
 }
 
 function drawFunctionPatterns(grid: Grid): void {
+  const SIZE = grid.spec.size;
+  const ALIGNMENT_CENTER = grid.spec.alignmentCenter;
   for (let i = 0; i < SIZE; i += 1) {
     grid.setFixed(6, i, i % 2 === 0);
     grid.setFixed(i, 6, i % 2 === 0);
@@ -138,6 +155,7 @@ function drawFunctionPatterns(grid: Grid): void {
 }
 
 function placeCodewords(grid: Grid, codewords: readonly number[]): void {
+  const SIZE = grid.spec.size;
   let i = 0;
   const total = codewords.length * 8;
   for (let right = SIZE - 1; right >= 1; right -= 2) {
@@ -171,6 +189,7 @@ function maskBit(mask: number, x: number, y: number): boolean {
 }
 
 function applyMask(grid: Grid, mask: number): void {
+  const SIZE = grid.spec.size;
   for (let y = 0; y < SIZE; y += 1) {
     for (let x = 0; x < SIZE; x += 1) {
       const at = y * SIZE + x;
@@ -185,6 +204,7 @@ const FINDER_LIKE = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0];
 
 /** Standard penalty score; the encoder keeps the mask with the lowest score. */
 function penalty(grid: Grid): number {
+  const SIZE = grid.spec.size;
   let score = 0;
   const line = (at: (i: number) => boolean): void => {
     let run = 1;
@@ -229,17 +249,19 @@ function penalty(grid: Grid): number {
   return score;
 }
 
-/** Encodes `text` as UTF-8; returns null when it does not fit in version 3-M. */
+/** Encodes `text` as UTF-8 in version 3-M, or 4-L when longer; null when it fits neither. */
 export function encodeQr(text: string): boolean[][] | null {
   const bytes = new TextEncoder().encode(text);
-  if (bytes.length > QR_MAX_BYTES) return null;
-  const data = dataCodewords(bytes);
-  const codewords = [...data, ...rsRemainder(data)];
+  const spec = bytes.length <= V3_M.maxBytes ? V3_M : bytes.length <= V4_L.maxBytes ? V4_L : null;
+  if (!spec) return null;
+  const SIZE = spec.size;
+  const data = dataCodewords(bytes, spec.dataCodewords);
+  const codewords = [...data, ...rsRemainder(data, spec.ecCodewords)];
 
   let best: Grid | null = null;
   let bestScore = Number.POSITIVE_INFINITY;
   for (let mask = 0; mask < 8; mask += 1) {
-    const grid = new Grid();
+    const grid = new Grid(spec);
     drawFunctionPatterns(grid);
     placeCodewords(grid, codewords);
     applyMask(grid, mask);
