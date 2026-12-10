@@ -627,7 +627,7 @@ Owner ADB audit of the `gold` APK (`0.1.0`, versionCode `100`, armeabi-v7a, rele
   - Bilingual notes with the checksum line FluxUpdate reads.
   - The cause is inferred from this one difference. GitHub does not document it.
 - **Prevention.** `release-apk` now refuses, before signing, a run whose commit is not the one the workflow runs on, and says to build again from `main`. Checks: `actionlint` is clean.
-- **Pending.** Install the draft on the TVs (device checks 3A, 3B and 3C) before publishing. Delete the superseded `v0.1.0` draft.
+- **Disposition.** The published 0.1.2 release supersedes this draft. See the [current release gates](PENDING-WORK.md#1-open-gates-on-delivered-work).
 
 ## FluxShield rule channel moved to a branch (2026-12-10)
 
@@ -641,9 +641,8 @@ Owner ADB audit of the `gold` APK (`0.1.0`, versionCode `100`, armeabi-v7a, rele
   - `actionlint` on the workflow: clean.
   - The publish step was run locally against a bare Git remote over four generations. It created the branch, kept rules 200 to 400 and dropped 100, and made no commit on a repeat publish.
   - `tooling/test-native-java-logic.py`: passed. Patches 0001 to 0007 apply in order on a clean tree.
-- **Not run.**
-  - The first real publish to the branch.
-  - A TV downloading from `raw.githubusercontent.com`; check `VireoFluxRules` in logcat on 0.1.2.
+- **Hosted verification.** [Run 48456005183](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48456005183) published the first branch update.
+- **Pending on TV.** Verify download and activation from the branch in `VireoFluxRules` logcat on 0.1.2.
 
 ## FluxUpdate end-to-end fix and clean Latest release publication (2026-12-09)
 
@@ -662,7 +661,7 @@ Owner ADB audit of the `gold` APK (`0.1.0`, versionCode `100`, armeabi-v7a, rele
   - `python3 tooling/test-native-java-logic.py`: passed (`VIREOFLUX_CHANNEL_RELEASE_PATH` allowlist and hostile URL rejections).
   - Patches `0001`–`0007` verified cleanly in sequence on pinned Cobalt `5b112bd0155049c22771f98910d8c207dc94cd18`.
   - `npm run check`: 221 TypeScript tests (including 4 new regressions in `tests/regression/community-contracts.test.ts`), `tsc --noEmit`, `oxlint --type-aware`, `verify-docs-and-locks.mjs`, and deterministic bundle build passed.
-- **Pending.** Next `gold` engine build and `release-apk` run on `main` for `0.1.2`, followed by physical TV verification of `FluxUpdate → Buscar actualizaciones`.
+- **Release status.** [Version 0.1.2 was published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.2) on 2026-12-10. Device verification of `FluxUpdate → Buscar actualizaciones` remains pending.
 
 ## Runtime cleanup after 0.1.2 (2026-12-10)
 

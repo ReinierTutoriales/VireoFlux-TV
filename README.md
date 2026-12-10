@@ -2,25 +2,18 @@
 
 <img src="assets/brand/vireoflux-banner.svg" alt="VireoFlux TV" width="480">
 
-**Stream smarter.**
+VireoFlux TV is an independent video streaming client for Android TV and Google TV built on Cobalt.
 
-Next-generation video streaming client for Android TV and Google TV. Engineered for performance, privacy, modularity, and seamless playback.
+## Downloads
 
-Independent project by ReinierTutoriales.
+Get published APKs from [GitHub Releases](https://github.com/ReinierTutoriales/VireoFlux-TV/releases). The current release and its open validation checks are tracked in [Pending work](docs/PENDING-WORK.md#1-open-gates-on-delivered-work).
 
-**Status:** built on official Cobalt `27.lts.22` with patches 0001 to 0007. The `android-arm` APK builds and passes its verifier in CI. FluxShield (native Rust engine with a signed rule channel) and the TypeScript modules (FluxUI, FluxSpeed, FluxSkip, ClearView, FluxDisplay, FluxCaptions, FluxUpdate and the player tools) are tested on host. Nothing is validated on an Android TV yet; see [pending work](docs/PENDING-WORK.md).
+## Development
 
-## Engineering
-- [Master engineering directive](docs/DIRECTIVE.md)
-- [Functional architecture](docs/FEATURES.md)
-- [Engineering guide](docs/ENGINEERING-GUIDE.md)
-- [Architecture and technology decisions](docs/ARCHITECTURE.md)
-- [Roadmap and requirements](docs/ROADMAP.md)
-- [Pending work and device gates](docs/PENDING-WORK.md)
-- [Quality gates and regression matrix](docs/VALIDATION.md)
-- [Build and maintenance strategy](docs/BUILD.md)
-- [Development rules](AGENTS.md)
-- [Third-party and licensing policy](THIRD_PARTY_NOTICES.md)
+- [Build, CI and release signing](docs/BUILD.md)
+- [Project rules](AGENTS.md) and [engineering guide](docs/ENGINEERING-GUIDE.md)
+- [Architecture](docs/ARCHITECTURE.md) and [feature contracts](docs/FEATURES.md)
+- [Roadmap](docs/ROADMAP.md) and [validation evidence](docs/VALIDATION.md)
 
 ## License
 Original VireoFlux TV software is licensed under [GPL-3.0-only](LICENSE). Third-party components retain their applicable licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Prior valid grants remain unaffected.
