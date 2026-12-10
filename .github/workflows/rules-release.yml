@@ -11,6 +11,8 @@ on:
       - engine/content-filter/lists/default-rules.sha256
       # The tool writes the manifest; a format change must reach the published channel.
       - tooling/rules-release.mjs
+      # A change in where or how the channel is published must reach it too.
+      - .github/workflows/rules-release.yml
 
 permissions:
   contents: read
@@ -31,7 +33,7 @@ jobs:
     permissions:
       contents: write
     env:
-      TAG: fluxshield-rules
+      BRANCH: rules-channel
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -66,30 +68,35 @@ jobs:
             echo "dir=$out"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Publish to the channel release
+      - name: Publish to the rule channel branch
         if: steps.sign.outputs.ready == 'true'
         env:
           OUT: ${{ steps.sign.outputs.dir }}
         run: |
           set -euo pipefail
-          # The channel is a prerelease and never "Latest", so the releases page and FluxUpdate
-          # (releases/latest) show only app versions. The text is rewritten on every publish.
-          title="FluxShield rules · automatic channel, not an app release"
-          notes="Canal de reglas de FluxShield. **No es una versión de la app y no hay nada que instalar:** VireoFlux TV descarga estas reglas solo y verifica su firma. Las versiones de la app son las entradas *VireoFlux TV x.y.z*.
-
-          FluxShield rule channel. **Not an app release and nothing to install:** VireoFlux TV downloads these rules itself and verifies their signature. App releases are the *VireoFlux TV x.y.z* entries.
-
-          Details: [ADR 0004](https://github.com/$GH_REPO/blob/main/docs/adr/0004-fluxshield-signed-rule-channel.md)."
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "$title" --prerelease --latest=false --notes "$notes"
-          else
-            gh release edit "$TAG" --title "$title" --prerelease --latest=false --notes "$notes"
+          # TVs read https://raw.githubusercontent.com/<repo>/rules-channel/ (patch 0001). The branch
+          # holds only the signed files, so the releases page lists app versions alone.
+          dir="$RUNNER_TEMP/channel"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git init -q -b "$BRANCH" "$dir"
+          cd "$dir"
+          git remote add origin "https://github.com/$GH_REPO.git"
+          if git -c http.extraheader="$auth" fetch -q --depth 1 origin "$BRANCH"; then
+            git checkout -q -B "$BRANCH" FETCH_HEAD
           fi
-          # Rules first, then the manifest that points to them, so readers never see a dangling manifest.
-          gh release upload "$TAG" "$OUT"/rules-*.txt --clobber
-          gh release upload "$TAG" "$OUT/rules.manifest" "$OUT/rules.manifest.sig" --clobber
+          cp "$OUT"/rules-*.txt "$OUT/rules.manifest" "$OUT/rules.manifest.sig" .
           # Keep the three newest rule files for clients that fetched an older manifest.
-          gh release view "$TAG" --json assets --jq '.assets[].name' |
-            grep -E '^rules-[0-9]+\.txt$' | sort -t- -k2 -n -r | tail -n +4 |
-            while read -r stale; do gh release delete-asset "$TAG" "$stale" --yes; done
-          { echo '```'; cat "$OUT/rules.manifest"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' rules-*.txt | sort -t- -k2 -n -r | tail -n +4 | xargs -r rm -f
+          printf '%s\n' \
+            'Signed FluxShield rule channel read by VireoFlux TV. Not an app release; nothing to install.' \
+            'See docs/adr/0004-fluxshield-signed-rule-channel.md on main.' > README.md
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Channel already up to date" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "FluxShield rules from $GITHUB_SHA"
+          git -c http.extraheader="$auth" push -q origin "$BRANCH"
+          { echo '```'; cat rules.manifest; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

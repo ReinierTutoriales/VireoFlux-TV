@@ -629,6 +629,22 @@ Owner ADB audit of the `gold` APK (`0.1.0`, versionCode `100`, armeabi-v7a, rele
 - **Prevention.** `release-apk` now refuses, before signing, a run whose commit is not the one the workflow runs on, and says to build again from `main`. Checks: `actionlint` is clean.
 - **Pending.** Install the draft on the TVs (device checks 3A, 3B and 3C) before publishing. Delete the superseded `v0.1.0` draft.
 
+## FluxShield rule channel moved to a branch (2026-12-10)
+
+- **Why.** The owner asked for app versions alone on the releases page. The signed rule channel was the only published release there, and patch 0001 downloaded from it. Deleting it without a new APK would have left every TV on its active rules for good.
+- **Change.**
+  - `VireoFluxRulesUpdater.CHANNEL_URL` (patch 0001) now points to `https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/`.
+  - `rules-release.yml` commits the signed files to the `rules-channel` branch, keeps the three newest rule files, and makes no commit when nothing changed. It also runs when the workflow changes.
+  - Version 0.1.2.
+  - The manifest signature, SHA-256, size and generation checks are unchanged, so the host remains untrusted.
+- **Checks run.**
+  - `actionlint` on the workflow: clean.
+  - The publish step was run locally against a bare Git remote over four generations. It created the branch, kept rules 200 to 400 and dropped 100, and made no commit on a repeat publish.
+  - `tooling/test-native-java-logic.py`: passed. Patches 0001 to 0007 apply in order on a clean tree.
+- **Not run.**
+  - The first real publish to the branch.
+  - A TV downloading from `raw.githubusercontent.com`; check `VireoFluxRules` in logcat on 0.1.2.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

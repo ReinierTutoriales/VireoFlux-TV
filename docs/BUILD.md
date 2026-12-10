@@ -66,7 +66,7 @@ The engine build signs every APK with Chromium's public debug key. The `release-
    5. Verifies it again with `--apksigner` and `--expected-cert engine/cobalt/release-certificate.sha256`.
    6. Drafts the release `v<version>`. The draft holds the APK and bilingual (Spanish and English) notes: install steps, the `<sha256>  <apk>` line FluxUpdate reads, the signing certificate, and a link to the commits.
 
-The `fluxshield-rules` release is the signed rule channel, not an app version. It stays a prerelease and never becomes Latest, so FluxUpdate (`releases/latest`) and the releases page show only app versions. Its title and notes say so and are rewritten on every rule publish.
+Releases hold app versions only. The signed FluxShield rule channel is the `rules-channel` branch, which the `fluxshield-rules` workflow publishes ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md)). The former `fluxshield-rules` release is removed once the TVs in use run 0.1.2.
 3. The `release-apk` environment holds the four secrets and requires owner review:
    - `RELEASE_KEYSTORE_BASE64`
    - `RELEASE_KEY_ALIAS`
