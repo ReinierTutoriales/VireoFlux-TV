@@ -682,6 +682,12 @@ Baseline: VireoFlux TV `1290595`, Cobalt `27.lts.22` at `5b112bd0155049c22771f98
 - **FluxSpeed isolation:** compare effective speed for the active channel, the enabled flag and pitch. Switching quality or editing another channel keeps a speed selected by the player. Changing the active channel's speed still applies it. [HTML media playback rates](https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate)
 - **Verification:** `npm run check` passed with 228 tests. These are bundle changes. Physical checks of sustained feed navigation and in-player quality changes remain pending.
 
+## FluxShield rule and dependency audit (2026-12-10)
+
+- **Rule comparison.** The [rule watch](adr/0006-fluxshield-upstream-rule-watch.md) checked all eight reference files at revisions `e8159c0ae55827aa1438f7c314b6f726eec78112` and `202302a57117e0cd3ec3b843fa0523d7319b2719` against the [review lock](../engine/content-filter/upstream/youtube-rules.lock.json) dated 2026-12-05. It found zero additions or removals in tracked rules, response keys and endpoints. The lock records 3 adopted, 12 covered and 33 rejected rules, plus 5 covered response keys. The matcher and packaged rules were unchanged. Keep `adBreakHeartbeatParams` because the reviewed replacements preserve it and [the TV coverage audit](evidence/2026-12-08-fluxshield-tv-coverage.md) identifies a playback-start risk if it is removed.
+- **Dependency update.** Commit [`a3dd3c3`](https://github.com/ReinierTutoriales/VireoFlux-TV/commit/a3dd3c30448292b7682467cc4ec23a57e9a13e58) refreshes only [`Cargo.lock`](../engine/content-filter/Cargo.lock). Cargo resolved `cpufeatures` 0.3.1 to 0.3.2, `hybrid-array` 0.4.15 to 0.4.16 and `psl` 2.1.275 to 2.1.276 with Rust 1.100.1. The direct matcher dependency remains at 0.13.6, the latest stable checked. [Cargo lockfile update behavior](https://doc.rust-lang.org/cargo/commands/cargo-update.html)
+- **Validation.** The rule watch reported no reviewable change and the lock validator passed. On x86_64, `cargo fmt --check`, release Clippy with warnings denied, all 57 locked release tests, the locked release build and the shared-module smoke test passed. The smoke test verified hardening and 21 C ABI exports. Android ARM64 and ARMv7 linking remained pending at the end of this audit.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).
