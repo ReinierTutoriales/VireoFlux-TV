@@ -43,7 +43,8 @@ export class FluxUpdateModule implements FeatureModule {
 
   private enabled = false;
   private disposed = false;
-  private cachedEtag: string | null = null;
+  private apiCachedEtag: string | null = null;
+  private apiCachedResult: UpdateCheckResult | null = null;
   private cachedResult: UpdateCheckResult | null = null;
   private cacheExpiresAtMs = 0;
   private consecutiveFailures = 0;
@@ -83,8 +84,9 @@ export class FluxUpdateModule implements FeatureModule {
   public dispose(): void {
     this.disposed = true;
     this.disable();
+    this.apiCachedEtag = null;
+    this.apiCachedResult = null;
     this.cachedResult = null;
-    this.cachedEtag = null;
   }
 
   /** `manual` is a check the user asked for; it does not need automatic checks to be on. */
@@ -117,8 +119,8 @@ export class FluxUpdateModule implements FeatureModule {
       const headers: Record<string, string> = {
         Accept: 'application/vnd.github+json',
       };
-      if (this.cachedEtag) {
-        headers['If-None-Match'] = this.cachedEtag;
+      if (this.apiCachedEtag && this.apiCachedResult) {
+        headers['If-None-Match'] = this.apiCachedEtag;
       }
 
       let primaryStatus: number | null = null;
@@ -133,24 +135,29 @@ export class FluxUpdateModule implements FeatureModule {
           return { status: 'error', reason: 'Aborted' };
         }
 
-        if (response.status === 304 && this.cachedResult) {
+        if (response.status === 304 && this.apiCachedResult) {
           this.cacheExpiresAtMs = this.nowMs() + CACHE_TTL_MS;
+          this.cachedResult = this.apiCachedResult;
           this.resetFailures();
-          return { status: 'not_modified', ...(this.cachedResult.update ? { update: this.cachedResult.update } : {}) };
+          return {
+            status: 'not_modified',
+            ...(this.apiCachedResult.update ? { update: this.apiCachedResult.update } : {}),
+          };
         }
 
-        // GitHub answers 404 for releases/latest while the repository has no stable release.
+        // GitHub REST API is authoritative when it answers 404 (no published stable release).
         if (response.status === 404) {
-          return this.cacheOutcome({ status: 'up_to_date' });
+          return this.cacheApiOutcome({ status: 'up_to_date' }, null);
         }
 
         if (response.ok) {
-          const etag = response.headers.get('etag');
-          if (etag) {
-            this.cachedEtag = etag;
-          }
           const payload: unknown = await response.json();
-          return this.cacheOutcome(parseReleasePayload(payload, currentVersion, this.abi));
+          const parsed = parseReleasePayload(payload, currentVersion, this.abi);
+          if (parsed.status === 'error') {
+            this.recordFailure();
+            return parsed;
+          }
+          return this.cacheApiOutcome(parsed, response.headers.get('etag'));
         }
 
         primaryStatus = response.status;
@@ -161,7 +168,7 @@ export class FluxUpdateModule implements FeatureModule {
       }
 
       // Unauthenticated api.github.com shares a 60 req/h IP quota behind ISP CGNAT (HTTP 403/429).
-      // Fall back to the release metadata mirrored on rules-channel when primary API fails.
+      // Fall back to the release metadata mirrored on rules-channel when primary API is unreachable.
       if (primaryStatus === null || primaryStatus === 403 || primaryStatus === 429 || primaryStatus >= 500) {
         const fallback = await this.tryChannelFallback(controller.signal, currentVersion);
         if (fallback !== null) {
@@ -193,9 +200,7 @@ export class FluxUpdateModule implements FeatureModule {
         headers: { Accept: 'application/json' },
       });
       if (signal.aborted) return null;
-      if (response.status === 404) {
-        return { status: 'up_to_date' };
-      }
+      // When the primary API failed, a missing mirror (404) cannot prove the app is up to date.
       if (!response.ok) return null;
       const payload: unknown = await response.json();
       const parsed = parseReleasePayload(payload, currentVersion, this.abi);
@@ -203,6 +208,12 @@ export class FluxUpdateModule implements FeatureModule {
     } catch {
       return null;
     }
+  }
+
+  private cacheApiOutcome(result: UpdateCheckResult, etag: string | null): UpdateCheckResult {
+    this.apiCachedResult = result;
+    this.apiCachedEtag = etag;
+    return this.cacheOutcome(result);
   }
 
   private cacheOutcome(result: UpdateCheckResult): UpdateCheckResult {

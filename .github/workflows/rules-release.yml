@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: fluxshield-rules
+  group: rules-channel
   cancel-in-progress: false
 
 jobs:
