@@ -618,6 +618,17 @@ Owner ADB audit of the `gold` APK (`0.1.0`, versionCode `100`, armeabi-v7a, rele
 
 - **Checks run.** `npm run check`: 217 tests, lint, typecheck, docs and locks. `tooling/test-native-java-logic.py`: passed. Patches 0001 to 0007 apply in order on a clean tree.
 
+## Release 0.1.1 draft (2026-12-10)
+
+- **First attempt failed.** `release-apk` [run 48432803007](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48432803007) verified, signed and checked the APK of cobalt-engine run 48418644845 (built from `d202d3b`). It then failed creating the draft with HTTP 403 "Resource not accessible by integration", although the token had `contents: write`. The draft targeted `d202d3b` while `main` was at `76bb3dd`, which changed two workflow files. The 0.1.0 draft, which targeted `main` HEAD, succeeded with the same runner image and permissions.
+- **Retry.** `gold` was rebuilt from `76bb3dd` in [run 48433128962](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48433128962), which needed one segment. `release-apk` [run 48450360332](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48450360332) then drafted `v0.1.1`:
+  - APK `VireoFlux-TV-0.1.1-armeabi-v7a-gold.apk`, SHA-256 `26d2009da26c7c05220733c86e301d7f13879f153f17e227d7592f6688eca8a7`.
+  - Signed with the release certificate.
+  - Bilingual notes with the checksum line FluxUpdate reads.
+  - The cause is inferred from this one difference. GitHub does not document it.
+- **Prevention.** `release-apk` now refuses, before signing, a run whose commit is not the one the workflow runs on, and says to build again from `main`. Checks: `actionlint` is clean.
+- **Pending.** Install the draft on the TVs (device checks 3A, 3B and 3C) before publishing. Delete the superseded `v0.1.0` draft.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).
