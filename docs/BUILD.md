@@ -52,6 +52,8 @@ A `full-apk` run takes hours. Dispatch it only when a closed batch needs an APK,
 9. Fetch the pinned Cobalt tag as one shallow pack, not as a partial clone (`--filter=blob:none`): the checkout needs every blob, and a partial clone requests them during checkout. Measured 2026-12-07 with two concurrent `bootstrap-only` runs on the same configuration: fetch and checkout took 7 min 20 s as a partial clone ([run 47843247780](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47843247780)) and 2 min 35 s as one pack ([run 47843252441](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47843252441)); the earlier full build spent 6 min 32 s on the same step ([run 47815231854](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47815231854)). One sample per variant.
 - The compiler cache is the GitHub Actions cache, a remote store. sccache's preprocessor (direct) cache mode works only with local storage, so `Direct cache hits 0` is expected; with 97.28% hits (run 47815231854), the build step is mostly preprocessing and cache reads on four cores.
 
+The pinned Cobalt generator runs with `--no-check` while it writes the base GN configuration. The build script adds the APK version and local arguments before running `gn gen --check` once. This applies to fresh and resumed segments. The segment budget, source fingerprint and timestamp-preserving `out/` archive follow the existing workflow. The local configuration fixture checks both paths and verifies that the resumed Ninja log retains its contents and mtime. The time saved will be measured in a full build.
+
 CI writes the same plan into the `route-changes` job summary of every pull request.
 
 ## Release signing and publication
