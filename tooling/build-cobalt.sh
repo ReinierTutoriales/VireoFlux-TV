@@ -298,7 +298,8 @@ PY
 [[ -n "$version_name" && -n "$version_code" ]] || { echo "Could not read the product version from package.json" >&2; exit 1; }
 
 out_rel="out/${platform}_${build_type}"
-gn_flags=(-p "$platform" -C "$build_type" --no-rbe)
+# Check only the final graph, after adding the APK version and local build arguments.
+gn_flags=(-p "$platform" -C "$build_type" --no-rbe --no-check)
 if [[ "$use_sccache" == true ]]; then
   gn_flags+=(--use-sccache)
 fi
@@ -310,21 +311,16 @@ fi
   sed -i -E '/^android_override_version_(name|code) = /d' "$out_rel/args.gn"
   printf 'android_override_version_name = "%s"\nandroid_override_version_code = "%s"\n' \
     "$version_name" "$version_code" >> "$out_rel/args.gn"
-  need_regen=true
   if [[ -n "$symbol_level" ]]; then
     sed -i -E "s/^symbol_level = [0-9]+/symbol_level = ${symbol_level}/" "$out_rel/args.gn"
-    need_regen=true
   fi
   if [[ "$has_content_engine_gn" == true ]]; then
     sed -i -E '/^vireoflux_content_filter_dir = /d' "$out_rel/args.gn"
     printf 'vireoflux_content_filter_dir = "%s"\n' "$content_filter_dir" >> "$out_rel/args.gn"
     sed -i -E '/^vireoflux_package_modules = /d' "$out_rel/args.gn"
     printf 'vireoflux_package_modules = %s\n' "$package_modules" >> "$out_rel/args.gn"
-    need_regen=true
   fi
-  if [[ "$need_regen" == true ]]; then
-    gn gen "$out_rel" --check
-  fi
+  gn gen "$out_rel" --check
   echo "=== Effective GN args ($out_rel) ==="
   gn args --list --short --overrides-only "$out_rel"
   if [[ "$configure_only" == true ]]; then
