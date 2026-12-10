@@ -688,6 +688,12 @@ Baseline: VireoFlux TV `1290595`, Cobalt `27.lts.22` at `5b112bd0155049c22771f98
 - **Dependency update.** Commit [`a3dd3c3`](https://github.com/ReinierTutoriales/VireoFlux-TV/commit/a3dd3c30448292b7682467cc4ec23a57e9a13e58) refreshes only [`Cargo.lock`](../engine/content-filter/Cargo.lock). Cargo resolved `cpufeatures` 0.3.1 to 0.3.2, `hybrid-array` 0.4.15 to 0.4.16 and `psl` 2.1.275 to 2.1.276 with Rust 1.100.1. The direct matcher dependency remains at 0.13.6, the latest stable checked. [Cargo lockfile update behavior](https://doc.rust-lang.org/cargo/commands/cargo-update.html)
 - **Validation.** The rule watch reported no reviewable change and the lock validator passed. On x86_64, `cargo fmt --check`, release Clippy with warnings denied, all 57 locked release tests, the locked release build and the shared-module smoke test passed. The smoke test verified hardening and 21 C ABI exports. Android ARM64 and ARMv7 linking remained pending at the end of this audit.
 
+## Maintenance branch follow-up (2026-12-10)
+
+- **ClearView:** allow one observer batch at a time. New cards enter the existing bounded queue while a lookup runs, and the next batch still visits focused cards first. The captured-tile regression verifies that the next batch waits and both batches still render and restore the original content. The test now waits for the visible title instead of a production accessor that counted modified nodes. [Platform microtask contract](https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#microtask-queuing)
+- **FluxSkip:** reuse the canonical category order and use the current playback duration when an asynchronous lookup returns for the same session. The regression changes duration during a lookup and checks the seek target.
+- **Validation:** `npm run check` passed with 229 tests, and the stricter TypeScript unused-local and unused-parameter checks passed.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

@@ -235,16 +235,13 @@ export class SmartSkipModule implements FeatureModule {
         snapshot.videoId,
         controller.signal,
       );
-      if (
-        controller.signal.aborted ||
-        !this.enabled ||
-        this.playback.getSnapshot().sessionId !== snapshot.sessionId
-      ) {
+      const current = this.playback.getSnapshot();
+      if (controller.signal.aborted || !this.enabled || current.sessionId !== snapshot.sessionId) {
         return;
       }
       const policies = this.config.get().smartSkip.categoryPolicies;
-      this.activeSegments = normalizeSegmentsByPolicy(rawSegments, policies, snapshot.durationSec);
-      this.recomputeSchedule(this.playback.getSnapshot());
+      this.activeSegments = normalizeSegmentsByPolicy(rawSegments, policies, current.durationSec);
+      this.recomputeSchedule(current);
     } finally {
       sessionSignal.removeEventListener('abort', onAbort);
     }
@@ -255,9 +252,7 @@ export class SmartSkipModule implements FeatureModule {
     signal: AbortSignal,
   ): Promise<readonly RawValidatedSegment[]> {
     const { apiBaseUrl, categoryPolicies } = this.config.get().smartSkip;
-    const activeCategories = Object.keys(categoryPolicies)
-      .filter((category) => categoryPolicies[category as SponsorCategory] !== 'off')
-      .sort();
+    const activeCategories = ALL_SPONSOR_CATEGORIES.filter((category) => categoryPolicies[category] !== 'off');
     if (signal.aborted || activeCategories.length === 0) return [];
 
     const categories = JSON.stringify(activeCategories);

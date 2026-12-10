@@ -47,7 +47,7 @@ export class ClearViewDomObserver {
   private readonly pending = new Map<Element, OriginalCardMetadata>();
   private readonly intersection: IntersectionObserver | null = null;
   private readonly mutations: MutationObserver | null = null;
-  private batchScheduled = false;
+  private processingBatch = false;
   private disposed = false;
 
   public constructor(
@@ -115,10 +115,6 @@ export class ClearViewDomObserver {
     }
   }
 
-  public getTrackedCount(): number {
-    return this.modifiedElements.size;
-  }
-
   public dispose(): void {
     if (this.disposed) {
       return;
@@ -181,13 +177,11 @@ export class ClearViewDomObserver {
       return;
     }
     this.pending.set(el, meta);
-    if (!this.batchScheduled) {
-      this.batchScheduled = true;
-      queueMicrotask(() => {
-        this.batchScheduled = false;
-        void this.flushBatch();
-      });
-    }
+    if (this.processingBatch) return;
+    this.processingBatch = true;
+    queueMicrotask(() => {
+      void this.drainPendingCards();
+    });
   }
 
   private extractMetadata(el: Element): OriginalCardMetadata | null {
@@ -233,10 +227,17 @@ export class ClearViewDomObserver {
     };
   }
 
-  private async flushBatch(): Promise<void> {
-    if (this.disposed || this.pending.size === 0) {
-      return;
+  private async drainPendingCards(): Promise<void> {
+    try {
+      while (!this.disposed && this.pending.size > 0) {
+        await this.flushBatch();
+      }
+    } finally {
+      this.processingBatch = false;
     }
+  }
+
+  private async flushBatch(): Promise<void> {
     const entries = Array.from(this.pending.entries());
     this.pending.clear();
 

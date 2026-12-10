@@ -343,8 +343,24 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     const observer = new ClearViewDomObserver(fakeDoc, clearView);
     expect(observedTargets).toHaveLength(3);
 
-    ioState.cb?.(observedTargets.map((target) => ({ isIntersecting: true, target })));
-    await vi.waitFor(() => expect(observer.getTrackedCount()).toBe(3));
+    const firstBatch = Promise.withResolvers<undefined>();
+    const resolveBatch = clearView.resolveBatch.bind(clearView);
+    const batches = vi.spyOn(clearView, 'resolveBatch').mockImplementationOnce(async (...args) => {
+      await firstBatch.promise;
+      return resolveBatch(...args);
+    });
+    ioState.cb?.(observedTargets.slice(0, 1).map((target) => ({ isIntersecting: true, target })));
+    await Promise.resolve();
+    expect(batches).toHaveBeenCalledTimes(1);
+    ioState.cb?.(observedTargets.slice(1).map((target) => ({ isIntersecting: true, target })));
+    await Promise.resolve();
+    expect(batches).toHaveBeenCalledTimes(1);
+    firstBatch.resolve(undefined);
+    await vi.waitFor(() => {
+      expect(cards[2]?.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string')?.textContent)
+        .toBe('Clean Watch-Next Title');
+    });
+    expect(batches).toHaveBeenCalledTimes(2);
 
     const [homeCard, searchCard, watchNextCard] = cards;
     if (!homeCard || !searchCard || !watchNextCard) {

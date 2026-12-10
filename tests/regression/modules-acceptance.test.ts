@@ -141,6 +141,33 @@ describe('SmartSkipModule acceptance', () => {
     }
   });
 
+  it('uses the current duration when metadata changes during a segment lookup', async () => {
+    const config = new ConfigurationStore();
+    await config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: true } }));
+    const playback = new PlaybackStateMachine();
+    const scheduler = new FakeManualScheduler();
+    const response = Promise.withResolvers<Response>();
+    const fetchFn = vi.fn(() => response.promise);
+    const onSeekTo = vi.fn();
+    const skip = new SmartSkipModule({ config, playback, scheduler, fetchFn, onSeekTo });
+    const videoId = 'abcDEF12345';
+    skip.enable();
+    try {
+      const { snapshot } = playback.startSession({ videoId, durationSec: 120 });
+      await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+      playback.updateSession({ sessionId: snapshot.sessionId, durationSec: 20, phase: 'playing' });
+      response.resolve(Response.json([{
+        videoID: videoId,
+        segments: [{ UUID: 'sponsor', category: 'sponsor', actionType: 'skip', segment: [10, 25] }],
+      }]));
+      await vi.waitFor(() => expect(scheduler.activeTimerCount()).toBe(1));
+      scheduler.advanceBy(10_000);
+      expect(onSeekTo).toHaveBeenCalledExactlyOnceWith(20, snapshot.sessionId);
+    } finally {
+      skip.dispose();
+    }
+  });
+
   it('makes zero provider requests when disabled', async () => {
     const config = new ConfigurationStore();
     await config.load();
