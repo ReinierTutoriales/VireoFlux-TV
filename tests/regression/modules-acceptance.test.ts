@@ -67,6 +67,32 @@ class FakeManualScheduler implements Scheduler {
 }
 
 describe('SmartSpeedModule acceptance', () => {
+  it('preserves a player-selected rate when changing quality or another channel', async () => {
+    const config = new ConfigurationStore();
+    const playback = new PlaybackStateMachine();
+    const speed = new SmartSpeedModule({ config, playback });
+    const media = createFakeMedia();
+    playback.startSession({ videoId: 'speed_video', channelId: 'UC_CURRENT' });
+    speed.enable();
+    speed.attachMediaElement(media);
+    media.playbackRate = 1.5;
+    media.emitRateChange();
+
+    await config.update((s) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, preferredQuality: '720p', channelRates: { UC_OTHER: 1.75 } },
+    }));
+    expect(media.playbackRate).toBe(1.5);
+    expect(playback.getSnapshot().playbackRate).toBe(1.5);
+
+    await config.update((s) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, channelRates: { ...s.smartSpeed.channelRates, UC_CURRENT: 1.25 } },
+    }));
+    expect(media.playbackRate).toBe(1.25);
+    speed.dispose();
+  });
+
   it('applies default and per-channel speed, survives session replacement, and resets to 1x on disable', async () => {
     const config = new ConfigurationStore();
     await config.load();

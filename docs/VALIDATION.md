@@ -676,6 +676,12 @@ Baseline: VireoFlux TV `1290595`, Cobalt `27.lts.22` at `5b112bd0155049c22771f98
 - **Host checks:** `npm run check` passed with 226 tests. The Java harness passed, including a failed rule write followed by a retry. The synthetic Cobalt Node-scope check passed and all seven patches applied in order to files from the pinned Cobalt commit.
 - **Pending device evidence:** native Cobalt build and Content Engine integration tests. On TV, check a matching HDMI mode and a real non-seamless transition, plus interrupted rule storage and an offline restart. No startup, memory or latency improvement has been measured.
 
+## ClearView and FluxSpeed cleanup (2026-12-10)
+
+- **ClearView lifetime:** the observer unregisters cards removed from its root and discards their queued metadata. Cards moved within the same root remain observed. Text-only mutations skip the removal sweep. The regression uses captured TV card markup and exercises both removal and movement. [IntersectionObserver lifetime](https://w3c.github.io/IntersectionObserver/#intersection-observer-lifetime)
+- **FluxSpeed isolation:** compare effective speed for the active channel, the enabled flag and pitch. Switching quality or editing another channel keeps a speed selected by the player. Changing the active channel's speed still applies it. [HTML media playback rates](https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate)
+- **Verification:** `npm run check` passed with 228 tests. These are bundle changes. Physical checks of sustained feed navigation and in-player quality changes remain pending.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

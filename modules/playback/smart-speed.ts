@@ -1,4 +1,4 @@
-import type { ConfigurationStore } from '../../core/configuration/configuration-store.js';
+import type { ConfigurationStore, VireoFluxSettings } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
@@ -77,7 +77,11 @@ export class SmartSpeedModule implements FeatureModule {
     );
     this.cleanups.push(
       this.config.onChange(({ previous, current }) => {
-        if (JSON.stringify(previous.smartSpeed) !== JSON.stringify(current.smartSpeed)) {
+        const before = previous.smartSpeed;
+        const after = current.smartSpeed;
+        const channelId = this.playback.getSnapshot().channelId;
+        if (before.enabled !== after.enabled || before.preservesPitch !== after.preservesPitch ||
+            targetRate(before, channelId) !== targetRate(after, channelId)) {
           this.applyEffectiveRate();
         }
       }),
@@ -121,18 +125,7 @@ export class SmartSpeedModule implements FeatureModule {
   }
 
   public resolveTargetRate(channelId?: string | null): number {
-    const settings = this.config.get().smartSpeed;
-    if (!settings.enabled) {
-      return 1;
-    }
-    const activeChannel = channelId ?? this.playback.getSnapshot().channelId;
-    if (activeChannel) {
-      const channelOverride = settings.channelRates[activeChannel];
-      if (channelOverride !== undefined && isValidRate(channelOverride)) {
-        return normalizeRate(channelOverride);
-      }
-    }
-    return isValidRate(settings.defaultRate) ? normalizeRate(settings.defaultRate) : 1;
+    return targetRate(this.config.get().smartSpeed, channelId ?? this.playback.getSnapshot().channelId);
   }
 
   /** Removes a channel's remembered speed; returns false when it had none. */
@@ -240,6 +233,13 @@ export class SmartSpeedModule implements FeatureModule {
       cleanup?.();
     }
   }
+}
+
+function targetRate(settings: VireoFluxSettings['smartSpeed'], channelId: string | null): number {
+  if (!settings.enabled) return 1;
+  const channelRate = channelId ? settings.channelRates[channelId] : undefined;
+  if (channelRate !== undefined && isValidRate(channelRate)) return normalizeRate(channelRate);
+  return isValidRate(settings.defaultRate) ? normalizeRate(settings.defaultRate) : 1;
 }
 
 function isValidRate(value: number): boolean {

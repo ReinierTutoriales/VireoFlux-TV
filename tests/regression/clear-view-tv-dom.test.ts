@@ -12,6 +12,7 @@ const readFixture = (name: string): string =>
   readFileSync(new URL(`../fixtures/tv-client/${name}`, import.meta.url), 'utf8');
 
 class MiniElement {
+  public readonly nodeType = 1;
   public readonly tagName: string;
   public id = '';
   public className = '';
@@ -262,6 +263,7 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
   afterEach(() => {
     globalThis.IntersectionObserver = origIO;
     globalThis.MutationObserver = origMO;
+    vi.unstubAllGlobals();
   });
 
   it('proves legacy selectors miss real TV tiles while updated selectors extract videoId, replace title and background thumbnail, preserve duration badges, and restore cleanly', async () => {
@@ -403,6 +405,44 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
         ?.textContent,
     ).toBe('If Steal a Brainrots Had Jobs!');
     clearView.dispose();
+  });
+
+  it('unobserves detached cards while keeping cards moved within the feed', () => {
+    const root = parseHtmlFragment(readFixture('tile-home.html') + readFixture('tile-watch-next.html'));
+    const [detached, moved] = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
+    if (!detached || !moved) throw new Error('Expected two cards');
+    const observed = new Set<MiniElement>();
+    vi.stubGlobal('Node', { ELEMENT_NODE: 1 });
+    let onMutation = (_records: unknown[]): void => undefined;
+
+    globalThis.IntersectionObserver = class {
+      public observe(card: MiniElement): void { observed.add(card); }
+      public unobserve(card: MiniElement): void { observed.delete(card); }
+      public disconnect(): void { observed.clear(); }
+    } as unknown as typeof IntersectionObserver;
+    globalThis.MutationObserver = class {
+      public constructor(callback: typeof onMutation) { onMutation = callback; }
+      public observe(): void {}
+      public disconnect(): void {}
+    } as unknown as typeof MutationObserver;
+
+    const clearView = new ClearViewModule({ config: new ConfigurationStore() });
+    const observer = new ClearViewDomObserver(
+      { body: root, querySelector: () => root } as unknown as Document,
+      clearView,
+    );
+    try {
+      expect(observed).toEqual(new Set([detached, moved]));
+      detached.parentElement = null;
+      detached.setConnected(false);
+      const row = root.appendChild(new MiniElement('section'));
+      row.appendChild(moved);
+      onMutation([{ type: 'childList', removedNodes: [detached, moved], addedNodes: [] }]);
+      expect(observed).toEqual(new Set([moved]));
+    } finally {
+      observer.dispose();
+      clearView.dispose();
+    }
   });
 
   it('leaves playlist and mix cards alone even though they show a video thumbnail', () => {
