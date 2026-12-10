@@ -3,7 +3,7 @@ import { ALL_SPONSOR_CATEGORIES, ConfigurationStore, InMemoryStorageAdapter, SET
 import { cleanTitleMarkers, ClearViewModule } from '../../modules/interface/clear-view.js';
 import { FluxUIModule, type FluxUISettingItem } from '../../modules/interface/flux-ui.js';
 import { localizeItemText, localizeSkipCategory } from '../../modules/interface/flux-strings.js';
-import { FluxUpdateModule } from '../../modules/update/flux-update.js';
+import { CHANNEL_RELEASE_URL, FluxUpdateModule, GITHUB_RELEASE_API } from '../../modules/update/flux-update.js';
 
 const VIDEO = 'contractVid1';
 
@@ -135,6 +135,173 @@ describe('update checks need the installed version', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(await update.checkForUpdate(undefined, true)).toEqual({ status: 'up_to_date' });
     expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps manual update checks active when automatic update notices are turned off in FluxUI', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
+    const ui = new FluxUIModule({ config, document: null });
+    const { items } = ui as unknown as { items: readonly FluxUISettingItem[] };
+    const autoRow = items.find((item) => item.id === 'update.autoCheck');
+    if (!autoRow) throw new Error('missing update.autoCheck row');
+    const toggled = autoRow.toggle(config.get());
+    expect(toggled.update.autoCheck).toBe(false);
+    expect(toggled.update.enabled).toBe(true);
+    await config.update(() => toggled);
+
+    const sha = 'b'.repeat(64);
+    const apk = 'VireoFlux-TV-0.2.0-armeabi-v7a-gold.apk';
+    const fetchFn = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          tag_name: 'v0.2.0',
+          body: `${sha}  ${apk}`,
+          assets: [{ name: apk, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
+        }),
+        { status: 200 },
+      ),
+    );
+    const update = new FluxUpdateModule({ config, fetchFn, currentVersion: '0.1.2', abi: 'armeabi-v7a' });
+    update.enable();
+    expect(await update.checkForUpdate()).toEqual({ status: 'disabled' });
+    const manual = await update.checkForUpdate(undefined, true);
+    expect(manual.status).toBe('update_available');
+    expect(manual.update?.version).toBe('0.2.0');
+  });
+
+  it('bypasses background backoff on manual check and falls back to rules-channel when api.github.com returns 403', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
+    const sha = 'c'.repeat(64);
+    const apk = 'VireoFlux-TV-0.2.0-armeabi-v7a-gold.apk';
+    let channelReady = false;
+    const fetchFn = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === GITHUB_RELEASE_API) {
+        return new Response('{"message":"API rate limit exceeded"}', { status: 403 });
+      }
+      if (url === CHANNEL_RELEASE_URL && channelReady) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v0.2.0',
+            draft: false,
+            prerelease: false,
+            body: `${sha}  ${apk}`,
+            assets: [{ name: apk, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('server error', { status: 503 });
+    });
+
+    const update = new FluxUpdateModule({ config, fetchFn, currentVersion: '0.1.2', abi: 'armeabi-v7a', nowMs: () => 1000 });
+    update.enable();
+    // Both primary (403) and fallback (503) fail initially -> enters backoff window.
+    expect(await update.checkForUpdate()).toEqual({ status: 'error', reason: 'HTTP 403' });
+    expect(await update.checkForUpdate()).toEqual({ status: 'error', reason: 'Update check in backoff window' });
+
+    // Manual check bypasses backoff and recovers via rules-channel mirror while api.github.com still returns 403.
+    channelReady = true;
+    const manual = await update.checkForUpdate(undefined, true);
+    expect(manual.status).toBe('update_available');
+    expect(manual.update?.sha256).toBe(sha);
+  });
+
+  it('reports an error without caching up_to_date when api.github.com returns 403 and the mirror returns 404', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
+    let mirrorAvailable = false;
+    const sha = 'd'.repeat(64);
+    const apk = 'VireoFlux-TV-0.2.0-armeabi-v7a-gold.apk';
+    const fetchFn = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === GITHUB_RELEASE_API) {
+        return new Response('{"message":"API rate limit exceeded"}', { status: 403 });
+      }
+      if (url === CHANNEL_RELEASE_URL && mirrorAvailable) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v0.2.0',
+            draft: false,
+            prerelease: false,
+            body: `${sha}  ${apk}`,
+            assets: [{ name: apk, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    let now = 0;
+    const update = new FluxUpdateModule({ config, fetchFn, currentVersion: '0.1.2', abi: 'armeabi-v7a', nowMs: () => now });
+    update.enable();
+    expect(await update.checkForUpdate()).toEqual({ status: 'error', reason: 'HTTP 403' });
+
+    // Not cached for 6 hours as up_to_date; recovers once backoff elapses and mirror is published.
+    mirrorAvailable = true;
+    now += 3000;
+    const recovered = await update.checkForUpdate();
+    expect(recovered.status).toBe('update_available');
+    expect(recovered.update?.version).toBe('0.2.0');
+  });
+
+  it('keeps API ETag paired strictly with API result across mirror fallback and 304 not_modified', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
+    const sha3 = 'e'.repeat(64);
+    const sha4 = 'f'.repeat(64);
+    const apk3 = 'VireoFlux-TV-0.1.3-armeabi-v7a-gold.apk';
+    const apk4 = 'VireoFlux-TV-0.1.4-armeabi-v7a-gold.apk';
+    let step = 0;
+    const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (step === 0 && url === GITHUB_RELEASE_API) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v0.1.3',
+            body: `${sha3}  ${apk3}`,
+            assets: [{ name: apk3, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.3/${apk3}` }],
+          }),
+          { status: 200, headers: { etag: '"etag-013"' } },
+        );
+      }
+      if (step === 1 && url === GITHUB_RELEASE_API) {
+        return new Response('{"message":"API rate limit exceeded"}', { status: 403 });
+      }
+      if (step === 1 && url === CHANNEL_RELEASE_URL) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v0.1.4',
+            draft: false,
+            prerelease: false,
+            body: `${sha4}  ${apk4}`,
+            assets: [{ name: apk4, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.4/${apk4}` }],
+          }),
+          { status: 200 },
+        );
+      }
+      const reqHeaders = init?.headers as Record<string, string> | undefined;
+      if (step === 2 && url === GITHUB_RELEASE_API && reqHeaders?.['If-None-Match'] === '"etag-013"') {
+        return new Response(null, { status: 304 });
+      }
+      return new Response('unexpected', { status: 500 });
+    });
+
+    const update = new FluxUpdateModule({ config, fetchFn, currentVersion: '0.1.2', abi: 'armeabi-v7a', nowMs: () => 0 });
+    update.enable();
+    expect((await update.checkForUpdate(undefined, true)).update?.version).toBe('0.1.3');
+    step = 1;
+    expect((await update.checkForUpdate(undefined, true)).update?.version).toBe('0.1.4');
+    step = 2;
+    const notModified = await update.checkForUpdate(undefined, true);
+    expect(notModified.status).toBe('not_modified');
+    expect(notModified.update?.version).toBe('0.1.3');
   });
 });
 

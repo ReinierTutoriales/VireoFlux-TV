@@ -55,18 +55,19 @@ CI writes the same plan into the `route-changes` job summary of every pull reque
 
 ## Release signing and publication
 
-The engine build signs every APK with Chromium's public debug key. The `release-apk` workflow re-signs a gold APK with the owner's release key and drafts the GitHub release. The owner reviews and publishes the draft.
+The engine build signs every APK with Chromium's public debug key. The `release-apk` workflow re-signs a gold APK with the owner's release key and drafts the GitHub release by default (`publish: false`) so the signed APK can be inspected before publication.
 
 1. Dispatch `cobalt-engine` on `main` with `android-arm`, `gold` and `full-apk`.
 2. Dispatch `release-apk` on `main` with that run's id. The workflow:
-   1. Accepts only a successful `cobalt-engine` dispatch on `main`.
+   1. Accepts only a successful `cobalt-engine` dispatch on `main` matching current `main` HEAD.
    2. Checks out the commit that run built.
    3. Verifies the downloaded APK with `tooling/verify-cobalt-apk.py`.
    4. Signs it with `tooling/sign-release-apk.sh`, using `apksigner` from the build-tools revision in `upstream.lock`.
    5. Verifies it again with `--apksigner` and `--expected-cert engine/cobalt/release-certificate.sha256`.
-   6. Drafts the release `v<version>`. The draft holds the APK and bilingual (Spanish and English) notes: install steps, the `<sha256>  <apk>` line FluxUpdate reads, the signing certificate, and a link to the commits.
+   6. With `publish: false` (default), drafts `v<version>` with the APK and bilingual (Spanish and English) notes: install steps, the `<sha256>  <apk>` line FluxUpdate reads, the signing certificate, and a link to the commits.
+   7. With `publish: true` (after inspecting the signed APK), publishes `v<version>` with `--latest` (or verifies an already-published release of the same commit/APK/SHA-256 on retry) and mirrors minimized release metadata to `latest-release.json` on `rules-channel` under the shared `rules-channel` concurrency group. Obsolete drafts and the legacy `fluxshield-rules` pre-release are retired separately after owner authorization and TV migration verification.
 
-Releases hold app versions only. The signed FluxShield rule channel is the `rules-channel` branch, which the `fluxshield-rules` workflow publishes ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md)). The former `fluxshield-rules` release is removed once the TVs in use run 0.1.2.
+Releases hold published app versions only. The signed FluxShield rule channel is the `rules-channel` branch, which the `fluxshield-rules` workflow publishes using the owner's Git identity ([ADR 0004](adr/0004-fluxshield-signed-rule-channel.md)).
 3. The `release-apk` environment holds the four secrets and requires owner review:
    - `RELEASE_KEYSTORE_BASE64`
    - `RELEASE_KEY_ALIAS`

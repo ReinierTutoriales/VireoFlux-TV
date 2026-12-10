@@ -1,7 +1,8 @@
 name: release-apk
 
-# Signs the gold APK of a successful cobalt-engine run on main with the release key and drafts the
-# GitHub release FluxUpdate reads. The owner reviews and publishes the draft.
+# Signs the gold APK of a successful cobalt-engine run on main with the release key and drafts
+# the GitHub release for owner review (default), or publishes as Latest and mirrors metadata to
+# rules-channel when publish is explicitly enabled.
 on:
   workflow_dispatch:
     inputs:
@@ -9,12 +10,17 @@ on:
         description: 'cobalt-engine run that built the gold full APK on main'
         required: true
         type: string
+      publish:
+        description: 'Publish as Latest and mirror metadata to rules-channel (leave false to draft for APK review first)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-apk
+  group: rules-channel
   cancel-in-progress: false
 
 jobs:
@@ -29,8 +35,10 @@ jobs:
       actions: read
       contents: write
     env:
+      CHANNEL_BRANCH: rules-channel
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      PUBLISH: ${{ inputs.publish }}
       RUN_ID: ${{ inputs.run_id }}
       WORKFLOW_SHA: ${{ github.sha }}
     steps:
@@ -46,8 +54,8 @@ jobs:
             echo "Run $RUN_ID is not a successful cobalt-engine dispatch on main ($path, $branch, $event, $conclusion)" >&2
             exit 1
           fi
-          # The draft must target the commit this workflow runs on: GitHub refused (HTTP 403,
-          # "Resource not accessible by integration") a draft targeting an older main commit whose
+          # The release must target the commit this workflow runs on: GitHub refused (HTTP 403,
+          # "Resource not accessible by integration") a release targeting an older main commit whose
           # workflow files differ from main (release-apk run 48432803007). Fail before signing.
           if [[ "$sha" != "$WORKFLOW_SHA" ]]; then
             echo "Run $RUN_ID built $sha, but main is now $WORKFLOW_SHA. Build again from main, then release that run." >&2
@@ -116,7 +124,7 @@ jobs:
           APKSIGNER: ${{ steps.tools.outputs.apksigner }}
         run: python3 tooling/verify-cobalt-apk.py "$OUT" --apksigner "$APKSIGNER" --expected-cert engine/cobalt/release-certificate.sha256
 
-      - name: Draft the release
+      - name: Draft or publish the release
         env:
           OUT: ${{ steps.apk.outputs.out }}
           SHA: ${{ steps.run.outputs.sha }}
@@ -124,12 +132,9 @@ jobs:
           set -euo pipefail
           manifest="$OUT/vireoflux-artifact-manifest.json"
           apk_file=$(jq -r .apk_file "$manifest")
+          apk_size=$(stat -c %s "$OUT/apks/$apk_file")
           version=$(sed -E 's/^VireoFlux-TV-([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/' <<< "$apk_file")
           tag="v$version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists" >&2
-            exit 1
-          fi
           # FluxUpdate reads the "<sha256>  <apk>" line anywhere in the notes; keep it exactly.
           sha256=$(jq -r .apk_sha256 "$manifest")
           cert=$(tr -d '\n' < engine/cobalt/release-certificate.sha256)
@@ -152,6 +157,76 @@ jobs:
 
           Compilado desde $SHA por cobalt-engine run $RUN_ID · Built from $SHA by cobalt-engine run $RUN_ID.
           NOTES
-          gh release create "$tag" --draft --target "$SHA" --title "VireoFlux TV $version" \
-            --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
-          echo "Drafted $tag with $apk_file" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$PUBLISH" != "true" ]]; then
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release $tag already exists" >&2
+              exit 1
+            fi
+            gh release create "$tag" --draft --target "$SHA" --title "VireoFlux TV $version" \
+              --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
+            echo "Drafted $tag with $apk_file for owner review" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Check existing release state to support safe retries if mirroring was interrupted.
+          existing_json=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\")" || true)
+          if [[ -n "$existing_json" ]]; then
+            is_draft=$(jq -r '.draft' <<< "$existing_json")
+            if [[ "$is_draft" == "true" ]]; then
+              draft_id=$(jq -r '.id' <<< "$existing_json")
+              gh api -X DELETE "repos/$GH_REPO/releases/$draft_id"
+              gh release create "$tag" --latest --target "$SHA" --title "VireoFlux TV $version" \
+                --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
+              echo "Published $tag as Latest with $apk_file" >> "$GITHUB_STEP_SUMMARY"
+            else
+              # Verify the existing public release matches this exact verified APK before updating the mirror.
+              existing_target=$(jq -r '.target_commitish' <<< "$existing_json")
+              existing_body=$(jq -r '.body // ""' <<< "$existing_json")
+              existing_asset_size=$(jq -r --arg name "$apk_file" '[.assets[] | select(.name == $name) | .size] | .[0] // 0' <<< "$existing_json")
+              if [[ "$existing_target" != "$SHA" ]] || [[ "$existing_asset_size" != "$apk_size" ]] || ! grep -Fq "$sha256  $apk_file" <<< "$existing_body"; then
+                echo "Published release $tag does not match this verified build ($SHA, $apk_file, $apk_size bytes)" >&2
+                exit 1
+              fi
+              echo "Verified existing published release $tag; completing rules-channel mirror" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            gh release create "$tag" --latest --target "$SHA" --title "VireoFlux TV $version" \
+              --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
+            echo "Published $tag as Latest with $apk_file" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          # Mirror release metadata to rules-channel so FluxUpdate succeeds even under CGNAT api.github.com quotas.
+          gh api "repos/$GH_REPO/releases/tags/$tag" \
+            --jq '{tag_name, name, draft: false, prerelease: false, published_at, body, assets: [.assets[] | {name, size, browser_download_url}]}' \
+            > "$RUNNER_TEMP/latest-release.json"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          for attempt in 1 2 3; do
+            channel_dir="$RUNNER_TEMP/channel-$attempt"
+            rm -rf "$channel_dir"
+            git init -q -b "$CHANNEL_BRANCH" "$channel_dir"
+            pushed=false
+            (
+              cd "$channel_dir"
+              git remote add origin "https://github.com/$GH_REPO.git"
+              if git -c http.extraheader="$auth" fetch -q --depth 1 origin "$CHANNEL_BRANCH"; then
+                git checkout -q -B "$CHANNEL_BRANCH" FETCH_HEAD
+              fi
+              cp "$RUNNER_TEMP/latest-release.json" latest-release.json
+              git add latest-release.json
+              if git diff --cached --quiet; then
+                exit 0
+              fi
+              git -c user.name='ReinierTutoriales' \
+                -c user.email='86568548+ReinierTutoriales@users.noreply.github.com' \
+                -c commit.gpgsign=false \
+                commit -q -m "Release metadata for $tag from $SHA"
+              git -c http.extraheader="$auth" push -q origin "$CHANNEL_BRANCH"
+            ) && pushed=true
+            if [[ "$pushed" == "true" ]]; then
+              break
+            fi
+            [[ "$attempt" -eq 3 ]] && exit 1
+            sleep 2
+          done

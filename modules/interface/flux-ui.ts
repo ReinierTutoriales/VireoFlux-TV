@@ -578,10 +578,10 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'Update notices',
     'Checks official releases',
     (s) => s.update.enabled && s.update.autoCheck,
-    (s) => {
-      const next = !(s.update.enabled && s.update.autoCheck);
-      return { ...s, update: { ...s.update, enabled: next, autoCheck: next } };
-    },
+    (s) => ({
+      ...s,
+      update: { ...s.update, enabled: true, autoCheck: !(s.update.enabled && s.update.autoCheck) },
+    }),
   ),
 ];
 const OVERLAY_ID = 'vireoflux-tv-settings-overlay';
