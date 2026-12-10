@@ -645,6 +645,25 @@ Owner ADB audit of the `gold` APK (`0.1.0`, versionCode `100`, armeabi-v7a, rele
   - The first real publish to the branch.
   - A TV downloading from `raw.githubusercontent.com`; check `VireoFluxRules` in logcat on 0.1.2.
 
+## FluxUpdate end-to-end fix and clean Latest release publication (2026-12-09)
+
+- **Why.** Auditing why the app could not check/find updates and why GitHub Releases showed only the `fluxshield-rules` pre-release uncovered five coupled causes:
+  1. `release-apk.yml` created `v0.1.0` and `v0.1.1` as `--draft` only, so `GET /repos/ReinierTutoriales/VireoFlux-TV/releases/latest` returned `HTTP 404` (`up_to_date` in `FluxUpdate`).
+  2. `CobaltActivity.performCommunityRequest` (patch 0006) omitted an explicit `User-Agent` header (required by the [GitHub REST API](https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api#user-agent-required)) and unauthenticated `api.github.com` shares a 60 req/h IPv4 quota behind ISP CGNAT (reproduced on host as `HTTP 403 API rate limit exceeded`).
+  3. `CobaltActivity.deliverCommunityResult` (patches 0004 and 0006) required `mVireoFluxLastInjectedPage == webContents.getMainFrame().getPage()`, which remained `null`/stale until `didFinishLoadInPrimaryMainFrame` even though `addDocumentStartJavaScript` had already activated the bundle at document start—dropping early `vireoflux:community-data` replies until the 30 s client timeout.
+  4. Toggling `update.autoCheck` off in `FluxUIModule` also set `update.enabled = false`, disabling manual **"Buscar actualizaciones"**.
+  5. Background exponential backoff (`backoffUntilMs`) blocked manual `checkForUpdate(undefined, true)` requests for up to 10 minutes after any transient failure.
+- **Change.**
+  - `release-apk.yml` adds `publish` (`default: true`): after owner environment approval and release-certificate verification, it publishes `v<version>` directly with `--latest`, mirrors minimized release metadata to `latest-release.json` on `rules-channel`, deletes obsolete unpublished draft releases, and retires the legacy `fluxshield-rules` pre-release and tag. Both `release-apk.yml` and `rules-release.yml` commit to `rules-channel` exclusively under `ReinierTutoriales <86568548+ReinierTutoriales@users.noreply.github.com>` without GPG signing.
+  - Patch 0004 marks `mVireoFluxLastInjectedPage = page` in `primaryPageChanged` whenever `mVireoFluxDocumentStartShell` matches the active shell (also avoiding duplicate 164 KB bundle evaluation on load) and exposes `isVireoFluxBundleActive(webContents)`.
+  - Patch 0006 sends `User-Agent: VireoFluxTV` (plus `Accept: application/vnd.github+json` on `api.github.com`), allowlists `https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json` in `classifyCommunityUrl`, uses `isVireoFluxBundleActive`, and escapes `\u2028`/`\u2029` before `evaluateJavaScript`.
+  - `FluxUIModule` keeps `update.enabled: true` when toggling `update.autoCheck`, and `FluxUpdateModule` allows manual checks regardless of `autoCheck` or `backoffUntilMs`, falling back to `CHANNEL_RELEASE_URL` (`rules-channel/latest-release.json`) with identical semver, ABI, URL prefix and SHA-256 verification when `api.github.com` returns `403`, `429`, `>= 500`, or a network failure.
+- **Checks run.**
+  - `python3 tooling/test-native-java-logic.py`: passed (`VIREOFLUX_CHANNEL_RELEASE_PATH` allowlist and hostile URL rejections).
+  - Patches `0001`–`0007` verified cleanly in sequence on pinned Cobalt `5b112bd0155049c22771f98910d8c207dc94cd18`.
+  - `npm run check`: 219 TypeScript tests (including 2 new regressions in `tests/regression/community-contracts.test.ts`), `tsc --noEmit`, `oxlint --type-aware`, `verify-docs-and-locks.mjs`, and deterministic bundle build passed.
+- **Pending.** Next `gold` engine build and `release-apk` run on `main` for `0.1.2`, followed by physical TV verification of `FluxUpdate → Buscar actualizaciones`.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

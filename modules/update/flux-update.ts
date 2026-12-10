@@ -18,8 +18,10 @@ export interface UpdateCheckResult {
   readonly reason?: string;
 }
 
-const GITHUB_RELEASE_API =
+export const GITHUB_RELEASE_API =
   'https://api.github.com/repos/ReinierTutoriales/VireoFlux-TV/releases/latest';
+export const CHANNEL_RELEASE_URL =
+  'https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json';
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /**
@@ -40,6 +42,7 @@ export class FluxUpdateModule implements FeatureModule {
   private readonly nowMs: () => number;
 
   private enabled = false;
+  private disposed = false;
   private cachedEtag: string | null = null;
   private cachedResult: UpdateCheckResult | null = null;
   private cacheExpiresAtMs = 0;
@@ -78,6 +81,7 @@ export class FluxUpdateModule implements FeatureModule {
   }
 
   public dispose(): void {
+    this.disposed = true;
     this.disable();
     this.cachedResult = null;
     this.cachedEtag = null;
@@ -86,7 +90,7 @@ export class FluxUpdateModule implements FeatureModule {
   /** `manual` is a check the user asked for; it does not need automatic checks to be on. */
   public async checkForUpdate(callerSignal?: AbortSignal, manual = false): Promise<UpdateCheckResult> {
     const settings = this.config.get().update;
-    if (!this.enabled || !settings.enabled || (!manual && !settings.autoCheck)) {
+    if (this.disposed || (!manual && (!this.enabled || !settings.enabled || !settings.autoCheck))) {
       return { status: 'disabled' };
     }
     const currentVersion = this.currentVersion;
@@ -95,11 +99,11 @@ export class FluxUpdateModule implements FeatureModule {
     }
 
     const now = this.nowMs();
-    // A manual check asks GitHub again; the ETag keeps it a conditional request.
+    // A manual check asks again immediately, even during a background backoff window.
     if (!manual && this.cachedResult && now < this.cacheExpiresAtMs) {
       return this.cachedResult;
     }
-    if (now < this.backoffUntilMs) {
+    if (!manual && now < this.backoffUntilMs) {
       return { status: 'error', reason: 'Update check in backoff window' };
     }
 
@@ -117,59 +121,100 @@ export class FluxUpdateModule implements FeatureModule {
         headers['If-None-Match'] = this.cachedEtag;
       }
 
-      const response = await this.fetchFn(GITHUB_RELEASE_API, {
-        method: 'GET',
-        signal: controller.signal,
-        headers,
-      });
+      let primaryStatus: number | null = null;
+      try {
+        const response = await this.fetchFn(GITHUB_RELEASE_API, {
+          method: 'GET',
+          signal: controller.signal,
+          headers,
+        });
 
-      if (controller.signal.aborted) {
-        return { status: 'error', reason: 'Aborted' };
+        if (controller.signal.aborted) {
+          return { status: 'error', reason: 'Aborted' };
+        }
+
+        if (response.status === 304 && this.cachedResult) {
+          this.cacheExpiresAtMs = this.nowMs() + CACHE_TTL_MS;
+          this.resetFailures();
+          return { status: 'not_modified', ...(this.cachedResult.update ? { update: this.cachedResult.update } : {}) };
+        }
+
+        // GitHub answers 404 for releases/latest while the repository has no stable release.
+        if (response.status === 404) {
+          return this.cacheOutcome({ status: 'up_to_date' });
+        }
+
+        if (response.ok) {
+          const etag = response.headers.get('etag');
+          if (etag) {
+            this.cachedEtag = etag;
+          }
+          const payload: unknown = await response.json();
+          return this.cacheOutcome(parseReleasePayload(payload, currentVersion, this.abi));
+        }
+
+        primaryStatus = response.status;
+      } catch {
+        if (controller.signal.aborted) {
+          return { status: 'error', reason: 'Aborted' };
+        }
       }
 
-      if (response.status === 304 && this.cachedResult) {
-        this.cacheExpiresAtMs = this.nowMs() + CACHE_TTL_MS;
-        this.consecutiveFailures = 0;
-        return { status: 'not_modified', ...(this.cachedResult.update ? { update: this.cachedResult.update } : {}) };
+      // Unauthenticated api.github.com shares a 60 req/h IP quota behind ISP CGNAT (HTTP 403/429).
+      // Fall back to the release metadata mirrored on rules-channel when primary API fails.
+      if (primaryStatus === null || primaryStatus === 403 || primaryStatus === 429 || primaryStatus >= 500) {
+        const fallback = await this.tryChannelFallback(controller.signal, currentVersion);
+        if (fallback !== null) {
+          return this.cacheOutcome(fallback);
+        }
       }
 
-      // GitHub answers 404 for releases/latest while the repository has no stable release; only
-      // prereleases such as the signed rule channel exist. There is nothing to offer.
-      if (response.status === 404) {
-        const none: UpdateCheckResult = { status: 'up_to_date' };
-        this.consecutiveFailures = 0;
-        this.cachedResult = none;
-        this.cacheExpiresAtMs = this.nowMs() + CACHE_TTL_MS;
-        return none;
-      }
-
-      if (!response.ok) {
-        this.recordFailure();
-        return { status: 'error', reason: `HTTP ${response.status}` };
-      }
-
-      const etag = response.headers.get('etag');
-      if (etag) {
-        this.cachedEtag = etag;
-      }
-
-      const payload: unknown = await response.json();
-      const parsed = parseReleasePayload(payload, currentVersion, this.abi);
-      this.consecutiveFailures = 0;
-      this.cachedResult = parsed;
-      this.cacheExpiresAtMs = this.nowMs() + CACHE_TTL_MS;
-      return parsed;
-    } catch {
-      if (!controller.signal.aborted) {
-        this.recordFailure();
-      }
-      return { status: 'error', reason: 'Network error' };
+      this.recordFailure();
+      return {
+        status: 'error',
+        reason: primaryStatus !== null ? `HTTP ${primaryStatus}` : 'Network error',
+      };
     } finally {
       callerSignal?.removeEventListener('abort', onAbort);
       if (this.activeController === controller) {
         this.activeController = null;
       }
     }
+  }
+
+  private async tryChannelFallback(
+    signal: AbortSignal,
+    currentVersion: string,
+  ): Promise<UpdateCheckResult | null> {
+    try {
+      const response = await this.fetchFn(CHANNEL_RELEASE_URL, {
+        method: 'GET',
+        signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (signal.aborted) return null;
+      if (response.status === 404) {
+        return { status: 'up_to_date' };
+      }
+      if (!response.ok) return null;
+      const payload: unknown = await response.json();
+      const parsed = parseReleasePayload(payload, currentVersion, this.abi);
+      return parsed.status === 'error' ? null : parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  private cacheOutcome(result: UpdateCheckResult): UpdateCheckResult {
+    this.resetFailures();
+    this.cachedResult = result;
+    this.cacheExpiresAtMs = this.nowMs() + CACHE_TTL_MS;
+    return result;
+  }
+
+  private resetFailures(): void {
+    this.consecutiveFailures = 0;
+    this.backoffUntilMs = 0;
   }
 
   private recordFailure(): void {

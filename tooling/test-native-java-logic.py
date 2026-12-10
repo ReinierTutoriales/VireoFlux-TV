@@ -34,6 +34,7 @@ CONSTANTS = (
     "VIREOFLUX_COMMUNITY_IMAGE",
     "VIREOFLUX_MAX_COMMUNITY_URL_CHARS",
     "VIREOFLUX_RELEASES_PATH",
+    "VIREOFLUX_CHANNEL_RELEASE_PATH",
     "VIREOFLUX_VIDEO_CODEC_PREFERENCES",
 )
 
@@ -49,12 +50,15 @@ HARNESS_MAIN = r"""
 
   public static void main(String[] args) {
     String release = "https://api.github.com/repos/ReinierTutoriales/VireoFlux-TV/releases/latest";
+    String channelRelease =
+        "https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json";
     check(classifyCommunityUrl("https://sponsor.ajay.app/api/skipSegments/1a2b"
         + "?categories=%5B%22sponsor%22%5D&actionTypes=%5B%22skip%22%5D") == VIREOFLUX_COMMUNITY_JSON,
         "segment prefix with query");
     check(classifyCommunityUrl("https://sponsor.ajay.app/api/branding/0f9e") == VIREOFLUX_COMMUNITY_JSON,
         "branding prefix");
     check(classifyCommunityUrl(release) == VIREOFLUX_COMMUNITY_JSON, "latest release");
+    check(classifyCommunityUrl(channelRelease) == VIREOFLUX_COMMUNITY_JSON, "channel latest release mirror");
     check(classifyCommunityUrl("https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=abcdefghijk&time=1")
         == VIREOFLUX_COMMUNITY_IMAGE, "thumbnail");
     String[] rejected = {
@@ -74,6 +78,11 @@ HARNESS_MAIN = r"""
       "https://dearrow-thumb.ajay.app/api/v1/getThumbnail",
       "https://dearrow-thumb.ajay.app/other",
       release + "?per_page=100",
+      channelRelease + "?cache=0",
+      "http://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json",
+      "https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/main/latest-release.json",
+      "https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/rules.manifest",
+      "https://raw.githubusercontent.com/someone/else/rules-channel/latest-release.json",
       "https://api.github.com/repos/someone/else/releases/latest",
       "https://www.youtube.com/youtubei/v1/player",
       "javascript:alert(1)",

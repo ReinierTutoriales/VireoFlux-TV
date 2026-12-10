@@ -23,7 +23,7 @@ index ddca090..0660903 100644
    protected long getPlayServicesVersion() {
      try {
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 2eb0de8..5d29e8c 100644
+index 6e89013..8de637e 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -20,6 +20,9 @@ import android.content.Context;
@@ -65,7 +65,7 @@ index 2eb0de8..5d29e8c 100644
  import java.util.concurrent.atomic.AtomicInteger;
  import org.chromium.base.ActivityState;
  import org.chromium.base.ApplicationStatus;
-@@ -141,6 +152,36 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -141,6 +152,38 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
                    "guide.hide-gaming",
                    "guide.hide-news",
                    "guide.hide-sports")));
@@ -90,6 +90,8 @@ index 2eb0de8..5d29e8c 100644
 +  private static final int VIREOFLUX_COMMUNITY_READ_TIMEOUT_MS = 15_000;
 +  private static final String VIREOFLUX_RELEASES_PATH =
 +      "/repos/ReinierTutoriales/VireoFlux-TV/releases/latest";
++  private static final String VIREOFLUX_CHANNEL_RELEASE_PATH =
++      "/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json";
 +  private final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();
 +  private final ExecutorService mVireoFluxCommunityExecutor =
 +      Executors.newFixedThreadPool(
@@ -102,7 +104,7 @@ index 2eb0de8..5d29e8c 100644
    private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
    @Nullable private WebContentsObserver mVireoFluxObserver;
    @Nullable private WebContents mVireoFluxObservedWebContents;
-@@ -1015,12 +1056,252 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1029,12 +1072,253 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
        caps.put("contentEngineAvailable", contentEngineAvailable);
@@ -189,6 +191,10 @@ index 2eb0de8..5d29e8c 100644
 +        return VIREOFLUX_RELEASES_PATH.equals(path) && uri.getRawQuery() == null
 +            ? VIREOFLUX_COMMUNITY_JSON
 +            : VIREOFLUX_COMMUNITY_REJECTED;
++      case "raw.githubusercontent.com":
++        return VIREOFLUX_CHANNEL_RELEASE_PATH.equals(path) && uri.getRawQuery() == null
++            ? VIREOFLUX_COMMUNITY_JSON
++            : VIREOFLUX_COMMUNITY_REJECTED;
 +      default:
 +        return VIREOFLUX_COMMUNITY_REJECTED;
 +    }
@@ -263,11 +269,14 @@ index 2eb0de8..5d29e8c 100644
 +      connection.setUseCaches(false);
 +      connection.setConnectTimeout(VIREOFLUX_COMMUNITY_CONNECT_TIMEOUT_MS);
 +      connection.setReadTimeout(VIREOFLUX_COMMUNITY_READ_TIMEOUT_MS);
++      connection.setRequestProperty("User-Agent", "VireoFluxTV");
 +      connection.setRequestProperty(
 +          "Accept",
 +          kind == VIREOFLUX_COMMUNITY_IMAGE
 +              ? "image/webp,image/jpeg,image/png"
-+              : "application/json");
++              : url.startsWith("https://api.github.com/")
++                  ? "application/vnd.github+json"
++                  : "application/json");
 +      if (!etag.isEmpty()) {
 +        connection.setRequestProperty("If-None-Match", etag);
 +      }
@@ -335,19 +344,13 @@ index 2eb0de8..5d29e8c 100644
 +  /** Hands a result to the injected bundle, only on the primary page it was injected into. */
 +  private void deliverCommunityResult(String detailJson) {
 +    WebContents webContents = getActiveWebContents();
-+    if (isFinishing()
-+        || isDestroyed()
-+        || webContents == null
-+        || webContents.isDestroyed()
-+        || webContents != mVireoFluxObservedWebContents
-+        || mVireoFluxLastInjectedPage == null
-+        || mVireoFluxLastInjectedPage != mVireoFluxPrimaryPage
-+        || !isAuthorizedTvUrl(webContents.getLastCommittedUrl())) {
++    if (!isVireoFluxBundleActive(webContents)) {
 +      return;
 +    }
++    String safeJson = detailJson.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
 +    webContents.evaluateJavaScript(
 +        "window.dispatchEvent(new CustomEvent('vireoflux:community-data',{detail:"
-+            + detailJson
++            + safeJson
 +            + "}));",
 +        null);
 +  }
@@ -355,7 +358,7 @@ index 2eb0de8..5d29e8c 100644
    private static final class VireoFluxBridgeObject implements CobaltJavaScriptAndroidObject {
      private final CobaltActivity mActivity;
      private final Context mContext;
-@@ -1125,6 +1406,68 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1139,6 +1423,68 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        }
        return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
      }
@@ -424,7 +427,7 @@ index 2eb0de8..5d29e8c 100644
    }
  
    /**
-@@ -1260,6 +1603,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1274,6 +1620,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        unregisterDisplayListener();
      }
      mVireoFluxDisplayGeneration.incrementAndGet();

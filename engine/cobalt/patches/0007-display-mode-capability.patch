@@ -1,5 +1,5 @@
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 5d29e8c..989b5e1 100644
+index 8de637e..488cbb8 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -21,6 +21,7 @@ import android.content.Intent;
@@ -10,7 +10,7 @@ index 5d29e8c..989b5e1 100644
  import android.media.MediaCodecInfo;
  import android.media.MediaCodecList;
  import android.net.Uri;
-@@ -1055,6 +1056,19 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1071,6 +1072,19 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsSeamlessFrameRate", supportsSeamlessFrameRate);
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
@@ -30,7 +30,7 @@ index 5d29e8c..989b5e1 100644
        caps.put("contentEngineAvailable", contentEngineAvailable);
        caps.put("hardwareVideoCodecs", queryHardwareVideoCodecs());
        try {
-@@ -1070,6 +1084,26 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1086,6 +1100,26 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      return mCachedCapabilitiesJson;
    }
  

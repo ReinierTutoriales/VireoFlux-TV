@@ -89,14 +89,16 @@ jobs:
           # Keep the three newest rule files for clients that fetched an older manifest.
           printf '%s\n' rules-*.txt | sort -t- -k2 -n -r | tail -n +4 | xargs -r rm -f
           printf '%s\n' \
-            'Signed FluxShield rule channel read by VireoFlux TV. Not an app release; nothing to install.' \
+            'Signed FluxShield rule channel and latest release metadata read by VireoFlux TV. Not an app release; nothing to install.' \
             'See docs/adr/0004-fluxshield-signed-rule-channel.md on main.' > README.md
           git add -A
           if git diff --cached --quiet; then
             echo "Channel already up to date" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+          git -c user.name='ReinierTutoriales' \
+            -c user.email='86568548+ReinierTutoriales@users.noreply.github.com' \
+            -c commit.gpgsign=false \
             commit -q -m "FluxShield rules from $GITHUB_SHA"
           git -c http.extraheader="$auth" push -q origin "$BRANCH"
           { echo '```'; cat rules.manifest; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
