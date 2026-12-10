@@ -2,18 +2,28 @@
 
 <img src="assets/brand/vireoflux-banner.svg" alt="VireoFlux TV" width="480">
 
-VireoFlux TV is an independent video streaming client for Android TV and Google TV built on Cobalt.
+VireoFlux TV is an independent client for YouTube on Android TV and Google TV. It runs on Cobalt and provides playback controls and settings designed for a TV remote.
 
-## Downloads
+## Download and install
 
-Get published APKs from [GitHub Releases](https://github.com/ReinierTutoriales/VireoFlux-TV/releases). The current release and its open validation checks are tracked in [Pending work](docs/PENDING-WORK.md#1-open-gates-on-delivered-work).
+**[Download the latest release](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest)**
+
+The published APK is for **32-bit ARM (`armeabi-v7a`)**. Open the release notes for installation instructions, the APK SHA-256 and the signing certificate fingerprint.
+
+## Features
+
+- **FluxShield** provides native content filtering, optional cosmetic filtering and signed rule updates.
+- **Playback controls** include speed presets, a play queue, subtitle styling and display options that depend on device support.
+- **FluxSkip and ClearView** offer optional community-based segment skipping and title or artwork replacements.
 
 ## Development
 
-- [Build, CI and release signing](docs/BUILD.md)
-- [Project rules](AGENTS.md) and [engineering guide](docs/ENGINEERING-GUIDE.md)
-- [Architecture](docs/ARCHITECTURE.md) and [feature contracts](docs/FEATURES.md)
-- [Roadmap](docs/ROADMAP.md) and [validation evidence](docs/VALIDATION.md)
+| Start here | What it covers |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) · [Feature contracts](docs/FEATURES.md) | Runtime layers, repository layout and feature boundaries |
+| [Build and release guide](docs/BUILD.md) · [Engineering guide](docs/ENGINEERING-GUIDE.md) | Local checks, Cobalt builds, packaging and signing |
+| [Validation](docs/VALIDATION.md) · [Pending work](docs/PENDING-WORK.md) | Verified results by build and the checks still open |
+| [Project rules](AGENTS.md) · [Roadmap](docs/ROADMAP.md) | Development workflow and planned work |
 
 ## License
 Original VireoFlux TV software is licensed under [GPL-3.0-only](LICENSE). Third-party components retain their applicable licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Prior valid grants remain unaffected.
