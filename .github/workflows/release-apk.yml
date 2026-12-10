@@ -32,6 +32,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RUN_ID: ${{ inputs.run_id }}
+      WORKFLOW_SHA: ${{ github.sha }}
     steps:
       - name: Check the engine run
         id: run
@@ -43,6 +44,13 @@ jobs:
           IFS=$'\t' read -r path branch event conclusion sha < run.tsv
           if [[ "$path" != .github/workflows/cobalt-engine.yml || "$branch" != main || "$event" != workflow_dispatch || "$conclusion" != success ]]; then
             echo "Run $RUN_ID is not a successful cobalt-engine dispatch on main ($path, $branch, $event, $conclusion)" >&2
+            exit 1
+          fi
+          # The draft must target the commit this workflow runs on: GitHub refused (HTTP 403,
+          # "Resource not accessible by integration") a draft targeting an older main commit whose
+          # workflow files differ from main (release-apk run 48432803007). Fail before signing.
+          if [[ "$sha" != "$WORKFLOW_SHA" ]]; then
+            echo "Run $RUN_ID built $sha, but main is now $WORKFLOW_SHA. Build again from main, then release that run." >&2
             exit 1
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
