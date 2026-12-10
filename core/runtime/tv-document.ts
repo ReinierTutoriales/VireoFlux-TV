@@ -279,7 +279,8 @@ function startTvRuntime(view: Window, doc: Document): void {
               if (operation === 'display.setFrameRateHint') {
                 const parsed = JSON.parse(payloadJson) as { fps?: unknown; seamlessOnly?: unknown };
                 if (typeof parsed.fps === 'number') {
-                  return nativeBridge.setFrameRateHint?.(parsed.fps, parsed.seamlessOnly !== false) === 'accepted';
+                  const result = nativeBridge.setFrameRateHint?.(parsed.fps, parsed.seamlessOnly !== false);
+                  return result === 'accepted-matching-mode' ? 'already-matched' : result === 'accepted';
                 }
                 return false;
               }
@@ -549,13 +550,16 @@ function startTvRuntime(view: Window, doc: Document): void {
     runtime.syncPlayerHud();
   };
 
-  const syncClearViewObserver = (): void => {
+  const syncClearViewObserver = (presentationChanged = false): void => {
     const settings = runtime.config.get();
-    if (settings.clearView.enabled && !clearViewObserver) {
-      clearViewObserver = new ClearViewDomObserver(doc, runtime.clearView);
-    } else if (!settings.clearView.enabled && clearViewObserver) {
-      clearViewObserver.dispose();
+    const { enabled, replaceTitles, replaceThumbnails } = settings.clearView;
+    const active = enabled && (replaceTitles || replaceThumbnails);
+    if (!active || presentationChanged) {
+      clearViewObserver?.dispose();
       clearViewObserver = null;
+    }
+    if (active && !clearViewObserver) {
+      clearViewObserver = new ClearViewDomObserver(doc, runtime.clearView);
     }
 
     const cosmeticActive =
@@ -657,7 +661,11 @@ function startTvRuntime(view: Window, doc: Document): void {
       : noSync;
     syncVideoCodec();
     runtime.config.onChange(({ previous, current }) => {
-      syncClearViewObserver();
+      syncClearViewObserver(
+        previous.clearView.replaceTitles !== current.clearView.replaceTitles ||
+        previous.clearView.replaceThumbnails !== current.clearView.replaceThumbnails ||
+        previous.clearView.thumbnailBaseUrl !== current.clearView.thumbnailBaseUrl,
+      );
       const matchingWas = previous.display.enabled && previous.display.autoFrameRate;
       const matchingIs = current.display.enabled && current.display.autoFrameRate;
       if (matchingWas !== matchingIs) {

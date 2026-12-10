@@ -188,7 +188,7 @@ export class FluxDisplayModule implements FeatureModule {
     this.lastRequestedFps = normalizedFps;
     this.lastSeamlessOnly = seamlessOnly;
     if (media?.duration !== undefined) this.lastDuration = media.duration;
-    if (!seamlessOnly) {
+    if (!seamlessOnly && result.data !== 'already-matched') {
       const pref = caps.matchContentFrameRate;
       if ((pref === 'seamless' || pref === 'never') && !this.toldBlocked) {
         // The TV keeps the request until its setting allows the switch; say where to change it.

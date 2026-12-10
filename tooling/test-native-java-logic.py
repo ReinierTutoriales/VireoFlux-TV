@@ -153,7 +153,7 @@ def added_source(patches: tuple[pathlib.Path, ...], target: str) -> str:
 
 
 def extract_method(source: str, name: str) -> str:
-    match = re.search(rf"^(?:  @VisibleForTesting\n)?(?:  @Nullable\n)?  static [^\n]*\b{name}\(", source, re.M)
+    match = re.search(rf"^(?:  @VisibleForTesting\n)?(?:  @Nullable\n)?  (?:static|private) [^\n]*\b{name}\(", source, re.M)
     if not match:
         sys.exit(f"method {name} not found")
     start = match.start()
@@ -173,6 +173,31 @@ def extract_constant(source: str, name: str) -> str:
     if not match:
         sys.exit(f"constant {name} not found")
     return match.group(0)
+
+
+PERSISTENCE_DOUBLES = r"""
+  private static final String PREF_GENERATION = "generation";
+  private static PendingSnapshot sPendingSnapshot;
+  private final Preferences mPrefs = new Preferences();
+  private boolean failWrite = true;
+  private int writes;
+
+  private static final class Preferences {
+    long generation;
+    Preferences edit() { return this; }
+    Preferences putLong(String name, long value) {
+      if (!PREF_GENERATION.equals(name)) throw new AssertionError(name);
+      generation = value;
+      return this;
+    }
+    void apply() {}
+  }
+
+  private void store(byte[] manifest, byte[] signature, byte[] rules) throws IOException {
+    if (failWrite) throw new IOException("test disk write failure");
+    writes++;
+  }
+"""
 
 
 RULES_MAIN = r"""
@@ -217,6 +242,22 @@ RULES_MAIN = r"""
     if (isAcceptable(3, 4, 1) || isAcceptable(4, 4, 4) || !isAcceptable(4, 4, 1)) {
       throw new AssertionError("rollback floor or active generation not respected");
     }
+    StoredRulesTest updater = new StoredRulesTest();
+    sPendingSnapshot = new PendingSnapshot(7, manifest, signature, rules);
+    try {
+      updater.persistPendingSnapshot();
+      throw new AssertionError("write failure was not propagated");
+    } catch (IOException expected) {
+      if (sPendingSnapshot == null || updater.mPrefs.generation != 0) {
+        throw new AssertionError("write failure lost the pending snapshot or advanced the floor");
+      }
+    }
+    updater.failWrite = false;
+    updater.persistPendingSnapshot();
+    updater.persistPendingSnapshot();
+    if (sPendingSnapshot != null || updater.mPrefs.generation != 7 || updater.writes != 1) {
+      throw new AssertionError("retried snapshot was not committed exactly once");
+    }
     System.out.println("stored rule snapshot: all checks passed");
   }
 """
@@ -243,13 +284,17 @@ def main() -> None:
     run_java_class("NativeLogicTest", java)
 
     source = added_source((RULES_PATCH,), RULES_TARGET)
-    methods = ("writeStoredSnapshot", "readStoredManifest", "readStoredPart", "isAcceptable")
+    methods = ("writeStoredSnapshot", "readStoredManifest", "readStoredPart", "isAcceptable",
+               "persistPendingSnapshot")
     body = extract_constant(source, "MAX_MANIFEST_BYTES") + "\n"
     body += "\n".join(extract_method(source, method) for method in methods)
+    pending = source.split("  private static final class PendingSnapshot {", 1)[1].split("\n  }", 1)[0]
     run_java_class(
         "StoredRulesTest",
         "import java.io.*;\nimport java.nio.ByteBuffer;\nimport java.util.Arrays;\n"
         + "public class StoredRulesTest {\n"
+        + PERSISTENCE_DOUBLES
+        + "  private static final class PendingSnapshot {" + pending + "\n  }\n"
         + body.replace("@VisibleForTesting", "")
         + RULES_MAIN
         + "}\n",

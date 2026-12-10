@@ -664,6 +664,18 @@ Owner ADB audit of the `gold` APK (`0.1.0`, versionCode `100`, armeabi-v7a, rele
   - `npm run check`: 221 TypeScript tests (including 4 new regressions in `tests/regression/community-contracts.test.ts`), `tsc --noEmit`, `oxlint --type-aware`, `verify-docs-and-locks.mjs`, and deterministic bundle build passed.
 - **Pending.** Next `gold` engine build and `release-apk` run on `main` for `0.1.2`, followed by physical TV verification of `FluxUpdate → Buscar actualizaciones`.
 
+## Runtime cleanup after 0.1.2 (2026-12-10)
+
+Baseline: VireoFlux TV `1290595`, Cobalt `27.lts.22` at `5b112bd0155049c22771f98910d8c207dc94cd18`. The upstream 27 LTS tags were checked against this pin.
+
+- **FluxUpdate:** combine the caller and module signals with the standard [DOM abort API](https://dom.spec.whatwg.org/#abortsignal). Check cancellation before starting a request and after each asynchronous response boundary before updating cache or backoff. Keep the primary API ETag paired with its response under [GitHub's conditional request contract](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests).
+- **FluxSkip:** the existing hash-prefix endpoint accepts a category selection. Key the bounded cache by provider, video ID and the canonical category set. Keep the original validated segments in the cache and apply the current duration and skip policy once, when scheduling them.
+- **ClearView:** apply only the presentation choices still active after network or thumbnail resolution. Dispose the existing observer on presentation changes to restore its controlled cards. Keep one observer while at least one replacement option is active.
+- **FluxDisplay:** read the live [Android display mode](https://developer.android.com/reference/android/view/Display#getMode()) before queuing the existing surface hint. A matching mode bypasses the pause and blocked-switch notice. The hint is still sent and the old fallback applies if the display is unavailable. A queued hint does not establish that the system switched modes. [Android frame-rate guidance](https://developer.android.com/media/optimize/performance/frame-rate)
+- **FluxShield:** defer the system locale lookup until the response can carry the Settings entry. A verified snapshot that could not be saved is retried on a later activity start without another download. Keep the rollback floor tied to the committed write and preserve the [AtomicFile contract](https://developer.android.com/reference/android/util/AtomicFile).
+- **Host checks:** `npm run check` passed with 226 tests. The Java harness passed, including a failed rule write followed by a retry. The synthetic Cobalt Node-scope check passed and all seven patches applied in order to files from the pinned Cobalt commit.
+- **Pending device evidence:** native Cobalt build and Content Engine integration tests. On TV, check a matching HDMI mode and a real non-seamless transition, plus interrupted rule storage and an offline restart. No startup, memory or latency improvement has been measured.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

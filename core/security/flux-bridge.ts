@@ -134,8 +134,8 @@ export class FluxBridgeClient {
     fps: number,
     seamlessOnly: boolean,
     sessionId?: number,
-  ): Promise<BridgeInvokeResult<boolean>> {
-    return this.invoke<boolean>(context, {
+  ): Promise<BridgeInvokeResult<boolean | 'already-matched'>> {
+    return this.invoke<boolean | 'already-matched'>(context, {
       operation: 'display.setFrameRateHint',
       ...(sessionId !== undefined ? { sessionId } : {}),
       payload: { fps, seamlessOnly },

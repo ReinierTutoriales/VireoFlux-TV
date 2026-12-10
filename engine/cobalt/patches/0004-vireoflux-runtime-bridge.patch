@@ -152,7 +152,7 @@ index 5f04631..6e89013 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +632,513 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +632,517 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -433,6 +433,10 @@ index 5f04631..6e89013 100644
 +        || mVideoSurfaceView == null) {
 +      return "rejected";
 +    }
++    Display display = seamlessOnly ? null : DisplayUtil.getDefaultDisplay();
++    // Read the current mode before scheduling the hint, never from cached capabilities.
++    boolean alreadyMatched =
++        display != null && Math.abs(display.getMode().getRefreshRate() - fps) < 0.01f;
 +    final int generation = mVireoFluxDisplayGeneration.incrementAndGet();
 +    runOnUiThread(
 +        () -> {
@@ -456,7 +460,7 @@ index 5f04631..6e89013 100644
 +            surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
 +          }
 +        });
-+    return "accepted";
++    return alreadyMatched ? "accepted-matching-mode" : "accepted";
 +  }
 +
 +  String restoreDefaultFrameRate() {
@@ -670,7 +674,7 @@ index 5f04631..6e89013 100644
    }
  
    /**
-@@ -641,6 +1215,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1219,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -679,7 +683,7 @@ index 5f04631..6e89013 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1273,16 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1277,16 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }

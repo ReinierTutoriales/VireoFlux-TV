@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ConfigurationStore,
   CURRENT_SETTINGS_SCHEMA_VERSION,
@@ -15,7 +15,11 @@ import { FluxDisplayModule, LONG_FORM_SECONDS } from '../../modules/display/flux
 // frame rate" setting at Always, which the viewer is now told about.
 const TRUSTED_CTX = { origin: 'https://www.youtube.com', isTopFrame: true, documentVisibilityState: 'visible' as const };
 
-async function setup(caps: Partial<NativeCapabilities> = {}, seamlessOnly = false) {
+async function setup(
+  caps: Partial<NativeCapabilities> = {},
+  seamlessOnly = false,
+  hintResult: true | 'already-matched' = true,
+) {
   const store = new ConfigurationStore();
   await store.update((s) => ({ ...s, display: { ...s.display, enabled: true, autoFrameRate: true, seamlessOnly } }));
   const playback = new PlaybackStateMachine();
@@ -31,7 +35,10 @@ async function setup(caps: Partial<NativeCapabilities> = {}, seamlessOnly = fals
           if (op === 'capabilities.query') {
             return { platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true, ...caps };
           }
-          if (op === 'display.setFrameRateHint') hints.push(JSON.parse(payloadJson) as { fps: number; seamlessOnly: boolean });
+          if (op === 'display.setFrameRateHint') {
+            hints.push(JSON.parse(payloadJson) as { fps: number; seamlessOnly: boolean });
+            return hintResult;
+          }
           return true;
         },
       },
@@ -40,7 +47,7 @@ async function setup(caps: Partial<NativeCapabilities> = {}, seamlessOnly = fals
     onSwitchBlocked: (fps) => blocked.push(fps),
   });
   display.enable();
-  return { display, hints, blocked };
+  return { display, hints, blocked, store };
 }
 
 const media = (duration: number) => ({
@@ -64,6 +71,20 @@ describe('FluxDisplay switch strategy', () => {
     // Unknown or live duration stays seamless too.
     expect(await short.display.applyVideoFrameRate(25, media(Number.NaN))).toBe(true);
     expect(short.hints.map((h) => h.seamlessOnly)).toEqual([true, true]);
+  });
+
+  it('sends the hint and omits the hold when native reports the current mode matches', async () => {
+    const { display, hints, store } = await setup(
+      { matchContentFrameRate: 'always', supportedRefreshRates: [24, 60] },
+      false,
+      'already-matched',
+    );
+    await store.update((s) => ({ ...s, display: { ...s.display, switchHoldMs: 1000 } }));
+    const playing = { ...media(LONG_FORM_SECONDS), paused: false, pause: vi.fn() };
+    expect(await display.applyVideoFrameRate(60, playing)).toBe(true);
+    expect(playing.pause).not.toHaveBeenCalled();
+    expect(hints).toEqual([{ fps: 60, seamlessOnly: false }]);
+    display.dispose();
   });
 
   it('keeps the viewer choice of seamless switches only', async () => {
