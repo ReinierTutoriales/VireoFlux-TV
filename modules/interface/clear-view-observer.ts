@@ -43,10 +43,11 @@ const CSS_URL_RE = /url\(\s*(['"]?)(.*?)\1\s*\)/i;
 export class ClearViewDomObserver {
   private readonly originals = new WeakMap<Element, StoredCardState>();
   private readonly modifiedElements = new Set<Element>();
+  private readonly observedCards = new Set<Element>();
   private readonly pending = new Map<Element, OriginalCardMetadata>();
   private readonly intersection: IntersectionObserver | null = null;
   private readonly mutations: MutationObserver | null = null;
-  private batchScheduled = false;
+  private processingBatch = false;
   private disposed = false;
 
   public constructor(
@@ -59,7 +60,7 @@ export class ClearViewDomObserver {
         (entries) => {
           if (this.disposed) return;
           for (const entry of entries) {
-            if (entry.isIntersecting) {
+            if (entry.isIntersecting && this.observedCards.has(entry.target)) {
               this.enqueueCard(entry.target);
             }
           }
@@ -72,9 +73,13 @@ export class ClearViewDomObserver {
     if (root && typeof MutationObserver !== 'undefined') {
       this.mutations = new MutationObserver((records) => {
         if (this.disposed) return;
-        if (records.some((record) => record.removedNodes.length > 0)) {
-          this.pruneDisconnected();
-        }
+        const removedElement = records.some(({ removedNodes }) => {
+          for (const node of removedNodes) {
+            if (node.nodeType === Node.ELEMENT_NODE) return true;
+          }
+          return false;
+        });
+        if (removedElement) this.pruneRemovedCards(root);
         for (const record of records) {
           if (record.type === 'attributes' && record.target instanceof Element) {
             if (
@@ -84,7 +89,8 @@ export class ClearViewDomObserver {
               continue;
             }
             const card = record.target.closest(CLEAR_VIEW_CARD_SELECTOR);
-            if (card) {
+            if (card && root.contains(card)) {
+              this.observeCard(card);
               const prev = this.originals.get(card);
               if (!this.modifiedElements.has(card) || extractVideoIdFromElement(card) !== prev?.videoId) {
                 this.enqueueCard(card);
@@ -93,7 +99,7 @@ export class ClearViewDomObserver {
             continue;
           }
           for (const node of record.addedNodes) {
-            if (node instanceof Element) {
+            if (node instanceof Element && root.contains(node)) {
               this.observeCandidateSubtree(node);
             }
           }
@@ -109,16 +115,13 @@ export class ClearViewDomObserver {
     }
   }
 
-  public getTrackedCount(): number {
-    return this.modifiedElements.size;
-  }
-
   public dispose(): void {
     if (this.disposed) {
       return;
     }
     this.disposed = true;
     this.intersection?.disconnect();
+    this.observedCards.clear();
     this.mutations?.disconnect();
     this.pending.clear();
     this.restoreAll();
@@ -141,26 +144,32 @@ export class ClearViewDomObserver {
     this.modifiedElements.clear();
   }
 
-  private pruneDisconnected(): void {
-    for (const el of this.modifiedElements) {
-      if (!el.isConnected) {
-        this.modifiedElements.delete(el);
-      }
+  private pruneRemovedCards(root: Element): void {
+    for (const card of this.observedCards) {
+      if (root.contains(card)) continue;
+      this.intersection?.unobserve(card);
+      this.observedCards.delete(card);
+      this.pending.delete(card);
+    }
+    for (const card of this.modifiedElements) {
+      if (!card.isConnected) this.modifiedElements.delete(card);
     }
   }
 
   private observeCandidateSubtree(root: Element): void {
-    if (typeof root.matches === 'function' && root.matches(CLEAR_VIEW_CARD_SELECTOR)) {
-      this.intersection?.observe(root);
-    }
-    const cards = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
-    for (const card of cards) {
-      this.intersection?.observe(card);
-    }
+    if (!this.intersection) return;
+    if (root.matches(CLEAR_VIEW_CARD_SELECTOR)) this.observeCard(root);
+    for (const card of root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR)) this.observeCard(card);
+  }
+
+  private observeCard(card: Element): void {
+    if (!this.intersection || this.observedCards.has(card)) return;
+    this.intersection.observe(card);
+    this.observedCards.add(card);
   }
 
   private enqueueCard(el: Element): void {
-    if (this.pending.size >= MAX_PENDING_CARDS) {
+    if (!el.isConnected || this.pending.size >= MAX_PENDING_CARDS) {
       return;
     }
     const meta = this.extractMetadata(el);
@@ -168,13 +177,11 @@ export class ClearViewDomObserver {
       return;
     }
     this.pending.set(el, meta);
-    if (!this.batchScheduled) {
-      this.batchScheduled = true;
-      queueMicrotask(() => {
-        this.batchScheduled = false;
-        void this.flushBatch();
-      });
-    }
+    if (this.processingBatch) return;
+    this.processingBatch = true;
+    queueMicrotask(() => {
+      void this.drainPendingCards();
+    });
   }
 
   private extractMetadata(el: Element): OriginalCardMetadata | null {
@@ -220,10 +227,17 @@ export class ClearViewDomObserver {
     };
   }
 
-  private async flushBatch(): Promise<void> {
-    if (this.disposed || this.pending.size === 0) {
-      return;
+  private async drainPendingCards(): Promise<void> {
+    try {
+      while (!this.disposed && this.pending.size > 0) {
+        await this.flushBatch();
+      }
+    } finally {
+      this.processingBatch = false;
     }
+  }
+
+  private async flushBatch(): Promise<void> {
     const entries = Array.from(this.pending.entries());
     this.pending.clear();
 
@@ -235,11 +249,12 @@ export class ClearViewDomObserver {
     entries.forEach(([el], index) => {
       const resolved = results[index];
       const stored = this.originals.get(el);
-      if (!el.isConnected || !resolved || !stored) return;
+      if (!el.isConnected || (this.intersection && !this.observedCards.has(el)) || !resolved || !stored) return;
       // Verify the DOM card has not been recycled to a different videoId while awaiting network.
       if (extractVideoIdFromElement(el) !== resolved.videoId) {
         return;
       }
+      if (resolved.isTitleReplaced || resolved.isThumbnailReplaced) this.modifiedElements.add(el);
       if (stored.titleEl.textContent !== resolved.title) {
         stored.titleEl.textContent = resolved.title;
         this.modifiedElements.add(el);

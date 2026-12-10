@@ -67,6 +67,32 @@ class FakeManualScheduler implements Scheduler {
 }
 
 describe('SmartSpeedModule acceptance', () => {
+  it('preserves a player-selected rate when changing quality or another channel', async () => {
+    const config = new ConfigurationStore();
+    const playback = new PlaybackStateMachine();
+    const speed = new SmartSpeedModule({ config, playback });
+    const media = createFakeMedia();
+    playback.startSession({ videoId: 'speed_video', channelId: 'UC_CURRENT' });
+    speed.enable();
+    speed.attachMediaElement(media);
+    media.playbackRate = 1.5;
+    media.emitRateChange();
+
+    await config.update((s) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, preferredQuality: '720p', channelRates: { UC_OTHER: 1.75 } },
+    }));
+    expect(media.playbackRate).toBe(1.5);
+    expect(playback.getSnapshot().playbackRate).toBe(1.5);
+
+    await config.update((s) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, channelRates: { ...s.smartSpeed.channelRates, UC_CURRENT: 1.25 } },
+    }));
+    expect(media.playbackRate).toBe(1.25);
+    speed.dispose();
+  });
+
   it('applies default and per-channel speed, survives session replacement, and resets to 1x on disable', async () => {
     const config = new ConfigurationStore();
     await config.load();
@@ -112,6 +138,33 @@ describe('SmartSkipModule acceptance', () => {
       await vi.waitFor(() => expect(abortedAtDispatch).toEqual([false]));
     } finally {
       await runtime.dispose();
+    }
+  });
+
+  it('uses the current duration when metadata changes during a segment lookup', async () => {
+    const config = new ConfigurationStore();
+    await config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: true } }));
+    const playback = new PlaybackStateMachine();
+    const scheduler = new FakeManualScheduler();
+    const response = Promise.withResolvers<Response>();
+    const fetchFn = vi.fn(() => response.promise);
+    const onSeekTo = vi.fn();
+    const skip = new SmartSkipModule({ config, playback, scheduler, fetchFn, onSeekTo });
+    const videoId = 'abcDEF12345';
+    skip.enable();
+    try {
+      const { snapshot } = playback.startSession({ videoId, durationSec: 120 });
+      await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+      playback.updateSession({ sessionId: snapshot.sessionId, durationSec: 20, phase: 'playing' });
+      response.resolve(Response.json([{
+        videoID: videoId,
+        segments: [{ UUID: 'sponsor', category: 'sponsor', actionType: 'skip', segment: [10, 25] }],
+      }]));
+      await vi.waitFor(() => expect(scheduler.activeTimerCount()).toBe(1));
+      scheduler.advanceBy(10_000);
+      expect(onSeekTo).toHaveBeenCalledExactlyOnceWith(20, snapshot.sessionId);
+    } finally {
+      skip.dispose();
     }
   });
 

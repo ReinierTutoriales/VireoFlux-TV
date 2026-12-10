@@ -80,7 +80,8 @@ export class ClearViewModule implements FeatureModule {
     this.enabled = true;
     this.cleanups.push(
       this.config.onChange(({ current }) => {
-        if (!current.clearView.enabled) {
+        const { enabled, replaceTitles, replaceThumbnails } = current.clearView;
+        if (!enabled || (!replaceTitles && !replaceThumbnails)) {
           this.cancelActiveRequests();
         }
       }),
@@ -131,8 +132,9 @@ export class ClearViewModule implements FeatureModule {
     item: OriginalCardMetadata,
     callerSignal?: AbortSignal,
   ): Promise<ResolvedCardPresentation> {
-    const settings = this.config.get().clearView;
+    let settings = this.config.get().clearView;
     if (
+      callerSignal?.aborted ||
       !this.enabled ||
       !settings.enabled ||
       (!settings.replaceTitles && !settings.replaceThumbnails) ||
@@ -142,14 +144,10 @@ export class ClearViewModule implements FeatureModule {
     }
 
     const branding = await this.getBranding(item.videoId, callerSignal);
-    if (!branding || callerSignal?.aborted || !this.enabled || !this.config.get().clearView.enabled) {
+    settings = this.config.get().clearView;
+    if (!branding || callerSignal?.aborted || !this.enabled || !settings.enabled) {
       return passthroughPresentation(item);
     }
-
-    const nextTitle =
-      settings.replaceTitles && branding.replacementTitle
-        ? branding.replacementTitle
-        : item.originalTitle;
 
     let nextThumb =
       settings.replaceThumbnails && branding.thumbnailTimestampSec !== null
@@ -162,9 +160,18 @@ export class ClearViewModule implements FeatureModule {
         : item.originalThumbnailUrl;
     if (nextThumb !== item.originalThumbnailUrl && this.resolveThumbnail) {
       nextThumb = (await this.resolveThumbnail(nextThumb, callerSignal)) ?? item.originalThumbnailUrl;
-      if (callerSignal?.aborted || !this.enabled) return passthroughPresentation(item);
+      const previousThumbnailBase = settings.thumbnailBaseUrl;
+      settings = this.config.get().clearView;
+      if (callerSignal?.aborted || !this.enabled || !settings.enabled) return passthroughPresentation(item);
+      if (!settings.replaceThumbnails || settings.thumbnailBaseUrl !== previousThumbnailBase) {
+        nextThumb = item.originalThumbnailUrl;
+      }
     }
 
+    const nextTitle =
+      settings.replaceTitles && branding.replacementTitle
+        ? branding.replacementTitle
+        : item.originalTitle;
     return {
       videoId: item.videoId,
       title: nextTitle,

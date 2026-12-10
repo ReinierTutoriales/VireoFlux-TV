@@ -95,6 +95,7 @@ export class FluxUpdateModule implements FeatureModule {
     if (this.disposed || (!manual && (!this.enabled || !settings.enabled || !settings.autoCheck))) {
       return { status: 'disabled' };
     }
+    if (callerSignal?.aborted) return { status: 'error', reason: 'Aborted' };
     const currentVersion = this.currentVersion;
     if (currentVersion === null) {
       return { status: 'error', reason: 'Installed version unknown' };
@@ -112,8 +113,7 @@ export class FluxUpdateModule implements FeatureModule {
     this.activeController?.abort();
     const controller = new AbortController();
     this.activeController = controller;
-    const onAbort = (): void => controller.abort();
-    callerSignal?.addEventListener('abort', onAbort, { once: true });
+    const signal = callerSignal ? AbortSignal.any([controller.signal, callerSignal]) : controller.signal;
 
     try {
       const headers: Record<string, string> = {
@@ -127,11 +127,11 @@ export class FluxUpdateModule implements FeatureModule {
       try {
         const response = await this.fetchFn(GITHUB_RELEASE_API, {
           method: 'GET',
-          signal: controller.signal,
+          signal,
           headers,
         });
 
-        if (controller.signal.aborted) {
+        if (signal.aborted) {
           return { status: 'error', reason: 'Aborted' };
         }
 
@@ -152,6 +152,7 @@ export class FluxUpdateModule implements FeatureModule {
 
         if (response.ok) {
           const payload: unknown = await response.json();
+          if (signal.aborted) return { status: 'error', reason: 'Aborted' };
           const parsed = parseReleasePayload(payload, currentVersion, this.abi);
           if (parsed.status === 'error') {
             this.recordFailure();
@@ -162,7 +163,7 @@ export class FluxUpdateModule implements FeatureModule {
 
         primaryStatus = response.status;
       } catch {
-        if (controller.signal.aborted) {
+        if (signal.aborted) {
           return { status: 'error', reason: 'Aborted' };
         }
       }
@@ -170,7 +171,8 @@ export class FluxUpdateModule implements FeatureModule {
       // Unauthenticated api.github.com shares a 60 req/h IP quota behind ISP CGNAT (HTTP 403/429).
       // Fall back to the release metadata mirrored on rules-channel when primary API is unreachable.
       if (primaryStatus === null || primaryStatus === 403 || primaryStatus === 429 || primaryStatus >= 500) {
-        const fallback = await this.tryChannelFallback(controller.signal, currentVersion);
+        const fallback = await this.tryChannelFallback(signal, currentVersion);
+        if (signal.aborted) return { status: 'error', reason: 'Aborted' };
         if (fallback !== null) {
           return this.cacheOutcome(fallback);
         }
@@ -182,7 +184,6 @@ export class FluxUpdateModule implements FeatureModule {
         reason: primaryStatus !== null ? `HTTP ${primaryStatus}` : 'Network error',
       };
     } finally {
-      callerSignal?.removeEventListener('abort', onAbort);
       if (this.activeController === controller) {
         this.activeController = null;
       }

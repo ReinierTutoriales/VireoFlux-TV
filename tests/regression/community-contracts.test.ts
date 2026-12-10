@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ALL_SPONSOR_CATEGORIES, ConfigurationStore, InMemoryStorageAdapter, SETTINGS_STORAGE_KEY } from '../../core/configuration/configuration-store.js';
+import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
+import { SmartSkipModule } from '../../modules/playback/smart-skip.js';
 import { cleanTitleMarkers, ClearViewModule } from '../../modules/interface/clear-view.js';
 import { FluxUIModule, type FluxUISettingItem } from '../../modules/interface/flux-ui.js';
 import { localizeItemText, localizeSkipCategory } from '../../modules/interface/flux-strings.js';
@@ -51,6 +53,34 @@ describe('community titles and thumbnails follow the official client contract', 
     expect((await resolveWith({ titles: [{ title: 'Locked', original: false, votes: -1, locked: true }] })).title).toBe('Locked');
   });
 
+  it('keeps the original title when replacement is turned off during a lookup', async () => {
+    const config = new ConfigurationStore();
+    await config.update((s) => ({ ...s, clearView: { ...s.clearView, enabled: true } }));
+    const started = Promise.withResolvers<undefined>();
+    const response = Promise.withResolvers<Response>();
+    const clearView = new ClearViewModule({
+      config,
+      fetchFn: () => {
+        started.resolve(undefined);
+        return response.promise;
+      },
+    });
+    clearView.enable();
+    const card = clearView.resolveCard({
+      videoId: VIDEO,
+      originalTitle: 'Creator title',
+      originalThumbnailUrl: '',
+    });
+    await started.promise;
+    await config.update((s) => ({
+      ...s,
+      clearView: { ...s.clearView, replaceTitles: false, replaceThumbnails: true },
+    }));
+    response.resolve(Response.json({ [VIDEO]: { titles: [{ title: 'Replacement', votes: 3 }] } }));
+    expect((await card).title).toBe('Creator title');
+    clearView.dispose();
+  });
+
   it('removes formatting markers before display', async () => {
     // Regression: titles were shown with the raw `>` markers.
     expect(cleanTitleMarkers('>iPhone 17 >PRO review')).toBe('iPhone 17 PRO review');
@@ -76,6 +106,27 @@ describe('segment categories follow the official server list', () => {
     expect((await new ConfigurationStore().load()).smartSkip.categoryPolicies.hook).toBe('off');
   });
 
+  it('fetches newly enabled categories after a cached result', async () => {
+    const config = new ConfigurationStore();
+    await config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: true } }));
+    const playback = new PlaybackStateMachine();
+    const fetchFn = vi.fn(async (_url: string) => new Response(null, { status: 404 }));
+    const skip = new SmartSkipModule({ config, playback, fetchFn, onSeekTo: () => undefined });
+    skip.enable();
+    playback.startSession({ videoId: VIDEO, durationSec: 600 });
+    await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+    expect(new URL(fetchFn.mock.calls[0]?.[0] ?? GITHUB_RELEASE_API).searchParams.get('categories')).not.toContain('filler');
+
+    await config.update((s) => ({
+      ...s,
+      smartSkip: { ...s.smartSkip, categoryPolicies: { ...s.smartSkip.categoryPolicies, filler: 'auto' } },
+    }));
+    await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2));
+    expect(new URL(fetchFn.mock.calls[1]?.[0] ?? GITHUB_RELEASE_API).searchParams.get('categories')).toContain('filler');
+
+    skip.dispose();
+  });
+
   it('lists one row per category in FluxSkip with Spanish text and prompt names', () => {
     const config = new ConfigurationStore();
     const ui = new FluxUIModule({ config, document: null });
@@ -94,6 +145,34 @@ describe('segment categories follow the official server list', () => {
 });
 
 describe('update checks need the installed version', () => {
+  it('skips the request if the caller already canceled it', async () => {
+    const fetchFn = vi.fn(async () => new Response(null, { status: 404 }));
+    const update = new FluxUpdateModule({ config: new ConfigurationStore(), currentVersion: '0.1.2', fetchFn });
+    expect(await update.checkForUpdate(AbortSignal.abort(), true)).toEqual({ status: 'error', reason: 'Aborted' });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('keeps the latest results when an older body finishes after cancellation', async () => {
+    const config = new ConfigurationStore();
+    const oldBody = Promise.withResolvers<unknown>();
+    const parsing = Promise.withResolvers<undefined>();
+    const old = new Response(null, { headers: { ETag: '"old"' } });
+    vi.spyOn(old, 'json').mockImplementation(() => {
+      parsing.resolve(undefined);
+      return oldBody.promise;
+    });
+    const fetchFn = vi.fn().mockResolvedValueOnce(old).mockResolvedValueOnce(new Response(null, { status: 404 }));
+    const update = new FluxUpdateModule({ config, currentVersion: '0.1.2', fetchFn });
+    update.enable();
+    const stale = update.checkForUpdate(undefined, true);
+    await parsing.promise;
+    expect((await update.checkForUpdate(undefined, true)).status).toBe('up_to_date');
+    oldBody.resolve({ tag_name: 'invalid' });
+    expect(await stale).toEqual({ status: 'error', reason: 'Aborted' });
+    expect((await update.checkForUpdate()).status).toBe('up_to_date');
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it('offers no release and makes no request until native reports the installed version', async () => {
     // Regression: the runtime compared every release against a fixed placeholder version.
     const config = new ConfigurationStore();

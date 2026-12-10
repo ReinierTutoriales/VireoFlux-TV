@@ -53,7 +53,6 @@ export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 interface CacheEntry {
   readonly segments: readonly RawValidatedSegment[];
   readonly expiresAtMs: number;
-  readonly isNegative: boolean;
 }
 
 interface RawValidatedSegment {
@@ -234,19 +233,15 @@ export class SmartSkipModule implements FeatureModule {
     try {
       const rawSegments = await this.loadSegmentsForVideo(
         snapshot.videoId,
-        snapshot.durationSec,
         controller.signal,
       );
-      if (
-        controller.signal.aborted ||
-        !this.enabled ||
-        this.playback.getSnapshot().sessionId !== snapshot.sessionId
-      ) {
+      const current = this.playback.getSnapshot();
+      if (controller.signal.aborted || !this.enabled || current.sessionId !== snapshot.sessionId) {
         return;
       }
       const policies = this.config.get().smartSkip.categoryPolicies;
-      this.activeSegments = normalizeSegmentsByPolicy(rawSegments, policies, snapshot.durationSec);
-      this.recomputeSchedule(this.playback.getSnapshot());
+      this.activeSegments = normalizeSegmentsByPolicy(rawSegments, policies, current.durationSec);
+      this.recomputeSchedule(current);
     } finally {
       sessionSignal.removeEventListener('abort', onAbort);
     }
@@ -254,49 +249,39 @@ export class SmartSkipModule implements FeatureModule {
 
   private async loadSegmentsForVideo(
     videoId: string,
-    durationSec: number | null,
     signal: AbortSignal,
   ): Promise<readonly RawValidatedSegment[]> {
+    const { apiBaseUrl, categoryPolicies } = this.config.get().smartSkip;
+    const activeCategories = ALL_SPONSOR_CATEGORIES.filter((category) => categoryPolicies[category] !== 'off');
+    if (signal.aborted || activeCategories.length === 0) return [];
+
+    const categories = JSON.stringify(activeCategories);
+    const cacheKey = JSON.stringify([apiBaseUrl, videoId, categories]);
     const now = this.scheduler.nowMs();
-    const cached = this.cache.get(videoId);
+    const cached = this.cache.get(cacheKey);
     if (cached && cached.expiresAtMs > now) {
       // Refresh LRU ordering.
-      this.cache.delete(videoId);
-      this.cache.set(videoId, cached);
+      this.cache.delete(cacheKey);
+      this.cache.set(cacheKey, cached);
       return cached.segments;
     }
     if (cached) {
-      this.cache.delete(videoId);
+      this.cache.delete(cacheKey);
     }
 
     if (now < this.backoffUntilMs) {
       return [];
     }
 
-    return this.fetchByHashPrefix(videoId, durationSec, signal);
-  }
-
-  private async fetchByHashPrefix(
-    videoId: string,
-    durationSec: number | null,
-    signal: AbortSignal,
-  ): Promise<readonly RawValidatedSegment[]> {
     const prefix = (await sha256Hex(videoId)).slice(0, 4);
-    const settings = this.config.get().smartSkip;
-    const activeCategories = Object.entries(settings.categoryPolicies)
-      .filter(([, policy]) => policy !== 'off')
-      .map(([category]) => category);
-
-    if (signal.aborted || activeCategories.length === 0) {
-      return [];
-    }
+    if (signal.aborted) return [];
 
     const endpoint = new URL(
       `/api/skipSegments/${encodeURIComponent(prefix)}`,
-      settings.apiBaseUrl,
+      apiBaseUrl,
     );
-    endpoint.searchParams.set('categories', JSON.stringify(activeCategories));
-    endpoint.searchParams.set('actionTypes', JSON.stringify(['skip']));
+    endpoint.searchParams.set('categories', categories);
+    endpoint.searchParams.set('actionTypes', '["skip"]');
 
     try {
       const response = await this.fetchFn(endpoint.toString(), {
@@ -309,10 +294,9 @@ export class SmartSkipModule implements FeatureModule {
       const now = this.scheduler.nowMs();
       if (response.status === 404) {
         this.consecutiveFailures = 0;
-        this.putCache(videoId, {
+        this.putCache(cacheKey, {
           segments: [],
           expiresAtMs: now + NEGATIVE_TTL_MS,
-          isNegative: true,
         });
         return [];
       }
@@ -324,12 +308,11 @@ export class SmartSkipModule implements FeatureModule {
 
       const payload: unknown = await response.json();
       if (signal.aborted) return [];
-      const validated = extractMatchingVideoSegments(payload, videoId, durationSec);
+      const validated = extractMatchingVideoSegments(payload, videoId);
       this.consecutiveFailures = 0;
-      this.putCache(videoId, {
+      this.putCache(cacheKey, {
         segments: validated,
         expiresAtMs: now + POSITIVE_TTL_MS,
-        isNegative: validated.length === 0,
       });
       return validated;
     } catch {
@@ -346,16 +329,16 @@ export class SmartSkipModule implements FeatureModule {
     this.backoffUntilMs = this.scheduler.nowMs() + backoffMs;
   }
 
-  private putCache(videoId: string, entry: CacheEntry): void {
-    if (this.cache.has(videoId)) {
-      this.cache.delete(videoId);
+  private putCache(cacheKey: string, entry: CacheEntry): void {
+    if (this.cache.has(cacheKey)) {
+      this.cache.delete(cacheKey);
     } else if (this.cache.size >= MAX_CACHE_ENTRIES) {
       const oldestKey = this.cache.keys().next().value;
       if (oldestKey !== undefined) {
         this.cache.delete(oldestKey);
       }
     }
-    this.cache.set(videoId, entry);
+    this.cache.set(cacheKey, entry);
   }
 
   private recomputeSchedule(snapshot: PlaybackSessionSnapshot): void {
@@ -528,7 +511,6 @@ export function normalizeSegmentsByPolicy(
 function extractMatchingVideoSegments(
   payload: unknown,
   expectedVideoId: string,
-  durationSec: number | null,
 ): readonly RawValidatedSegment[] {
   if (!Array.isArray(payload)) {
     return [];
@@ -543,7 +525,8 @@ function extractMatchingVideoSegments(
       continue;
     }
     for (const rawSeg of segments) {
-      if (!isRecord(rawSeg) || results.length >= 64) {
+      if (results.length >= 64) return results;
+      if (!isRecord(rawSeg)) {
         continue;
       }
       const uuid = typeof rawSeg['UUID'] === 'string' ? rawSeg['UUID'].trim() : '';
@@ -572,15 +555,12 @@ function extractMatchingVideoSegments(
       ) {
         continue;
       }
-      if (durationSec !== null && startSec >= durationSec) {
-        continue;
-      }
       results.push({
         uuid,
         category: category as SponsorCategory,
         actionType: 'skip',
         startSec,
-        endSec: durationSec !== null ? Math.min(endSec, durationSec) : endSec,
+        endSec,
       });
     }
   }

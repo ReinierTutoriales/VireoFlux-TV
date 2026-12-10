@@ -2,25 +2,28 @@
 
 <img src="assets/brand/vireoflux-banner.svg" alt="VireoFlux TV" width="480">
 
-**Stream smarter.**
+VireoFlux TV is an independent client for YouTube on Android TV and Google TV. It runs on Cobalt and provides playback controls and settings designed for a TV remote.
 
-Next-generation video streaming client for Android TV and Google TV. Engineered for performance, privacy, modularity, and seamless playback.
+## Download and install
 
-Independent project by ReinierTutoriales.
+**[Download the latest release](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest)**
 
-**Status:** built on official Cobalt `27.lts.22` with patches 0001 to 0007. The `android-arm` APK builds and passes its verifier in CI. FluxShield (native Rust engine with a signed rule channel) and the TypeScript modules (FluxUI, FluxSpeed, FluxSkip, ClearView, FluxDisplay, FluxCaptions, FluxUpdate and the player tools) are tested on host. Nothing is validated on an Android TV yet; see [pending work](docs/PENDING-WORK.md).
+The published APK is for **32-bit ARM (`armeabi-v7a`)**. Open the release notes for installation instructions, the APK SHA-256 and the signing certificate fingerprint.
 
-## Engineering
-- [Master engineering directive](docs/DIRECTIVE.md)
-- [Functional architecture](docs/FEATURES.md)
-- [Engineering guide](docs/ENGINEERING-GUIDE.md)
-- [Architecture and technology decisions](docs/ARCHITECTURE.md)
-- [Roadmap and requirements](docs/ROADMAP.md)
-- [Pending work and device gates](docs/PENDING-WORK.md)
-- [Quality gates and regression matrix](docs/VALIDATION.md)
-- [Build and maintenance strategy](docs/BUILD.md)
-- [Development rules](AGENTS.md)
-- [Third-party and licensing policy](THIRD_PARTY_NOTICES.md)
+## Features
+
+- **FluxShield** provides native content filtering, optional cosmetic filtering and signed rule updates.
+- **Playback controls** include speed presets, a play queue, subtitle styling and display options that depend on device support.
+- **FluxSkip and ClearView** offer optional community-based segment skipping and title or artwork replacements.
+
+## Development
+
+| Start here | What it covers |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) · [Feature contracts](docs/FEATURES.md) | Runtime layers, repository layout and feature boundaries |
+| [Build and release guide](docs/BUILD.md) · [Engineering guide](docs/ENGINEERING-GUIDE.md) | Local checks, Cobalt builds, packaging and signing |
+| [Validation](docs/VALIDATION.md) · [Pending work](docs/PENDING-WORK.md) | Verified results by build and the checks still open |
+| [Project rules](AGENTS.md) · [Roadmap](docs/ROADMAP.md) | Development workflow and planned work |
 
 ## License
 Original VireoFlux TV software is licensed under [GPL-3.0-only](LICENSE). Third-party components retain their applicable licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Prior valid grants remain unaffected.
