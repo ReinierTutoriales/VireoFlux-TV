@@ -1,0 +1,91 @@
+[Adblock Plus 2.0]
+! Title: VireoFlux TV Local Baseline Network & Cosmetic Rules
+! License: GPL-3.0-only
+! Homepage: https://github.com/ReinierTutoriales/VireoFlux-TV
+! Description: Offline network and pure-CSS cosmetic rule snapshot verified by SHA-256 before compilation.
+! Executable scriptlets are rejected at validation and engine parse boundaries.
+
+! Authorized network ad/telemetry rules preserving playback, auth, and CDN infrastructure
+||doubleclick.net^$third-party
+||googlesyndication.com^$third-party
+||googleadservices.com^$third-party
+||adservice.google.com^$third-party
+||s0.2mdn.net^$third-party
+||imasdk.googleapis.com^$third-party
+||googletagservices.com^$third-party
+||youtube.com/api/stats/ads^$xmlhttprequest,ping
+||youtube.com/pagead/^$script,xmlhttprequest,image,subdocument
+||youtube.com/ptracking^$xmlhttprequest,ping,image
+
+! Adapted from uBlock Origin uAssets (GPL-3.0, https://github.com/uBlockOrigin/uAssets), checked 2026-12-05:
+! TV client ad-stream initialization (filters/filters.txt). `important` overrides the googlevideo playback exception below.
+||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xmlhttprequest,important,domain=youtube.com
+! Client telemetry batches (filters/privacy.txt).
+||youtube.com/youtubei/v1/log_event
+! Mid-roll ad-break requests. The endpoint was confirmed in the TV player script (player 05692067,
+! 2026-12-05). The rule states only that endpoint address; EasyList lists the same endpoint.
+||youtube.com/youtubei/v1/player/ad_break
+@@||googlevideo.com^
+@@||accounts.google.com^
+@@||ytimg.com^
+@@||youtubei.googleapis.com^
+
+! Pure-CSS cosmetic hiding for the TV ad slot element present in the current client (no executable scriptlets).
+! Ad data is removed from responses by the prune rules below; this is a fallback. User-choice
+! elements (paid promotion notices, end screens, reminders) are hidden only by option-gated prune rules.
+www.youtube.com##ytlr-ad-slot-renderer
+www.youtube.com##ytlr-tv-masthead-renderer
+
+! FluxShield response pruning (read by the native pruner; the network matcher ignores comments).
+! Syntax: !vf-prune <endpoints> member <key> [if <option>]
+!         !vf-prune <endpoints> element <path>[=<token>|=@|>=<number>|>=@] [if <option>]
+!         `unless <option>` instead of `if` applies a rule only while the option is off.
+! Ad scheduling and ad tiles, always on while FluxShield is enabled.
+!vf-prune next,browse,search member adPlacements
+!vf-prune next,browse,search member adSlots
+!vf-prune next,browse,search member playerAds
+! Player ad schedules. With ads.fast-forward they are kept, so the player can run its ads, and
+! the module fast-forwards them muted while the player shows them.
+!vf-prune player,reel/* member adPlacements unless ads.fast-forward
+!vf-prune player,reel/* member adSlots unless ads.fast-forward
+!vf-prune player,reel/* member playerAds unless ads.fast-forward
+!vf-prune next,browse,search,guide element adSlotRenderer
+! Streaming wait cap. With ads removed, a streaming response can tell the player to wait seconds
+! for an ad that no longer exists before it requests video; waits above 500 ms are lowered to
+! 500 ms. The cap still spaces requests if the server keeps answering with a wait.
+!         !vf-sabr backoff-max <ms>
+!vf-sabr backoff-max 500
+! Player request. With its ad schedules removed, the server can still expect a preroll and hold
+! the media for it. The request is marked as playback without ads, except with ads.fast-forward,
+! where the player runs its ads.
+!vf-request no-ad-playback unless ads.fast-forward
+! Home masthead: an ad shelf listed beside adSlotRenderer and carrying its own ad badge.
+!vf-prune browse element tvMastheadRenderer
+! Ad entries in the Shorts sequence.
+!vf-prune reel/* element command.reelWatchEndpoint.adClientParams.isAd=true
+! FluxClarity options.
+!vf-prune player,next member paidContentOverlay if clarity.paid-overlay
+!vf-prune player,next member endscreen if clarity.end-screen
+!vf-prune next element alertWithActionsRenderer if clarity.signin-reminder
+! The signed-out Home nudge; with no history it is the only Home content besides search.
+!vf-prune browse element feedNudgeRenderer if clarity.signin-reminder
+! FluxPresence option: the idle prompt during playback.
+!vf-prune player,next element youThereRenderer if presence.still-watching
+! FluxFeed options: Shorts shelves and tiles, and watched videos at or above a percentage.
+!vf-prune browse,search,next element shelfRenderer.tvhtml5ShelfRendererType="TVHTML5_SHELF_RENDERER_TYPE_SHORTS" if feed.shorts
+!vf-prune browse,search,next element tileRenderer.tvhtml5ShelfRendererType="TVHTML5_TILE_RENDERER_TYPE_SHORTS" if feed.shorts
+!vf-prune browse,search,next element tileRenderer.onSelectCommand.reelWatchEndpoint if feed.shorts
+!vf-prune browse,search,next element lockupViewModel.contentType="LOCKUP_CONTENT_TYPE_SHORT" if feed.shorts
+!vf-prune browse,search,next element tileRenderer.header.tileHeaderRenderer.thumbnailOverlays[].thumbnailOverlayResumePlaybackRenderer.percentDurationWatched>=@ if feed.watched
+!vf-prune browse,search,next element lockupViewModel.contentImage.thumbnailViewModel.overlays[].thumbnailBottomOverlayViewModel.progressBar.thumbnailOverlayProgressBarViewModel.startPercent>=@ if feed.watched
+! FluxFeed hidden channels: tiles whose long-press menu opens a hidden channel (TV client browse
+! response observed 2026-12-07; every video tile carried its channel id at this path).
+!vf-prune browse,search,next element tileRenderer.onLongPressCommand.showMenuCommand.menu.menuRenderer.items[].menuNavigationItemRenderer.navigationEndpoint.browseEndpoint.browseId=@ if channel.hidden
+! FluxGuide options: side menu entries, matched by the destination each entry opens.
+! The Shorts entry opens the Shorts player instead of a browse page, so it follows the Shorts option.
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.reelWatchEndpoint if feed.shorts
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_music" if guide.hide-music
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_live" if guide.hide-live
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_gaming" if guide.hide-gaming
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_news" if guide.hide-news
+!vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_sports" if guide.hide-sports
