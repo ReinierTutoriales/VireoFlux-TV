@@ -218,7 +218,14 @@ export class FluxDisplayModule implements FeatureModule {
     if (fps === null) return;
     // The TV settings may have changed while the app was away; native re-reads them after onStop.
     this.capabilities = null;
-    if (!await this.requestFrameRate(fps, undefined, true) && this.lastRequestedFps === fps) {
+    const sessionId = this.playback.getSnapshot().sessionId;
+    if (await this.requestFrameRate(fps, undefined, true)) return;
+    const current = this.playback.getSnapshot();
+    if (current.sessionId === sessionId && current.phase !== 'idle' && current.phase !== 'ended' &&
+        this.wantsVideoFrameRate() && this.lastRequestedFps === fps) {
+      // Give a returning native surface one more chance without resetting the display mid-video.
+      await this.requestFrameRate(fps, undefined, true);
+    } else if (this.lastRequestedFps === fps) {
       await this.restoreIfNeeded();
     }
   }

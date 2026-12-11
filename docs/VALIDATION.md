@@ -768,3 +768,9 @@ A manual check with a compatible update can open the native consent dialog; back
 - Match frame rate keeps the obligation to restore when playback ends during a foreground capability refresh. The regression drives the bridge while playback returns to idle. The physical output mode after suspend still needs TV verification.
 - The manual skip button takes focus while its prompt is actionable. Dismissal restores the previous connected target if the prompt still owns focus. ClearView waits for fresh host metadata when a recycled tile still displays a title or thumbnail it wrote for another video.
 - Covered network rules reference request samples exercised by the packaged Rust matcher. Publication rejects cosmetic action syntax outside the supported host-scoped selector subset. A failed rules fetch keeps the active generation and uses a one-minute cooldown before a foreground retry.
+
+### Foreground recovery and APK range retries
+
+- ClearView also restores an owned inline thumbnail when it replaced the tile's only visible video identifier. The regression covers both title and thumbnail restoration.
+- Frame rate matching retries a rejected foreground hint once for the same video and retains restoration on exit. The manual skip prompt captures its activation and dismissal at the window while it owns focus. A TV test still covers listeners already registered by the host and the physical output mode.
+- APK transfers pause before retries and restart without a byte range after a partial response is refused or malformed. Native download preparation uses private storage excluded from backup and checks allocatable bytes on API 26 and later with a legacy fallback. A pending system confirmation can be reopened from Updates while the installer process state is available. Verify cancellation and confirmation after a screen saver on target TVs.

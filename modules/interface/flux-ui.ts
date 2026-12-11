@@ -693,6 +693,7 @@ export class FluxUIModule implements FeatureModule {
   private actionToastEl: HTMLElement | null = null;
   private sheet: DocumentStylesheet | null = null;
   private toastEl: HTMLButtonElement | null = null;
+  private skipPromptKeys: AbortController | null = null;
   private skipPromptPreviousFocus: HTMLElement | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private actionToastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -735,6 +736,12 @@ export class FluxUIModule implements FeatureModule {
     }
     this.enabled = true;
     if (this.doc) {
+      this.skipPromptKeys = new AbortController();
+      const keys: Pick<EventTarget, 'addEventListener'> = this.doc.defaultView ?? this.doc;
+      keys.addEventListener('keydown', this.handleSkipPromptKey, {
+        capture: true,
+        signal: this.skipPromptKeys.signal,
+      });
       // Only the settings these surfaces show: other changes leave the page root and clock alone.
       this.surfaceConfigSub = this.config.onChange(({ previous, current }) => {
         const before = previous.ui;
@@ -756,6 +763,8 @@ export class FluxUIModule implements FeatureModule {
       return;
     }
     this.enabled = false;
+    this.skipPromptKeys?.abort();
+    this.skipPromptKeys = null;
     this.surfaceConfigSub?.();
     this.surfaceConfigSub = null;
     this.clearClockTimers();
@@ -1416,17 +1425,6 @@ export class FluxUIModule implements FeatureModule {
       this.clearSkipPrompt();
       onSelect();
     });
-    toast.addEventListener('keydown', (event) => {
-      if (ACTIVATE_KEYS.has(event.key)) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (!event.repeat) toast.click();
-      } else if (CLOSE_KEYS.has(event.key)) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        this.clearSkipPrompt();
-      }
-    });
     const focused = this.doc.activeElement;
     this.skipPromptPreviousFocus = focused instanceof HTMLElement ? focused : null;
     this.doc.body.appendChild(toast);
@@ -1434,6 +1432,17 @@ export class FluxUIModule implements FeatureModule {
     toast.focus({ preventScroll: true });
     this.toastTimer = setTimeout(() => this.clearSkipPrompt(), durationMs);
   }
+
+  private readonly handleSkipPromptKey = (event: Event): void => {
+    const toast = this.toastEl;
+    if (!toast || this.doc?.activeElement !== toast) return;
+    const { key, repeat } = event as KeyboardEvent;
+    if (!ACTIVATE_KEYS.has(key) && !CLOSE_KEYS.has(key)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (CLOSE_KEYS.has(key)) this.clearSkipPrompt();
+    else if (!repeat) toast.click();
+  };
 
   public clearSkipPrompt(): void {
     if (this.toastTimer !== null) {

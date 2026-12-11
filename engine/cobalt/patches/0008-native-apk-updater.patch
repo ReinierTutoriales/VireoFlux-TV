@@ -83,10 +83,10 @@ index 7235002..5d7e509 100644
        mVireoFluxObserver.observe(null);
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
 new file mode 100644
-index 0000000..3238cac
+index 0000000..fbed0a1
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
-@@ -0,0 +1,473 @@
+@@ -0,0 +1,553 @@
 +package dev.cobalt.coat;
 +
 +import android.app.Activity;
@@ -102,6 +102,7 @@ index 0000000..3238cac
 +import android.net.Uri;
 +import android.os.Build;
 +import android.os.SystemClock;
++import android.os.storage.StorageManager;
 +import android.provider.Settings;
 +import android.widget.Toast;
 +import java.io.File;
@@ -111,8 +112,10 @@ index 0000000..3238cac
 +import java.io.InputStream;
 +import java.io.OutputStream;
 +import java.net.URI;
++import java.lang.ref.WeakReference;
 +import java.security.MessageDigest;
 +import java.util.Locale;
++import java.util.UUID;
 +import java.util.concurrent.Callable;
 +import java.util.concurrent.Executors;
 +import java.util.concurrent.ExecutorService;
@@ -133,6 +136,11 @@ index 0000000..3238cac
 +  private static final long MAX_APK_BYTES = 256L * 1024 * 1024;
 +  private static final Pattern VERSION = Pattern.compile("[0-9]{1,5}\\.[0-9]{1,2}\\.[0-9]{1,2}");
 +
++  // Activity interactions and installer broadcasts both run on the main thread.
++  private static WeakReference<VireoFluxUpdater> sActiveUpdater = new WeakReference<>(null);
++  private static Intent sPendingConfirmation;
++  private static int sPendingConfirmationSession = -1;
++
 +  private final Activity activity;
 +  private final ExecutorService worker = Executors.newSingleThreadExecutor();
 +  private AlertDialog dialog;
@@ -146,8 +154,12 @@ index 0000000..3238cac
 +  }
 +
 +  void show(Callable<JSONObject> metadata, Callable<String> installedAbi) {
++    if (committedSession == -1 && sPendingConfirmation != null) {
++      committedSession = sPendingConfirmationSession;
++    }
 +    if (committedSession != -1
 +        && activity.getPackageManager().getPackageInstaller().getSessionInfo(committedSession) == null) {
++      clearConfirmation(committedSession);
 +      committedSession = -1;
 +    }
 +    if (closed || downloading || dialog != null || activity.isFinishing()
@@ -196,14 +208,24 @@ index 0000000..3238cac
 +                "Android espera la confirmación. Puedes cancelar la instalación y volver a intentarlo."))
 +        .setNegativeButton(android.R.string.cancel, (prompt, button) -> {
 +          abandon(session);
-+          if (ready) preparedSession = -1;
-+          else committedSession = -1;
++          if (ready) {
++            preparedSession = -1;
++          } else if (activity.getPackageManager().getPackageInstaller().getSessionInfo(session) == null) {
++            clearConfirmation(session);
++            committedSession = -1;
++          } else {
++            notifyUser(localize("Android is finishing the cancellation. Check again shortly.",
++                "Android está tramitando la cancelación. Vuelve a comprobar en un momento."));
++          }
 +        });
 +    if (ready) {
 +      builder.setPositiveButton(localize("Install", "Instalar"), (prompt, button) -> {
 +        preparedSession = -1;
 +        commit(session, null);
 +      });
++    } else if (sPendingConfirmationSession == session && sPendingConfirmation != null) {
++      builder.setPositiveButton(localize("Continue", "Continuar"), (prompt, button) ->
++          openConfirmation(sPendingConfirmation));
 +    }
 +    dialog = builder.create();
 +    dialog.setOnDismissListener(prompt -> {
@@ -304,13 +326,18 @@ index 0000000..3238cac
 +      throw new SecurityException("Installed build cannot accept this release");
 +    }
 +
-+    // The verified archive and the Android staging session are briefly on disk together.
-+    long usable = activity.getCacheDir().getUsableSpace();
-+    if (usable > 0 && usable < size * 2) {
-+      throw new UpdateFailure(localize("Not enough free space to stage the update.",
-+          "No hay espacio suficiente para preparar la actualización."));
++    // Keep a download out of the reclaimable cache until it has been staged and verified.
++    File directory = activity.getNoBackupFilesDir();
++    long staleBefore = System.currentTimeMillis() - 24 * 60 * 60_000L;
++    File[] leftovers = directory.listFiles((dir, name) ->
++        name.startsWith("vireoflux-update-") && name.endsWith(".apk"));
++    if (leftovers != null) {
++      for (File leftover : leftovers) {
++        if (leftover.lastModified() < staleBefore) leftover.delete();
++      }
 +    }
-+    File apk = File.createTempFile("vireoflux-update-", ".apk", activity.getCacheDir());
++    reserveUpdateSpace(directory, size * 2);
++    File apk = File.createTempFile("vireoflux-update-", ".apk", directory);
 +    try {
 +      download(url, apk, size, digest.group(1), cancelled);
 +      PackageInfo candidate = manager.getPackageArchiveInfo(apk.getPath(), signingFlags);
@@ -352,6 +379,29 @@ index 0000000..3238cac
 +    }
 +  }
 +
++  private void reserveUpdateSpace(File directory, long bytes) throws IOException {
++    // The archive and the installer session coexist briefly.
++    String shortage = localize("Not enough free space to stage the update.",
++        "No hay espacio suficiente para preparar la actualización.");
++    if (Build.VERSION.SDK_INT >= 26) {
++      StorageManager storage = activity.getSystemService(StorageManager.class);
++      if (storage != null) {
++        try {
++          UUID volume = storage.getUuidForPath(directory);
++          if (storage.getAllocatableBytes(volume) < bytes) throw new UpdateFailure(shortage);
++          storage.allocateBytes(volume, bytes);
++          return;
++        } catch (UpdateFailure e) {
++          throw e;
++        } catch (IOException | SecurityException ignored) {
++          // Fall back when this TV cannot report or reserve allocatable bytes.
++        }
++      }
++    }
++    long usable = directory.getUsableSpace();
++    if (usable > 0 && usable < bytes) throw new UpdateFailure(shortage);
++  }
++
 +  private void download(String source, File apk, long size, String expected, AtomicBoolean cancelled)
 +      throws Exception {
 +    long deadline = SystemClock.elapsedRealtime() + 30 * 60_000;
@@ -361,6 +411,9 @@ index 0000000..3238cac
 +        return;
 +      } catch (IOException e) {
 +        if (retry == 2 || closed || cancelled.get() || e instanceof UpdateFailure) throw e;
++        long pause = Math.min(1_000L << retry, deadline - SystemClock.elapsedRealtime());
++        if (pause <= 0) throw e;
++        Thread.sleep(pause);
 +      }
 +    }
 +  }
@@ -407,10 +460,18 @@ index 0000000..3238cac
 +        if (status == 200) {
 +          offset = 0;
 +          digest.reset();
-+        } else if (status != 206 || offset == 0 ||
-+            !("bytes " + offset + "-" + (size - 1) + "/" + size)
-+                .equals(connection.getHeaderField("Content-Range"))) {
-+          throw new IOException("Unexpected release asset response");
++        } else {
++          boolean exactRange = status == 206 && offset > 0 &&
++              ("bytes " + offset + "-" + (size - 1) + "/" + size)
++                  .equals(connection.getHeaderField("Content-Range"));
++          if (!exactRange) {
++            if (offset > 0 && (status == 416 || status == 206)) {
++              try (FileOutputStream partial = new FileOutputStream(apk)) {
++                partial.getChannel().truncate(0);
++              }
++            }
++            throw new IOException("Unexpected release asset response");
++          }
 +        }
 +        try (InputStream input = connection.getInputStream();
 +            OutputStream output = new FileOutputStream(apk, offset > 0)) {
@@ -451,14 +512,32 @@ index 0000000..3238cac
 +      Intent callback = new Intent(activity, InstallResult.class);
 +      int flags = PendingIntent.FLAG_CANCEL_CURRENT;
 +      if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
-+      session.commit(PendingIntent.getBroadcast(activity, sessionId, callback, flags).getIntentSender());
++      sActiveUpdater = new WeakReference<>(this);
 +      committedSession = sessionId;
++      session.commit(PendingIntent.getBroadcast(activity, sessionId, callback, flags).getIntentSender());
 +    } catch (IOException | RuntimeException e) {
 +      abandon(sessionId);
 +      notifyFailure();
 +    } finally {
 +      if (progress != null) progress.dismiss();
 +      dialog = null;
++    }
++  }
++
++  private void openConfirmation(Intent confirmation) {
++    if (confirmation == null || closed || activity.isFinishing()) return;
++    try {
++      activity.startActivity(new Intent(confirmation));
++    } catch (RuntimeException ignored) {
++      notifyUser(localize("Open Updates to continue the installation.",
++          "Abre Actualizaciones para continuar la instalación."));
++    }
++  }
++
++  private static void clearConfirmation(int session) {
++    if (sPendingConfirmationSession == session) {
++      sPendingConfirmation = null;
++      sPendingConfirmationSession = -1;
 +    }
 +  }
 +
@@ -532,19 +611,20 @@ index 0000000..3238cac
 +    @SuppressWarnings("deprecation")
 +    public void onReceive(Context context, Intent result) {
 +      int status = result.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
++      int session = result.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
 +      if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
 +        Intent confirm = Build.VERSION.SDK_INT >= 33
 +            ? result.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class)
 +            : result.getParcelableExtra(Intent.EXTRA_INTENT);
-+        if (confirm != null) {
-+          try {
-+            context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-+            return;
-+          } catch (RuntimeException ignored) {
-+            // Fall through to the install failure notice.
++        if (session != -1 && confirm != null) {
++          sPendingConfirmationSession = session;
++          sPendingConfirmation = confirm;
++          VireoFluxUpdater active = sActiveUpdater.get();
++          if (active != null && active.committedSession == session && active.activity.hasWindowFocus()) {
++            active.openConfirmation(confirm);
 +          }
++          return;
 +        }
-+        int session = result.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
 +        if (session != -1) {
 +          try {
 +            context.getPackageManager().getPackageInstaller().abandonSession(session);
@@ -552,9 +632,9 @@ index 0000000..3238cac
 +            // Android removed the session already.
 +          }
 +        }
-+      } else if (status == PackageInstaller.STATUS_SUCCESS) {
-+        return;
 +      }
++      clearConfirmation(session);
++      if (status == PackageInstaller.STATUS_SUCCESS) return;
 +      Toast.makeText(context, localize("Update installation did not complete.",
 +          "La instalación de la actualización no se completó."), Toast.LENGTH_LONG).show();
 +    }

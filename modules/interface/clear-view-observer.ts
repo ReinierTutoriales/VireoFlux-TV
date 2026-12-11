@@ -142,16 +142,19 @@ export class ClearViewDomObserver {
       if (!el.isConnected) continue;
       const stored = this.originals.get(el);
       if (!stored) continue;
-      if (extractVideoIdFromElement(el) === stored.videoId) {
-        if (stored.titleEl.textContent === stored.appliedTitle) {
-          stored.titleEl.textContent = stored.originalTitle;
-        }
-        if (stored.imgEl && stored.imgEl.src === stored.appliedThumb) {
-          stored.imgEl.src = stored.originalSrc;
-        } else if (stored.bgThumbEl &&
-            extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl)) === stored.appliedThumb) {
-          stored.bgThumbEl.style.backgroundImage = stored.originalBgImage;
-        }
+      const ownsImage = stored.imgEl !== null && el.contains(stored.imgEl) &&
+        stored.imgEl.src === stored.appliedThumb;
+      const ownsBackground = stored.bgThumbEl !== null && el.contains(stored.bgThumbEl) &&
+        extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl)) === stored.appliedThumb;
+      const visibleId = extractVideoIdFromElement(el);
+      // An owned data URL can replace the only source of the card's video id.
+      if (visibleId !== stored.videoId && !(visibleId === null && (ownsImage || ownsBackground))) continue;
+      if (el.contains(stored.titleEl) && stored.titleEl.textContent === stored.appliedTitle) {
+        stored.titleEl.textContent = stored.originalTitle;
+      }
+      if (ownsImage && stored.imgEl) stored.imgEl.src = stored.originalSrc;
+      else if (ownsBackground && stored.bgThumbEl) {
+        stored.bgThumbEl.style.backgroundImage = stored.originalBgImage;
       }
     }
     this.modifiedElements.clear();

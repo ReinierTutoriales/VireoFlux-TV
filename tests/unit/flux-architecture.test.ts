@@ -638,6 +638,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       body,
       get activeElement() { return activeElement; },
       createElement: (tag: string) => makeEl(tag),
+      addEventListener: () => undefined,
     } as unknown as Document;
 
     const walk = (node: FakeEl | undefined): FakeEl[] =>
