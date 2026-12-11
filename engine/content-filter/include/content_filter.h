@@ -31,12 +31,14 @@ bool vireoflux_content_filter_replace(const VireofluxContentFilter* filter,
 // Each string is a non-null, NUL-terminated UTF-8 string. Use an empty source
 // URL if the initiator is unknown. Use an ABP resource type (e.g. "script",
 // "xmlhttprequest", "subdocument") and the HTTP method (e.g. "GET").
-// Invalid input allows the request. Calls can share a live handle concurrently.
+// Pass NULL or an empty string for default response options.
+// Invalid request input allows the request. Calls can share a live handle concurrently.
 bool vireoflux_content_filter_blocks(const VireofluxContentFilter* filter,
                                      const char* url,
                                      const char* source_url,
                                      const char* resource_type,
-                                     const char* method);
+                                     const char* method,
+                                     const char* response_options);
 
 typedef enum VireofluxCosmeticStatus {
   VIREOFLUX_COSMETIC_OK = 0,

@@ -285,13 +285,22 @@ APK_MAIN = r'''
     }
     @Override public int getResponseCode() {
       RANGES.add(range);
-      return code == 299 ? 200 : code;
+      if (code == 297) {
+        Thread.currentThread().interrupt();
+        return 503;
+      }
+      return code == 299 ? 200 : code == 298 ? 206 : code;
     }
     @Override public InputStream getInputStream() {
-      return new ByteArrayInputStream(code == 299 ? Arrays.copyOf(PAYLOAD, 3) : PAYLOAD);
+      return new ByteArrayInputStream(switch (code) {
+        case 299 -> Arrays.copyOf(PAYLOAD, 3);
+        case 298 -> Arrays.copyOfRange(PAYLOAD, 3, PAYLOAD.length);
+        default -> PAYLOAD;
+      });
     }
     @Override public String getHeaderField(String name) {
-      return code == 206 && "Content-Range".equals(name) ? "bytes 1-5/6" : null;
+      if (!"Content-Range".equals(name)) return null;
+      return code == 206 ? "bytes 1-5/6" : code == 298 ? "bytes 3-5/6" : null;
     }
     @Override public void connect() {}
     @Override public void disconnect() {}
@@ -312,6 +321,53 @@ APK_MAIN = r'''
     File apk = updateArchive(directory.toFile(), digest, PAYLOAD.length);
     try {
       if (obsolete.exists()) throw new AssertionError("Obsolete APK was not removed");
+      String url = "https://github.com/test.apk";
+      ApkDownloadTest updater = new ApkDownloadTest();
+      AtomicBoolean cancelled = new AtomicBoolean();
+      RESPONSES.addAll(List.of(299, 299, 299));
+      try {
+        updater.downloadForInstall(url, apk, PAYLOAD.length, digest, cancelled);
+        throw new AssertionError("Truncated response was accepted");
+      } catch (IOException expected) {
+        if (apk.length() != 3) throw new AssertionError("Transfer failure lost the partial APK");
+      }
+
+      RESPONSES.add(297);
+      try {
+        updater.downloadForInstall(url, apk, PAYLOAD.length, digest, cancelled);
+        throw new AssertionError("Interrupted retry was accepted");
+      } catch (InterruptedException expected) {
+        if (!Thread.interrupted() || apk.length() != 3) {
+          throw new AssertionError("Interrupted retry lost its state or partial APK");
+        }
+      }
+
+      RANGES.clear();
+      RESPONSES.add(298);
+      new ApkDownloadTest().downloadForInstall(url, apk, PAYLOAD.length, digest, cancelled);
+      if (!RANGES.equals(List.of("bytes=3-"))
+          || !Arrays.equals(PAYLOAD, Files.readAllBytes(apk.toPath()))) {
+        throw new AssertionError("A later attempt did not resume and verify the APK");
+      }
+
+      Files.write(apk.toPath(), Arrays.copyOf(PAYLOAD, 3));
+      cancelled.set(true);
+      try {
+        updater.downloadForInstall(url, apk, PAYLOAD.length, digest, cancelled);
+        throw new AssertionError("Cancelled download was accepted");
+      } catch (IOException expected) {
+        if (apk.exists()) throw new AssertionError("Cancelled download left a partial APK");
+      }
+      cancelled.set(false);
+
+      RESPONSES.add(200);
+      try {
+        updater.downloadForInstall(url, apk, PAYLOAD.length, "0".repeat(64), cancelled);
+        throw new AssertionError("Incorrect digest was accepted");
+      } catch (SecurityException expected) {
+        if (apk.exists()) throw new AssertionError("Digest failure left an APK");
+      }
+
       for (int rejected : new int[] {416, 206}) {
         Files.write(apk.toPath(), Arrays.copyOf(PAYLOAD, 3));
         File resumed = updateArchive(directory.toFile(), digest.toUpperCase(Locale.ROOT), PAYLOAD.length);
@@ -332,7 +388,7 @@ APK_MAIN = r'''
       Files.write(apk.toPath(), new byte[PAYLOAD.length + 1]);
       updateArchive(directory.toFile(), digest, PAYLOAD.length);
       if (apk.exists()) throw new AssertionError("Oversized partial APK was kept");
-      System.out.println("APK download: partial archive, 416, malformed 206 and retry checks passed");
+      System.out.println("APK download: partial archive, cross-attempt resume, cancellation, digest and range checks passed");
     } finally {
       Files.deleteIfExists(apk.toPath());
       Files.delete(directory);
@@ -378,7 +434,8 @@ def main() -> None:
     )
 
     source = added_source((APK_PATCH,), APK_TARGET)
-    methods = ("updateArchive", "download", "downloadAttempt", "transfer", "hex", "localize")
+    methods = ("updateArchive", "downloadForInstall", "download", "downloadAttempt",
+               "transfer", "hex", "localize")
     failure = source.split("  private static final class UpdateFailure", 1)[1].split("\n  }", 1)[0]
     body = "\n".join(extract_method(source, method) for method in methods)
     run_java_class(

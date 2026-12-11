@@ -102,8 +102,8 @@ index 6e89013..8de637e 100644
 +            return thread;
 +          });
    private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
-   @Nullable private WebContentsObserver mVireoFluxObserver;
-   @Nullable private WebContents mVireoFluxObservedWebContents;
+   @Nullable private android.view.SurfaceHolder mVireoFluxPendingHolder;
+   @Nullable private android.view.SurfaceHolder.Callback mVireoFluxPendingCallback;
 @@ -1029,12 +1072,253 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
@@ -427,10 +427,11 @@ index 6e89013..8de637e 100644
    }
  
    /**
-@@ -1274,6 +1620,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1274,7 +1620,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        unregisterDisplayListener();
      }
      mVireoFluxDisplayGeneration.incrementAndGet();
+     clearVireoFluxPendingFrameRate();
 +    mVireoFluxCommunityExecutor.shutdownNow();
      if (mVireoFluxObserver != null) {
        mVireoFluxObserver.observe(null);

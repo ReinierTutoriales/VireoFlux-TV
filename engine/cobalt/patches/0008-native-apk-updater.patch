@@ -73,20 +73,21 @@ index 7235002..5d7e509 100644
      @CobaltJavaScriptInterface
      public boolean requestCommunityData(String token, String url, String etag) {
        if (!isCallerAuthorized()
-@@ -1658,6 +1686,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1658,7 +1686,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        unregisterDisplayListener();
      }
      mVireoFluxDisplayGeneration.incrementAndGet();
+     clearVireoFluxPendingFrameRate();
 +    mVireoFluxUpdater.close();
      mVireoFluxCommunityExecutor.shutdownNow();
      if (mVireoFluxObserver != null) {
        mVireoFluxObserver.observe(null);
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
 new file mode 100644
-index 0000000..4e52ba5
+index 0000000..857135f
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
-@@ -0,0 +1,567 @@
+@@ -0,0 +1,583 @@
 +package dev.cobalt.coat;
 +
 +import android.app.Activity;
@@ -335,9 +336,9 @@ index 0000000..4e52ba5
 +    File directory = activity.getNoBackupFilesDir();
 +    String expected = digest.group(1);
 +    File apk = updateArchive(directory, expected, size);
++    reserveUpdateSpace(directory, size * 2 - apk.length());
++    downloadForInstall(url, apk, size, expected, cancelled);
 +    try {
-+      reserveUpdateSpace(directory, size * 2 - apk.length());
-+      download(url, apk, size, expected, cancelled);
 +      PackageInfo candidate = manager.getPackageArchiveInfo(apk.getPath(), signingFlags);
 +      if (candidate == null || !packageName.equals(candidate.packageName)
 +          || !version.equals(candidate.versionName) || versionCode(candidate) != versionCode(version)
@@ -374,6 +375,22 @@ index 0000000..4e52ba5
 +      }
 +    } finally {
 +      apk.delete();
++    }
++  }
++
++  private void downloadForInstall(
++      String url, File apk, long size, String expected, AtomicBoolean cancelled) throws Exception {
++    boolean keepPartial = false;
++    try {
++      download(url, apk, size, expected, cancelled);
++      keepPartial = true;  // The staging step owns a verified archive.
++    } catch (IOException | InterruptedException e) {
++      long length = apk.length();
++      keepPartial = !cancelled.get() && length > 0 && length < size;
++      if (e instanceof InterruptedException) Thread.currentThread().interrupt();
++      throw e;
++    } finally {
++      if (!keepPartial) apk.delete();
 +    }
 +  }
 +

@@ -58,6 +58,7 @@ export interface StartSessionInput {
 
 export interface StateUpdateInput {
   readonly sessionId: number;
+  readonly channelId?: string | null;
   readonly phase?: PlaybackPhase;
   readonly currentTimeSec?: number;
   readonly durationSec?: number | null;
@@ -185,6 +186,7 @@ export class PlaybackStateMachine {
 
     const next: PlaybackSessionSnapshot = {
       ...previous,
+      channelId: input.channelId === undefined ? previous.channelId : input.channelId?.trim() || null,
       phase: nextPhase,
       currentTimeSec:
         nextDuration !== null ? Math.min(nextTime, nextDuration) : nextTime,

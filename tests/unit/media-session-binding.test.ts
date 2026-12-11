@@ -18,6 +18,13 @@ it('follows the bound video and ignores obsolete media events and seek commands'
     const id = runtime.playback.getSnapshot().sessionId;
     runtime.player.bind(first, { videoId: 'first' });
     expect(runtime.playback.getSnapshot()).toMatchObject({ sessionId: id, phase: 'playing' });
+    const signal = runtime.playback.getActiveSignal();
+    runtime.player.bind(first, { videoId: 'first', channelId: 'channel' });
+    expect(runtime.playback.getSnapshot()).toMatchObject({ sessionId: id, channelId: 'channel' });
+    expect(runtime.playback.getActiveSignal()).toBe(signal);
+    expect(signal?.aborted).toBe(false);
+    runtime.player.bind(first, { videoId: 'first' });
+    expect(runtime.playback.getSnapshot().channelId).toBe('channel');
     first.dispatchEvent(new Event('waiting'));
     expect(runtime.playback.getSnapshot().phase).toBe('buffering');
     runtime.player.bind(next, { videoId: 'second' });
@@ -577,5 +584,97 @@ it('reads the player API from an ancestor without the player class markers', asy
   } finally {
     view.dispatchEvent(new Event('pagehide'));
     bind.mockRestore();
+  }
+});
+
+it('applies a remembered channel speed when metadata arrives in the same session', async () => {
+  const runtime = new VireoFluxRuntime();
+  await runtime.start();
+  try {
+    await runtime.smartSpeed.setPlaybackRate(1.5, 'channel');
+    const video = videoFixture();
+    runtime.player.bind(video, { videoId: 'abcDEF12345' });
+    const sessionId = runtime.playback.getSnapshot().sessionId;
+    runtime.player.bind(video, { videoId: 'abcDEF12345', channelId: 'channel' });
+    expect(runtime.playback.getSnapshot().sessionId).toBe(sessionId);
+    expect(video.playbackRate).toBe(1.5);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('cancels pending sponsor skips when late metadata identifies an exempt channel', async () => {
+  const seek = vi.fn();
+  const fetchFn = vi.fn(async () => new Response(JSON.stringify([{
+    videoID: 'abcDEF12345',
+    segments: [{ UUID: 'sponsor-1', category: 'sponsor', actionType: 'skip', segment: [10, 20] }],
+  }])));
+  const timers = new Set<() => void>();
+  const runtime = new VireoFluxRuntime({
+    fetchFn, onSeekTo: seek,
+    scheduler: {
+      nowMs: () => 0,
+      setTimer: (callback) => { timers.add(callback); return callback; },
+      clearTimer: (handle) => { timers.delete(handle as () => void); },
+    },
+  });
+  await runtime.start();
+  try {
+    await runtime.config.update((current) => ({
+      ...current,
+      smartSkip: { ...current.smartSkip, enabled: true, channelAllowlist: ['channel'],
+        categoryPolicies: { ...current.smartSkip.categoryPolicies, sponsor: 'auto' } },
+    }));
+    const video = videoFixture();
+    runtime.player.bind(video, { videoId: 'abcDEF12345', channelId: 'other-channel' });
+    const sessionId = runtime.playback.getSnapshot().sessionId;
+    await vi.waitFor(() => expect(timers.size).toBe(1));
+    const stale = [...timers][0];
+    runtime.player.bind(video, { videoId: 'abcDEF12345', channelId: 'channel' });
+    expect(runtime.playback.getSnapshot().sessionId).toBe(sessionId);
+    expect(timers.size).toBe(0);
+    stale?.();
+    expect(seek).not.toHaveBeenCalled();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each([
+  { channelId: 'channel', shouldSkip: false },
+  { channelId: 'other-channel', shouldSkip: true },
+])('waits for channel identity before an immediate skip ($channelId)', async ({ channelId, shouldSkip }) => {
+  const seek = vi.fn();
+  const fetchFn = vi.fn(async () => new Response(JSON.stringify([{
+    videoID: 'abcDEF12345',
+    segments: [{ UUID: 'sponsor-1', category: 'sponsor', actionType: 'skip', segment: [0, 20] }],
+  }])));
+  const runtime = new VireoFluxRuntime({ fetchFn, onSeekTo: seek });
+  await runtime.start();
+  try {
+    await runtime.config.update((current) => ({
+      ...current,
+      smartSkip: { ...current.smartSkip, enabled: true, channelAllowlist: ['channel'],
+        categoryPolicies: { ...current.smartSkip.categoryPolicies, sponsor: 'auto' } },
+    }));
+    const video = videoFixture();
+    runtime.player.bind(video, { videoId: 'abcDEF12345' });
+    const sessionId = runtime.playback.getSnapshot().sessionId;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(seek).not.toHaveBeenCalled();
+
+    runtime.player.bind(video, { videoId: 'abcDEF12345', channelId });
+    expect(runtime.playback.getSnapshot().sessionId).toBe(sessionId);
+    if (shouldSkip) {
+      await vi.waitFor(() => expect(seek).toHaveBeenCalledWith(20, sessionId));
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    } else {
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(seek).not.toHaveBeenCalled();
+    }
+  } finally {
+    await runtime.dispose();
   }
 });

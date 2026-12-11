@@ -35,7 +35,7 @@ int main() {
   require(filter != nullptr);
   const auto blocks = [filter](const char* url, const char* source,
                                const char* kind) {
-    return vireoflux_content_filter_blocks(filter, url, source, kind, "GET");
+    return vireoflux_content_filter_blocks(filter, url, source, kind, "GET", nullptr);
   };
 
   require(blocks("https://tracker.example.org/pixel.js",

@@ -205,6 +205,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_blocks(
     source_url: *const c_char,
     resource_type: *const c_char,
     method: *const c_char,
+    response_options: *const c_char,
 ) -> bool {
     if filter.is_null()
         || url.is_null()
@@ -235,6 +236,11 @@ pub unsafe extern "C" fn vireoflux_content_filter_blocks(
         let Ok(request) = Request::new(url, source_url, resource_type, method) else {
             return false;
         };
+        // SAFETY: The optional string is readable for the call, like the request fields.
+        let options = unsafe { optional_str(response_options) }.unwrap_or_default();
+        if !options.is_empty() && request_policy::allows_ad_request(&request, source_url, options) {
+            return false;
+        }
         filter
             .active
             .read()
@@ -910,7 +916,7 @@ mod tests {
         vireoflux_rules_channel_available, vireoflux_rules_manifest_verify,
     };
     use sha2::{Digest, Sha256};
-    use std::ffi::CString;
+    use std::ffi::{CStr, CString};
     use std::ptr;
 
     #[test]
@@ -1029,6 +1035,7 @@ mod tests {
                     c"https://www.youtube.com".as_ptr(),
                     resource_type.as_ptr(),
                     method.as_ptr(),
+                    ptr::null(),
                 )
             };
             assert_eq!(blocked, expected_block, "{url:?} as {resource_type:?}");
@@ -1045,10 +1052,57 @@ mod tests {
                         c"https://www.youtube.com".as_ptr(),
                         resource_type.as_ptr(),
                         c"GET".as_ptr(),
+                        ptr::null(),
                     )
                 },
                 "{sample}"
             );
+        }
+        unsafe { vireoflux_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn fast_forward_only_allows_ad_requests_from_youtube() {
+        let rules = b"||youtube.com/youtubei/v1/player/ad_break\n\
+                      ||googlevideo.com/initplayback^$important\n\
+                      ||youtube.com/pagead/\n\
+                      ||other.test/youtubei/v1/player/ad_break\n";
+        let digest = Sha256::digest(rules);
+        let handle = unsafe {
+            vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
+        };
+        assert!(!handle.is_null());
+        let tv = c"https://www.youtube.com";
+        let fast_forward = c"feed.shorts,ads.fast-forward";
+        let blocks = |url: &CStr, source: &CStr, options: &CStr| unsafe {
+            vireoflux_content_filter_blocks(
+                handle,
+                url.as_ptr(),
+                source.as_ptr(),
+                c"xmlhttprequest".as_ptr(),
+                c"GET".as_ptr(),
+                options.as_ptr(),
+            )
+        };
+
+        for url in [
+            c"https://www.youtube.com/youtubei/v1/player/ad_break?x=1",
+            c"https://r1.googlevideo.com/initplayback?x=1&oad=1",
+            c"https://r1.googlevideo.com/initplayback?oad=1",
+        ] {
+            assert!(blocks(url, tv, c""));
+            assert!(blocks(url, tv, c"ads.fast-forward-extra"));
+            assert!(blocks(url, tv, c"ads.fast-forward,bad!"));
+            assert!(blocks(url, c"https://youtube.com.other.test", fast_forward));
+            assert!(!blocks(url, tv, fast_forward));
+        }
+        for url in [
+            c"https://r1.googlevideo.com/initplayback?x=1#&oad=1",
+            c"https://r1.googlevideo.com/initplayback?notoad=1",
+            c"https://other.test/youtubei/v1/player/ad_break",
+            c"https://www.youtube.com/pagead/adview",
+        ] {
+            assert!(blocks(url, tv, fast_forward), "{url:?}");
         }
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
@@ -1083,6 +1137,7 @@ mod tests {
                     c_source.as_ptr(),
                     c_kind.as_ptr(),
                     c_method.as_ptr(),
+                    ptr::null(),
                 )
             }
         };
@@ -1158,6 +1213,7 @@ mod tests {
                     s.as_ptr(),
                     k.as_ptr(),
                     m.as_ptr(),
+                    ptr::null(),
                 )
             }
         };

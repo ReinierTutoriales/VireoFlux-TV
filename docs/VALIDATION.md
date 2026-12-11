@@ -780,3 +780,22 @@ A manual check with a compatible update can open the native consent dialog; back
 The TV resolver only dispatches the five commands emitted by the VireoFlux playback and card menus. Registered internal commands and other host commands pass to the original TV resolver. Commands without a production entry point were retired. Seek and Picture-in-picture regressions use the available entry points.
 
 Foreground frame-rate retry waits for the surface to return and rechecks the playback session before requesting the hint again. An APK left by process interruption can resume using the file keyed by the expected digest. Obsolete partial files are removed before reserving only the remaining download bytes plus the installer staging copy. The final size, digest and signer checks still apply.
+
+## Maintenance regression gates (2026-12-11)
+
+- Channel metadata arriving after video binding must preserve the session ID, abort signal and media listeners; missing metadata must not erase a known channel.
+- With channel exemptions configured, SmartSkip waits for the channel ID before requesting segments or offering a skip. An exempt or unresolved channel stays unmodified. Host regression tests cover an immediate segment at 0:00 with late metadata for both an exempt and a non-exempt channel, plus an already-scheduled timer that becomes ineligible. An empty exemption list still permits skips before channel metadata arrives.
+- Interrupted APK downloads may retain incomplete bytes after I/O failures; explicit cancellation and integrity failures must remove the archive. Verify resumed range, full digest and signer before installation.
+- Display hints queued while the video surface is invalid must be retried only for the current generation. Verify surface recreation, navigation and restoration on device.
+- Fast-forward mode must permit the specific ad playback requests while normal mode retains blocking. Verify both modes and unrelated request blocking.
+- CI must audit the Rust lockfile for known advisories.
+
+Status: implementation changes are present; these gates are not recorded as passed until the corresponding host, native and device checks actually run.
+
+### Native maintenance follow-up (2026-12-11)
+
+- **FluxShield.** Rust applies the fast-forward exceptions at the network C ABI using the same option parser as the response pruner. Cobalt passes the current options through a reference-counted immutable value. The exceptions require a YouTube initiator and match only `player/ad_break` and Google Video `initplayback` with an `oad` query parameter. The host regression exercises both modes, unrelated domains and paths, malformed options, and query tokens in fragments. Other requests continue through the network matcher. The signed rule grammar and digest are unaffected.
+- **FluxUpdate.** A short download can resume on a later attempt using its digest-keyed archive. Shutdown during retry backoff preserves partial bytes. Cancellation and failed verification remove the archive, and a verified archive is removed after staging or a staging failure. The Java host harness exercises a truncated transfer, an interrupted retry, a valid 206 with the exact remaining range, cancellation, a wrong digest, a 416, a malformed 206, and obsolete or oversized archives.
+- **Cobalt patch application.** Patches 0006 and 0008 had stale `CobaltActivity.java` context after the surface callback change in 0004. Both now apply in sequence with all eight patches against the touched source files from locked Cobalt `5b112bd0155049c22771f98910d8c207dc94cd18`. Keep this validation separate from the synthetic Node scope check.
+- **Host evidence.** Rust release tests passed (58), Clippy and formatting passed, and the x86-64 C++ smoke test linked and ran with all 21 C ABI exports verified. The Java, APK verifier and Cobalt Node scope harnesses passed. TypeScript checks, lint, 240 tests and the local bundle build passed. The full Android Cobalt build and device gates remain pending.
+- **ClearView.** Text and thumbnail attribute mutations can signal that the TV client recycled a card. The callback filters unrelated attribute changes and queues matching cards. Measure callback workload on device before narrowing these subscriptions.

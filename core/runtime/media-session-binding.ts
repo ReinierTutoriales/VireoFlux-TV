@@ -19,8 +19,12 @@ export class MediaSessionBinding {
 
   public bind(video: HTMLVideoElement, identity: Pick<StartSessionInput, 'videoId' | 'channelId'>): void {
     const current = this.playback.getSnapshot();
-    if (video === this.video && current.videoId === identity.videoId &&
-        current.channelId === (identity.channelId ?? null)) return;
+    if (video === this.video && current.videoId === identity.videoId) {
+      if (identity.channelId != null && current.channelId !== identity.channelId) {
+        this.playback.updateSession({ sessionId: current.sessionId, channelId: identity.channelId });
+      }
+      return;
+    }
 
     const { snapshot, signal } = this.playback.startSession({
       ...identity, durationSec: video.duration, initialRate: video.playbackRate,
