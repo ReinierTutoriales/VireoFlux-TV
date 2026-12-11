@@ -127,8 +127,8 @@
     "||youtube.com/api/stats/ads?": {
       "source": "easyprivacy/easyprivacy_specific.txt",
       "decision": "covered",
-      "note": "||youtube.com/api/stats/ads^$xmlhttprequest,ping",
-      "as_rule": "||youtube.com/api/stats/ads^$xmlhttprequest,ping",
+      "note": "||youtube.com/api/stats/ads^$xmlhttprequest,ping,image",
+      "as_rule": "||youtube.com/api/stats/ads^$xmlhttprequest,ping,image",
       "sample": "xmlhttprequest\thttps://www.youtube.com/api/stats/ads?ad=1"
     },
     "||youtube.com/api/stats/atr?ns=*&ver=2&cmt=1.*&fs=0&*&euri&lact=$xhr,method=post,badfilter": {
