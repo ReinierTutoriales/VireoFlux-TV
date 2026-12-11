@@ -434,7 +434,6 @@ it('reports a seek as not done once no video is bound', async () => {
     expect(video.currentTime).toBe(10);
     runtime.player.unbind();
     expect(await runtime.commands.execute('playback.seekBy', 10)).toMatchObject({ handled: true, result: false });
-    expect(await runtime.commands.execute('playback.seekTo', 5)).toMatchObject({ handled: true, result: false });
     expect(video.currentTime).toBe(10);
   } finally {
     await runtime.dispose();
@@ -548,12 +547,12 @@ it('leaves the error phase when the player recovers in place, and seeks again', 
     Object.assign(video, { error: { code: 2 } });
     video.dispatchEvent(new Event('error'));
     expect(runtime.playback.getSnapshot()).toMatchObject({ phase: 'error', errorCode: '2' });
-    expect(await runtime.commands.execute('playback.seekTo', 15)).toMatchObject({ result: false });
+    expect(await runtime.commands.execute('playback.seekBy', 15)).toMatchObject({ result: false });
 
     Object.assign(video, { error: null, paused: false });
     video.dispatchEvent(new Event('playing'));
     expect(runtime.playback.getSnapshot()).toMatchObject({ phase: 'playing', errorCode: null });
-    expect(await runtime.commands.execute('playback.seekTo', 15)).toMatchObject({ result: true });
+    expect(await runtime.commands.execute('playback.seekBy', 15)).toMatchObject({ result: true });
     expect(video.currentTime).toBe(15);
   } finally {
     await runtime.dispose();

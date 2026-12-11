@@ -220,11 +220,15 @@ export class FluxDisplayModule implements FeatureModule {
     this.capabilities = null;
     const sessionId = this.playback.getSnapshot().sessionId;
     if (await this.requestFrameRate(fps, undefined, true)) return;
-    const current = this.playback.getSnapshot();
-    if (current.sessionId === sessionId && current.phase !== 'idle' && current.phase !== 'ended' &&
-        this.wantsVideoFrameRate() && this.lastRequestedFps === fps) {
-      // Give a returning native surface one more chance without resetting the display mid-video.
-      await this.requestFrameRate(fps, undefined, true);
+    const canRetry = (): boolean => {
+      const current = this.playback.getSnapshot();
+      return current.sessionId === sessionId && current.phase !== 'idle' && current.phase !== 'ended' &&
+        this.wantsVideoFrameRate() && this.lastRequestedFps === fps;
+    };
+    if (canRetry()) {
+      // The native surface can be recreated after the foreground event.
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+      if (canRetry()) await this.requestFrameRate(fps, undefined, true);
     } else if (this.lastRequestedFps === fps) {
       await this.restoreIfNeeded();
     }

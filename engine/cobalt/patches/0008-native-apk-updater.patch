@@ -83,10 +83,10 @@ index 7235002..5d7e509 100644
        mVireoFluxObserver.observe(null);
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
 new file mode 100644
-index 0000000..fbed0a1
+index 0000000..4e52ba5
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
-@@ -0,0 +1,553 @@
+@@ -0,0 +1,567 @@
 +package dev.cobalt.coat;
 +
 +import android.app.Activity;
@@ -134,6 +134,7 @@ index 0000000..fbed0a1
 +  private static final String RELEASE_SIGNER =
 +      "788e8e56af532fd6dde7fcbe5ae997d4db5e67a19764f3aba6138c798d530d48";
 +  private static final long MAX_APK_BYTES = 256L * 1024 * 1024;
++  private static final Object DOWNLOAD_LOCK = new Object();
 +  private static final Pattern VERSION = Pattern.compile("[0-9]{1,5}\\.[0-9]{1,2}\\.[0-9]{1,2}");
 +
 +  // Activity interactions and installer broadcasts both run on the main thread.
@@ -248,7 +249,11 @@ index 0000000..fbed0a1
 +    progress.show();
 +    worker.execute(() -> {
 +      try {
-+        int session = prepareSession(metadata.call(), installedAbi.call(), cancelled);
++        int session;
++        synchronized (DOWNLOAD_LOCK) {
++          if (closed || cancelled.get()) throw new IOException("APK download cancelled");
++          session = prepareSession(metadata.call(), installedAbi.call(), cancelled);
++        }
 +        activity.runOnUiThread(() -> {
 +          downloading = false;
 +          if (closed || cancelled.get() || activity.isFinishing()) {
@@ -328,18 +333,11 @@ index 0000000..fbed0a1
 +
 +    // Keep a download out of the reclaimable cache until it has been staged and verified.
 +    File directory = activity.getNoBackupFilesDir();
-+    long staleBefore = System.currentTimeMillis() - 24 * 60 * 60_000L;
-+    File[] leftovers = directory.listFiles((dir, name) ->
-+        name.startsWith("vireoflux-update-") && name.endsWith(".apk"));
-+    if (leftovers != null) {
-+      for (File leftover : leftovers) {
-+        if (leftover.lastModified() < staleBefore) leftover.delete();
-+      }
-+    }
-+    reserveUpdateSpace(directory, size * 2);
-+    File apk = File.createTempFile("vireoflux-update-", ".apk", directory);
++    String expected = digest.group(1);
++    File apk = updateArchive(directory, expected, size);
 +    try {
-+      download(url, apk, size, digest.group(1), cancelled);
++      reserveUpdateSpace(directory, size * 2 - apk.length());
++      download(url, apk, size, expected, cancelled);
 +      PackageInfo candidate = manager.getPackageArchiveInfo(apk.getPath(), signingFlags);
 +      if (candidate == null || !packageName.equals(candidate.packageName)
 +          || !version.equals(candidate.versionName) || versionCode(candidate) != versionCode(version)
@@ -377,6 +375,22 @@ index 0000000..fbed0a1
 +    } finally {
 +      apk.delete();
 +    }
++  }
++
++  private static File updateArchive(File directory, String digest, long size) throws IOException {
++    String name = "vireoflux-update-" + digest.toLowerCase(Locale.ROOT) + ".apk";
++    File apk = new File(directory, name);
++    File[] leftovers = directory.listFiles((dir, file) ->
++        file.startsWith("vireoflux-update-") && file.endsWith(".apk") && !file.equals(name));
++    if (leftovers != null) {
++      for (File leftover : leftovers) {
++        if (!leftover.delete() && leftover.exists()) throw new IOException("Could not remove the old APK");
++      }
++    }
++    if (apk.length() > size && !apk.delete() && apk.exists()) {
++      throw new IOException("Could not remove the oversized partial APK");
++    }
++    return apk;
 +  }
 +
 +  private void reserveUpdateSpace(File directory, long bytes) throws IOException {

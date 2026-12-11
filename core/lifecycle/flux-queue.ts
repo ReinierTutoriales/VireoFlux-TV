@@ -51,11 +51,6 @@ export class FluxPlaybackQueue {
     return this.currentIndex;
   }
 
-  public clear(): void {
-    this.items.length = 0;
-    this.currentIndex = -1;
-  }
-
   public getItems(): readonly QueuedVideoItem[] {
     return this.items;
   }
@@ -87,6 +82,7 @@ export class FluxPlaybackQueue {
   public dispose(): void {
     this.sub?.();
     this.sub = null;
-    this.clear();
+    this.items.length = 0;
+    this.currentIndex = -1;
   }
 }

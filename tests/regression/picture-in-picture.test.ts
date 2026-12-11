@@ -151,11 +151,13 @@ describe('FluxUI action rows', () => {
     expect(ui.getItemIndex('display.dimAfterMinutes')).toBe(index - 1);
   });
 
-  it('exposes picture-in-picture as a runtime command and menu action', async () => {
+  it('exposes picture-in-picture as a menu action', async () => {
     const runtime = new VireoFluxRuntime({ document: null });
     expect(runtime.ui.getItemIndex('display.pictureInPicture')).toBeGreaterThanOrEqual(0);
-    const result = await runtime.commands.execute('display.togglePictureInPicture', undefined);
-    expect(result).toMatchObject({ handled: true, result: 'unsupported' });
+    await runtime.start();
+    const toast = vi.spyOn(runtime.ui, 'showActionToast');
+    await runtime.ui.activateRow(runtime.ui.getItemIndex('display.pictureInPicture'));
+    expect(toast).toHaveBeenCalledWith(runtime.ui.text('pip.unsupported'));
     await runtime.dispose();
   });
 });

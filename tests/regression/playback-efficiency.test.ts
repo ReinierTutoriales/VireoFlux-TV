@@ -413,6 +413,8 @@ describe('Frame rate request in flight', () => {
     const resumed = display.reapplyAfterResume();
     await vi.waitFor(() => expect(answers).toHaveLength(2));
     answers[1]?.(false);
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    expect(answers).toHaveLength(2);
     await vi.waitFor(() => expect(answers).toHaveLength(3));
     answers[2]?.(true);
     await resumed;
