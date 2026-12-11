@@ -160,7 +160,7 @@
     "||youtube.com/pagead/": {
       "source": "easylist/easylist_specific_block.txt",
       "decision": "covered",
-      "note": "||youtube.com/pagead/^$script,xmlhttprequest,image,subdocument"
+      "note": "||youtube.com/pagead/$script,xmlhttprequest,image,subdocument"
     },
     "||youtube.com/pcs/activeview?": {
       "source": "easyprivacy/easyprivacy_specific.txt",

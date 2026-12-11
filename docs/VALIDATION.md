@@ -115,6 +115,10 @@ Second pass (2026-12-05, evening). uAssets lists re-fetched; only `privacy.txt` 
 - Own rule `||youtube.com/youtubei/v1/player/ad_break` (2026-12-06: provenance rewritten; EasyList is a reference that lists the same endpoint, no list text reused). The TV player script requests this endpoint for mid-roll ad breaks. A host test asserts the block, and the existing guards keep `/youtubei/v1/player` allowed. Pending: device check that a blocked ad break does not stall playback.
 - Updates: [ADR 0006](adr/0006-fluxshield-upstream-rule-watch.md). The daily `fluxshield-upstream-watch` workflow compares upstream with `engine/content-filter/upstream/youtube-rules.lock.json`, which records a decision for each of the 48 upstream YouTube rules (3 adopted, 12 covered, 33 rejected) and the 5 ad-data keys upstream removes (all pruned by `!vf-prune` rules). `verify-docs-and-locks.mjs` and `tests/unit/fluxshield-upstream.test.ts` reject pending or inconsistent decisions. Local live check on 2026-12-05: no reviewable change. The first scheduled run is pending.
 
+### Packaged network rule coverage (2026-12-11)
+
+The `/pagead/` rule matches paths below that directory. A separator anchor after the trailing slash prevented ordinary path segments from matching. The packaged-list regression calls the Rust C ABI with the TV origin and verifies blocks for `adview` and `viewthroughconversion`. It also checks that a media request, a neighboring path, `/youtubei/v1/player`, and SABR `videoplayback` remain allowed. The rule and digest can reach existing compatible APKs through the signed channel after publication.
+
 ## FluxShield load review (2026-12-08)
 
 Host review of every FluxShield step that runs per request, per response or per page change, on `fix/fluxshield-generic-observer`, including where it sits in Cobalt's request path.
