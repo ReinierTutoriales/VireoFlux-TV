@@ -58,6 +58,7 @@ export interface VireoFluxRuntimeOptions {
   readonly document?: Document | null;
   readonly appVersion?: string;
   readonly abi?: SupportedAbi;
+  readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
@@ -216,7 +217,7 @@ export class VireoFluxRuntime {
           'update.checkNow',
           'Updates',
           'Check for updates',
-          'Shows the installed version and looks for a newer official release',
+          'Checks for a newer official release and offers to update',
           async () => {
             const version = options?.appVersion;
             if (version) this.ui.showActionToast(this.ui.text('update.checking'), 60_000);
@@ -224,6 +225,10 @@ export class VireoFluxRuntime {
             switch (result.status) {
               case 'update_available':
               case 'not_modified':
+                if (result.update && options?.showUpdateDialog?.()) {
+                  this.ui.clearActionToast();
+                  return null;
+                }
                 return result.update
                   ? this.ui.text('update.available', { version: result.update.version, installed: version ?? '' })
                   : this.ui.text('update.upToDate', { version: version ?? '' });

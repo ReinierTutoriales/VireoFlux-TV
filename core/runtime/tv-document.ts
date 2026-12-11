@@ -77,6 +77,7 @@ interface WindowWithNativeBridge extends Window {
     restoreFrameRate?: () => string;
     getCosmeticSelectors?: () => string;
     setResponseOptions?: (options: string) => boolean;
+    showUpdateDialog?: () => boolean;
     requestCommunityData?: (token: string, url: string, etag: string) => boolean;
     setVideoCodecPreference?: (preference: string) => boolean;
     storeSettingsSnapshot?: (json: string) => boolean;
@@ -230,6 +231,9 @@ function startTvRuntime(view: Window, doc: Document): void {
     ...(startup.appVersion !== undefined ? { appVersion: startup.appVersion } : {}),
     ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
+    ...(nativeBridge?.showUpdateDialog
+      ? { showUpdateDialog: () => nativeBridge.showUpdateDialog?.() === true }
+      : {}),
     ...(communityFetch
       ? {
           fetchFn: communityFetch,

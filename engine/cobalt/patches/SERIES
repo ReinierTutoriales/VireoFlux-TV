@@ -64,3 +64,9 @@
 # Removal condition: Upstream exposes the current output mode and the frame rate preference to the
 #                    page, or the TV client bounds automatic quality by the mode.
 0007-display-mode-capability.patch
+
+# Purpose: Offer a native, user-confirmed APK update from the Updates menu. Fetch only the official
+#          stable release, verify the downloaded bytes and release signer, and use Android's installer.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: The distribution platform installs official updates for this package.
+0008-native-apk-updater.patch

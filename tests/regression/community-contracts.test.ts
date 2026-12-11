@@ -234,11 +234,13 @@ describe('update checks need the installed version', () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
-  it('shows immediate menu feedback and keeps the manual request when the startup check runs', async () => {
+  it.each([false, true])('checks manually with native update consent available: %s', async (nativeInstall) => {
+    const showUpdateDialog = vi.fn(() => true);
     const response = Promise.withResolvers<Response>();
     const fetchFn = vi.fn(() => response.promise);
     const runtime = new VireoFluxRuntime({
       document: null, appVersion: '0.1.2', abi: 'armeabi-v7a', fetchFn,
+      ...(nativeInstall ? { showUpdateDialog } : {}),
     });
     await runtime.start();
     await runtime.config.update((settings) => ({
@@ -257,9 +259,10 @@ describe('update checks need the installed version', () => {
     })));
     await Promise.all([manual, automatic]);
     expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(showUpdateDialog).toHaveBeenCalledTimes(nativeInstall ? 1 : 0);
     expect(feedback.mock.calls.map(([message]) => message)).toEqual([
       runtime.ui.text('update.checking'),
-      runtime.ui.text('update.available', { version: '0.1.3', installed: '0.1.2' }),
+      ...(nativeInstall ? [] : [runtime.ui.text('update.available', { version: '0.1.3', installed: '0.1.2' })]),
     ]);
     await runtime.dispose();
   });
