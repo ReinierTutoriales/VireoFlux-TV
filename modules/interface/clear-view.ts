@@ -48,8 +48,10 @@ export class ClearViewModule implements FeatureModule {
   private readonly nowMs: () => number;
 
   private readonly cache = new Map<string, ValidatedBrandingEntry>();
-  private readonly inFlight = new Map<string, Promise<ValidatedBrandingEntry | null>>();
-  private readonly activeControllers = new Set<AbortController>();
+  private readonly inFlight = new Map<string, {
+    readonly controller: AbortController;
+    readonly result: Promise<ValidatedBrandingEntry | null>;
+  }>();
   private readonly cleanups: DisposeFn[] = [];
   private enabled = false;
 
@@ -203,15 +205,23 @@ export class ClearViewModule implements FeatureModule {
     }
 
     const existingFlight = this.inFlight.get(videoId);
-    if (existingFlight) {
-      return existingFlight;
+    if (existingFlight && !existingFlight.controller.signal.aborted) {
+      const existing = await existingFlight.result;
+      if (!existingFlight.controller.signal.aborted || callerSignal?.aborted || !this.enabled) {
+        return existing;
+      }
+      return this.getBranding(videoId, callerSignal);
     }
 
-    const flight = this.fetchBranding(videoId, callerSignal);
+    const controller = new AbortController();
+    const forwardAbort = (): void => controller.abort();
+    callerSignal?.addEventListener('abort', forwardAbort, { once: true });
+    const flight = { controller, result: this.fetchBranding(videoId, controller.signal) };
     this.inFlight.set(videoId, flight);
     try {
-      return await flight;
+      return await flight.result;
     } finally {
+      callerSignal?.removeEventListener('abort', forwardAbort);
       if (this.inFlight.get(videoId) === flight) {
         this.inFlight.delete(videoId);
       }
@@ -220,26 +230,22 @@ export class ClearViewModule implements FeatureModule {
 
   private async fetchBranding(
     videoId: string,
-    callerSignal?: AbortSignal,
+    signal: AbortSignal,
   ): Promise<ValidatedBrandingEntry | null> {
     const settings = this.config.get().clearView;
-    const controller = new AbortController();
-    this.activeControllers.add(controller);
-    const abortForwarder = (): void => controller.abort();
-    callerSignal?.addEventListener('abort', abortForwarder, { once: true });
-
     try {
       const prefix = (await sha256Hex(videoId)).slice(0, 4);
-      if (controller.signal.aborted || !this.config.get().clearView.enabled) {
+      const { enabled, replaceTitles, replaceThumbnails } = this.config.get().clearView;
+      if (signal.aborted || !enabled || (!replaceTitles && !replaceThumbnails)) {
         return null;
       }
       const url = new URL(`/api/branding/${encodeURIComponent(prefix)}`, settings.apiBaseUrl);
       const response = await this.fetchFn(url.toString(), {
         method: 'GET',
-        signal: controller.signal,
+        signal,
         headers: { Accept: 'application/json' },
       });
-      if (controller.signal.aborted) {
+      if (signal.aborted) {
         return null;
       }
 
@@ -259,7 +265,7 @@ export class ClearViewModule implements FeatureModule {
       }
 
       const payload: unknown = await response.json();
-      if (controller.signal.aborted) {
+      if (signal.aborted) {
         return null;
       }
       const parsed = parseBrandingResponse(payload, videoId, settings.minVotesThreshold, now);
@@ -267,9 +273,6 @@ export class ClearViewModule implements FeatureModule {
       return parsed;
     } catch {
       return null;
-    } finally {
-      callerSignal?.removeEventListener('abort', abortForwarder);
-      this.activeControllers.delete(controller);
     }
   }
 
@@ -286,10 +289,9 @@ export class ClearViewModule implements FeatureModule {
   }
 
   private cancelActiveRequests(): void {
-    for (const controller of this.activeControllers) {
+    for (const { controller } of this.inFlight.values()) {
       controller.abort();
     }
-    this.activeControllers.clear();
     this.inFlight.clear();
   }
 }

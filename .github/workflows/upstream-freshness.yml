@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26'
+          node-version-file: package.json
       - name: Use npm 12.2.3
         run: npm install -g npm@12.2.3
       - name: Install locked npm dependencies without lifecycle scripts
@@ -29,3 +29,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tooling/check-upstream-versions.py
+      - name: Verify the published rule channel and release mirror
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHANNEL_URL: https://raw.githubusercontent.com/${{ github.repository }}/rules-channel
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          for file in rules.manifest rules.manifest.sig latest-release.json; do
+            curl --fail --silent --show-error --retry 2 --max-time 20 "$CHANNEL_URL/$file" -o "$dir/$file"
+          done
+          generation="$(awk '$1 == "generation" {print $2}' "$dir/rules.manifest")"
+          [[ "$generation" =~ ^[0-9]+$ ]]
+          curl --fail --silent --show-error --retry 2 --max-time 20 \
+            "$CHANNEL_URL/rules-$generation.txt" -o "$dir/rules-$generation.txt"
+          node tooling/rules-release.mjs verify --dir "$dir" --anchors engine/content-filter/keys/rules-signing.pub
+          gh api "repos/$GH_REPO/releases/latest" > "$dir/latest.json"
+          projection='{tag_name, name, draft, prerelease, published_at, body, assets: ([.assets[] | {name, size, browser_download_url}] | sort_by(.name))}'
+          diff -u <(jq -S "$projection" "$dir/latest.json") <(jq -S "$projection" "$dir/latest-release.json")

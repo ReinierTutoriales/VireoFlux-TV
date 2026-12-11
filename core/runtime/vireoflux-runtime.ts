@@ -726,8 +726,11 @@ export class VireoFluxRuntime {
       return;
     }
 
-    this.hudSub = this.playback.on('stateChanged', () => {
-      this.syncPlayerHud();
+    this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
+      if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
+          previous.playbackRate !== current.playbackRate) {
+        this.syncPlayerHud();
+      }
     });
 
     this.configSub = this.config.onChange(({ previous, current }) => {

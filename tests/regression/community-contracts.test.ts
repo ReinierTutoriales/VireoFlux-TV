@@ -31,6 +31,38 @@ async function resolveWith(entry: Record<string, unknown>): Promise<{ title: str
 }
 
 describe('community titles and thumbnails follow the official client contract', () => {
+  it('cancels the remaining cards in an obsolete batch and lets its replacement resolve the same video', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, clearView: { ...s.clearView, enabled: true, replaceTitles: true } }));
+    const entered = Promise.withResolvers<AbortSignal>();
+    const response = Promise.withResolvers<Response>();
+    const fetchFn = vi.fn<typeof fetch>()
+      .mockImplementationOnce(async (_url, init) => {
+        entered.resolve(init?.signal as AbortSignal);
+        return response.promise;
+      })
+      .mockImplementationOnce(async () => new Response(JSON.stringify({
+        [VIDEO]: { titles: [{ title: 'Replacement', original: false, locked: true }] },
+      })));
+    const module = new ClearViewModule({ config, fetchFn });
+    const obsolete = new AbortController();
+    const card = { videoId: VIDEO, originalTitle: 'Original', originalThumbnailUrl: '' };
+    module.enable();
+    try {
+      const pending = module.resolveBatch([card, { ...card, videoId: 'other000001' }], obsolete.signal);
+      const firstSignal = await entered.promise;
+      obsolete.abort();
+      expect(firstSignal.aborted).toBe(true);
+      expect((await module.resolveCard(card)).title).toBe('Replacement');
+      response.resolve(new Response(null, { status: 404 }));
+      expect((await pending).map(({ title }) => title)).toEqual(['Original', 'Original']);
+      expect(fetchFn).toHaveBeenCalledTimes(2);
+    } finally {
+      module.dispose();
+    }
+  });
+
   it('keeps the creator title and thumbnail when the top-ranked entry is the original', async () => {
     // Regression: a lower-ranked replacement used to win over the community's original choice.
     const card = await resolveWith({
