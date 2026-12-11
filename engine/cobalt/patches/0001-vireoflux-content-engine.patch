@@ -1010,11 +1010,12 @@ new file mode 100644
 index 0000000..09ffebc
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,479 @@
+@@ -0,0 +1,480 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
 +#include <string>
++#include <string_view>
 +#include <utility>
 +#include <vector>
 +
@@ -1645,7 +1646,7 @@ new file mode 100644
 index 0000000..e39239a
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,843 @@
+@@ -0,0 +1,861 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -2475,6 +2476,24 @@ index 0000000..e39239a
 +                           network::mojom::RequestDestination::kScript),
 +            net::OK);
 +  EXPECT_EQ(terminal.terminal_requests(), 1);
++}
++
++TEST_F(ContentEngineEndToEndTest, FastForwardPreservesAdRequestsOnlyInThatMode) {
++  auto* service = ContentEngineService::GetInstance();
++  service->ResetForTesting();
++  ASSERT_TRUE(service->EnsureBundledRulesLoaded());
++  const GURL init("https://rr1.googlevideo.com/initplayback?source=youtube&c=TVHTML5&oad=1");
++  const GURL ad_break("https://www.youtube.com/youtubei/v1/player/ad_break");
++  const GURL telemetry("https://www.youtube.com/api/stats/ads");
++  EXPECT_TRUE(service->ShouldBlock(init, kTvOrigin, "xmlhttprequest", "GET"));
++  EXPECT_TRUE(service->ShouldBlock(ad_break, kTvOrigin, "xmlhttprequest", "POST"));
++  EXPECT_TRUE(service->ShouldBlock(telemetry, kTvOrigin, "image", "GET"));
++  service->SetResponseOptions("ads.fast-forward");
++  EXPECT_FALSE(service->ShouldBlock(init, kTvOrigin, "xmlhttprequest", "GET"));
++  EXPECT_FALSE(service->ShouldBlock(ad_break, kTvOrigin, "xmlhttprequest", "POST"));
++  EXPECT_TRUE(service->ShouldBlock(telemetry, kTvOrigin, "image", "GET"));
++  service->SetResponseOptions("");
++  EXPECT_TRUE(service->ShouldBlock(ad_break, kTvOrigin, "xmlhttprequest", "POST"));
 +}
 +
 +TEST_F(ContentEngineEndToEndTest, ReportsCosmeticSelectorsOfVerificationSnapshot) {
