@@ -1010,7 +1010,7 @@ new file mode 100644
 index 0000000..09ffebc
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,476 @@
+@@ -0,0 +1,479 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1273,8 +1273,11 @@ index 0000000..09ffebc
 +  {
 +    base::AutoLock auto_lock(lock_);
 +    handle = active_handle_;
-+    const std::string options = "," + response_options_ + ",";
-+    if (options.find(",ads.fast-forward,") != std::string::npos &&
++    const std::string_view options(response_options_);
++    const size_t pos = options.find("ads.fast-forward");
++    if (pos != std::string_view::npos &&
++        (pos == 0 || options[pos - 1] == ',') &&
++        (pos + 16 == options.size() || options[pos + 16] == ',') &&
 +        GURL(source_url).DomainIs("youtube.com") &&
 +        ((request_url.DomainIs("googlevideo.com") &&
 +          request_url.path_piece() == "/initplayback" &&
