@@ -586,3 +586,19 @@ it('reads the player API from an ancestor without the player class markers', asy
     bind.mockRestore();
   }
 });
+
+it('applies a remembered channel speed when metadata arrives in the same session', async () => {
+  const runtime = new VireoFluxRuntime();
+  await runtime.start();
+  try {
+    await runtime.smartSpeed.setPlaybackRate(1.5, 'channel');
+    const video = videoFixture();
+    runtime.player.bind(video, { videoId: 'abcDEF12345' });
+    const sessionId = runtime.playback.getSnapshot().sessionId;
+    runtime.player.bind(video, { videoId: 'abcDEF12345', channelId: 'channel' });
+    expect(runtime.playback.getSnapshot().sessionId).toBe(sessionId);
+    expect(video.playbackRate).toBe(1.5);
+  } finally {
+    await runtime.dispose();
+  }
+});
