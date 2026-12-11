@@ -152,7 +152,7 @@ index 5f04631..6e89013 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +632,517 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +632,533 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -448,6 +448,22 @@ index 5f04631..6e89013 100644
 +          }
 +          Surface surface = mVideoSurfaceView.getHolder().getSurface();
 +          if (surface == null || !surface.isValid()) {
++            android.view.SurfaceHolder holder = mVideoSurfaceView.getHolder();
++            android.view.SurfaceHolder.Callback callback = new android.view.SurfaceHolder.Callback() {
++              @Override public void surfaceCreated(android.view.SurfaceHolder ready) {
++                ready.removeCallback(this);
++                if (generation == mVireoFluxDisplayGeneration.get() && !isFinishing()
++                    && !isDestroyed() && mVideoSurfaceView != null
++                    && mVideoSurfaceView.getHolder() == ready) {
++                  applyFrameRateHint(fps, seamlessOnly);
++                }
++              }
++              @Override public void surfaceChanged(android.view.SurfaceHolder h, int format, int w, int hgt) {}
++              @Override public void surfaceDestroyed(android.view.SurfaceHolder h) {}
++            };
++            holder.addCallback(callback);
++            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
++                () -> holder.removeCallback(callback), 2000);
 +            return;
 +          }
 +          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -674,7 +690,7 @@ index 5f04631..6e89013 100644
    }
  
    /**
-@@ -641,6 +1219,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1235,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -683,7 +699,7 @@ index 5f04631..6e89013 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1277,16 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1293,16 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
