@@ -602,3 +602,41 @@ it('applies a remembered channel speed when metadata arrives in the same session
     await runtime.dispose();
   }
 });
+
+it('cancels pending sponsor skips when late metadata identifies an exempt channel', async () => {
+  const seek = vi.fn();
+  const fetchFn = vi.fn(async () => new Response(JSON.stringify([{
+    videoID: 'abcDEF12345',
+    segments: [{ UUID: 'sponsor-1', category: 'sponsor', actionType: 'skip', segment: [10, 20] }],
+  }])));
+  const timers = new Set<() => void>();
+  const runtime = new VireoFluxRuntime({
+    fetchFn, onSeekTo: seek,
+    scheduler: {
+      nowMs: () => 0,
+      setTimer: (callback) => { timers.add(callback); return callback; },
+      clearTimer: (handle) => { timers.delete(handle as () => void); },
+    },
+  });
+  await runtime.start();
+  try {
+    await runtime.config.update((current) => ({
+      ...current,
+      smartSkip: { ...current.smartSkip, enabled: true, channelAllowlist: ['channel'],
+        categoryPolicies: { ...current.smartSkip.categoryPolicies, sponsor: 'auto' } },
+    }));
+    const video = videoFixture();
+    runtime.player.bind(video, { videoId: 'abcDEF12345' });
+    const sessionId = runtime.playback.getSnapshot().sessionId;
+    await vi.waitFor(() => expect(timers.size).toBe(1));
+    const stale = [...timers][0];
+    runtime.player.bind(video, { videoId: 'abcDEF12345', channelId: 'channel' });
+    expect(runtime.playback.getSnapshot().sessionId).toBe(sessionId);
+    expect(timers.size).toBe(0);
+    stale?.();
+    expect(seek).not.toHaveBeenCalled();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  } finally {
+    await runtime.dispose();
+  }
+});
