@@ -19,13 +19,6 @@ const SETTINGS_URL_PREFIX: &str = "https://www.youtube.com/youtubei/v1/account/g
 const MAX_DEPTH: usize = 128;
 /// Category id of the inserted category; also marks a body that already holds it.
 const CATEGORY_ID: &[u8] = b"SETTING_CAT_VIREOFLUX_TV";
-/// The entry icon: an original 240x240 PNG, inline so the page loads no extra resource.
-macro_rules! icon_png_base64 {
-    () => {
-        "iVBORw0KGgoAAAANSUhEUgAAAPAAAADwCAMAAAAJixmgAAAASFBMVEUv1JIw05Ev0I8x2JX///80snv///9VqqoAf38Aqqop1XIAAAD///////8v0I////////8uzo4A//8txIdV/6r///////8A/3+/pfMcAAAAGHRSTlOgWyPiLwVrAwIDBgD9Bv5BvP0BEQPPjgIB0KDLAAAE0UlEQVR42u3d7XaiMBAG4GhTdDdGoha8/ztdQLcWlBBChs6YN+fs2faHPTwOiZMPHGUyawpggAEGGGCAAQYYYIABBhhggAEGGGCAAQYYYIABBhhggAEGGGCAAQYY4PcBW+4tIXjO3/u9FniRKuAPyYlwgFkFcG1Zu+rAvFWuLu0jPpHg9tVlfRDTXGu28eCW6w6iWlVYv1h5vVYYtyNr722tfN7yILIVPrHyeIuD0FZ7xOoNvV6xekdvJ54HFtt/J8VqLE07CG/liHgEbJx0cDWSZqq3vKE9N7UKC7ArNPO5w3MG/DrEKiTATkuY2tv6Kf8IBrvBK/lPDrtwlsNeHAZuUujwTI3VCoDRvQvXr0KsJu9oJ8T7nC3VweB68n1iu8rzc6HC2VCw6wdYzpLkIMSvpsavwL23qbSiwHo+eDBmaUkRHgYrBmxlgXvdEWCAAQYYYIABBhhggAEGGGAu4P01L/DOmK9zPuCz2aqtMZ/nfMCfx6O6NFHOBnw5HjvyfpcT+ONjY8z1mgv4dDo1Qd6sM3qxALfmhrxdoyszAa9HZgO+/bf5pO7KjMDdD+3o9bXPBfx9XxMmIrzAK3RlbuDbb23utcsF3P7eJCJUoxdHcHtfd7kXRSLCEvxj9MoFTDd6sQU/EpFdLmCaRIQ1+Ph/GpUwEeENJujK3MEP8p9cwF0ikm4aJQHcBTlVIiICnDIREQK+kxOs54oBfyci510u4Ecics0FfEywnisLnCARkQZ+kHe5gO+j11+TD/ieiPw9ZwPuXqIu+2xu6XsvzmnQ2kSP0+LA9+QjeuokDLw8vZSVWiaYQEiaPCSZIsoBJ1oEkAJOtlsuA5xwIU/EIl7KjSYhy7TpthLZg1OscggCp99Q472ZRrBlynm7lGRTnPOGOMmxB67gpPtJ/MHd0aUtydEllseWKA+nMTyYRnv8kB2Y+oApMzD9EWJex4dXOCTO6YD4KmfiOT0CQHa+kiOY9AQtPzDxGWl24NOKj+MxeRRvvQcuGTxsucpYxQe8/dhcVnrskAPYmO06YxUf8IqPDjMBn01mYAMwwAADDDDAAAMMMMAAAwwwA3DMV6aL/lL8ye+3nyx7UIsqe2DLmLIH/cIWVlCI+7GqbFTpEkEhDrnygOI0pZRiLS8uPAj8VH5IB5V9/fXu23j7JWVtOHhQYKq4lX3lXo23DKkhpl6/WdWwBKpmH+GnsrI6GPyySFzlWLfn+shuTpG4pxALbHpGGcBhGR+hJWpNOFh66VJPXazxYq21ZG81+jk6ChYtruzc6rSyxR6vr8K02H7sfHN4Xw3x5uNY4qdTYUxc0fQuGxd3W9f+IvF+cPtO2bqSxZ2YzaqpOUjzTxciyi9XdWnN5FRWTU+77msnzJu2j6tdBL7NC2UsaIVcpwr/Y/zrD4c0ZTJrAAMMMMAAAwwwwG8DpsoQmYJjLp/YrIi5URG2MsHNZcesHFQ16TkaRdl7IxdKKk0opgTHLwwR9mNFd0MvWNV2RiB40Y4rXTdWZAG2izZ3cwOX4sDZ3dLLNpgriaP0khBrgaP0knMihcjEI3rv0WmZqeVt71HP3iSyYicPJvJQqtzpoYnbk8ISD8AAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAA/0r7BwBz/Lni6z6GAAAAAElFTkSuQmCC"
-    };
-}
-
 /// The inserted category, shaped like the client's first native category: no heading, one
 /// action with a title, a summary, an icon and a button label. Its only command is the
 /// `flux.ui.toggleSettings` custom action.
@@ -39,7 +32,7 @@ macro_rules! entry_json {
             r#""}]},"actionLabel":{"runs":[{"text":""#,
             $action,
             r#""}]},"itemId":"VIREOFLUX_TV_SETTINGS","thumbnail":{"thumbnails":[{"url":"data:image/png;base64,"#,
-            icon_png_base64!(),
+            include_str!("settings-brand.png.base64"),
             r#""}]},"serviceEndpoint":{"signalAction":{"customAction":{"action":"flux.ui.toggleSettings"}}}}}]}}"#
         )
     };

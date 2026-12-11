@@ -155,7 +155,8 @@ export class PlaybackStateMachine {
    * Returns `false` if the update comes from a stale or superseded session.
    */
   public updateSession(input: StateUpdateInput): boolean {
-    if (this.disposed || this.state.sessionId === 0 || input.sessionId !== this.state.sessionId) {
+    if (this.disposed || !this.sessionController || this.sessionController.signal.aborted ||
+        input.sessionId !== this.state.sessionId) {
       return false;
     }
 

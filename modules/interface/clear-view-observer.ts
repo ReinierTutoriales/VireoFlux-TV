@@ -47,6 +47,7 @@ export class ClearViewDomObserver {
   private readonly pending = new Map<Element, OriginalCardMetadata>();
   private readonly intersection: IntersectionObserver | null = null;
   private readonly mutations: MutationObserver | null = null;
+  private readonly controller = new AbortController();
   private processingBatch = false;
   private disposed = false;
 
@@ -120,6 +121,7 @@ export class ClearViewDomObserver {
       return;
     }
     this.disposed = true;
+    this.controller.abort();
     this.intersection?.disconnect();
     this.observedCards.clear();
     this.mutations?.disconnect();
@@ -241,7 +243,7 @@ export class ClearViewDomObserver {
     const entries = Array.from(this.pending.entries());
     this.pending.clear();
 
-    const results = await this.clearView.resolveBatch(entries.map(([, meta]) => meta));
+    const results = await this.clearView.resolveBatch(entries.map(([, meta]) => meta), this.controller.signal);
     if (this.disposed) {
       return;
     }

@@ -403,6 +403,7 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
 
     // Disposing restores every card's original title and original CSS background-image URL.
     observer.dispose();
+    expect(batches.mock.calls.at(-1)?.[1]?.aborted).toBe(true);
     expect(
       homeCard.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string')?.textContent,
     ).toBe('GTA 6 Without Breaking Any Laws!');

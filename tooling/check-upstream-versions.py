@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Read-only freshness report. New releases are candidates, not compatible pins."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -192,23 +193,43 @@ def main():
         # Exit status 1 only means that something is outdated.
         result = subprocess.run(["npm", "outdated", "--all", "--parseable"], cwd=ROOT,
                                 capture_output=True, text=True, timeout=900)
-        if result.returncode not in (0, 1):
+        if result.returncode not in (0, 1) or (result.returncode == 1 and not result.stdout.strip()):
             raise RuntimeError((result.stderr.strip().splitlines() or ["exit " + str(result.returncode)])[-1])
         found = set()
         for line in result.stdout.splitlines():
             fields = line.split(":")
-            if len(fields) < 5:
+            if len(fields) < 5 or fields[2] == "MISSING":
                 continue
-            if fields[2] == "MISSING":
-                continue  # optional platform packages that are not installed here
             name, wanted = fields[1].rsplit("@", 1)
             current, latest = fields[2].rsplit("@", 1)[1], fields[3].rsplit("@", 1)[1]
             if name in npm.get("devDependencies", {}):
                 continue
             if current != wanted:
                 found.add(("package-lock.json:" + name, current, wanted, "Refresh lockfile (compatible range)"))
-            elif current != latest:
+            elif version(latest) > version(current):
                 found.add(("package-lock.json:" + name, current, latest, "Outside the range of " + fields[4] + "; follows its upstream"))
+
+        # npm outdated omits current versions for packages that cannot install on the runner.
+        # Compare those locked versions to the registry, without assuming range compatibility.
+        packages = json.loads((ROOT / "package-lock.json").read_text())["packages"]
+        absent = {(entry.get("name", path.rsplit("node_modules/", 1)[-1]), entry["version"])
+                  for path, entry in packages.items()
+                  if path and "version" in entry and not (ROOT / path / "package.json").is_file()}
+        def lookup_absent(package):
+            name, current = package
+            try:
+                latest = json.loads(fetch("https://registry.npmjs.org/" + quote(name, safe="") + "/latest"))["version"]
+                return name, current, latest, None
+            except Exception as error:
+                return name, current, "", error
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            for name, current, latest, error in pool.map(lookup_absent, sorted(absent)):
+                if error:
+                    print(f"package-lock.json:{name}: {error}")
+                    failures.append(name)
+                    found.add(("package-lock.json:" + name, current, "Unavailable", type(error).__name__))
+                elif version(latest) > version(current):
+                    found.add(("package-lock.json:" + name, current, latest, "Platform package; review with its parent"))
         rows.extend(sorted(found))
         if not found:
             rows.append(("package-lock.json (transitive)", "locked", "-", "No newer version"))

@@ -6,9 +6,9 @@ Updated 2026-12-10. [VALIDATION.md](VALIDATION.md) records build, host and devic
 
 | Item | State | Next action | Owner |
 |---|---|---|---|
-| Release candidate 0.1.3 | Version 0.1.3 (Android version code 103) identifies the integrated maintenance batch, including the [runtime cleanup](VALIDATION.md#runtime-cleanup-after-012-2026-12-10), [FluxShield dependency review](VALIDATION.md#fluxshield-rule-and-dependency-audit-2026-12-10), [ClearView and FluxSkip follow-up](VALIDATION.md#maintenance-branch-follow-up-2026-12-10) and the [Cobalt build change](BUILD.md#engine-dispatch-policy). | Build the segmented Android ARM gold APK from the integrated main commit. Verify APK provenance, signature and device gates before promoting the candidate. | Owner with maintainer |
-| Release 0.1.2 | [Published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.2) on 2026-12-10. It reads signed rules from the branch and checks the mirrored release metadata. Earlier drafts are superseded. | Check the published APK against the device gates below. Retire legacy artifacts only after TV migration and owner authorization. | Owner with maintainer |
-| Signed FluxShield rules | The first [publish to the branch](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48456005183) succeeded. | On 0.1.2, verify download, activation, restart restoration and rollback rejection. | Owner with maintainer |
+| Release 0.1.3 | [Published as Latest](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.3) from `2b9ea10`. The owner confirmed installation over 0.1.2. The [signed release job](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48670295500) verified the signing certificate. | Check playback, the remote and manual update checks on the installed APK. | Owner with maintainer |
+| Release 0.1.2 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.2). The owner verified upgrade to 0.1.3. | Retire legacy artifacts after TV migration and owner authorization. | Owner with maintainer |
+| Signed FluxShield rules | The restored [rules-channel](https://github.com/ReinierTutoriales/VireoFlux-TV/tree/rules-channel) served generation `1796897470` with a valid signature and the 0.1.3 release mirror. | On TV, verify activation, restart restoration and rollback rejection. | Owner with maintainer |
 | Device regression | The [earlier Android 14 audit](VALIDATION.md#device-audit-on-onn-4k-and-onn-4k-pro-2026-12-09) passed FluxShield, Shorts hiding, D-pad, HOME/resume and low-memory checks. The 24 Hz switch and TalkBack fixes still need confirmation. | Check the default frame-rate notice, a 24 Hz switch with the TV set to Always, and FluxUI with TalkBack on and off. | Owner with maintainer |
 | Backup scope | Patch 0006 restricts backup to `vireoflux_backup.xml`. | Verify with `adb shell bmgr` on the TV. | Maintainer |
 | Maintenance branch verification | [Local validation](VALIDATION.md#maintenance-branch-follow-up-2026-12-10) passed. | Verify native Android ARM64 and ARMv7 linking. Native cancellation of already-dispatched requests remains open. | Maintainer |
@@ -84,7 +84,7 @@ Device gates, in this order:
 - **Device gates.** The entry appears signed in and signed out, with FluxShield on and off, in the system language; the icon loads; OK opens the panel and Back returns focus to the entry.
 
 ### Cobalt 27.lts.22 and Android build tools
-- **Adopted 2026-12-06.** Tag `27.lts.22` dereferences to `5b112bd0155049c22771f98910d8c207dc94cd18` (build 1041506, Evergreen 7.22.2). It descends from `27.lts.21` with 23 cherry-picks and no DEPS change. Patches 0001 to 0006 apply. The engine build is pending.
+- **Adopted 2026-12-06.** Tag `27.lts.22` resolves to `5b112bd0155049c22771f98910d8c207dc94cd18` (build 1041506, Evergreen 7.22.2). [Cobalt build #72](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48649594745) produced the ARMv7 gold APK published as 0.1.3.
 - **Not adopted.** Build Tools 37.0.0 and NDK 30.0.16248370: Cobalt's DEPS does not pin them, and they are taken only as the engine pins them. Blocker recorded; recheck at the next Cobalt release.
 
 ### Rust lock: serde 1.0.230 (2026-12-09)

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ALL_SPONSOR_CATEGORIES, ConfigurationStore, InMemoryStorageAdapter, SETTINGS_STORAGE_KEY } from '../../core/configuration/configuration-store.js';
+import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import { SmartSkipModule } from '../../modules/playback/smart-skip.js';
 import { cleanTitleMarkers, ClearViewModule } from '../../modules/interface/clear-view.js';
@@ -30,6 +31,38 @@ async function resolveWith(entry: Record<string, unknown>): Promise<{ title: str
 }
 
 describe('community titles and thumbnails follow the official client contract', () => {
+  it('cancels the remaining cards in an obsolete batch and lets its replacement resolve the same video', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, clearView: { ...s.clearView, enabled: true, replaceTitles: true } }));
+    const entered = Promise.withResolvers<AbortSignal>();
+    const response = Promise.withResolvers<Response>();
+    const fetchFn = vi.fn<typeof fetch>()
+      .mockImplementationOnce(async (_url, init) => {
+        entered.resolve(init?.signal as AbortSignal);
+        return response.promise;
+      })
+      .mockImplementationOnce(async () => new Response(JSON.stringify({
+        [VIDEO]: { titles: [{ title: 'Replacement', original: false, locked: true }] },
+      })));
+    const module = new ClearViewModule({ config, fetchFn });
+    const obsolete = new AbortController();
+    const card = { videoId: VIDEO, originalTitle: 'Original', originalThumbnailUrl: '' };
+    module.enable();
+    try {
+      const pending = module.resolveBatch([card, { ...card, videoId: 'other000001' }], obsolete.signal);
+      const firstSignal = await entered.promise;
+      obsolete.abort();
+      expect(firstSignal.aborted).toBe(true);
+      expect((await module.resolveCard(card)).title).toBe('Replacement');
+      response.resolve(new Response(null, { status: 404 }));
+      expect((await pending).map(({ title }) => title)).toEqual(['Original', 'Original']);
+      expect(fetchFn).toHaveBeenCalledTimes(2);
+    } finally {
+      module.dispose();
+    }
+  });
+
   it('keeps the creator title and thumbnail when the top-ranked entry is the original', async () => {
     // Regression: a lower-ranked replacement used to win over the community's original choice.
     const card = await resolveWith({
@@ -199,6 +232,36 @@ describe('update checks need the installed version', () => {
     now += 7 * 60 * 60 * 1000;
     expect(await update.checkForUpdate()).toEqual({ status: 'up_to_date' });
     expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows immediate menu feedback and keeps the manual request when the startup check runs', async () => {
+    const response = Promise.withResolvers<Response>();
+    const fetchFn = vi.fn(() => response.promise);
+    const runtime = new VireoFluxRuntime({
+      document: null, appVersion: '0.1.2', abi: 'armeabi-v7a', fetchFn,
+    });
+    await runtime.start();
+    await runtime.config.update((settings) => ({
+      ...settings,
+      update: { ...settings.update, enabled: true, autoCheck: true },
+    }));
+    const feedback = vi.spyOn(runtime.ui, 'showActionToast');
+    const row = runtime.ui.getItemIndex('update.checkNow');
+    const manual = runtime.ui.activateRow(row);
+    const automatic = runtime.commands.execute('update.check');
+    const apk = 'VireoFlux-TV-0.1.3-armeabi-v7a-gold.apk';
+    response.resolve(new Response(JSON.stringify({
+      tag_name: 'v0.1.3',
+      body: `${'a'.repeat(64)}  ${apk}`,
+      assets: [{ name: apk, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.3/${apk}` }],
+    })));
+    await Promise.all([manual, automatic]);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(feedback.mock.calls.map(([message]) => message)).toEqual([
+      runtime.ui.text('update.checking'),
+      runtime.ui.text('update.available', { version: '0.1.3', installed: '0.1.2' }),
+    ]);
+    await runtime.dispose();
   });
 
   it('asks GitHub again on a manual check while an automatic result is cached', async () => {
@@ -436,7 +499,9 @@ describe('FluxClarity exposes every stored choice', () => {
     expect(await check(undefined, ['VireoFlux-aarch64.apk', 'vireoflux-tv-0.2.0.apk'])).toEqual({
       status: 'error', reason: 'Installed ABI unknown',
     });
-    expect((await check('x86', ['vireoflux-tv-x86_64-0.2.0.apk'])).status).toBe('up_to_date');
+    expect(await check('x86', ['vireoflux-tv-x86_64-0.2.0.apk'])).toEqual({
+      status: 'no_compatible_apk', availableVersion: '0.2.0',
+    });
     expect((await check('x86', ['vireoflux-tv-x86_64-0.2.0.apk', 'vireoflux-tv-x86-0.2.0.apk'])).update?.assetName)
       .toBe('vireoflux-tv-x86-0.2.0.apk');
     expect((await check('armeabi-v7a', ['vireoflux-tv-armeabi-v7a.apk'])).update?.assetName)

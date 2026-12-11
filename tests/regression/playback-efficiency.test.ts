@@ -1,11 +1,45 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
+import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import { FluxShareOverlay } from '../../modules/interface/flux-share.js';
 
 const TRUSTED_CTX = { origin: 'https://www.youtube.com', isTopFrame: true, documentVisibilityState: 'visible' as const };
+
+describe('Playback session ownership', () => {
+  it('refuses updates for a reset session and preserves increasing session ids', () => {
+    const playback = new PlaybackStateMachine();
+    const first = playback.startSession({ videoId: 'first' });
+    playback.resetToIdle();
+    expect(playback.updateSession({ sessionId: first.snapshot.sessionId, currentTimeSec: 12 })).toBe(false);
+    expect(playback.getSnapshot()).toMatchObject({ phase: 'idle', currentTimeSec: 0 });
+    const second = playback.startSession({ videoId: 'second' });
+    expect(second.snapshot.sessionId).toBeGreaterThan(first.snapshot.sessionId);
+    expect(playback.updateSession({ sessionId: second.snapshot.sessionId, currentTimeSec: 3 })).toBe(true);
+    playback.dispose();
+  });
+
+  it('skips HUD work on clock-only events while preserving playback rate updates', async () => {
+    const runtime = new VireoFluxRuntime({ document: null });
+    await runtime.start();
+    try {
+      const hud = vi.spyOn(runtime, 'syncPlayerHud');
+      const { snapshot } = runtime.playback.startSession({ videoId: 'active' });
+      hud.mockClear();
+      for (let time = 1; time <= 10; time += 1) {
+        runtime.playback.updateSession({ sessionId: snapshot.sessionId, currentTimeSec: time });
+      }
+      expect(runtime.playback.getSnapshot().currentTimeSec).toBe(10);
+      expect(hud).not.toHaveBeenCalled();
+      runtime.playback.updateSession({ sessionId: snapshot.sessionId, playbackRate: 1.5 });
+      expect(hud).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+});
 
 describe('Frame rate measurement', () => {
   it('is wanted only while frame rate matching is on', async () => {

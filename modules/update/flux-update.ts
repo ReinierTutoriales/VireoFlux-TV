@@ -13,8 +13,9 @@ export interface ReleaseUpdateInfo {
 }
 
 export interface UpdateCheckResult {
-  readonly status: 'up_to_date' | 'update_available' | 'not_modified' | 'disabled' | 'error';
+  readonly status: 'up_to_date' | 'update_available' | 'no_compatible_apk' | 'not_modified' | 'disabled' | 'error';
   readonly update?: ReleaseUpdateInfo;
+  readonly availableVersion?: string;
   readonly reason?: string;
 }
 
@@ -110,6 +111,10 @@ export class FluxUpdateModule implements FeatureModule {
       return { status: 'error', reason: 'Update check in backoff window' };
     }
 
+    // A scheduled check must not interrupt an update check the user is waiting for.
+    if (!manual && this.activeController) {
+      return { status: 'disabled' };
+    }
     this.activeController?.abort();
     const controller = new AbortController();
     this.activeController = controller;
@@ -139,6 +144,7 @@ export class FluxUpdateModule implements FeatureModule {
           this.cacheExpiresAtMs = this.nowMs() + CACHE_TTL_MS;
           this.cachedResult = this.apiCachedResult;
           this.resetFailures();
+          if (this.apiCachedResult.status === 'no_compatible_apk') return this.apiCachedResult;
           return {
             status: 'not_modified',
             ...(this.apiCachedResult.update ? { update: this.apiCachedResult.update } : {}),
@@ -292,7 +298,7 @@ function parseReleasePayload(
     };
   }
 
-  return { status: 'up_to_date' };
+  return { status: 'no_compatible_apk', availableVersion: candidateVersion };
 }
 
 export function compareSemver(a: string, b: string): number {

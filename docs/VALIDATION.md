@@ -733,3 +733,23 @@ Status: pending on the signed VireoFlux TV APK. Use the service-provided screens
 4. Repeat the sign-in and pairing journeys with the bundled filter enabled and disabled. If the service does not offer a flow on this client, record the visible outcome and stop that case.
 
 Official instructions: [sign in on a TV](https://support.google.com/youtube/answer/3015415), [connect a phone using a TV code](https://support.google.com/youtube/answer/7640706).
+
+## VireoFlux TV brand refresh (2026-12-10)
+
+- The README displays the owner-supplied artwork at 640 CSS px using a 1280 × 547 WebP (26,304 bytes). Source PNG SHA-256 is `9602e89d2720a5ee6e6c39c9ae2ade0cecb26ee5e6e709f28e113c7e88a8c6c7`.
+- The new turquoise emblem is generated for both launcher variants and the FluxUI panel. The adaptive foreground uses a 108 dp canvas and a 65 dp ring. The opaque banner scales from a 320 × 180 vector viewport to 320 × 180 px at xhdpi and uses the emblem as the first letter of the name. The small TV badge identifies the app without using a platform mark in the launcher. The native Settings entry uses a 240 × 240 transparent PNG of the same emblem. Regenerate vector resources and the Settings PNG with `tooling/build-brand-assets.py` using the pinned font and Pillow. [TV icon and banner guidelines](https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines)
+- Host verification passed for the generated outputs, the banner renders at 320 × 180 and 160 × 90, all six Android brand resources compile with AAPT2 from Android Build Tools 36.0.0, and all seven patches apply to the files at pinned Cobalt commit `5b112bd0155049c22771f98910d8c207dc94cd18`. `npm run check` passed all 229 tests. Visual confirmation in the installed APK remains pending.
+
+## FluxUpdate menu and release availability (2026-12-10)
+
+- The manual row shows progress immediately. The scheduled startup check skips an in-flight check, and an abandoned request cannot replace the newer check's feedback. The result separates an available compatible APK, a newer version with no compatible APK, and the installed version being current. The incompatible state survives a GitHub 304.
+- The live GitHub release response for `v0.1.3` yielded an update from `0.1.2` on ARMv7, up to date on `0.1.3`, and no compatible APK for an ARM64 installation. The native bridge's release allowlist and the notification-only behavior are unchanged. `npm run check` passed 230 tests, including the actual menu action and concurrent startup check.
+- Operational follow-up: the public `rules-channel` ref was absent and its metadata URL returned 404 during this audit. The primary GitHub release API returned 200. If it is rate-limited, the missing mirror cannot recover the check. The release metadata and the signed rules need to be present together on the delivery ref to restore the fallback. No device check was recorded for these changes.
+
+## Maintenance audit corrections (2026-12-10)
+
+- The playback state machine rejects updates once the owning session is aborted, including the idle state after a reset. Session IDs remain increasing. The HUD ignores clock-only events so playback and FluxSkip still receive each clock update without rebuilding the HUD.
+- Closing a ClearView observer cancels its serial batch and aborts the request it owns. A replacement observer can resolve the same video even while the obsolete request is settling. A stale result cannot erase the replacement's request record. Focused cards still enter the existing batch first.
+- Node.js 26.15.0 is selected from `package.json` in every workflow that provisions Node. The npm 12.2.3 lock was regenerated for `@types/node` 26.6.12. FluxShield uses `adblock` 0.13.7, whose lock changed only the matcher version and checksum. [Node release notes](https://nodejs.org/en/blog/release/v26.15.0/) · [Matcher changelog](https://raw.githubusercontent.com/brave/adblock-rust/v0.13.7/CHANGELOG.md)
+- The scheduled freshness audit inspects versions of optional platform packages directly from the lock when they are absent from the local npm tree. It checks the published rules signature and compares the channel's release metadata with Latest. Brand regeneration uses Pillow 13.0.0 and fontTools 4.69.1 and the existing font checksum.
+- Host verification passed `npm run check` (233 tests) on Node 26.15.0/npm 12.2.3, the 57 locked Rust release tests and the ARMv7 release compile check. Brand regeneration matched the tracked files. Render performance and installed APK regression are pending on a TV.

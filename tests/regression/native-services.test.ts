@@ -341,7 +341,10 @@ describe('manual update check', () => {
       const toast = (runtime: VireoFluxRuntime) => vi.spyOn(runtime.ui, 'showActionToast').mockImplementation(() => undefined);
       const knownToast = toast(known);
       await known.ui.activateRow(known.ui.getItemIndex('update.checkNow'));
-      expect(knownToast.mock.calls[0]?.[0]).toBe(known.ui.text('update.upToDate', { version: '0.1.0' }));
+      expect(knownToast.mock.calls.map(([message]) => message)).toEqual([
+        known.ui.text('update.checking'),
+        known.ui.text('update.upToDate', { version: '0.1.0' }),
+      ]);
       const unknownToast = toast(unknown);
       await unknown.ui.activateRow(unknown.ui.getItemIndex('update.checkNow'));
       expect(unknownToast.mock.calls[0]?.[0]).toBe(unknown.ui.text('update.unknownVersion'));

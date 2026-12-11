@@ -219,21 +219,25 @@ export class VireoFluxRuntime {
           'Shows the installed version and looks for a newer official release',
           async () => {
             const version = options?.appVersion;
+            if (version) this.ui.showActionToast(this.ui.text('update.checking'), 60_000);
             const result = await this.update.checkForUpdate(undefined, true);
             switch (result.status) {
               case 'update_available':
               case 'not_modified':
                 return result.update
-                  ? this.ui.text('toast.update', { version: result.update.version })
+                  ? this.ui.text('update.available', { version: result.update.version, installed: version ?? '' })
                   : this.ui.text('update.upToDate', { version: version ?? '' });
+              case 'no_compatible_apk':
+                return this.ui.text('update.noCompatibleApk', { version: result.availableVersion ?? '' });
               case 'up_to_date':
                 return this.ui.text('update.upToDate', { version: version ?? '' });
               case 'disabled':
                 return this.ui.text('update.disabled');
               default:
-                return version
-                  ? this.ui.text('update.failed', { version })
-                  : this.ui.text('update.unknownVersion');
+                if (result.reason === 'Aborted') return null;
+                return result.reason === 'Installed version unknown' || !version
+                  ? this.ui.text('update.unknownVersion')
+                  : this.ui.text('update.failed', { version });
             }
           },
         ),
@@ -722,8 +726,11 @@ export class VireoFluxRuntime {
       return;
     }
 
-    this.hudSub = this.playback.on('stateChanged', () => {
-      this.syncPlayerHud();
+    this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
+      if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
+          previous.playbackRate !== current.playbackRate) {
+        this.syncPlayerHud();
+      }
     });
 
     this.configSub = this.config.onChange(({ previous, current }) => {

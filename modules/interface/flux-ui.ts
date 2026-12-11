@@ -1582,7 +1582,7 @@ export const FLUX_UI_CSS = [
   `${O} .vf-brand{display:flex;align-items:center;gap:.6em;min-width:0}`,
   `${O} .vf-back{width:1.2em;height:1.2em;color:var(--vf-muted)}`,
   // The VireoFlux TV emblem (tooling/build-brand-assets.py) in the logo's own cyan gradient.
-  `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:linear-gradient(135deg,#4be6f0,#0a8fa0);mask:${brandMask()} center/contain no-repeat}`,
+  `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:linear-gradient(135deg,#04eff4,#006370);mask:${brandMask()} center/contain no-repeat}`,
   `${O} .vf-title{font-size:1.375em;font-weight:600;letter-spacing:-.01em;white-space:nowrap}`,
   `${O} .vf-status{display:inline-flex;align-items:center;gap:.45em;padding:.35em .75em;border-radius:1em;background:var(--vf-card);font-size:.75em;font-weight:500;color:var(--vf-muted);white-space:nowrap}`,
   `${O} .vf-dot{width:.55em;height:.55em;border-radius:50%;background:var(--vf-faint)}`,

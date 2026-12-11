@@ -108,7 +108,7 @@ jobs:
       - name: Set up Node.js 26
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26'
+          node-version-file: package.json
 
       - name: Verify locks, patch series, Markdown links, and workflow SHA pins
         run: node tooling/verify-docs-and-locks.mjs
@@ -131,7 +131,7 @@ jobs:
       - name: Set up Node.js 26
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26'
+          node-version-file: package.json
           cache: 'npm'
 
       - name: Use npm 12.2.3
@@ -178,7 +178,7 @@ jobs:
       - name: Set up Node.js 26
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26'
+          node-version-file: package.json
 
       - name: Verify Cobalt build guardrails and CLI contracts
         run: |
