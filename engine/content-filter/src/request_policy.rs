@@ -14,7 +14,41 @@
 //! depth, no `contentPlaybackContext` object, a repeated or escaped key, a value that is not a
 //! boolean) leaves the request unchanged.
 
+use adblock::request::Request;
+use adblock::url_parser::parse_url;
+
 use crate::response::Options;
+
+pub(crate) fn allows_ad_request(request: &Request, source_url: &str, options: &str) -> bool {
+    let Some((_, authority_and_path)) = request.url.split_once("://") else {
+        return false;
+    };
+    let Some(path_start) = authority_and_path.find(['/', '?', '#']) else {
+        return false;
+    };
+    let path_and_query = authority_and_path[path_start..]
+        .split('#')
+        .next()
+        .unwrap_or("");
+    let (path, query) = path_and_query
+        .split_once('?')
+        .unwrap_or((path_and_query, ""));
+    let matches = match path {
+        "/initplayback" => {
+            (request.hostname == "googlevideo.com"
+                || request.hostname.ends_with(".googlevideo.com"))
+                && query.split('&').any(|pair| pair.starts_with("oad="))
+        }
+        "/youtubei/v1/player/ad_break" => {
+            request.hostname == "youtube.com" || request.hostname.ends_with(".youtube.com")
+        }
+        _ => false,
+    };
+    matches
+        && (request.is_http || request.is_https)
+        && Options::parse(options).has("ads.fast-forward")
+        && parse_url(source_url).is_some_and(|source| source.domain() == "youtube.com")
+}
 
 /// Largest request body that is inspected. Player requests are a few kilobytes.
 pub(crate) const MAX_REQUEST_BYTES: usize = 64 * 1024;

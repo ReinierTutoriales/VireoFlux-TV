@@ -1007,10 +1007,10 @@ index 0000000..2f0fa21
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..09ffebc
+index 0000000..d2272b9
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,480 @@
+@@ -0,0 +1,478 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1270,23 +1270,12 @@ index 0000000..09ffebc
 +    return false;
 +  }
 +
++  scoped_refptr<const base::RefCountedData<std::string>> options;
 +  scoped_refptr<RefCountedFilterHandle> handle;
 +  {
 +    base::AutoLock auto_lock(lock_);
 +    handle = active_handle_;
-+    const std::string_view options(response_options_);
-+    const size_t pos = options.find("ads.fast-forward");
-+    if (pos != std::string_view::npos &&
-+        (pos == 0 || options[pos - 1] == ',') &&
-+        (pos + 16 == options.size() || options[pos + 16] == ',') &&
-+        GURL(source_url).DomainIs("youtube.com") &&
-+        ((request_url.DomainIs("googlevideo.com") &&
-+          request_url.path_piece() == "/initplayback" &&
-+          request_url.query_piece().find("&oad=") != std::string::npos) ||
-+         (request_url.DomainIs("youtube.com") &&
-+          request_url.path_piece() == "/youtubei/v1/player/ad_break"))) {
-+      return false;
-+    }
++    options = response_options_;
 +  }
 +  if (!handle) {
 +    return false;
@@ -1295,12 +1284,18 @@ index 0000000..09ffebc
 +  return vireoflux_content_filter_blocks(
 +      handle->get(), request_url.spec().c_str(), source_url.c_str(),
 +      resource_type.empty() ? "other" : resource_type.c_str(),
-+      method.empty() ? "GET" : method.c_str());
++      method.empty() ? "GET" : method.c_str(),
++      options ? options->data.c_str() : nullptr);
 +}
 +
 +void ContentEngineService::SetResponseOptions(std::string options) {
++  scoped_refptr<const base::RefCountedData<std::string>> shared_options;
++  if (!options.empty()) {
++    shared_options =
++        base::MakeRefCounted<base::RefCountedData<std::string>>(std::move(options));
++  }
 +  base::AutoLock auto_lock(lock_);
-+  response_options_ = std::move(options);
++  response_options_ = std::move(shared_options);
 +}
 +
 +bool ContentEngineService::IsSettingsEntryRequest(const GURL& url) {
@@ -1315,14 +1310,15 @@ index 0000000..09ffebc
 +    return false;
 +  }
 +  scoped_refptr<RefCountedFilterHandle> handle;
-+  std::string options;
++  scoped_refptr<const base::RefCountedData<std::string>> options;
 +  {
 +    base::AutoLock auto_lock(lock_);
 +    handle = active_handle_;
 +    options = response_options_;
 +  }
 +  return handle && vireoflux_content_filter_response_applies(
-+                       handle->get(), url.spec().c_str(), options.c_str());
++                       handle->get(), url.spec().c_str(),
++                       options ? options->data.c_str() : nullptr);
 +}
 +
 +bool ContentEngineService::ShouldRewriteStreamResponse(const GURL& url) const {
@@ -1346,21 +1342,22 @@ index 0000000..09ffebc
 +    return std::nullopt;
 +  }
 +  scoped_refptr<RefCountedFilterHandle> handle;
-+  std::string options;
++  scoped_refptr<const base::RefCountedData<std::string>> options;
 +  {
 +    base::AutoLock auto_lock(lock_);
 +    handle = active_handle_;
 +    options = response_options_;
 +  }
 +  const std::string& spec = url.spec();
++  const char* response_options = options ? options->data.c_str() : nullptr;
 +  if (!handle || !vireoflux_content_filter_request_applies(
-+                     handle->get(), spec.c_str(), options.c_str())) {
++                     handle->get(), spec.c_str(), response_options)) {
 +    return std::nullopt;
 +  }
 +  std::vector<uint8_t> marked(body.size() + vireoflux_request_max_growth());
 +  size_t marked_length = 0;
 +  if (vireoflux_content_filter_rewrite_request(
-+          handle->get(), spec.c_str(), options.c_str(), body.data(),
++          handle->get(), spec.c_str(), response_options, body.data(),
 +          body.size(), marked.data(), marked.size(),
 +          &marked_length) != VIREOFLUX_RESPONSE_PRUNED ||
 +      marked_length > marked.size()) {
@@ -1374,7 +1371,7 @@ index 0000000..09ffebc
 +std::string ContentEngineService::PruneResponse(const std::string& url,
 +                                                std::string body) const {
 +  scoped_refptr<RefCountedFilterHandle> handle;
-+  std::string options;
++  scoped_refptr<const base::RefCountedData<std::string>> options;
 +  {
 +    base::AutoLock auto_lock(lock_);
 +    handle = active_handle_;
@@ -1394,7 +1391,8 @@ index 0000000..09ffebc
 +    uint8_t* data = reinterpret_cast<uint8_t*>(body.data());
 +    size_t rewritten_length = 0;
 +    VireofluxResponseStatus status = vireoflux_content_filter_prune_response(
-+        handle->get(), url.c_str(), options.c_str(), data, body.size(), data,
++        handle->get(), url.c_str(), options ? options->data.c_str() : nullptr,
++        data, body.size(), data,
 +        body.size(), &rewritten_length);
 +    if (status == VIREOFLUX_RESPONSE_PRUNED &&
 +        rewritten_length <= body.size()) {
@@ -1484,7 +1482,7 @@ index 0000000..09ffebc
 +    base::AutoLock auto_lock(lock_);
 +    old_handle = std::move(active_handle_);
 +    active_generation_ = 0;
-+    response_options_.clear();
++    response_options_.reset();
 +  }
 +  enabled_.store(true, std::memory_order_release);
 +  async_init_scheduled_.store(false, std::memory_order_release);
@@ -1493,10 +1491,10 @@ index 0000000..09ffebc
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..c6d19f3
+index 0000000..f713719
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,146 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1507,6 +1505,7 @@ index 0000000..c6d19f3
 +#include <vector>
 +
 +#include "base/containers/span.h"
++#include "base/memory/ref_counted.h"
 +#include "base/memory/scoped_refptr.h"
 +#include "base/no_destructor.h"
 +#include "base/synchronization/lock.h"
@@ -1635,7 +1634,8 @@ index 0000000..c6d19f3
 +  mutable base::Lock lock_;
 +  scoped_refptr<RefCountedFilterHandle> active_handle_ GUARDED_BY(lock_);
 +  uint64_t active_generation_ GUARDED_BY(lock_) = 0;
-+  std::string response_options_ GUARDED_BY(lock_);
++  scoped_refptr<const base::RefCountedData<std::string>> response_options_
++      GUARDED_BY(lock_);
 +};
 +
 +}  // namespace cobalt::vireoflux
