@@ -86,7 +86,7 @@ new file mode 100644
 index 0000000..4e52ba5
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
-@@ -0,0 +1,567 @@
+@@ -0,0 +1,573 @@
 +package dev.cobalt.coat;
 +
 +import android.app.Activity;
@@ -335,9 +335,15 @@ index 0000000..4e52ba5
 +    File directory = activity.getNoBackupFilesDir();
 +    String expected = digest.group(1);
 +    File apk = updateArchive(directory, expected, size);
++    boolean keepPartial = false;
 +    try {
 +      reserveUpdateSpace(directory, size * 2 - apk.length());
-+      download(url, apk, size, expected, cancelled);
++      try {
++        download(url, apk, size, expected, cancelled);
++      } catch (IOException e) {
++        keepPartial = !cancelled.get() && apk.length() > 0 && apk.length() < size;
++        throw e;
++      }
 +      PackageInfo candidate = manager.getPackageArchiveInfo(apk.getPath(), signingFlags);
 +      if (candidate == null || !packageName.equals(candidate.packageName)
 +          || !version.equals(candidate.versionName) || versionCode(candidate) != versionCode(version)
@@ -373,7 +379,7 @@ index 0000000..4e52ba5
 +        if (!prepared) abandon(sessionId);
 +      }
 +    } finally {
-+      apk.delete();
++      if (!keepPartial) apk.delete();
 +    }
 +  }
 +
