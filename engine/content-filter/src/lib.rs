@@ -236,9 +236,13 @@ pub unsafe extern "C" fn vireoflux_content_filter_blocks(
         let Ok(request) = Request::new(url, source_url, resource_type, method) else {
             return false;
         };
-        // SAFETY: The optional string is readable for the call, like the request fields.
-        let options = unsafe { optional_str(response_options) }.unwrap_or_default();
-        if !options.is_empty() && request_policy::allows_ad_request(&request, source_url, options) {
+        // Only the two ad endpoints need to read the full options (up to 8 KiB).
+        // SAFETY: The caller keeps the optional NUL-terminated string readable for the call.
+        if !response_options.is_null()
+            && request_policy::allows_ad_request(&request, source_url, || unsafe {
+                optional_str(response_options).unwrap_or_default()
+            })
+        {
             return false;
         }
         filter
