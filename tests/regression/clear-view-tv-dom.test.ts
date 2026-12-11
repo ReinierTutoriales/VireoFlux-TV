@@ -75,6 +75,10 @@ class MiniElement {
     for (const c of this.children) c.setConnected(connected);
   }
 
+  public setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+
   public getAttribute(name: string): string | null {
     return this.attributes.get(name) ?? null;
   }
@@ -424,12 +428,61 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     clearView.dispose();
   });
 
+  it('waits for host metadata when a recycled tile still shows its previous replacement', async () => {
+    const root = parseHtmlFragment(readFixture('tile-home.html'));
+    const [card] = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
+    const title = card?.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string');
+    if (!card || !title) throw new Error('Expected a TV tile with a title');
+    let visible: ((entries: Array<{ target: Element; isIntersecting: boolean }>) => void) | undefined;
+    globalThis.IntersectionObserver = class {
+      public constructor(callback: typeof visible) { visible = callback; }
+      public observe(): void {}
+      public disconnect(): void {}
+    } as unknown as typeof IntersectionObserver;
+    globalThis.MutationObserver = class {
+      public observe(): void {}
+      public disconnect(): void {}
+    } as unknown as typeof MutationObserver;
+
+    const clearView = new ClearViewModule({ config: new ConfigurationStore() });
+    const resolve = vi.spyOn(clearView, 'resolveBatch').mockImplementation(async (items) =>
+      items.map((item) => ({
+        ...item,
+        title: item.videoId === 'YJ6MBae2ODE' ? 'Title from first video' : item.originalTitle,
+        thumbnailUrl: item.originalThumbnailUrl,
+        isTitleReplaced: item.videoId === 'YJ6MBae2ODE',
+        isThumbnailReplaced: false,
+      })),
+    );
+    const observer = new ClearViewDomObserver(
+      { body: root, activeElement: card, querySelector: () => root } as unknown as Document,
+      clearView,
+    );
+    const reportVisible = () => visible?.([{ target: card as unknown as Element, isIntersecting: true }]);
+    try {
+      reportVisible();
+      await vi.waitFor(() => expect(title.textContent).toBe('Title from first video'));
+      card.setAttribute('data-video-id', 'BBBBBBBBBBB');
+      reportVisible();
+      await Promise.resolve();
+      expect(resolve).toHaveBeenCalledTimes(1);
+      title.textContent = 'Title from second video';
+      reportVisible();
+      await vi.waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
+      expect(resolve.mock.calls[1]?.[0][0]?.originalTitle).toBe('Title from second video');
+    } finally {
+      observer.dispose();
+      clearView.dispose();
+    }
+  });
+
   it('unobserves detached cards while keeping cards moved within the feed', () => {
     const root = parseHtmlFragment(readFixture('tile-home.html') + readFixture('tile-watch-next.html'));
     const [detached, moved] = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
     if (!detached || !moved) throw new Error('Expected two cards');
     const observed = new Set<MiniElement>();
     vi.stubGlobal('Node', { ELEMENT_NODE: 1 });
+    vi.stubGlobal('Element', MiniElement);
     let onMutation = (_records: unknown[]): void => undefined;
 
     globalThis.IntersectionObserver = class {
@@ -454,7 +507,7 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
       detached.setConnected(false);
       const row = root.appendChild(new MiniElement('section'));
       row.appendChild(moved);
-      onMutation([{ type: 'childList', removedNodes: [detached, moved], addedNodes: [] }]);
+      onMutation([{ type: 'childList', target: root, removedNodes: [detached, moved], addedNodes: [] }]);
       expect(observed).toEqual(new Set([moved]));
     } finally {
       observer.dispose();

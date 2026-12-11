@@ -693,6 +693,7 @@ export class FluxUIModule implements FeatureModule {
   private actionToastEl: HTMLElement | null = null;
   private sheet: DocumentStylesheet | null = null;
   private toastEl: HTMLButtonElement | null = null;
+  private skipPromptPreviousFocus: HTMLElement | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private actionToastTimer: ReturnType<typeof setTimeout> | null = null;
   private clockAlignTimer: ReturnType<typeof setTimeout> | null = null;
@@ -803,6 +804,7 @@ export class FluxUIModule implements FeatureModule {
     if (!this.enabled || this.isOpenState) {
       return;
     }
+    this.clearSkipPrompt();
     this.isOpenState = true;
     this.pageIndex = null;
     this.cursor = 0;
@@ -1401,7 +1403,7 @@ export class FluxUIModule implements FeatureModule {
   }
 
   public showSkipPrompt(label: string, onSelect: () => void, durationMs = 6000): void {
-    if (!this.enabled || !this.doc?.body) {
+    if (!this.enabled || !this.doc?.body || this.isOpenState) {
       return;
     }
     this.clearSkipPrompt();
@@ -1414,8 +1416,22 @@ export class FluxUIModule implements FeatureModule {
       this.clearSkipPrompt();
       onSelect();
     });
+    toast.addEventListener('keydown', (event) => {
+      if (ACTIVATE_KEYS.has(event.key)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.repeat) toast.click();
+      } else if (CLOSE_KEYS.has(event.key)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.clearSkipPrompt();
+      }
+    });
+    const focused = this.doc.activeElement;
+    this.skipPromptPreviousFocus = focused instanceof HTMLElement ? focused : null;
     this.doc.body.appendChild(toast);
     this.toastEl = toast;
+    toast.focus({ preventScroll: true });
     this.toastTimer = setTimeout(() => this.clearSkipPrompt(), durationMs);
   }
 
@@ -1424,8 +1440,12 @@ export class FluxUIModule implements FeatureModule {
       clearTimeout(this.toastTimer);
       this.toastTimer = null;
     }
+    const restore = this.toastEl !== null && this.doc?.activeElement === this.toastEl;
     this.toastEl?.remove();
     this.toastEl = null;
+    const previous = this.skipPromptPreviousFocus;
+    this.skipPromptPreviousFocus = null;
+    if (restore && previous?.isConnected) previous.focus({ preventScroll: true });
   }
 
   private syncClock(): void {

@@ -60,7 +60,9 @@
     "||googlesyndication.com^$domain=blogto.com|youtube.com": {
       "source": "easylist/easylist_specific_block.txt",
       "decision": "covered",
-      "note": "||googlesyndication.com^$third-party"
+      "note": "||googlesyndication.com^$third-party",
+      "as_rule": "||googlesyndication.com^$third-party",
+      "sample": "script\thttps://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"
     },
     "||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xhr,domain=youtube.com": {
       "source": "ubo/filters.txt",
@@ -125,7 +127,9 @@
     "||youtube.com/api/stats/ads?": {
       "source": "easyprivacy/easyprivacy_specific.txt",
       "decision": "covered",
-      "note": "||youtube.com/api/stats/ads^$xmlhttprequest,ping"
+      "note": "||youtube.com/api/stats/ads^$xmlhttprequest,ping",
+      "as_rule": "||youtube.com/api/stats/ads^$xmlhttprequest,ping",
+      "sample": "xmlhttprequest\thttps://www.youtube.com/api/stats/ads?ad=1"
     },
     "||youtube.com/api/stats/atr?ns=*&ver=2&cmt=1.*&fs=0&*&euri&lact=$xhr,method=post,badfilter": {
       "source": "ubo/quick-fixes.txt",
@@ -160,7 +164,9 @@
     "||youtube.com/pagead/": {
       "source": "easylist/easylist_specific_block.txt",
       "decision": "covered",
-      "note": "||youtube.com/pagead/$script,xmlhttprequest,image,subdocument"
+      "note": "||youtube.com/pagead/$script,xmlhttprequest,image,subdocument",
+      "as_rule": "||youtube.com/pagead/$script,xmlhttprequest,image,subdocument",
+      "sample": "image\thttps://www.youtube.com/pagead/adview?x=1"
     },
     "||youtube.com/pcs/activeview?": {
       "source": "easyprivacy/easyprivacy_specific.txt",
@@ -175,7 +181,9 @@
     "||youtube.com/ptracking?html5=1&video_id=*&cpn=*&ei=*&ptk=youtube_*&pltype=content": {
       "source": "easyprivacy/easyprivacy_specific.txt",
       "decision": "covered",
-      "note": "||youtube.com/ptracking^$xmlhttprequest,ping,image"
+      "note": "||youtube.com/ptracking^$xmlhttprequest,ping,image",
+      "as_rule": "||youtube.com/ptracking^$xmlhttprequest,ping,image",
+      "sample": "ping\thttps://www.youtube.com/ptracking?html5=1&video_id=ABCDEFGHIJK&cpn=1&ei=1&ptk=youtube_tv&pltype=content"
     },
     "||youtube.com/redirect?*^q=http$urlskip=?q +https": {
       "source": "ubo/privacy.txt",

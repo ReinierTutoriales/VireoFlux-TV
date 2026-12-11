@@ -12,7 +12,7 @@ import { FluxDim } from '../../modules/display/flux-dim.js';
 import { FluxShareOverlay, REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine, type PlaybackSessionSnapshot } from '../lifecycle/playback-state-machine.js';
-import { BridgeGuard, redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
+import { redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
 import { FluxBridgeClient, type NativeBridgeTransport } from '../security/flux-bridge.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import {
@@ -88,7 +88,6 @@ function isSeekable(snap: PlaybackSessionSnapshot): boolean {
 
 export class VireoFluxRuntime {
   public readonly config: ConfigurationStore;
-  public readonly bridgeGuard: BridgeGuard;
   public readonly bridge: FluxBridgeClient;
   public readonly commands: FluxCommandDispatcher;
   public readonly playback: PlaybackStateMachine;
@@ -118,11 +117,6 @@ export class VireoFluxRuntime {
     const getContext = options?.getBridgeContext ?? (() => DEFAULT_BRIDGE_CONTEXT);
 
     this.config = new ConfigurationStore(options?.storage);
-    this.bridgeGuard = new BridgeGuard(
-      options?.allowedOrigins !== undefined
-        ? { allowedOrigins: options.allowedOrigins }
-        : undefined,
-    );
     this.bridge = new FluxBridgeClient({
       ...(options?.allowedOrigins !== undefined ? { allowedOrigins: options.allowedOrigins } : {}),
       ...(options?.bridgeTransport !== undefined ? { transport: options.bridgeTransport } : {}),
@@ -226,8 +220,7 @@ export class VireoFluxRuntime {
               case 'update_available':
               case 'not_modified':
                 if (result.update && options?.showUpdateDialog?.()) {
-                  this.ui.clearActionToast();
-                  return null;
+                  return this.ui.text('update.installOffered', { version: result.update.version });
                 }
                 return result.update
                   ? this.ui.text('update.available', { version: result.update.version, installed: version ?? '' })
@@ -802,24 +795,6 @@ export class VireoFluxRuntime {
     return transition;
   }
 }
-
-export {
-  BridgeGuard,
-  ClearViewModule,
-  ConfigurationStore,
-  FluxBridgeClient,
-  FluxCaptionsModule,
-  FluxCommandDispatcher,
-  FluxDisplayModule,
-  FluxPictureInPicture,
-  FluxUIModule,
-  FluxUpdateModule,
-  ModuleRegistry,
-  PlaybackStateMachine,
-  SmartSkipModule,
-  SmartSpeedModule,
-  redactSensitiveText,
-};
 
 /** English names of the selectable codecs; the stepper shows these, and Auto is localized. */
 const CODEC_LABELS: Readonly<Record<VideoCodecPreference, string>> = {

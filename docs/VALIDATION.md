@@ -761,3 +761,10 @@ Official instructions: [sign in on a TV](https://support.google.com/youtube/answ
 ### Native APK update path
 
 A manual check with a compatible update can open the native consent dialog; background checks remain notifications. The release source, version, size, digest, ABI and signing certificate are checked before sending the APK to Android's installer. Verify on TV with two successive signed builds: cancel at each prompt, grant installation from this source, retry after an interrupted download, install over the existing version, and verify app settings and session survive. The first build with this feature must be installed through the existing sideload flow.
+
+### Audit regression checks
+
+- Update offers keep visible feedback while the native dialog is requested. A prepared installation is kept while the activity survives a loss of focus. The next manual check can resume confirmation or cancel a pending installer session. Verify a cancelled Android confirmation, an interrupted connection, a slow download, insufficient free storage and a screen saver on a signed TV build. The downloader can resume a partial APK during a retry if the CDN returns the exact expected byte range. Archive inspection still uses a private temporary file before staging.
+- Match frame rate keeps the obligation to restore when playback ends during a foreground capability refresh. The regression drives the bridge while playback returns to idle. The physical output mode after suspend still needs TV verification.
+- The manual skip button takes focus while its prompt is actionable. Dismissal restores the previous connected target if the prompt still owns focus. ClearView waits for fresh host metadata when a recycled tile still displays a title or thumbnail it wrote for another video.
+- Covered network rules reference request samples exercised by the packaged Rust matcher. Publication rejects cosmetic action syntax outside the supported host-scoped selector subset. A failed rules fetch keeps the active generation and uses a one-minute cooldown before a foreground retry.

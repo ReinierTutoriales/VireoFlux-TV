@@ -1033,6 +1033,23 @@ mod tests {
             };
             assert_eq!(blocked, expected_block, "{url:?} as {resource_type:?}");
         }
+        for sample in include_str!("../tests/fixtures/network-coverage.tsv").lines() {
+            let (resource_type, url) = sample.split_once('\t').expect("invalid network sample");
+            let resource_type = CString::new(resource_type).unwrap();
+            let url = CString::new(url).unwrap();
+            assert!(
+                unsafe {
+                    vireoflux_content_filter_blocks(
+                        handle,
+                        url.as_ptr(),
+                        c"https://www.youtube.com".as_ptr(),
+                        resource_type.as_ptr(),
+                        c"GET".as_ptr(),
+                    )
+                },
+                "{sample}"
+            );
+        }
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
 

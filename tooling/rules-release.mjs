@@ -42,6 +42,19 @@ export function buildManifest(rules, generation) {
   if (generation < 1n || generation > 0xffffffffffffffffn) {
     throw new Error('generation must be a positive 64-bit integer');
   }
+  // Publish only the scoped CSS selectors that the TV's cosmetic adapter can apply.
+  for (const raw of rules.toString('utf8').split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('!')) continue;
+    const cosmetic = /^([^#]*)#([@$?%]?)#(.*)$/.exec(line);
+    if (!cosmetic) continue;
+    const [, domains, kind, selector] = cosmetic;
+    if (!domains || (kind !== '' && kind !== '@') ||
+        !/^(?:[a-z0-9-]+\.)+[a-z0-9-]+(?:,(?:[a-z0-9-]+\.)+[a-z0-9-]+)*$/i.test(domains) ||
+        !/^[.#]?[a-z_][a-z0-9_-]*$/i.test(selector)) {
+      throw new Error('Unsupported TV cosmetic rule: ' + line);
+    }
+  }
   const sha256 = crypto.createHash('sha256').update(rules).digest('hex');
   const grammar = requiredGrammar(rules);
   // Grammar 1 is written by omission, so lists every engine reads keep the original format.

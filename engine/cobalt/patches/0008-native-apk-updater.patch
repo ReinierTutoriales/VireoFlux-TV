@@ -83,10 +83,10 @@ index 7235002..5d7e509 100644
        mVireoFluxObserver.observe(null);
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
 new file mode 100644
-index 0000000..2df07cc
+index 0000000..3238cac
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,473 @@
 +package dev.cobalt.coat;
 +
 +import android.app.Activity;
@@ -139,6 +139,7 @@ index 0000000..2df07cc
 +  private volatile boolean closed;
 +  private boolean downloading;
 +  private int committedSession = -1;
++  private int preparedSession = -1;
 +
 +  VireoFluxUpdater(Activity activity) {
 +    this.activity = activity;
@@ -149,8 +150,12 @@ index 0000000..2df07cc
 +        && activity.getPackageManager().getPackageInstaller().getSessionInfo(committedSession) == null) {
 +      committedSession = -1;
 +    }
-+    if (closed || downloading || dialog != null || committedSession != -1 || activity.isFinishing()
++    if (closed || downloading || dialog != null || activity.isFinishing()
 +        || !activity.hasWindowFocus()) {
++      return;
++    }
++    if (preparedSession != -1 || committedSession != -1) {
++      showPending();
 +      return;
 +    }
 +    dialog = new AlertDialog.Builder(activity)
@@ -180,6 +185,33 @@ index 0000000..2df07cc
 +    dialog.show();
 +  }
 +
++  private void showPending() {
++    int session = preparedSession != -1 ? preparedSession : committedSession;
++    boolean ready = preparedSession == session;
++    AlertDialog.Builder builder = new AlertDialog.Builder(activity)
++        .setTitle("VireoFlux TV")
++        .setMessage(ready
++            ? localize("The verified update is ready to install.", "La actualización verificada está lista.")
++            : localize("Android is waiting for installation confirmation. You can cancel and try again.",
++                "Android espera la confirmación. Puedes cancelar la instalación y volver a intentarlo."))
++        .setNegativeButton(android.R.string.cancel, (prompt, button) -> {
++          abandon(session);
++          if (ready) preparedSession = -1;
++          else committedSession = -1;
++        });
++    if (ready) {
++      builder.setPositiveButton(localize("Install", "Instalar"), (prompt, button) -> {
++        preparedSession = -1;
++        commit(session, null);
++      });
++    }
++    dialog = builder.create();
++    dialog.setOnDismissListener(prompt -> {
++      if (dialog == prompt) dialog = null;
++    });
++    dialog.show();
++  }
++
 +  private void prepare(Callable<JSONObject> metadata, Callable<String> installedAbi) {
 +    AtomicBoolean cancelled = new AtomicBoolean();
 +    AlertDialog progress = new AlertDialog.Builder(activity)
@@ -197,14 +229,18 @@ index 0000000..2df07cc
 +        int session = prepareSession(metadata.call(), installedAbi.call(), cancelled);
 +        activity.runOnUiThread(() -> {
 +          downloading = false;
-+          if (closed || cancelled.get() || activity.isFinishing()
-+              || !progress.getWindow().getDecorView().hasWindowFocus()) {
++          if (closed || cancelled.get() || activity.isFinishing()) {
 +            abandon(session);
 +            if (!closed) {
 +              progress.dismiss();
 +              dialog = null;
-+              if (!cancelled.get()) notifyFailure();
 +            }
++          } else if (!progress.getWindow().getDecorView().hasWindowFocus()) {
++            preparedSession = session;
++            progress.dismiss();
++            dialog = null;
++            notifyUser(localize("Update ready. Check for updates again to install it.",
++                "Actualización lista. Vuelve a buscar actualizaciones para instalarla."));
 +          } else {
 +            commit(session, progress);
 +          }
@@ -215,7 +251,15 @@ index 0000000..2df07cc
 +          if (closed) return;
 +          progress.dismiss();
 +          dialog = null;
-+          if (!cancelled.get()) notifyFailure();
++          if (!cancelled.get()) {
++            if (e instanceof UpdateFailure) notifyUser(e.getMessage());
++            else if (e instanceof SecurityException) notifyUser(localize(
++                "The update did not pass verification.", "La actualización no pasó la verificación."));
++            else if (e instanceof IOException) notifyUser(localize(
++                "Could not finish the download or write the APK.",
++                "No se pudo terminar la descarga o guardar el APK."));
++            else notifyFailure();
++          }
 +        });
 +      }
 +    });
@@ -260,6 +304,12 @@ index 0000000..2df07cc
 +      throw new SecurityException("Installed build cannot accept this release");
 +    }
 +
++    // The verified archive and the Android staging session are briefly on disk together.
++    long usable = activity.getCacheDir().getUsableSpace();
++    if (usable > 0 && usable < size * 2) {
++      throw new UpdateFailure(localize("Not enough free space to stage the update.",
++          "No hay espacio suficiente para preparar la actualización."));
++    }
 +    File apk = File.createTempFile("vireoflux-update-", ".apk", activity.getCacheDir());
 +    try {
 +      download(url, apk, size, digest.group(1), cancelled);
@@ -304,9 +354,33 @@ index 0000000..2df07cc
 +
 +  private void download(String source, File apk, long size, String expected, AtomicBoolean cancelled)
 +      throws Exception {
++    long deadline = SystemClock.elapsedRealtime() + 30 * 60_000;
++    for (int retry = 0; ; retry++) {
++      try {
++        downloadAttempt(source, apk, size, expected, cancelled, deadline);
++        return;
++      } catch (IOException e) {
++        if (retry == 2 || closed || cancelled.get() || e instanceof UpdateFailure) throw e;
++      }
++    }
++  }
++
++  private void downloadAttempt(String source, File apk, long size, String expected,
++      AtomicBoolean cancelled, long deadline) throws Exception {
 +    URI uri = URI.create(source);
 +    MessageDigest digest = MessageDigest.getInstance("SHA-256");
-+    long deadline = SystemClock.elapsedRealtime() + 5 * 60_000;
++    long offset = apk.length();
++    if (offset > 0) {
++      try (InputStream saved = new FileInputStream(apk)) {
++        transfer(saved, null, offset, digest, deadline, cancelled);
++      }
++      if (offset == size) {
++        if (!hex(digest.digest()).equalsIgnoreCase(expected)) {
++          throw new SecurityException("APK digest mismatch");
++        }
++        return;
++      }
++    }
 +    for (int attempt = 0; attempt < 4; attempt++) {
 +      if (closed || cancelled.get()) throw new IOException("APK download cancelled");
 +      HttpsURLConnection connection = (HttpsURLConnection) uri.toURL().openConnection();
@@ -315,6 +389,8 @@ index 0000000..2df07cc
 +        connection.setConnectTimeout(10_000);
 +        connection.setReadTimeout(15_000);
 +        connection.setRequestProperty("User-Agent", "VireoFluxTV");
++        connection.setRequestProperty("Accept-Encoding", "identity");
++        if (offset > 0) connection.setRequestProperty("Range", "bytes=" + offset + "-");
 +        int status = connection.getResponseCode();
 +        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
 +          String location = connection.getHeaderField("Location");
@@ -328,12 +404,19 @@ index 0000000..2df07cc
 +          }
 +          continue;
 +        }
-+        if (status != 200) throw new IOException("Release asset unavailable");
-+        try (InputStream input = connection.getInputStream();
-+            OutputStream output = new FileOutputStream(apk)) {
-+          transfer(input, output, size, digest, deadline, cancelled);
++        if (status == 200) {
++          offset = 0;
++          digest.reset();
++        } else if (status != 206 || offset == 0 ||
++            !("bytes " + offset + "-" + (size - 1) + "/" + size)
++                .equals(connection.getHeaderField("Content-Range"))) {
++          throw new IOException("Unexpected release asset response");
 +        }
-+        if (!hex(digest.digest()).equalsIgnoreCase(expected)) throw new IOException("APK digest mismatch");
++        try (InputStream input = connection.getInputStream();
++            OutputStream output = new FileOutputStream(apk, offset > 0)) {
++          transfer(input, output, size - offset, digest, deadline, cancelled);
++        }
++        if (!hex(digest.digest()).equalsIgnoreCase(expected)) throw new SecurityException("APK digest mismatch");
 +        return;
 +      } finally {
 +        connection.disconnect();
@@ -350,12 +433,14 @@ index 0000000..2df07cc
 +    long total = 0;
 +    for (int count; (count = input.read(buffer)) != -1; ) {
 +      total += count;
-+      if (closed || cancelled.get() || Thread.currentThread().isInterrupted() || total > size
-+          || SystemClock.elapsedRealtime() >= deadline) {
++      if (SystemClock.elapsedRealtime() >= deadline) {
++        throw new UpdateFailure(localize("The download timed out.", "Se agotó el tiempo de descarga."));
++      }
++      if (closed || cancelled.get() || Thread.currentThread().isInterrupted() || total > size) {
 +        throw new IOException("APK transfer stopped");
 +      }
 +      if (digest != null) digest.update(buffer, 0, count);
-+      output.write(buffer, 0, count);
++      if (output != null) output.write(buffer, 0, count);
 +    }
 +    if (total != size) throw new IOException("Incomplete APK");
 +  }
@@ -372,8 +457,16 @@ index 0000000..2df07cc
 +      abandon(sessionId);
 +      notifyFailure();
 +    } finally {
-+      progress.dismiss();
++      if (progress != null) progress.dismiss();
 +      dialog = null;
++    }
++  }
++
++  private static final class UpdateFailure extends IOException {
++    private static final long serialVersionUID = 1L;
++
++    UpdateFailure(String message) {
++      super(message);
 +    }
 +  }
 +
@@ -388,6 +481,10 @@ index 0000000..2df07cc
 +  void close() {
 +    closed = true;
 +    worker.shutdownNow();
++    if (preparedSession != -1) {
++      abandon(preparedSession);
++      preparedSession = -1;
++    }
 +    if (dialog != null) dialog.dismiss();
 +  }
 +
@@ -445,6 +542,14 @@ index 0000000..2df07cc
 +            return;
 +          } catch (RuntimeException ignored) {
 +            // Fall through to the install failure notice.
++          }
++        }
++        int session = result.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
++        if (session != -1) {
++          try {
++            context.getPackageManager().getPackageInstaller().abandonSession(session);
++          } catch (IllegalArgumentException | SecurityException ignored) {
++            // Android removed the session already.
 +          }
 +        }
 +      } else if (status == PackageInstaller.STATUS_SUCCESS) {

@@ -390,6 +390,20 @@ describe('Frame rate request in flight', () => {
     }
   });
 
+  it('restores the previous hint if playback ends while foreground capabilities reload', async () => {
+    const { display, playback, media, ops, answers } = await setupInFlight();
+    const first = display.applyVideoFrameRate(24, media);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers[0]?.(true);
+    expect(await first).toBe(true);
+    const resumed = display.reapplyAfterResume();
+    playback.resetToIdle();
+    await resumed;
+    expect(display.getRequestedFps()).toBeNull();
+    expect(ops.filter((op) => op === 'display.restoreFrameRate')).toHaveLength(1);
+    display.dispose();
+  });
+
   it('sends the same rate again after the app returns to the foreground, without a hold', async () => {
     const { display, media, ops, answers } = await setupInFlight();
     const first = display.applyVideoFrameRate(24, media);

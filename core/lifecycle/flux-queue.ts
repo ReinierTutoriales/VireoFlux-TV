@@ -51,19 +51,6 @@ export class FluxPlaybackQueue {
     return this.currentIndex;
   }
 
-  public remove(index: number): boolean {
-    if (index < 0 || index >= this.items.length) {
-      return false;
-    }
-    this.items.splice(index, 1);
-    if (index < this.currentIndex) {
-      this.currentIndex -= 1;
-    } else if (index === this.currentIndex) {
-      this.currentIndex = Math.min(this.currentIndex, this.items.length - 1);
-    }
-    return true;
-  }
-
   public clear(): void {
     this.items.length = 0;
     this.currentIndex = -1;

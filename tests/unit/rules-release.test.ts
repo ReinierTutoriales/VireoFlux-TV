@@ -90,6 +90,11 @@ describe('FluxShield rule release tool', () => {
 
   it('refuses manifests outside the native budgets', () => {
     expect(() => buildManifest(Buffer.alloc(0), 1n)).toThrow();
+    expect(() => buildManifest(Buffer.from('##.generic'), 1n)).toThrow(/Unsupported TV cosmetic/);
+    expect(() => buildManifest(Buffer.from('www.youtube.com##.slot:remove()'), 1n))
+      .toThrow(/Unsupported TV cosmetic/);
+    expect(buildManifest(Buffer.from('www.youtube.com##ytlr-ad-slot-renderer'), 1n).length)
+      .toBeGreaterThan(0);
     expect(() => buildManifest(Buffer.alloc(MAX_RULES_BYTES + 1), 1n)).toThrow();
     expect(() => buildManifest(Buffer.from('a'), 0n)).toThrow();
     expect(() => buildManifest(Buffer.from('a'), 1n << 64n)).toThrow();

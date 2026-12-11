@@ -262,7 +262,9 @@ describe('update checks need the installed version', () => {
     expect(showUpdateDialog).toHaveBeenCalledTimes(nativeInstall ? 1 : 0);
     expect(feedback.mock.calls.map(([message]) => message)).toEqual([
       runtime.ui.text('update.checking'),
-      ...(nativeInstall ? [] : [runtime.ui.text('update.available', { version: '0.1.3', installed: '0.1.2' })]),
+      nativeInstall
+        ? runtime.ui.text('update.installOffered', { version: '0.1.3' })
+        : runtime.ui.text('update.available', { version: '0.1.3', installed: '0.1.2' }),
     ]);
     await runtime.dispose();
   });

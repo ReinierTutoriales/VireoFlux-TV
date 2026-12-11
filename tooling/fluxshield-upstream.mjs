@@ -10,7 +10,7 @@
 // lines are indented so no upstream text can start a GitHub Actions workflow command.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -180,6 +180,9 @@ function pruned(rulesText, key) {
  * @returns {string[]} errors
  */
 export function validateLock(lock, rulesText) {
+  const samples = new Set(fs.readFileSync(
+    new URL('../engine/content-filter/tests/fixtures/network-coverage.tsv', import.meta.url), 'utf8',
+  ).trimEnd().split('\n'));
   const errors = [];
   if (lock.schema !== 1) errors.push('schema must equal 1');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(lock.reviewed ?? '')) errors.push('reviewed must be YYYY-MM-DD');
@@ -189,6 +192,10 @@ export function validateLock(lock, rulesText) {
     if (!ids.has(d.source)) errors.push(`unknown source for ${rule}`);
     if (!DECISIONS.has(d.decision)) errors.push(`${d.decision} decision for ${rule}`);
     else if (d.decision === 'adopted' && !lines.has(d.as)) errors.push(`adopted rule missing from list: ${d.as}`);
+    else if (d.decision === 'covered' && classify(rule)?.kind === 'network' && !rule.includes(',replace=')) {
+      if (!lines.has(d.as_rule)) errors.push(`covered network rule missing from list: ${rule}`);
+      if (!samples.delete(d.sample)) errors.push(`covered network rule needs a unique matcher sample: ${rule}`);
+    }
     else if (d.decision !== 'adopted' && !d.note) errors.push(`${d.decision} rule needs a note: ${rule}`);
   }
   for (const [key, d] of Object.entries(lock.pruneKeys ?? {})) {
