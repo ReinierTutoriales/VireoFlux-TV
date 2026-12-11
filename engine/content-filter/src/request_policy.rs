@@ -19,34 +19,48 @@ use adblock::url_parser::parse_url;
 
 use crate::response::Options;
 
-pub(crate) fn allows_ad_request(request: &Request, source_url: &str, options: &str) -> bool {
+pub(crate) fn allows_ad_request<'a>(
+    request: &Request,
+    source_url: &str,
+    options: impl FnOnce() -> &'a str,
+) -> bool {
     let Some((_, authority_and_path)) = request.url.split_once("://") else {
         return false;
     };
     let Some(path_start) = authority_and_path.find(['/', '?', '#']) else {
         return false;
     };
-    let path_and_query = authority_and_path[path_start..]
-        .split('#')
-        .next()
-        .unwrap_or("");
-    let (path, query) = path_and_query
-        .split_once('?')
-        .unwrap_or((path_and_query, ""));
+    let path_and_query = &authority_and_path[path_start..];
+    let path = path_and_query.split(['?', '#']).next().unwrap_or_default();
     let matches = match path {
         "/initplayback" => {
             (request.hostname == "googlevideo.com"
                 || request.hostname.ends_with(".googlevideo.com"))
-                && query.split('&').any(|pair| pair.starts_with("oad="))
+                && path_and_query[path.len()..]
+                    .strip_prefix('?')
+                    .is_some_and(|query| {
+                        query
+                            .split('#')
+                            .next()
+                            .unwrap_or_default()
+                            .split('&')
+                            .any(|pair| pair.starts_with("oad="))
+                    })
         }
         "/youtubei/v1/player/ad_break" => {
             request.hostname == "youtube.com" || request.hostname.ends_with(".youtube.com")
         }
         _ => false,
     };
-    matches
-        && (request.is_http || request.is_https)
-        && Options::parse(options).has("ads.fast-forward")
+    if !(matches && (request.is_http || request.is_https)) {
+        return false;
+    }
+    // Avoid parsing the hidden channel list when fast-forward is absent.
+    // Only the full parser can grant the exception.
+    const FAST_FORWARD: &str = "ads.fast-forward";
+    let options = options();
+    options.contains(FAST_FORWARD)
+        && Options::parse(options).has(FAST_FORWARD)
         && parse_url(source_url).is_some_and(|source| source.domain() == "youtube.com")
 }
 
@@ -368,6 +382,22 @@ mod tests {
     use super::*;
 
     const URL: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+
+    #[test]
+    fn unrelated_requests_skip_fast_forward_options() {
+        let source = "https://www.youtube.com";
+        for url in [
+            URL,
+            "https://rr1.googlevideo.com/videoplayback?sabr=1&oad=1",
+            "https://rr1.googlevideo.com/initplayback#?oad=1",
+            "https://www.youtube.com/pagead/adview",
+        ] {
+            let request = Request::new(url, source, "xmlhttprequest", "GET").unwrap();
+            assert!(!allows_ad_request(&request, source, || {
+                panic!("unexpected options read for {url}")
+            }));
+        }
+    }
 
     fn mark(url: &str, body: &str) -> Option<String> {
         let edit = plan(url, body.as_bytes())?;
