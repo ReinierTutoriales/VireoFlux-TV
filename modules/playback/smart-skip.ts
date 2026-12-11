@@ -134,7 +134,13 @@ export class SmartSkipModule implements FeatureModule {
       }),
     );
     this.cleanups.push(
-      this.playback.on('stateChanged', ({ current }) => {
+      this.playback.on('stateChanged', ({ previous, current }) => {
+        if (previous.sessionId === current.sessionId && previous.channelId !== current.channelId &&
+            !this.isEffectiveEnabled(previous) && this.isEffectiveEnabled(current)) {
+          const signal = this.playback.getActiveSignal();
+          if (signal) void this.handleSessionStarted(current, signal);
+          return;
+        }
         this.recomputeSchedule(current);
       }),
     );
@@ -345,7 +351,7 @@ export class SmartSkipModule implements FeatureModule {
   private recomputeSchedule(snapshot: PlaybackSessionSnapshot): void {
     this.clearPendingTimer();
     if (
-      !this.enabled ||
+      !this.isEffectiveEnabled(snapshot) ||
       snapshot.sessionId === 0 ||
       snapshot.sessionId !== this.activeSessionId ||
       this.activeSegments.length === 0 ||
@@ -376,7 +382,7 @@ export class SmartSkipModule implements FeatureModule {
       this.pendingTimer = null;
       const latest = this.playback.getSnapshot();
       if (
-        !this.enabled ||
+        !this.isEffectiveEnabled(latest) ||
         latest.sessionId !== expectedSessionId ||
         latest.phase !== 'playing'
       ) {
@@ -392,7 +398,7 @@ export class SmartSkipModule implements FeatureModule {
   }
 
   private triggerSegment(snapshot: PlaybackSessionSnapshot, segment: SponsorSegment): void {
-    if (this.skippedUuidsInSession.has(segment.uuid) || !snapshot.videoId) {
+    if (!this.isEffectiveEnabled(snapshot) || this.skippedUuidsInSession.has(segment.uuid) || !snapshot.videoId) {
       return;
     }
     this.skippedUuidsInSession.add(segment.uuid);
@@ -418,8 +424,7 @@ export class SmartSkipModule implements FeatureModule {
   public acceptManualSkip(prompt: ManualSkipPrompt): boolean {
     const snapshot = this.playback.getSnapshot();
     if (
-      !this.enabled ||
-      !this.config.get().smartSkip.enabled ||
+      !this.isEffectiveEnabled(snapshot) ||
       prompt.sessionId !== snapshot.sessionId ||
       !MANUAL_SKIP_PHASES.has(snapshot.phase)
     ) {
