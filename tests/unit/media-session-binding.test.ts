@@ -18,6 +18,13 @@ it('follows the bound video and ignores obsolete media events and seek commands'
     const id = runtime.playback.getSnapshot().sessionId;
     runtime.player.bind(first, { videoId: 'first' });
     expect(runtime.playback.getSnapshot()).toMatchObject({ sessionId: id, phase: 'playing' });
+    const signal = runtime.playback.getActiveSignal();
+    runtime.player.bind(first, { videoId: 'first', channelId: 'channel' });
+    expect(runtime.playback.getSnapshot()).toMatchObject({ sessionId: id, channelId: 'channel' });
+    expect(runtime.playback.getActiveSignal()).toBe(signal);
+    expect(signal?.aborted).toBe(false);
+    runtime.player.bind(first, { videoId: 'first' });
+    expect(runtime.playback.getSnapshot().channelId).toBe('channel');
     first.dispatchEvent(new Event('waiting'));
     expect(runtime.playback.getSnapshot().phase).toBe('buffering');
     runtime.player.bind(next, { videoId: 'second' });
