@@ -733,3 +733,9 @@ Status: pending on the signed VireoFlux TV APK. Use the service-provided screens
 4. Repeat the sign-in and pairing journeys with the bundled filter enabled and disabled. If the service does not offer a flow on this client, record the visible outcome and stop that case.
 
 Official instructions: [sign in on a TV](https://support.google.com/youtube/answer/3015415), [connect a phone using a TV code](https://support.google.com/youtube/answer/7640706).
+
+## VireoFlux TV brand refresh (2026-12-10)
+
+- The README displays the owner-supplied artwork at 640 CSS px using a 1280 × 547 WebP (26,304 bytes). Source PNG SHA-256 is `9602e89d2720a5ee6e6c39c9ae2ade0cecb26ee5e6e709f28e113c7e88a8c6c7`.
+- The new turquoise emblem is generated for both launcher variants and the FluxUI panel. The adaptive foreground uses a 108 dp canvas and a 65 dp ring. The opaque banner scales from a 320 × 180 vector viewport to 320 × 180 px at xhdpi and uses the emblem as the first letter of the name. The small TV badge identifies the app without using a platform mark in the launcher. The native Settings entry uses a 240 × 240 transparent PNG of the same emblem. Regenerate vector resources and the Settings PNG with `tooling/build-brand-assets.py` using the pinned font and Pillow. [TV icon and banner guidelines](https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines)
+- Host verification passed for the generated outputs, the banner renders at 320 × 180 and 160 × 90, all six Android brand resources compile with AAPT2 from Android Build Tools 36.0.0, and all seven patches apply to the files at pinned Cobalt commit `5b112bd0155049c22771f98910d8c207dc94cd18`. `npm run check` passed all 229 tests. Visual confirmation in the installed APK remains pending.

@@ -1,6 +1,6 @@
 # VireoFlux TV
 
-<img src="assets/brand/vireoflux-banner.svg" alt="VireoFlux TV" width="480">
+<img src="assets/brand/vireoflux-readme.webp" alt="VireoFlux TV" width="640">
 
 VireoFlux TV is an independent client for YouTube on Android TV and Google TV. It runs on Cobalt and provides playback controls and settings designed for a TV remote.
 
