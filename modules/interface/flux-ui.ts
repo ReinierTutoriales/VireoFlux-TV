@@ -181,6 +181,22 @@ export function listScrollOffset(
   return Math.round(Math.min(Math.max(0, content - view), Math.max(0, next)));
 }
 
+export function listScrollIndicator(
+  view: number,
+  content: number,
+  offset: number,
+): { readonly visible: boolean; readonly thumbHeight: number; readonly thumbOffset: number } {
+  if (view <= 0 || content <= view) {
+    return { visible: false, thumbHeight: 0, thumbOffset: 0 };
+  }
+  const thumbHeight = Math.max(Math.min(view, 24), Math.round((view * view) / content));
+  const maxOffset = content - view;
+  const maxTravel = Math.max(0, view - thumbHeight);
+  const clamped = Math.max(0, Math.min(maxOffset, offset));
+  const thumbOffset = maxOffset > 0 ? Math.round((clamped / maxOffset) * maxTravel) : 0;
+  return { visible: true, thumbHeight, thumbOffset };
+}
+
 export function cycleArray<T>(list: readonly T[], current: T, direction: 1 | -1, fallback: T): T {
   if (list.length === 0) return fallback;
   const idx = list.indexOf(current);
@@ -707,6 +723,8 @@ export class FluxUIModule implements FeatureModule {
   private panelEl: HTMLElement | null = null;
   private listEl: HTMLElement | null = null;
   private trackEl: HTMLElement | null = null;
+  private scrollEl: HTMLElement | null = null;
+  private scrollThumbEl: HTMLElement | null = null;
   private scrollOffset = 0;
   private statusEl: HTMLElement | null = null;
   private clockEl: HTMLElement | null = null;
@@ -866,6 +884,8 @@ export class FluxUIModule implements FeatureModule {
     this.panelEl = null;
     this.listEl = null;
     this.trackEl = null;
+    this.scrollEl = null;
+    this.scrollThumbEl = null;
     this.statusEl = null;
     this.rows = [];
     this.lastSpoken = '';
@@ -1105,7 +1125,9 @@ export class FluxUIModule implements FeatureModule {
   private moveCursor(delta: 1 | -1): void {
     const length = this.viewLength();
     if (length === 0) return;
-    this.cursor = Math.max(0, Math.min(length - 1, this.cursor + delta));
+    const next = Math.max(0, Math.min(length - 1, this.cursor + delta));
+    if (next === this.cursor) return;
+    this.cursor = next;
     this.focusCursor();
   }
 
@@ -1169,9 +1191,22 @@ export class FluxUIModule implements FeatureModule {
     // Focus may still scroll a clipped container on some engines; the track transform is the only scroll.
     if (list.scrollTop !== 0) list.scrollTop = 0;
     const next = listScrollOffset(this.scrollOffset, top, height, view, content, Math.round(height / 4));
-    if (next === this.scrollOffset) return;
-    this.scrollOffset = next;
-    track.style.transform = next > 0 ? `translateY(${-next}px)` : '';
+    if (next !== this.scrollOffset) {
+      this.scrollOffset = next;
+      track.style.transform = next > 0 ? `translateY(${-next}px)` : '';
+    }
+    this.updateScrollIndicator(view, content, next);
+  }
+
+  private updateScrollIndicator(view: number, content: number, offset: number): void {
+    const scroll = this.scrollEl;
+    const thumb = this.scrollThumbEl;
+    if (!scroll || !thumb) return;
+    const indicator = listScrollIndicator(view, content, offset);
+    setAttr(scroll, 'data-visible', indicator.visible ? 'true' : 'false');
+    if (!indicator.visible) return;
+    thumb.style.height = `${indicator.thumbHeight}px`;
+    thumb.style.transform = indicator.thumbOffset > 0 ? `translateY(${indicator.thumbOffset}px)` : '';
   }
 
   /** Switches between the main menu (null) and a technology page, then focuses `cursor`. */
@@ -1241,6 +1276,16 @@ export class FluxUIModule implements FeatureModule {
       },
       { capture: true, signal: this.keyController.signal },
     );
+    if (typeof doc.defaultView?.addEventListener === 'function') {
+      doc.defaultView.addEventListener(
+        'resize',
+        () => {
+          const row = this.rows[this.cursor]?.row;
+          if (row) this.keepRowVisible(row);
+        },
+        { signal: this.keyController.signal },
+      );
+    }
 
     doc.body.appendChild(overlay);
     this.overlayEl = overlay;
@@ -1285,9 +1330,18 @@ export class FluxUIModule implements FeatureModule {
     track.className = 'vf-track';
     track.setAttribute('role', 'list');
     list.appendChild(track);
+    const scroll = doc.createElement('div');
+    scroll.className = 'vf-scroll';
+    scroll.setAttribute('aria-hidden', 'true');
+    const thumb = doc.createElement('div');
+    thumb.className = 'vf-scroll-thumb';
+    scroll.appendChild(thumb);
+    list.appendChild(scroll);
     panel.appendChild(list);
     this.listEl = list;
     this.trackEl = track;
+    this.scrollEl = scroll;
+    this.scrollThumbEl = thumb;
     this.scrollOffset = 0;
 
     this.rows = page
@@ -1580,6 +1634,8 @@ export class FluxUIModule implements FeatureModule {
     this.panelEl = null;
     this.listEl = null;
     this.trackEl = null;
+    this.scrollEl = null;
+    this.scrollThumbEl = null;
     this.sheet?.remove();
     this.sheet = null;
     this.rows = [];
@@ -1672,8 +1728,11 @@ export const FLUX_UI_CSS = [
   `${O} .vf-status[data-on="true"]{background:var(--vf-accent-soft);color:var(--vf-accent)}`,
   `${O} .vf-status[data-on="true"] .vf-dot{background:var(--vf-accent)}`,
   // The list clips; the track moves with focus (keepRowVisible). Only transform changes.
-  `${O} .vf-list{flex:1 1 auto;min-height:0;overflow:hidden}`,
+  `${O} .vf-list{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}`,
   `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.45em;padding:.35em 1em 1em;transition:transform .2s var(--vf-ease)}`,
+  `${O} .vf-scroll{position:absolute;inset-block:0;inset-inline-end:.3em;width:.22em;border-radius:.11em;background:var(--vf-line);pointer-events:none;opacity:0;transition:opacity .15s var(--vf-ease)}`,
+  `${O} .vf-scroll[data-visible="true"]{opacity:1}`,
+  `${O} .vf-scroll-thumb{width:100%;border-radius:.11em;background:var(--vf-accent);transition:transform .2s var(--vf-ease)}`,
   // Rows: focus scales and inverts like the TV client's own lists; only transform and colors change.
   `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.8em;width:100%;min-height:3.4em;flex-shrink:0;margin:0;padding:.75em 1em .75em .8em;border:0;border-radius:1em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
   `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.03)}`,

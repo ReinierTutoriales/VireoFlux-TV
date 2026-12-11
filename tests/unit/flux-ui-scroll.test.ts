@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { FLUX_UI_CSS, listScrollOffset } from '../../modules/interface/flux-ui.js';
+import { ConfigurationStore, InMemoryStorageAdapter } from '../../core/configuration/configuration-store.js';
+import {
+  FLUX_UI_CSS,
+  FluxUIModule,
+  listScrollIndicator,
+  listScrollOffset,
+} from '../../modules/interface/flux-ui.js';
 
 // Regression (device, 2026-12-09): on the TV, moving focus below the last visible row of a page
 // (FluxSkip, nine categories) left the focused row outside the panel; the list never scrolled.
@@ -30,9 +36,160 @@ describe('FluxUI list scrolling', () => {
     expect(listScrollOffset(0, 300, 60, view, 400, margin)).toBe(0);
   });
 
-  it('clips the list and moves only the track with a transform', () => {
+  it('computes scroll indicator size and position without extra DOM reads', () => {
+    expect(listScrollIndicator(500, 400, 0)).toEqual({ visible: false, thumbHeight: 0, thumbOffset: 0 });
+    expect(listScrollIndicator(500, 1000, 0)).toEqual({ visible: true, thumbHeight: 250, thumbOffset: 0 });
+    expect(listScrollIndicator(500, 1000, 500)).toEqual({ visible: true, thumbHeight: 250, thumbOffset: 250 });
+  });
+
+  it('clips the list, moves the track with a transform, and styles the scroll indicator', () => {
     expect(FLUX_UI_CSS).toMatch(/\.vf-list\{[^}]*overflow:hidden/);
     expect(FLUX_UI_CSS).not.toMatch(/\.vf-list\{[^}]*overflow-y:auto/);
     expect(FLUX_UI_CSS).toMatch(/\.vf-track\{[^}]*position:relative[^}]*transition:transform/);
+    expect(FLUX_UI_CSS).toMatch(/\.vf-scroll\[data-visible="true"\]\{opacity:1\}/);
+  });
+
+  it('skips layout reads at list bounds and recalculates scroll on 720p to 1080p resize', async () => {
+    let scale = 1;
+    let layoutReads = 0;
+    const listeners = new Map<string, Array<(event: unknown) => void>>();
+
+    const makeEl = () => {
+      const el: Record<string, unknown> = {
+        id: '',
+        className: '',
+        type: '',
+        textContent: '',
+        scrollTop: 0,
+        dataset: {} as Record<string, string>,
+        attrs: {} as Record<string, string>,
+        children: [] as Array<Record<string, unknown>>,
+        style: {} as Record<string, string>,
+        isConnected: true,
+        setAttribute(k: string, v: string) {
+          (this.attrs as Record<string, string>)[k] = v;
+        },
+        getAttribute(k: string) {
+          return (this.attrs as Record<string, string>)[k] ?? null;
+        },
+        removeAttribute(k: string) {
+          this.attrs = Object.fromEntries(
+            Object.entries(this.attrs as Record<string, string>).filter(([name]) => name !== k),
+          );
+        },
+        addEventListener: () => undefined,
+        appendChild(child: Record<string, unknown>) {
+          (this.children as Array<Record<string, unknown>>).push(child);
+        },
+        focus: () => undefined,
+        remove() {
+          this.isConnected = false;
+        },
+      };
+      return el;
+    };
+
+    const viewObj = {
+      navigator: { language: 'es-ES' },
+      addEventListener: (type: string, fn: (event: unknown) => void, opts?: { signal?: AbortSignal }) => {
+        if (opts?.signal?.aborted) return;
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+    };
+
+    let listNode: Record<string, unknown> | undefined;
+    let trackNode: Record<string, unknown> | undefined;
+
+    const getStyle = (node: Record<string, unknown> | undefined) =>
+      node?.style as Record<string, string> | undefined;
+    const getChildren = (node: Record<string, unknown> | undefined) =>
+      node?.children as Array<Record<string, unknown>> | undefined;
+
+    const doc = {
+      documentElement: makeEl(),
+      head: makeEl(),
+      body: makeEl(),
+      activeElement: null,
+      defaultView: viewObj,
+      createElement: () => {
+        const el = makeEl();
+        return new Proxy(el, {
+          set(target, prop, value) {
+            target[prop as string] = value;
+            if (prop === 'className' && value === 'vf-list') {
+              listNode = target;
+              Object.defineProperty(target, 'clientHeight', {
+                get: () => {
+                  layoutReads += 1;
+                  return Math.round(420 * scale);
+                },
+                configurable: true,
+              });
+            }
+            if (prop === 'className' && value === 'vf-track') {
+              trackNode = target;
+              Object.defineProperty(target, 'offsetHeight', {
+                get: () => {
+                  layoutReads += 1;
+                  const rows = (target.children as Array<Record<string, unknown>>).length;
+                  return rows * Math.round(70 * scale);
+                },
+                configurable: true,
+              });
+            }
+            if (prop === 'className' && typeof value === 'string' && value.includes('vireoflux-setting-row')) {
+              const rowIndex = getChildren(trackNode)?.length ?? 0;
+              Object.defineProperty(target, 'offsetTop', {
+                get: () => rowIndex * Math.round(70 * scale),
+                configurable: true,
+              });
+              Object.defineProperty(target, 'offsetHeight', {
+                get: () => Math.round(62 * scale),
+                configurable: true,
+              });
+            }
+            return true;
+          },
+        });
+      },
+    } as unknown as Document;
+
+    const store = new ConfigurationStore(new InMemoryStorageAdapter());
+    await store.load();
+    const ui = new FluxUIModule({ config: store, document: doc });
+    ui.enable();
+    ui.open();
+
+    // 100 ArrowUp presses at row 0 must perform 0 layout reads.
+    layoutReads = 0;
+    const keyDownListeners = listeners.get('keydown') ?? [];
+    for (let i = 0; i < 100; i += 1) {
+      for (const fn of keyDownListeners) {
+        fn({ key: 'ArrowUp', repeat: false, preventDefault: () => undefined, stopPropagation: () => undefined });
+      }
+    }
+    expect(layoutReads).toBe(0);
+
+    // Open FluxSkip (10 rows at 720p) and move to the last row.
+    expect(ui.openPage('Skip')).toBe(true);
+    for (let i = 0; i < 12; i += 1) {
+      for (const fn of keyDownListeners) {
+        fn({ key: 'ArrowDown', repeat: false, preventDefault: () => undefined, stopPropagation: () => undefined });
+      }
+    }
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-280px)');
+
+    // Resize from 720p to 1080p (1.5x): scroll offset must recalculate so the last row stays inside the list.
+    scale = 1.5;
+    for (const fn of listeners.get('resize') ?? []) {
+      fn({});
+    }
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
+    const scrollEl = getChildren(listNode)?.[1];
+    expect((scrollEl?.attrs as Record<string, string> | undefined)?.['data-visible']).toBe('true');
+
+    ui.dispose();
   });
 });
