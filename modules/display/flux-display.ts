@@ -182,10 +182,15 @@ export class FluxDisplayModule implements FeatureModule {
     if (!result.ok || !result.data) {
       return false;
     }
-    // The request can outlast the setting or the playback too. Their end found nothing to restore,
-    // so undo this request here, unless a newer one has taken over the display.
+    // A newer hint owns the surface even before its reply. Keep the exit restore
+    // obligation in case that hint fails after this one was applied.
+    if (this.lastAttempt !== null && this.lastAttempt !== attempt) {
+      this.needsRestore = true;
+      return false;
+    }
     const after = this.playback.getSnapshot();
     if (
+      this.lastAttempt === null ||
       !this.wantsVideoFrameRate() ||
       after.sessionId !== sessionId ||
       after.phase === 'idle' ||
@@ -197,7 +202,6 @@ export class FluxDisplayModule implements FeatureModule {
       return false;
     }
     this.needsRestore = true;
-    if (this.lastAttempt !== attempt) return false;
     this.lastRequestedFps = normalizedFps;
     this.lastSeamlessOnly = seamlessOnly;
     if (!seamlessOnly && result.data !== 'already-matched') {

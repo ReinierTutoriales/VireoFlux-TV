@@ -390,6 +390,26 @@ describe('Frame rate request in flight', () => {
     }
   });
 
+  it.each([true, false])('respects the pending next video hint (accepted: %s)', async (accepted) => {
+    const { display, playback, media, ops, answers } = await setupInFlight();
+    const first = display.applyVideoFrameRate(24, media);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    playback.startSession({ videoId: 'video_inflight_02', durationSec: 120 });
+    const next = display.applyVideoFrameRate(60, media);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+
+    answers[0]?.(true);
+    expect(await first).toBe(false);
+    expect(ops).not.toContain('display.restoreFrameRate');
+    expect(media.pause).not.toHaveBeenCalled();
+    answers[1]?.(accepted);
+    expect(await next).toBe(accepted);
+    expect(display.getRequestedFps()).toBe(accepted ? 60 : null);
+    playback.resetToIdle();
+    expect(ops.filter((op) => op === 'display.restoreFrameRate')).toHaveLength(1);
+    display.dispose();
+  });
+
   it('restores the previous hint if playback ends while foreground capabilities reload', async () => {
     const { display, playback, media, ops, answers } = await setupInFlight();
     const first = display.applyVideoFrameRate(24, media);
