@@ -1,3 +1,4 @@
+import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { ClearViewDomObserver } from '../../modules/interface/clear-view-observer.js';
 import {
@@ -21,7 +22,7 @@ function watchId(url: URL): string | null {
     : url;
   if (route.origin !== url.origin || !['/watch', '/tv/watch'].includes(route.pathname)) return null;
   const id = route.searchParams.get('v');
-  return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+  return id && VIDEO_ID.test(id) ? id : null;
 }
 
 /** Element id of the TV client's player; it exposes the client's own player API. */
@@ -37,18 +38,15 @@ export function readPlayerChannelId(doc: Pick<Document, 'getElementById'>, video
       | { getPlayerResponse?: () => unknown }
       | null;
     const response = typeof player?.getPlayerResponse === 'function' ? player.getPlayerResponse() : null;
-    const details = isPlainRecord(response) ? response['videoDetails'] : null;
-    if (!isPlainRecord(details) || details['videoId'] !== videoId) return null;
+    const details = isRecord(response) ? response['videoDetails'] : null;
+    if (!isRecord(details) || details['videoId'] !== videoId) return null;
     const channelId = details['channelId'];
-    return typeof channelId === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(channelId) ? channelId : null;
+    return typeof channelId === 'string' && CHANNEL_ID.test(channelId) ? channelId : null;
   } catch {
     return null;
   }
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /**
  * Marks a document as owned by one runtime. The bundle can be evaluated twice in the same
@@ -73,10 +71,11 @@ interface WindowWithNativeBridge extends Window {
     isContentEngineEnabled?: () => boolean;
     setContentEngineEnabled?: (enabled: boolean) => boolean;
     getContentEngineGeneration?: () => number;
-    setFrameRateHint?: (fps: number, seamlessOnly: boolean) => string;
-    restoreFrameRate?: () => string;
+    setFrameRateHint?: (fps: number, seamlessOnly: boolean, token: number) => boolean;
+    restoreFrameRate?: (token: number) => boolean;
     getCosmeticSelectors?: () => string;
     setResponseOptions?: (options: string) => boolean;
+    resumePendingUpdate?: () => boolean;
     showUpdateDialog?: () => boolean;
     requestCommunityData?: (token: string, url: string, etag: string) => boolean;
     setVideoCodecPreference?: (preference: string) => boolean;
@@ -102,7 +101,7 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
 } {
   try {
     const raw: unknown = JSON.parse(bridge?.getDeviceCapabilitiesJson?.() ?? '{}');
-    if (!isPlainRecord(raw)) return { hardwareVideoCodecs: [] };
+    if (!isRecord(raw)) return { hardwareVideoCodecs: [] };
     const version = raw['appVersion'];
     const abi = SUPPORTED_ABIS.find((value) => value === raw['abi']);
     const codecs = Array.isArray(raw['hardwareVideoCodecs']) ? raw['hardwareVideoCodecs'] : [];
@@ -119,7 +118,7 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
 }
 
 function displayModeLines(value: unknown): number | undefined {
-  if (!isPlainRecord(value)) return undefined;
+  if (!isRecord(value)) return undefined;
   const { width, height } = value;
   const valid = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) <= 16384;
   return valid(width) && valid(height) ? Math.min(width, height) : undefined;
@@ -216,6 +215,35 @@ function startTvRuntime(view: Window, doc: Document): void {
 
   const lifetime = new AbortController();
   const { signal } = lifetime;
+  let frameRateToken = 0;
+  const requestFrameRate = (send: (token: number) => boolean | undefined): Promise<boolean | 'already-matched'> =>
+    new Promise((resolve) => {
+      if (signal.aborted) {
+        resolve(false);
+        return;
+      }
+      const token = ++frameRateToken;
+      const timer = setTimeout(() => finish(false), 2500);
+      function finish(result: boolean | 'already-matched'): void {
+        clearTimeout(timer);
+        view.removeEventListener('vireoflux:frame-rate-result', onResult);
+        signal.removeEventListener('abort', onAbort);
+        resolve(result);
+      }
+      function onAbort(): void { finish(false); }
+      function onResult(event: Event): void {
+        const detail = (event as CustomEvent<{ token?: unknown; result?: unknown }>).detail;
+        if (detail?.token !== token) return;
+        finish(detail.result === 'accepted-matching-mode' ? 'already-matched' : detail.result === 'accepted');
+      }
+      view.addEventListener('vireoflux:frame-rate-result', onResult);
+      signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        if (!send(token)) finish(false);
+      } catch {
+        finish(false);
+      }
+    });
   const startup = readStartupCapabilities(nativeBridge);
   // The output mode can change while the app is stopped (a resolution change in system settings,
   // another TV). The native side recomputes it after onStop, so it is read again on return.
@@ -231,6 +259,9 @@ function startTvRuntime(view: Window, doc: Document): void {
     ...(startup.appVersion !== undefined ? { appVersion: startup.appVersion } : {}),
     ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
+    ...(nativeBridge?.resumePendingUpdate
+      ? { resumePendingUpdate: () => nativeBridge.resumePendingUpdate?.() === true }
+      : {}),
     ...(nativeBridge?.showUpdateDialog
       ? { showUpdateDialog: () => nativeBridge.showUpdateDialog?.() === true }
       : {}),
@@ -283,13 +314,15 @@ function startTvRuntime(view: Window, doc: Document): void {
               if (operation === 'display.setFrameRateHint') {
                 const parsed = JSON.parse(payloadJson) as { fps?: unknown; seamlessOnly?: unknown };
                 if (typeof parsed.fps === 'number') {
-                  const result = nativeBridge.setFrameRateHint?.(parsed.fps, parsed.seamlessOnly !== false);
-                  return result === 'accepted-matching-mode' ? 'already-matched' : result === 'accepted';
+                  const fps = parsed.fps;
+                  return requestFrameRate((token) => nativeBridge.setFrameRateHint?.(
+                    fps, parsed.seamlessOnly !== false, token,
+                  ));
                 }
                 return false;
               }
               if (operation === 'display.restoreFrameRate') {
-                return nativeBridge.restoreFrameRate?.() === 'accepted';
+                return requestFrameRate((token) => nativeBridge.restoreFrameRate?.(token));
               }
               if (operation === 'content.getCosmeticSelectors') {
                 const raw = nativeBridge.getCosmeticSelectors?.() ?? '';

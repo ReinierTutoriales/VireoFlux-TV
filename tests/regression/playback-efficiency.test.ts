@@ -423,6 +423,23 @@ describe('Frame rate request in flight', () => {
     display.dispose();
   });
 
+  it('replays the same session hint after the first request fails before the surface is ready', async () => {
+    const { display, media, ops, answers } = await setupInFlight();
+    const first = display.applyVideoFrameRate(24, media);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers[0]?.(false);
+    expect(await first).toBe(false);
+    expect(display.getRequestedFps()).toBeNull();
+
+    const resumed = display.reapplyAfterResume();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]?.(true);
+    await resumed;
+    expect(display.getRequestedFps()).toBe(24);
+    expect(ops).not.toContain('display.restoreFrameRate');
+    display.dispose();
+  });
+
   it('sends the same rate again after the app returns to the foreground, without a hold', async () => {
     const { display, media, ops, answers } = await setupInFlight();
     const first = display.applyVideoFrameRate(24, media);

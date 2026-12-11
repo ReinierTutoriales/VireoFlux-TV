@@ -247,6 +247,8 @@ describe('update checks need the installed version', () => {
       ...settings,
       update: { ...settings.update, enabled: true, autoCheck: true },
     }));
+    runtime.ui.open();
+    expect(runtime.ui.openPage('Updates')).toBe(true);
     const feedback = vi.spyOn(runtime.ui, 'showActionToast');
     const row = runtime.ui.getItemIndex('update.checkNow');
     const manual = runtime.ui.activateRow(row);
@@ -254,8 +256,10 @@ describe('update checks need the installed version', () => {
     const apk = 'VireoFlux-TV-0.1.3-armeabi-v7a-gold.apk';
     response.resolve(new Response(JSON.stringify({
       tag_name: 'v0.1.3',
+      draft: false,
+      prerelease: false,
       body: `${'a'.repeat(64)}  ${apk}`,
-      assets: [{ name: apk, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.3/${apk}` }],
+      assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.3/${apk}` }],
     })));
     await Promise.all([manual, automatic]);
     expect(fetchFn).toHaveBeenCalledTimes(1);
@@ -303,8 +307,10 @@ describe('update checks need the installed version', () => {
       new Response(
         JSON.stringify({
           tag_name: 'v0.2.0',
+          draft: false,
+          prerelease: false,
           body: `${sha}  ${apk}`,
-          assets: [{ name: apk, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
+          assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
         }),
         { status: 200 },
       ),
@@ -336,7 +342,7 @@ describe('update checks need the installed version', () => {
             draft: false,
             prerelease: false,
             body: `${sha}  ${apk}`,
-            assets: [{ name: apk, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
+            assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
           }),
           { status: 200 },
         );
@@ -376,7 +382,7 @@ describe('update checks need the installed version', () => {
             draft: false,
             prerelease: false,
             body: `${sha}  ${apk}`,
-            assets: [{ name: apk, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
+            assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
           }),
           { status: 200 },
         );
@@ -397,6 +403,28 @@ describe('update checks need the installed version', () => {
     expect(recovered.update?.version).toBe('0.2.0');
   });
 
+  it('rejects APK metadata that the native updater cannot use', async () => {
+    const apk = 'VireoFlux-TV-0.2.0-arm64-v8a-gold.apk';
+    const url = `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}`;
+    const digestLine = `${'a'.repeat(64)}  ${apk}`;
+    for (const [size, downloadUrl, body, status] of [
+      [80_000_000, url, `Release notes\r\n${digestLine}\r\n`, 'update_available'],
+      [80_000_000, url.replace('/v0.2.0/', '/v0.3.0/'), digestLine, 'error'],
+      [0, url, digestLine, 'error'],
+      [80_000_000, url, `Embedded ${digestLine}`, 'error'],
+      [80_000_000, url, `${digestLine}.txt`, 'error'],
+    ] as const) {
+      const fetchFn = async () => Response.json({
+        tag_name: 'v0.2.0', draft: false, prerelease: false, body,
+        assets: [{ name: apk, browser_download_url: downloadUrl, size }],
+      });
+      const updater = new FluxUpdateModule({
+        config: new ConfigurationStore(), currentVersion: '0.1.5', abi: 'arm64-v8a', fetchFn,
+      });
+      expect((await updater.checkForUpdate(undefined, true)).status).toBe(status);
+    }
+  });
+
   it('keeps API ETag paired strictly with API result across mirror fallback and 304 not_modified', async () => {
     const config = new ConfigurationStore();
     await config.load();
@@ -412,8 +440,10 @@ describe('update checks need the installed version', () => {
         return new Response(
           JSON.stringify({
             tag_name: 'v0.1.3',
+            draft: false,
+            prerelease: false,
             body: `${sha3}  ${apk3}`,
-            assets: [{ name: apk3, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.3/${apk3}` }],
+            assets: [{ name: apk3, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.3/${apk3}` }],
           }),
           { status: 200, headers: { etag: '"etag-013"' } },
         );
@@ -428,7 +458,7 @@ describe('update checks need the installed version', () => {
             draft: false,
             prerelease: false,
             body: `${sha4}  ${apk4}`,
-            assets: [{ name: apk4, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.4/${apk4}` }],
+            assets: [{ name: apk4, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.4/${apk4}` }],
           }),
           { status: 200 },
         );
@@ -475,7 +505,7 @@ describe('FluxClarity exposes every stored choice', () => {
     }
   });
 
-  it('offers an APK only for the installed ABI, matched as a whole name token', async () => {
+  it('offers only the exact gold APK name the native installer accepts', async () => {
     // Regression: a missing ABI defaulted to arm64-v8a, then any APK without a known ABI token was
     // offered (for example `-aarch64.apk`); `x86` also matched `x86_64`.
     const config = new ConfigurationStore();
@@ -486,9 +516,12 @@ describe('FluxClarity exposes every stored choice', () => {
       new Response(
         JSON.stringify({
           tag_name: 'v0.2.0',
+          draft: false,
+          prerelease: false,
           body: names.map((n) => `${sha}  ${n}`).join('\n'),
           assets: names.map((name) => ({
             name,
+            size: 80_000_000,
             browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${name}`,
           })),
         }),
@@ -504,12 +537,12 @@ describe('FluxClarity exposes every stored choice', () => {
     expect(await check(undefined, ['VireoFlux-aarch64.apk', 'vireoflux-tv-0.2.0.apk'])).toEqual({
       status: 'error', reason: 'Installed ABI unknown',
     });
-    expect(await check('x86', ['vireoflux-tv-x86_64-0.2.0.apk'])).toEqual({
+    expect(await check('x86', ['VireoFlux-TV-0.2.0-x86_64-gold.apk'])).toEqual({
       status: 'no_compatible_apk', availableVersion: '0.2.0',
     });
-    expect((await check('x86', ['vireoflux-tv-x86_64-0.2.0.apk', 'vireoflux-tv-x86-0.2.0.apk'])).update?.assetName)
-      .toBe('vireoflux-tv-x86-0.2.0.apk');
-    expect((await check('armeabi-v7a', ['vireoflux-tv-armeabi-v7a.apk'])).update?.assetName)
-      .toBe('vireoflux-tv-armeabi-v7a.apk');
+    expect((await check('x86', ['VireoFlux-TV-0.2.0-x86_64-gold.apk', 'VireoFlux-TV-0.2.0-x86-gold.apk'])).update?.assetName)
+      .toBe('VireoFlux-TV-0.2.0-x86-gold.apk');
+    expect((await check('armeabi-v7a', ['vireoflux-tv-armeabi-v7a.apk'])).status)
+      .toBe('no_compatible_apk');
   });
 });

@@ -359,6 +359,43 @@ function eventFrom(type: string, target: object): Event {
   return event;
 }
 
+it('reports only the matching native frame-rate completion', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { view } = watchDocument(videoFixture(), 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
+  const setFrameRateHint = vi.fn((_fps: number, _seamless: boolean, _token: number) => true);
+  const restoreFrameRate = vi.fn((_token: number) => true);
+  Object.assign(view, { VireoFluxNativeBridge: { setFrameRateHint, restoreFrameRate } });
+  const instances: VireoFluxRuntime[] = [];
+  const start = vi.spyOn(VireoFluxRuntime.prototype, 'start').mockImplementation(async function (
+    this: VireoFluxRuntime,
+  ) {
+    instances.push(this);
+  });
+  const ctx = { origin: 'https://www.youtube.com', isTopFrame: true, documentVisibilityState: 'visible' as const };
+  const send = (token: number, result: string): void => {
+    view.dispatchEvent(new CustomEvent('vireoflux:frame-rate-result', { detail: { token, result } }));
+  };
+  try {
+    activateTvDocument(view as unknown as Window);
+    const runtime = instances[0];
+    if (!runtime) throw new Error('TV runtime did not start');
+    const hint = runtime.bridge.setFrameRateHint(ctx, 24, true);
+    const token = setFrameRateHint.mock.calls[0]?.[2];
+    if (!token) throw new Error('Missing native hint token');
+    send(token + 1, 'accepted');
+    send(token, 'rejected');
+    await expect(hint).resolves.toMatchObject({ ok: true, data: false });
+    const restore = runtime.bridge.restoreFrameRate(ctx);
+    const restoreToken = restoreFrameRate.mock.calls[0]?.[0];
+    if (!restoreToken) throw new Error('Missing native restore token');
+    send(restoreToken, 'accepted');
+    await expect(restore).resolves.toMatchObject({ ok: true, data: true });
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    start.mockRestore();
+  }
+});
+
 it('does not bind the next video while the player still reports the previous one', async () => {
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const { MediaSessionBinding } = await import('../../core/runtime/media-session-binding.js');

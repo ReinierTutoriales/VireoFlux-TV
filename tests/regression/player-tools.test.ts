@@ -153,6 +153,7 @@ describe('FluxVault (regression CFG-01: memory and storage diverged after a fail
       ui: { ...s.ui, clock24Hour: true },
     }));
     await store.reset();
+    await store.reset();
     expect(store.get().ui.clock24Hour).toBe(false);
     expect(store.get().contentFilter).toMatchObject({ enabled: true, hideShorts: false });
 

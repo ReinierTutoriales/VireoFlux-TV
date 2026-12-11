@@ -1010,7 +1010,7 @@ new file mode 100644
 index 0000000..d2272b9
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,478 @@
+@@ -0,0 +1,479 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1075,10 +1075,10 @@ index 0000000..d2272b9
 +               << kBundledApkAssetPath;
 +  } else {
 +    LOG(WARNING) << "VireoFlux ContentEngine: APK asset not found at "
-+                 << kBundledApkAssetPath << ", checking staged fallback.";
++                 << kBundledApkAssetPath;
 +  }
-+#endif
-+
++  return false;
++#else
 +  const base::FilePath fallback_path =
 +      base::FilePath::FromUTF8Unsafe(kStagedDefaultRulesPath);
 +  std::optional<std::vector<uint8_t>> bytes =
@@ -1089,6 +1089,7 @@ index 0000000..d2272b9
 +    return false;
 +  }
 +  return service->LoadOrReplaceSnapshot(1, *bytes, kDefaultRulesSha256);
++#endif
 +}
 +
 +}  // namespace
@@ -3299,7 +3300,7 @@ new file mode 100644
 index 0000000..a2dd4e9
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,93 @@
 +#!/usr/bin/env python3
 +"""Verifies and stages a VireoFlux Content Engine rule snapshot.
 +
@@ -3377,10 +3378,13 @@ index 0000000..a2dd4e9
 +      f"#ifndef {guard}\n"
 +      f"#define {guard}\n\n"
 +      "#include <array>\n"
-+      "#include <cstdint>\n\n"
++      "#include <cstdint>\n"
++      '#include "build/build_config.h"\n\n'
 +      "namespace cobalt::vireoflux {\n\n"
 +      f"inline constexpr std::array<uint8_t, 32> k{name}Sha256 = {{{byte_literals}}};\n"
-+      f'inline constexpr char kStaged{name}Path[] = "{escaped_staged}";\n\n'
++      "#if !BUILDFLAG(IS_ANDROID)\n"
++      f'inline constexpr char kStaged{name}Path[] = "{escaped_staged}";\n'
++      "#endif\n\n"
 +      "}  // namespace cobalt::vireoflux\n\n"
 +      f"#endif  // {guard}\n",
 +      encoding="utf-8",

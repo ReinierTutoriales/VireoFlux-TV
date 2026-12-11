@@ -1,3 +1,4 @@
+import { VIDEO_ID, isRecord } from '../validation/media-input.js';
 import type { CompatibilityAdapter, FluxCommandDispatcher } from './flux-command.js';
 import { formatMessage, type FluxMessageKey } from '../../modules/interface/flux-strings.js';
 
@@ -24,7 +25,6 @@ const MENU_COMMANDS = new Set([
   'queue.playNext',
   'queue.enqueue',
 ]);
-const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 /**
  * Isolated per-document compatibility adapter connecting FluxCommandDispatcher to the active
@@ -84,7 +84,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
   }
 
   public dispatchWatchVideo(videoId: string): boolean {
-    if (!this.originalResolve || !this.target || !VIDEO_ID_RE.test(videoId)) {
+    if (!this.originalResolve || !this.target || !VIDEO_ID.test(videoId)) {
       return false;
     }
     // The client answers false when it refuses the command; the queue then keeps its position.
@@ -305,13 +305,13 @@ function extractContextVideoId(items: readonly unknown[]): string | null {
         const endpoint = renderer[endpointKey];
         if (!isRecord(endpoint)) continue;
         const watch = endpoint['watchEndpoint'];
-        if (isRecord(watch) && typeof watch['videoId'] === 'string' && VIDEO_ID_RE.test(watch['videoId'])) {
+        if (isRecord(watch) && typeof watch['videoId'] === 'string' && VIDEO_ID.test(watch['videoId'])) {
           return watch['videoId'];
         }
         const playlistEdit = endpoint['playlistEditEndpoint'];
         if (isRecord(playlistEdit) && Array.isArray(playlistEdit['actions'])) {
           for (const act of playlistEdit['actions']) {
-            if (isRecord(act) && typeof act['addedVideoId'] === 'string' && VIDEO_ID_RE.test(act['addedVideoId'])) {
+            if (isRecord(act) && typeof act['addedVideoId'] === 'string' && VIDEO_ID.test(act['addedVideoId'])) {
               return act['addedVideoId'];
             }
           }
@@ -343,8 +343,4 @@ function injectFluxCardContextEntries(cmd: Record<string, unknown>, label: FluxM
       }),
     );
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

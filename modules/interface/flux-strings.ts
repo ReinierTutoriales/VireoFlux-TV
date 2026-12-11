@@ -7,6 +7,14 @@ export type FluxLocale = 'en' | 'es';
 const EN = {
   'panel.title': 'VireoFlux',
   'panel.label': 'VireoFlux TV settings',
+  'panel.actionFailed': 'Could not apply this action. Try again.',
+  'dependency.shield': 'Requires FluxShield',
+  'dependency.skip': 'Requires Skip segments',
+  'dependency.clarity': 'Requires Clear titles',
+  'dependency.captions': 'Requires Captions',
+  'dependency.speed': 'Requires Custom speed',
+  'dependency.display': 'Requires Match frame rate',
+  'dependency.clock': 'Requires Clock',
   'panel.hintMenu': 'OK to open  ·  Back to close',
   'panel.hintPage': 'OK to change  ·  ◀ ▶ to adjust  ·  Back to return',
   'panel.hintToggle': 'OK to change  ·  Back to return',
@@ -89,6 +97,14 @@ export type FluxMessageKey = keyof typeof EN;
 const ES: Record<FluxMessageKey, string> = {
   'panel.title': 'VireoFlux',
   'panel.label': 'Ajustes de VireoFlux TV',
+  'panel.actionFailed': 'No se pudo aplicar esta acción. Vuelve a intentarlo.',
+  'dependency.shield': 'Requiere FluxShield',
+  'dependency.skip': 'Requiere Saltar segmentos',
+  'dependency.clarity': 'Requiere Títulos claros',
+  'dependency.captions': 'Requiere Subtítulos',
+  'dependency.speed': 'Requiere Velocidad personalizada',
+  'dependency.display': 'Requiere Ajustar frecuencia',
+  'dependency.clock': 'Requiere Reloj',
   'panel.hintMenu': 'OK para abrir  ·  Atrás para cerrar',
   'panel.hintPage': 'OK para cambiar  ·  ◀ ▶ para ajustar  ·  Atrás para volver',
   'panel.hintToggle': 'OK para cambiar  ·  Atrás para volver',
@@ -281,7 +297,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'display.seamlessOnly': {
     label: 'Solo cambios sin corte',
-    description: 'Evita cambios que apagan la imagen',
+    description: 'Evita cortes de imagen. Los videos de menos de 10 minutos siempre usan cambios sin corte',
   },
   'display.switchHoldMs': {
     label: 'Pausa al cambiar',

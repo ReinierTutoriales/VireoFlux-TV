@@ -1,3 +1,4 @@
+import { isRecord } from '../../core/validation/media-input.js';
 import { videoHashPrefix } from '../../core/security/video-hash.js';
 import {
   ALL_SPONSOR_CATEGORIES,
@@ -573,8 +574,4 @@ function extractMatchingVideoSegments(
     }
   }
   return results;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

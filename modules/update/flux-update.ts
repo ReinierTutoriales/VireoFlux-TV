@@ -1,3 +1,4 @@
+import { isRecord } from '../../core/validation/media-input.js';
 import type { ConfigurationStore } from '../../core/configuration/configuration-store.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { FetchLike } from '../playback/smart-skip.js';
@@ -23,6 +24,8 @@ export const GITHUB_RELEASE_API =
   'https://api.github.com/repos/ReinierTutoriales/VireoFlux-TV/releases/latest';
 export const CHANNEL_RELEASE_URL =
   'https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json';
+const RELEASE_DOWNLOAD_ROOT = 'https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/';
+const MAX_APK_BYTES = 256 * 1024 * 1024;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /**
@@ -254,13 +257,16 @@ function parseReleasePayload(
     return { status: 'up_to_date' };
   }
 
-  const rawTag = typeof payload['tag_name'] === 'string' ? payload['tag_name'].trim() : '';
-  const candidateVersion = rawTag.replace(/^v/, '');
-  if (!isValidSemver(candidateVersion) || !isValidSemver(currentVersion)) {
+  const rawTag = payload['tag_name'];
+  if (typeof rawTag !== 'string' || !rawTag.startsWith('v') || !isValidSemver(rawTag.slice(1))) {
     return { status: 'error', reason: 'Invalid semantic version' };
   }
+  const candidateVersion = rawTag.slice(1);
   if (compareSemver(candidateVersion, currentVersion) <= 0) {
     return { status: 'up_to_date' };
+  }
+  if (payload['draft'] !== false || payload['prerelease'] !== false) {
+    return { status: 'error', reason: 'Missing stable release flags' };
   }
 
   // Without the installed ABI no APK can be shown to install over this one.
@@ -269,20 +275,17 @@ function parseReleasePayload(
   }
   const body = typeof payload['body'] === 'string' ? payload['body'] : '';
   const assets = Array.isArray(payload['assets']) ? payload['assets'] : [];
-  // The ABI as a whole name token: `x86` must not match `x86_64`.
-  const abiToken = new RegExp(`(^|[-_.])${escapeRegex(abi)}([-.]|$)`);
-
+  // Match the exact artifact contract used by release-apk and the Android installer.
+  const expectedName = `VireoFlux-TV-${candidateVersion}-${abi}-gold.apk`;
+  const expectedUrl = `${RELEASE_DOWNLOAD_ROOT}${rawTag}/${expectedName}`;
   for (const asset of assets) {
-    if (!isRecord(asset)) continue;
-    const name = typeof asset['name'] === 'string' ? asset['name'] : '';
-    const url = typeof asset['browser_download_url'] === 'string' ? asset['browser_download_url'] : '';
-    if (!name.endsWith('.apk') || !abiToken.test(name)) {
-      continue;
+    if (!isRecord(asset) || asset['name'] !== expectedName) continue;
+    const size = asset['size'];
+    if (asset['browser_download_url'] !== expectedUrl ||
+        typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1 || size > MAX_APK_BYTES) {
+      return { status: 'error', reason: 'Invalid APK release metadata' };
     }
-    if (!url.startsWith('https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/')) {
-      continue;
-    }
-    const shaMatch = body.match(new RegExp(`([0-9a-f]{64})\\s+${escapeRegex(name)}`, 'i'));
+    const shaMatch = body.match(new RegExp(`^([0-9a-f]{64})[ \\t]+${escapeRegex(expectedName)}[ \\t]*\\r?$`, 'im'));
     if (!shaMatch?.[1]) {
       return { status: 'error', reason: 'Missing SHA-256 verification digest for APK asset' };
     }
@@ -291,8 +294,8 @@ function parseReleasePayload(
       update: {
         version: candidateVersion,
         releaseNotes: body.slice(0, 1024),
-        assetName: name,
-        assetUrl: url,
+        assetName: expectedName,
+        assetUrl: expectedUrl,
         sha256: shaMatch[1].toLowerCase(),
       },
     };
@@ -312,13 +315,9 @@ export function compareSemver(a: string, b: string): number {
 }
 
 function isValidSemver(v: string): boolean {
-  return /^\d+\.\d+\.\d+$/.test(v);
+  return /^\d{1,5}\.\d{1,2}\.\d{1,2}$/.test(v);
 }
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

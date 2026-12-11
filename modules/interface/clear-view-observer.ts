@@ -1,3 +1,4 @@
+import { VIDEO_ID } from '../../core/validation/media-input.js';
 import type {
   ClearViewModule,
   OriginalCardMetadata,
@@ -32,7 +33,6 @@ const COLLECTION_THUMBNAIL_SELECTOR = 'yt-collection-thumbnail-view-model';
 const CLEAR_VIEW_BG_THUMB_SELECTOR =
   'thumbnail image, ytlr-thumbnail-details, [style*="ytimg.com/vi"], [style*="videoID="]';
 
-const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const YTIMG_VIDEO_ID_RE = /ytimg\.com\/vi(?:_webp)?\/([A-Za-z0-9_-]{11})\//;
 const DEARROW_VIDEO_ID_RE = /[?&]videoID=([A-Za-z0-9_-]{11})(?:[&#]|$)/;
 const CSS_URL_RE = /url\(\s*(['"]?)(.*?)\1\s*\)/i;
@@ -333,7 +333,7 @@ export function extractVideoIdFromElement(el: Element): string | null {
     return null;
   }
   const attr = el.getAttribute('data-video-id');
-  if (attr && VIDEO_ID_RE.test(attr)) {
+  if (attr && VIDEO_ID.test(attr)) {
     return attr;
   }
   const href = el.getAttribute('href');
@@ -361,4 +361,3 @@ export function extractVideoIdFromElement(el: Element): string | null {
   }
   return null;
 }
-

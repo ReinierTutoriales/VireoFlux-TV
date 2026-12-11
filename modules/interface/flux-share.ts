@@ -1,3 +1,4 @@
+import { VIDEO_ID } from '../../core/validation/media-input.js';
 import {
   createDocumentStylesheet,
   type DocumentStylesheet,
@@ -23,7 +24,6 @@ export const REPOSITORY_URL = 'https://github.com/ReinierTutoriales/VireoFlux-TV
 const FIXED_LINKS: ReadonlySet<string> = new Set([SUPPORT_URL, REPOSITORY_URL]);
 
 /** Video ids are 11 URL-safe characters; anything else is not shared. */
-const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 /** Canonical short link for a video, or null for an invalid id. */
 export function shareUrlFor(videoId: string): string | null {

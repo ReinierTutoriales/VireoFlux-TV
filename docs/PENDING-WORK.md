@@ -6,14 +6,17 @@ Updated 2026-12-11. [VALIDATION.md](VALIDATION.md) records build, host and devic
 
 | Item | State | Next action | Owner |
 |---|---|---|---|
-| Release 0.1.5 | Maintenance is in [PR #160](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/160). [Native fixes and host evidence](VALIDATION.md#native-maintenance-follow-up-2026-12-11) are recorded. | Compile the eight-patch series and validate the candidate on Android TV, including signed upgrades from 0.1.4 on Android 9 and 10. | Owner with maintainer |
-| Release 0.1.4 | [Published as Latest](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.4) from `7374c6d` (version code 104). | Keep as the baseline for upgrade validation. | Owner with maintainer |
+| Release 0.1.5 | [Published as Latest](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.5) from `932585c` (code 105). The owner confirmed a manual upgrade over 0.1.4, playback, and retained settings and session. | Test the in-app updater fix on Android 9 and 10 after manually installing the corrected build. | Owner with maintainer |
+| Release 0.1.4 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.4) from `7374c6d` (version code 104). | Keep as the baseline for upgrade validation. | Owner with maintainer |
 | Release 0.1.3 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.3) from `2b9ea10`. The owner confirmed installation over 0.1.2. The [signed release job](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48670295500) verified the signing certificate. | Check playback, the remote and manual update checks on the installed APK. | Owner with maintainer |
 | Release 0.1.2 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.2). The owner verified upgrade to 0.1.3. | Retire legacy artifacts after TV migration and owner authorization. | Owner with maintainer |
-| Signed FluxShield rules | The restored [rules-channel](https://github.com/ReinierTutoriales/VireoFlux-TV/tree/rules-channel) serves verified generation `1796996080` with the corrected `/pagead/` rule. Coverage for image requests to `/api/stats/ads` is in PR #160. | Publish the newer list after integration and owner review. Verify activation, restart restoration and rollback rejection on TV. | Owner with maintainer |
+| Signed FluxShield rules | [rules-channel](https://github.com/ReinierTutoriales/VireoFlux-TV/tree/rules-channel) serves generation `1797003079` with `/pagead/` and image coverage for `/api/stats/ads`. | Verify activation, restart restoration and rollback rejection on TV. | Owner with maintainer |
 | Device regression | The [earlier Android 14 audit](VALIDATION.md#device-audit-on-onn-4k-and-onn-4k-pro-2026-12-09) passed FluxShield, Shorts hiding, D-pad, HOME/resume and low-memory checks. The 24 Hz switch and TalkBack fixes still need confirmation. | Check the default frame-rate notice, a 24 Hz switch with the TV set to Always, and FluxUI with TalkBack on and off. | Owner with maintainer |
 | Backup scope | Patch 0006 restricts backup to `vireoflux_backup.xml`. | Verify with `adb shell bmgr` on the TV. | Maintainer |
 | Maintenance branch verification | [Local validation](VALIDATION.md#maintenance-branch-follow-up-2026-12-10) passed. | Verify native Android ARM64 and ARMv7 linking. Native cancellation of already-dispatched requests remains open. | Maintainer |
+| Android and settings follow-up | [Changes and host checks](VALIDATION.md#android-compatibility-and-settings-follow-up-2026-12-11). | Compile the complete engine and verify Android 9/10 upgrades, refresh-rate recovery, and the settings panel with a TV remote. | Maintainer |
+| Signed fast-forward exemptions | The current two path exceptions remain in Rust. A signed directive needs a backward-compatible grammar and mixed-version tests. | Revisit when the rule channel needs to change these paths independently of the APK. | Maintainer |
+| ARM64 APK distribution | Published releases currently have an ARMv7 APK. | Build ARM64 and ARMv7 from the same commit and validate signing, ABI selection and installation before publishing both assets. | Owner with maintainer |
 
 Device gates, in this order:
 1. Install the APK and confirm playback, D-pad, suspend and resume.
@@ -85,8 +88,8 @@ Device gates, in this order:
 - **Implemented 2026-12-07, host and live-client verified.** The Settings page comes from the `account/get_setting` response. The native engine adds a fixed category as its first item, with one "VireoFlux TV settings" action in the system language (Spanish or English), an icon, a summary and an "Open settings" button; OK on it opens the panel. See [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md).
 - **Device gates.** The entry appears signed in and signed out, with FluxShield on and off, in the system language; the icon loads; OK opens the panel and Back returns focus to the entry.
 
-### Cobalt 27.lts.22 and Android build tools
-- **Adopted 2026-12-06.** Tag `27.lts.22` resolves to `5b112bd0155049c22771f98910d8c207dc94cd18` (build 1041506, Evergreen 7.22.2). [Cobalt build #72](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48649594745) produced the ARMv7 gold APK published as 0.1.3.
+### Cobalt 27.lts.30 and Android build tools
+- **Pinned 2026-12-11.** Official stable [`27.lts.30`](https://github.com/youtube/cobalt/releases/tag/27.lts.30) resolves to `bfcce9d91fc7c9da5083a071314d27be49874031` (build 1041523, Evergreen 7.30.2, Starboard 18). All eight patches apply. Full APK compilation and device validation are pending. The published 0.1.5 APK used `27.lts.22`.
 - **Not adopted.** Build Tools 37.0.0 and NDK 30.0.16248370: Cobalt's DEPS does not pin them, and they are taken only as the engine pins them. Blocker recorded; recheck at the next Cobalt release.
 
 ### Rust lock: serde 1.0.230 (2026-12-09)
