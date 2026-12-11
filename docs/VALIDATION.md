@@ -115,6 +115,10 @@ Second pass (2026-12-05, evening). uAssets lists re-fetched; only `privacy.txt` 
 - Own rule `||youtube.com/youtubei/v1/player/ad_break` (2026-12-06: provenance rewritten; EasyList is a reference that lists the same endpoint, no list text reused). The TV player script requests this endpoint for mid-roll ad breaks. A host test asserts the block, and the existing guards keep `/youtubei/v1/player` allowed. Pending: device check that a blocked ad break does not stall playback.
 - Updates: [ADR 0006](adr/0006-fluxshield-upstream-rule-watch.md). The daily `fluxshield-upstream-watch` workflow compares upstream with `engine/content-filter/upstream/youtube-rules.lock.json`, which records a decision for each of the 48 upstream YouTube rules (3 adopted, 12 covered, 33 rejected) and the 5 ad-data keys upstream removes (all pruned by `!vf-prune` rules). `verify-docs-and-locks.mjs` and `tests/unit/fluxshield-upstream.test.ts` reject pending or inconsistent decisions. Local live check on 2026-12-05: no reviewable change. The first scheduled run is pending.
 
+### Packaged network rule coverage (2026-12-11)
+
+The `/pagead/` rule matches paths below that directory. A separator anchor after the trailing slash prevented ordinary path segments from matching. The packaged-list regression calls the Rust C ABI with the TV origin and verifies blocks for `adview` and `viewthroughconversion`. It also checks that a media request, a neighboring path, `/youtubei/v1/player`, and SABR `videoplayback` remain allowed. The rule and digest can reach existing compatible APKs through the signed channel after publication.
+
 ## FluxShield load review (2026-12-08)
 
 Host review of every FluxShield step that runs per request, per response or per page change, on `fix/fluxshield-generic-observer`, including where it sits in Cobalt's request path.
@@ -182,7 +186,7 @@ Status: host-verified, 2026-12-08; not validated on Android TV hardware. Found i
 - Player API failures: reads of the page's player (`getVideoData`, `getStatsForNerds`) go through one guarded reader, and the sync that every event runs catches any failure. Before, a throwing read during the first sync reached the startup error path and stopped the whole runtime for that page.
 - A failed load belongs to the requested video: an element with `error` set is bound to the route's video with its code, whatever the player still reports. Limit: if A fails and the route moves to B before B starts loading, B briefly shows A's error until B loads.
 - Error before metadata: binding required `readyState > 0`, and the document listened only to `loadedmetadata` and `playing`, so a load that failed first never reached the playback state. A media `error` event (captured; image and script errors are ignored) now runs the same sync, and an element with `error` set is bound and recorded as `error` with its code.
-- Seek without a video (`core/runtime/vireoflux-runtime.ts`): after unbinding, the session keeps its id in phase `idle`, so `playback.seekBy`, `playback.seekTo` and `seek.toPercent` reported success without seeking. They now act only on a bound session that has not failed.
+- Seek without a video (`core/runtime/vireoflux-runtime.ts`): after unbinding, the session keeps its id in phase `idle`, so `playback.seekBy` and `seek.toPercent` reported success without seeking. They now act only on a bound session that has not failed.
 
 Checks run: `tests/unit/media-session-binding.test.ts` (the player still reporting A, then B; the reverse order, loaded before the route changes; no report; A, B, C with the player on B; an ad id; a player API that throws at startup and answers later; B failing while the player reports A; a failed load before metadata, with an image error ignored; seeks after unbinding) and `tests/regression/playback-efficiency.test.ts` (second switch during a hold). The new tests fail on `623a045` (the three re-audit cases on `4115828`) and pass with the fix. `npm run check` (181 tests) passed.
 
@@ -223,7 +227,7 @@ Device gates: listed in [PENDING-WORK](PENDING-WORK.md).
 
 Status: host-verified; not validated on Android TV hardware.
 
-The pinned engine implements the standard HTMLVideoElement Picture-in-Picture API on Android TV through its native `CobaltPictureInPictureActivity` (`cobalt/shell/browser/picture_in_picture/README.md` at the pinned revision). `FluxPictureInPicture` (`modules/display/flux-picture-in-picture.ts`) calls only that API, so no native bridge method is added. It is offered as the FluxUI **Display → Picture-in-picture** action and the `display.togglePictureInPicture` command, both started by a remote key press as the API requires. It checks `document.pictureInPictureEnabled`, the video's `disablePictureInPicture` flag and metadata readiness, shares one request across repeated presses, and reports unsupported devices instead of failing.
+The pinned engine implements the standard HTMLVideoElement Picture-in-Picture API on Android TV through its native `CobaltPictureInPictureActivity` (`cobalt/shell/browser/picture_in_picture/README.md` at the pinned revision). `FluxPictureInPicture` (`modules/display/flux-picture-in-picture.ts`) calls only that API, so no native bridge method is added. It is offered as the FluxUI **Display → Picture-in-picture** action started by a remote key press as the API requires. It checks `document.pictureInPictureEnabled`, the video's `disablePictureInPicture` flag and metadata readiness, shares one request across repeated presses, and reports unsupported devices instead of failing.
 
 Host evidence: `tests/regression/picture-in-picture.test.ts` covers enter and exit, unsupported engines and videos, missing or unloaded videos, contained rejections, deduplicated presses, the overlay closing before the action runs, contiguous menu grouping and the runtime command. Device gates: PiP entry from the menu during playback, return to full screen, Home while in PiP, and behavior on devices without PiP support.
 
@@ -753,3 +757,26 @@ Official instructions: [sign in on a TV](https://support.google.com/youtube/answ
 - Node.js 26.15.0 is selected from `package.json` in every workflow that provisions Node. The npm 12.2.3 lock was regenerated for `@types/node` 26.6.12. FluxShield uses `adblock` 0.13.7, whose lock changed only the matcher version and checksum. [Node release notes](https://nodejs.org/en/blog/release/v26.15.0/) · [Matcher changelog](https://raw.githubusercontent.com/brave/adblock-rust/v0.13.7/CHANGELOG.md)
 - The scheduled freshness audit inspects versions of optional platform packages directly from the lock when they are absent from the local npm tree. It checks the published rules signature and compares the channel's release metadata with Latest. Brand regeneration uses Pillow 13.0.0 and fontTools 4.69.1 and the existing font checksum.
 - Host verification passed `npm run check` (233 tests) on Node 26.15.0/npm 12.2.3, the 57 locked Rust release tests and the ARMv7 release compile check. Brand regeneration matched the tracked files. Render performance and installed APK regression are pending on a TV.
+
+### Native APK update path
+
+A manual check with a compatible update can open the native consent dialog; background checks remain notifications. The release source, version, size, digest, ABI and signing certificate are checked before sending the APK to Android's installer. Verify on TV with two successive signed builds: cancel at each prompt, grant installation from this source, retry after an interrupted download, install over the existing version, and verify app settings and session survive. The first build with this feature must be installed through the existing sideload flow.
+
+### Audit regression checks
+
+- Update offers keep visible feedback while the native dialog is requested. A prepared installation is kept while the activity survives a loss of focus. The next manual check can resume confirmation or cancel a pending installer session. Verify a cancelled Android confirmation, an interrupted connection, a slow download, insufficient free storage and a screen saver on a signed TV build. The downloader can resume a partial APK during a retry if the CDN returns the exact expected byte range. Archive inspection still uses a private temporary file before staging.
+- Match frame rate keeps the obligation to restore when playback ends during a foreground capability refresh. The regression drives the bridge while playback returns to idle. The physical output mode after suspend still needs TV verification.
+- The manual skip button takes focus while its prompt is actionable. Dismissal restores the previous connected target if the prompt still owns focus. ClearView waits for fresh host metadata when a recycled tile still displays a title or thumbnail it wrote for another video.
+- Covered network rules reference request samples exercised by the packaged Rust matcher. Publication rejects cosmetic action syntax outside the supported host-scoped selector subset. A failed rules fetch keeps the active generation and uses a one-minute cooldown before a foreground retry.
+
+### Foreground recovery and APK range retries
+
+- ClearView also restores an owned inline thumbnail when it replaced the tile's only visible video identifier. The regression covers both title and thumbnail restoration.
+- Frame rate matching retries a rejected foreground hint once for the same video and retains restoration on exit. The manual skip prompt captures its activation and dismissal at the window while it owns focus. A TV test still covers listeners already registered by the host and the physical output mode.
+- APK transfers pause before retries and restart without a byte range after a partial response is refused or malformed. Native download preparation uses private storage excluded from backup and checks allocatable bytes on API 26 and later with a legacy fallback. A pending system confirmation can be reopened from Updates while the installer process state is available. Verify cancellation and confirmation after a screen saver on target TVs.
+
+### TV menu command boundary and interrupted update preparation
+
+The TV resolver only dispatches the five commands emitted by the VireoFlux playback and card menus. Registered internal commands and other host commands pass to the original TV resolver. Commands without a production entry point were retired. Seek and Picture-in-picture regressions use the available entry points.
+
+Foreground frame-rate retry waits for the surface to return and rechecks the playback session before requesting the hint again. An APK left by process interruption can resume using the file keyed by the expected digest. Obsolete partial files are removed before reserving only the remaining download bytes plus the installer staging copy. The final size, digest and signer checks still apply.

@@ -1,3 +1,4 @@
+import { videoHashPrefix } from '../../core/security/video-hash.js';
 import type { ConfigurationStore } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
@@ -234,7 +235,7 @@ export class ClearViewModule implements FeatureModule {
   ): Promise<ValidatedBrandingEntry | null> {
     const settings = this.config.get().clearView;
     try {
-      const prefix = (await sha256Hex(videoId)).slice(0, 4);
+      const prefix = await videoHashPrefix(videoId);
       const { enabled, replaceTitles, replaceThumbnails } = this.config.get().clearView;
       if (signal.aborted || !enabled || (!replaceTitles && !replaceThumbnails)) {
         return null;
@@ -410,12 +411,6 @@ function buildBrandingThumbnailUrl(
 
 function isValidVideoId(videoId: string): boolean {
   return /^[A-Za-z0-9_-]{6,32}$/.test(videoId);
-}
-
-async function sha256Hex(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

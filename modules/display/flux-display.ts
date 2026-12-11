@@ -48,6 +48,7 @@ export class FluxDisplayModule implements FeatureModule {
   private capabilities: NativeCapabilities | null = null;
   private lastRequestedFps: number | null = null;
   private lastSeamlessOnly = true;
+  private needsRestore = false;
   /** Duration of the video of the last request, for a request sent again without the video. */
   private lastDuration: number | undefined;
   /** Whether the viewer was told that the TV settings block a switch, once while enabled. */
@@ -129,6 +130,12 @@ export class FluxDisplayModule implements FeatureModule {
    * configured hold when the switch may blank the screen, then resumed.
    */
   public async applyVideoFrameRate(rawFps: number, media?: SwitchHoldMedia): Promise<boolean> {
+    return this.requestFrameRate(rawFps, media, false);
+  }
+
+  private async requestFrameRate(
+    rawFps: number, media: SwitchHoldMedia | undefined, force: boolean,
+  ): Promise<boolean> {
     if (!this.wantsVideoFrameRate()) {
       return false;
     }
@@ -140,7 +147,7 @@ export class FluxDisplayModule implements FeatureModule {
     // Seamless only unless the viewer allows blanking switches and the video is long enough.
     const seamlessOnly = this.config.get().display.seamlessOnly || !isLongForm(media?.duration ?? this.lastDuration);
     if (
-      this.lastRequestedFps !== null &&
+      !force && this.lastRequestedFps !== null &&
       Math.abs(this.lastRequestedFps - normalizedFps) < 0.001 &&
       this.lastSeamlessOnly === seamlessOnly
     ) {
@@ -185,6 +192,7 @@ export class FluxDisplayModule implements FeatureModule {
       }
       return false;
     }
+    this.needsRestore = true;
     this.lastRequestedFps = normalizedFps;
     this.lastSeamlessOnly = seamlessOnly;
     if (media?.duration !== undefined) this.lastDuration = media.duration;
@@ -208,10 +216,22 @@ export class FluxDisplayModule implements FeatureModule {
   public async reapplyAfterResume(): Promise<void> {
     const fps = this.lastRequestedFps;
     if (fps === null) return;
-    this.lastRequestedFps = null;
     // The TV settings may have changed while the app was away; native re-reads them after onStop.
     this.capabilities = null;
-    await this.applyVideoFrameRate(fps);
+    const sessionId = this.playback.getSnapshot().sessionId;
+    if (await this.requestFrameRate(fps, undefined, true)) return;
+    const canRetry = (): boolean => {
+      const current = this.playback.getSnapshot();
+      return current.sessionId === sessionId && current.phase !== 'idle' && current.phase !== 'ended' &&
+        this.wantsVideoFrameRate() && this.lastRequestedFps === fps;
+    };
+    if (canRetry()) {
+      // The native surface can be recreated after the foreground event.
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+      if (canRetry()) await this.requestFrameRate(fps, undefined, true);
+    } else if (this.lastRequestedFps === fps) {
+      await this.restoreIfNeeded();
+    }
   }
 
   /**
@@ -297,19 +317,12 @@ export class FluxDisplayModule implements FeatureModule {
   }
 
   private async restoreIfNeeded(): Promise<void> {
-    if (this.lastRequestedFps === null) {
-      return;
-    }
-    const settings = this.config.get().display;
+    if (!this.needsRestore) return;
+    this.needsRestore = false;
     this.lastRequestedFps = null;
-    if (!settings.restoreOnExit) {
-      return;
+    if (this.config.get().display.restoreOnExit) {
+      await this.bridge.restoreFrameRate(this.getContext());
     }
-    const caps = this.capabilities;
-    if (!caps?.supportsFrameRateHint) {
-      return;
-    }
-    await this.bridge.restoreFrameRate(this.getContext());
   }
 }
 

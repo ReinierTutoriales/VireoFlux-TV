@@ -22,6 +22,8 @@ PATCHES = (
 TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java"
 RULES_TARGET = "cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java"
 RULES_PATCH = ROOT / "engine/cobalt/patches/0001-vireoflux-content-engine.patch"
+APK_PATCH = ROOT / "engine/cobalt/patches/0008-native-apk-updater.patch"
+APK_TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java"
 METHODS = ("sanitizeResponseOptions", "classifyCommunityUrl", "isValidCommunityToken", "isValidEtag", "acceptedImageMime")
 CONSTANTS = (
     "VIREOFLUX_MAX_RESPONSE_OPTIONS_CHARS",
@@ -263,6 +265,81 @@ RULES_MAIN = r"""
 """
 
 
+
+APK_MAIN = r'''
+  private boolean closed;
+  private static final class SystemClock {
+    static long elapsedRealtime() { return System.nanoTime() / 1_000_000L; }
+  }
+  private static final byte[] PAYLOAD = {1, 2, 3, 4, 5, 6};
+  private static final List<String> RANGES = new ArrayList<>();
+  private static final Deque<Integer> RESPONSES = new ArrayDeque<>();
+
+  private static final class TestConnection extends HttpsURLConnection {
+    private final int code = RESPONSES.remove();
+    private String range;
+
+    TestConnection(URL url) { super(url); }
+    @Override public void setRequestProperty(String key, String value) {
+      if ("Range".equals(key)) range = value;
+    }
+    @Override public int getResponseCode() {
+      RANGES.add(range);
+      return code == 299 ? 200 : code;
+    }
+    @Override public InputStream getInputStream() {
+      return new ByteArrayInputStream(code == 299 ? Arrays.copyOf(PAYLOAD, 3) : PAYLOAD);
+    }
+    @Override public String getHeaderField(String name) {
+      return code == 206 && "Content-Range".equals(name) ? "bytes 1-5/6" : null;
+    }
+    @Override public void connect() {}
+    @Override public void disconnect() {}
+    @Override public boolean usingProxy() { return false; }
+    @Override public String getCipherSuite() { return ""; }
+    @Override public Certificate[] getLocalCertificates() { return null; }
+    @Override public Certificate[] getServerCertificates() { return null; }
+  }
+
+  public static void main(String[] args) throws Exception {
+    URL.setURLStreamHandlerFactory(protocol -> new URLStreamHandler() {
+      @Override protected URLConnection openConnection(URL url) { return new TestConnection(url); }
+    });
+    Path directory = Files.createTempDirectory("vireoflux-update-test");
+    String digest = hex(MessageDigest.getInstance("SHA-256").digest(PAYLOAD));
+    File obsolete = new File(directory.toFile(), "vireoflux-update-old.apk");
+    Files.write(obsolete.toPath(), new byte[] {9});
+    File apk = updateArchive(directory.toFile(), digest, PAYLOAD.length);
+    try {
+      if (obsolete.exists()) throw new AssertionError("Obsolete APK was not removed");
+      for (int rejected : new int[] {416, 206}) {
+        Files.write(apk.toPath(), Arrays.copyOf(PAYLOAD, 3));
+        File resumed = updateArchive(directory.toFile(), digest.toUpperCase(Locale.ROOT), PAYLOAD.length);
+        if (!resumed.equals(apk) || resumed.length() != 3) {
+          throw new AssertionError("The same signed release lost its partial download");
+        }
+        RANGES.clear();
+        RESPONSES.addAll(List.of(rejected, 200));
+        long start = SystemClock.elapsedRealtime();
+        new ApkDownloadTest().download(
+            "https://github.com/test.apk", resumed, PAYLOAD.length, digest, new AtomicBoolean());
+        if (!RANGES.equals(Arrays.asList("bytes=3-", null))
+            || !Arrays.equals(PAYLOAD, Files.readAllBytes(apk.toPath()))
+            || SystemClock.elapsedRealtime() - start < 900) {
+          throw new AssertionError("Failed range was not reset and retried after a pause: " + RANGES);
+        }
+      }
+      Files.write(apk.toPath(), new byte[PAYLOAD.length + 1]);
+      updateArchive(directory.toFile(), digest, PAYLOAD.length);
+      if (apk.exists()) throw new AssertionError("Oversized partial APK was kept");
+      System.out.println("APK download: partial archive, 416, malformed 206 and retry checks passed");
+    } finally {
+      Files.deleteIfExists(apk.toPath());
+      Files.delete(directory);
+    }
+  }
+'''
+
 def run_java_class(name: str, java: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / f"{name}.java"
@@ -298,6 +375,20 @@ def main() -> None:
         + body.replace("@VisibleForTesting", "")
         + RULES_MAIN
         + "}\n",
+    )
+
+    source = added_source((APK_PATCH,), APK_TARGET)
+    methods = ("updateArchive", "download", "downloadAttempt", "transfer", "hex", "localize")
+    failure = source.split("  private static final class UpdateFailure", 1)[1].split("\n  }", 1)[0]
+    body = "\n".join(extract_method(source, method) for method in methods)
+    run_java_class(
+        "ApkDownloadTest",
+        "import java.io.*;\nimport java.net.*;\nimport java.nio.file.*;\nimport java.security.*;\n"
+        "import java.security.cert.Certificate;\nimport java.util.*;\n"
+        "import java.util.concurrent.atomic.AtomicBoolean;\nimport javax.net.ssl.HttpsURLConnection;\n"
+        + "public class ApkDownloadTest {\n"
+        + "  private static final class UpdateFailure" + failure + "\n  }\n"
+        + body + APK_MAIN + "}\n",
     )
 
 

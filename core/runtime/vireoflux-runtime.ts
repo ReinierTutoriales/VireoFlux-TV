@@ -12,12 +12,11 @@ import { FluxDim } from '../../modules/display/flux-dim.js';
 import { FluxShareOverlay, REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine, type PlaybackSessionSnapshot } from '../lifecycle/playback-state-machine.js';
-import { BridgeGuard, redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
+import { redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
 import { FluxBridgeClient, type NativeBridgeTransport } from '../security/flux-bridge.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import {
   FluxPictureInPicture,
-  type PictureInPictureResult,
 } from '../../modules/display/flux-picture-in-picture.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
 import { FluxUIModule, actionItem, cycleArray, stepItem } from '../../modules/interface/flux-ui.js';
@@ -58,6 +57,7 @@ export interface VireoFluxRuntimeOptions {
   readonly document?: Document | null;
   readonly appVersion?: string;
   readonly abi?: SupportedAbi;
+  readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
@@ -87,7 +87,6 @@ function isSeekable(snap: PlaybackSessionSnapshot): boolean {
 
 export class VireoFluxRuntime {
   public readonly config: ConfigurationStore;
-  public readonly bridgeGuard: BridgeGuard;
   public readonly bridge: FluxBridgeClient;
   public readonly commands: FluxCommandDispatcher;
   public readonly playback: PlaybackStateMachine;
@@ -117,11 +116,6 @@ export class VireoFluxRuntime {
     const getContext = options?.getBridgeContext ?? (() => DEFAULT_BRIDGE_CONTEXT);
 
     this.config = new ConfigurationStore(options?.storage);
-    this.bridgeGuard = new BridgeGuard(
-      options?.allowedOrigins !== undefined
-        ? { allowedOrigins: options.allowedOrigins }
-        : undefined,
-    );
     this.bridge = new FluxBridgeClient({
       ...(options?.allowedOrigins !== undefined ? { allowedOrigins: options.allowedOrigins } : {}),
       ...(options?.bridgeTransport !== undefined ? { transport: options.bridgeTransport } : {}),
@@ -216,7 +210,7 @@ export class VireoFluxRuntime {
           'update.checkNow',
           'Updates',
           'Check for updates',
-          'Shows the installed version and looks for a newer official release',
+          'Checks for a newer official release and offers to update',
           async () => {
             const version = options?.appVersion;
             if (version) this.ui.showActionToast(this.ui.text('update.checking'), 60_000);
@@ -224,6 +218,9 @@ export class VireoFluxRuntime {
             switch (result.status) {
               case 'update_available':
               case 'not_modified':
+                if (result.update && options?.showUpdateDialog?.()) {
+                  return this.ui.text('update.installOffered', { version: result.update.version });
+                }
                 return result.update
                   ? this.ui.text('update.available', { version: result.update.version, installed: version ?? '' })
                   : this.ui.text('update.upToDate', { version: version ?? '' });
@@ -455,28 +452,6 @@ export class VireoFluxRuntime {
   ): void {
     const seekFn = onSeekTo ?? ((time, sessionId) => this.player.seek(time, sessionId));
 
-    this.commands.register<undefined, PictureInPictureResult>({
-      id: 'display.togglePictureInPicture',
-      description: 'Enter or leave picture-in-picture for the active video',
-      execute: async () => {
-        const result = await this.pictureInPicture.toggle();
-        this.ui.showActionToast(this.ui.text(`pip.${result}`));
-        return result;
-      },
-    });
-
-    this.commands.register<number, boolean>({
-      id: 'playback.seekTo',
-      description: 'Seek active playback session to timestamp in seconds',
-      validateArgs: (args): args is number => typeof args === 'number' && Number.isFinite(args) && args >= 0,
-      execute: (timeSec) => {
-        const snap = this.playback.getSnapshot();
-        if (!isSeekable(snap)) return false;
-        seekFn(timeSec, snap.sessionId);
-        return true;
-      },
-    });
-
     this.commands.register<number, boolean>({
       id: 'seek.toPercent',
       description: 'FluxSeek: jump to a percentage of the bound video when number keys are on',
@@ -507,39 +482,6 @@ export class VireoFluxRuntime {
         const target = Math.max(0, snap.currentTimeSec + deltaSec);
         seekFn(target, snap.sessionId);
         return true;
-      },
-    });
-
-    this.commands.register<undefined, number>({
-      id: 'speed.stepUp',
-      description: 'Step playback speed up to next preset',
-      execute: async () => {
-        const rate = await this.smartSpeed.stepPreset(1);
-        this.syncPlayerHud();
-        this.ui.showActionToast(this.ui.text('toast.speed', { rate: Number(rate.toFixed(2)) }));
-        return rate;
-      },
-    });
-
-    this.commands.register<undefined, number>({
-      id: 'speed.stepDown',
-      description: 'Step playback speed down to previous preset',
-      execute: async () => {
-        const rate = await this.smartSpeed.stepPreset(-1);
-        this.syncPlayerHud();
-        this.ui.showActionToast(this.ui.text('toast.speed', { rate: Number(rate.toFixed(2)) }));
-        return rate;
-      },
-    });
-
-    this.commands.register<undefined, number>({
-      id: 'speed.reset',
-      description: 'Reset playback speed to 1.0x',
-      execute: async () => {
-        const rate = await this.smartSpeed.setPlaybackRate(1);
-        this.syncPlayerHud();
-        this.ui.showActionToast(this.ui.text('toast.speed', { rate: 1 }));
-        return rate;
       },
     });
 
@@ -637,41 +579,6 @@ export class VireoFluxRuntime {
           this.ui.showActionToast(this.ui.text('toast.queueNext'));
         }
         return added;
-      },
-    });
-
-    this.commands.register<undefined, boolean>({
-      id: 'queue.clear',
-      description: 'Clear Flux playback queue',
-      execute: () => {
-        this.queue.clear();
-        this.syncPlayerHud();
-        this.ui.showActionToast(this.ui.text('toast.queueCleared'));
-        return true;
-      },
-    });
-
-    this.commands.register<number, boolean>({
-      id: 'display.setFrameRate',
-      description: 'Apply video frame-rate hint via FluxDisplay',
-      validateArgs: (args): args is number => typeof args === 'number' && Number.isFinite(args),
-      execute: async (fps) => {
-        const applied = await this.display.applyVideoFrameRate(fps);
-        this.syncPlayerHud();
-        return applied;
-      },
-    });
-
-    this.commands.register<boolean, boolean>({
-      id: 'shield.setEnabled',
-      description: 'Enable or disable FluxShield content filtering',
-      validateArgs: (args): args is boolean => typeof args === 'boolean',
-      execute: async (enabled) => {
-        await this.config.update((curr) => ({
-          ...curr,
-          contentFilter: { ...curr.contentFilter, enabled },
-        }));
-        return enabled;
       },
     });
 
@@ -797,24 +704,6 @@ export class VireoFluxRuntime {
     return transition;
   }
 }
-
-export {
-  BridgeGuard,
-  ClearViewModule,
-  ConfigurationStore,
-  FluxBridgeClient,
-  FluxCaptionsModule,
-  FluxCommandDispatcher,
-  FluxDisplayModule,
-  FluxPictureInPicture,
-  FluxUIModule,
-  FluxUpdateModule,
-  ModuleRegistry,
-  PlaybackStateMachine,
-  SmartSkipModule,
-  SmartSpeedModule,
-  redactSensitiveText,
-};
 
 /** English names of the selectable codecs; the stepper shows these, and Auto is localized. */
 const CODEC_LABELS: Readonly<Record<VideoCodecPreference, string>> = {

@@ -1,16 +1,10 @@
 import type { DisposeFn } from '../events/typed-event-bus.js';
 
 export type FluxCommandId =
-  | 'playback.playPause'
   | 'playback.seekBy'
-  | 'playback.seekTo'
   | 'playback.next'
   | 'playback.previous'
-  | 'speed.stepUp'
-  | 'speed.stepDown'
-  | 'speed.reset'
   | 'skip.undo'
-  | 'captions.toggle'
   | 'ui.toggleSettings'
   | 'ui.back'
   | (string & {});

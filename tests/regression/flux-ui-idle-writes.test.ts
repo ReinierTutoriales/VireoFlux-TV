@@ -24,6 +24,7 @@ function fakeDocument() {
     head: { appendChild: () => undefined },
     body: { appendChild: () => undefined },
     getElementById: () => null,
+    addEventListener: () => undefined,
     createElement: node,
   } as unknown as Document;
   return { doc, rootWrites, attrs };

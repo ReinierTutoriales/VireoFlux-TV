@@ -224,10 +224,10 @@ index cfc24f8..d0bc7cc 100644
  }
 diff --git a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java
 new file mode 100644
-index 0000000..2f45ad5
+index 0000000..f084f7a
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java
-@@ -0,0 +1,340 @@
+@@ -0,0 +1,353 @@
 +package dev.cobalt.app;
 +
 +import android.content.Context;
@@ -280,6 +280,8 @@ index 0000000..2f45ad5
 +  // The engine and rule files outlive individual activities. AtomicFile itself does not lock.
 +  private static final Object RULES_STORAGE_LOCK = new Object();
 +  private static boolean sRestoreAttempted;
++  private static boolean sChecking;
++  private static long sRetryAfterMs;
 +  @Nullable private static PendingSnapshot sPendingSnapshot;
 +
 +  // Retained only after a failed write. The verified payload is bounded by the native rule limit.
@@ -347,15 +349,28 @@ index 0000000..2f45ad5
 +        return;
 +      }
 +      long now = System.currentTimeMillis();
-+      if (!isCheckDue(now, mPrefs.getLong(PREF_LAST_CHECK, 0))) {
++      if (sChecking || android.os.SystemClock.elapsedRealtime() < sRetryAfterMs
++          || !isCheckDue(now, mPrefs.getLong(PREF_LAST_CHECK, 0))) {
 +        return;
 +      }
-+      mPrefs.edit().putLong(PREF_LAST_CHECK, now).apply();
++      sChecking = true;
 +    }
++    boolean success = false;
 +    try {
 +      checkForUpdate();
++      success = true;
 +    } catch (IOException e) {
 +      Log.w(TAG, "Rule channel check failed; keeping the active rules: " + e.getMessage());
++    } finally {
++      synchronized (RULES_STORAGE_LOCK) {
++        if (success) {
++          mPrefs.edit().putLong(PREF_LAST_CHECK, System.currentTimeMillis()).apply();
++          sRetryAfterMs = 0;
++        } else {
++          sRetryAfterMs = android.os.SystemClock.elapsedRealtime() + 60_000;
++        }
++        sChecking = false;
++      }
 +    }
 +  }
 +
@@ -370,8 +385,7 @@ index 0000000..2f45ad5
 +    byte[] signature = fetch("rules.manifest.sig", SIGNATURE_BYTES);
 +    long[] info = CobaltContentBrowserClient.verifyRulesManifest(manifest, signature);
 +    if (info == null || info.length != 2) {
-+      Log.w(TAG, "Rule manifest rejected.");
-+      return;
++      throw new IOException("Rule manifest rejected");
 +    }
 +    long generation = info[0];
 +    long size = info[1];
@@ -391,8 +405,7 @@ index 0000000..2f45ad5
 +        return;
 +      }
 +      if (CobaltContentBrowserClient.applySignedRules(manifest, signature, rules) != generation) {
-+        Log.w(TAG, "Signed rules rejected by the content engine.");
-+        return;
++        throw new IOException("Signed rules rejected by the content engine");
 +      }
 +      sPendingSnapshot = new PendingSnapshot(generation, manifest, signature, rules);
 +      persistPendingSnapshot();

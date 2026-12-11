@@ -14,7 +14,7 @@
 ||imasdk.googleapis.com^$third-party
 ||googletagservices.com^$third-party
 ||youtube.com/api/stats/ads^$xmlhttprequest,ping
-||youtube.com/pagead/^$script,xmlhttprequest,image,subdocument
+||youtube.com/pagead/$script,xmlhttprequest,image,subdocument
 ||youtube.com/ptracking^$xmlhttprequest,ping,image
 
 ! Adapted from uBlock Origin uAssets (GPL-3.0, https://github.com/uBlockOrigin/uAssets), checked 2026-12-05:

@@ -11,6 +11,8 @@ interface StoredCardState {
   readonly originalSrc: string;
   readonly bgThumbEl: HTMLElement | null;
   readonly originalBgImage: string;
+  appliedTitle?: string;
+  appliedThumb?: string;
 }
 
 const MAX_PENDING_CARDS = 24;
@@ -99,6 +101,11 @@ export class ClearViewDomObserver {
             }
             continue;
           }
+          const target = record.target instanceof Element ? record.target : record.target.parentElement;
+          const card = target?.closest(CLEAR_VIEW_CARD_SELECTOR);
+          if (card && root.contains(card) && this.originals.get(card)?.videoId !== extractVideoIdFromElement(card)) {
+            this.enqueueCard(card);
+          }
           for (const node of record.addedNodes) {
             if (node instanceof Element && root.contains(node)) {
               this.observeCandidateSubtree(node);
@@ -108,6 +115,7 @@ export class ClearViewDomObserver {
       });
       this.mutations.observe(root, {
         childList: true,
+        characterData: true,
         subtree: true,
         attributes: true,
         attributeFilter: ['style', 'src', 'data-video-id', 'href'],
@@ -134,13 +142,19 @@ export class ClearViewDomObserver {
       if (!el.isConnected) continue;
       const stored = this.originals.get(el);
       if (!stored) continue;
-      if (extractVideoIdFromElement(el) === stored.videoId) {
+      const ownsImage = stored.imgEl !== null && el.contains(stored.imgEl) &&
+        stored.imgEl.src === stored.appliedThumb;
+      const ownsBackground = stored.bgThumbEl !== null && el.contains(stored.bgThumbEl) &&
+        extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl)) === stored.appliedThumb;
+      const visibleId = extractVideoIdFromElement(el);
+      // An owned data URL can replace the only source of the card's video id.
+      if (visibleId !== stored.videoId && !(visibleId === null && (ownsImage || ownsBackground))) continue;
+      if (el.contains(stored.titleEl) && stored.titleEl.textContent === stored.appliedTitle) {
         stored.titleEl.textContent = stored.originalTitle;
-        if (stored.imgEl && stored.originalSrc) {
-          stored.imgEl.src = stored.originalSrc;
-        } else if (stored.bgThumbEl && stored.originalBgImage) {
-          stored.bgThumbEl.style.backgroundImage = stored.originalBgImage;
-        }
+      }
+      if (ownsImage && stored.imgEl) stored.imgEl.src = stored.originalSrc;
+      else if (ownsBackground && stored.bgThumbEl) {
+        stored.bgThumbEl.style.backgroundImage = stored.originalBgImage;
       }
     }
     this.modifiedElements.clear();
@@ -201,8 +215,17 @@ export class ClearViewDomObserver {
     const liveThumbUrl = imgEl ? imgEl.src : extractCssUrl(bgImage);
 
     const existing = this.originals.get(el);
+    const incomingTitle = titleEl.textContent.trim();
+    if (existing && existing.videoId !== videoId && (
+      (existing.titleEl === titleEl && existing.appliedTitle === incomingTitle) ||
+      (existing.appliedThumb === liveThumbUrl &&
+        ((imgEl && existing.imgEl === imgEl) || (bgThumbEl && existing.bgThumbEl === bgThumbEl)))
+    )) {
+      // The host may update the identity before repopulating the recycled DOM nodes.
+      return null;
+    }
     const originalTitle =
-      existing && existing.videoId === videoId ? existing.originalTitle : titleEl.textContent.trim();
+      existing && existing.videoId === videoId ? existing.originalTitle : incomingTitle;
     const originalSrc =
       existing && existing.videoId === videoId ? existing.originalSrc : liveThumbUrl;
     const originalBgImage =
@@ -253,21 +276,24 @@ export class ClearViewDomObserver {
       const stored = this.originals.get(el);
       if (!el.isConnected || (this.intersection && !this.observedCards.has(el)) || !resolved || !stored) return;
       // Verify the DOM card has not been recycled to a different videoId while awaiting network.
-      if (extractVideoIdFromElement(el) !== resolved.videoId) {
+      if (stored.videoId !== resolved.videoId || extractVideoIdFromElement(el) !== resolved.videoId) {
         return;
       }
       if (resolved.isTitleReplaced || resolved.isThumbnailReplaced) this.modifiedElements.add(el);
       if (stored.titleEl.textContent !== resolved.title) {
+        stored.appliedTitle = resolved.title;
         stored.titleEl.textContent = resolved.title;
         this.modifiedElements.add(el);
       }
       if (stored.imgEl && resolved.thumbnailUrl && stored.imgEl.src !== resolved.thumbnailUrl) {
         stored.imgEl.src = resolved.thumbnailUrl;
+        stored.appliedThumb = stored.imgEl.src;
         this.modifiedElements.add(el);
       } else if (stored.bgThumbEl && resolved.thumbnailUrl) {
         const currentUrl = extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl));
         if (currentUrl !== resolved.thumbnailUrl) {
           stored.bgThumbEl.style.backgroundImage = `url("${resolved.thumbnailUrl.replace(/"/g, '%22')}")`;
+          stored.appliedThumb = extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl));
           this.modifiedElements.add(el);
         }
       }

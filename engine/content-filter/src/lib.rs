@@ -962,7 +962,7 @@ mod tests {
     }
 
     #[test]
-    fn bundled_production_rules_verify_sha256_and_keep_playback_allowed() {
+    fn bundled_production_rules_verify_sha256_and_filter_pagead() {
         let rules = include_bytes!("../lists/default-rules.txt");
         let sha_hex = include_str!("../lists/default-rules.sha256").trim();
         assert_eq!(sha_hex.len(), 64);
@@ -984,6 +984,72 @@ mod tests {
             !text.contains(".invalid") && !text.contains("vireoflux-"),
             "verification fixtures must stay in tests/fixtures, not the packaged rules"
         );
+        for (url, resource_type, method, expected_block) in [
+            (
+                c"https://www.youtube.com/pagead/adview?x=1",
+                c"image",
+                c"GET",
+                true,
+            ),
+            (
+                c"https://www.youtube.com/pagead/viewthroughconversion/123",
+                c"xmlhttprequest",
+                c"GET",
+                true,
+            ),
+            (
+                c"https://www.youtube.com/pagead/adview?x=1",
+                c"media",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://www.youtube.com/pageadother/adview",
+                c"image",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://www.youtube.com/youtubei/v1/player",
+                c"xmlhttprequest",
+                c"POST",
+                false,
+            ),
+            (
+                c"https://rr1---sn-x.googlevideo.com/videoplayback?sabr=1",
+                c"xmlhttprequest",
+                c"GET",
+                false,
+            ),
+        ] {
+            let blocked = unsafe {
+                vireoflux_content_filter_blocks(
+                    handle,
+                    url.as_ptr(),
+                    c"https://www.youtube.com".as_ptr(),
+                    resource_type.as_ptr(),
+                    method.as_ptr(),
+                )
+            };
+            assert_eq!(blocked, expected_block, "{url:?} as {resource_type:?}");
+        }
+        for sample in include_str!("../tests/fixtures/network-coverage.tsv").lines() {
+            let (resource_type, url) = sample.split_once('\t').expect("invalid network sample");
+            let resource_type = CString::new(resource_type).unwrap();
+            let url = CString::new(url).unwrap();
+            assert!(
+                unsafe {
+                    vireoflux_content_filter_blocks(
+                        handle,
+                        url.as_ptr(),
+                        c"https://www.youtube.com".as_ptr(),
+                        resource_type.as_ptr(),
+                        c"GET".as_ptr(),
+                    )
+                },
+                "{sample}"
+            );
+        }
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
 

@@ -1,0 +1,681 @@
+diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
+index 9b70ba6..5a24897 100644
+--- a/cobalt/android/BUILD.gn
++++ b/cobalt/android/BUILD.gn
+@@ -28,6 +28,9 @@ jinja_template("cobalt_manifest") {
+     "build_type=$build_type",
+   ]
+
++  if (is_androidtv) {
++    variables += [ "enable_apk_updater=true" ]
++  }
+   if (cobalt_is_release_build) {
+     variables += [ "debuggable=false" ]
+   } else {
+@@ -276,6 +279,7 @@ android_library("cobalt_main_java") {
+       "apk/app/src/main/java/dev/cobalt/coat/ArtworkLoader.java",
+       "apk/app/src/main/java/dev/cobalt/coat/CobaltA11yHelper.java",
+       "apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java",
++      "apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java",
+       "apk/app/src/main/java/dev/cobalt/coat/CobaltMediaSession.java",
+       "apk/app/src/main/java/dev/cobalt/coat/NetworkStatus.java",
+       "apk/app/src/main/java/dev/cobalt/coat/PlatformError.java",
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+index 7235002..5d7e509 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+@@ -176,6 +176,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       "/repos/ReinierTutoriales/VireoFlux-TV/releases/latest";
+   private static final String VIREOFLUX_CHANNEL_RELEASE_PATH =
+       "/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json";
++  private final VireoFluxUpdater mVireoFluxUpdater = new VireoFluxUpdater(this);
+   private final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();
+   private final ExecutorService mVireoFluxCommunityExecutor =
+       Executors.newFixedThreadPool(
+@@ -1230,6 +1231,20 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+     }
+   }
+
++  private static JSONObject fetchVireoFluxUpdateMetadata() throws JSONException, IOException {
++    JSONObject detail = new JSONObject(performCommunityRequest(
++        "update", "https://api.github.com" + VIREOFLUX_RELEASES_PATH, "",
++        VIREOFLUX_COMMUNITY_JSON));
++    int status = detail.optInt("status");
++    if (status == 0 || status == 403 || status == 429 || status >= 500) {
++      detail = new JSONObject(performCommunityRequest(
++          "update", "https://raw.githubusercontent.com" + VIREOFLUX_CHANNEL_RELEASE_PATH, "",
++          VIREOFLUX_COMMUNITY_JSON));
++    }
++    if (detail.optInt("status") != 200) throw new IOException("Release metadata unavailable");
++    return new JSONObject(detail.getString("body"));
++  }
++
+   boolean startCommunityRequest(String token, String url, String etag, int kind) {
+     if (isFinishing() || isDestroyed()) {
+       return false;
+@@ -1462,6 +1477,19 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
+     }
+
++    // Web content can only request the native consent dialog, with no URL or APK arguments.
++    @CobaltJavaScriptInterface
++    public boolean showUpdateDialog() {
++      if (!isCallerAuthorized()) return false;
++      mActivity.runOnUiThread(() -> {
++        if (isCallerAuthorized() && mActivity.isVireoFluxBundleActive(mActivity.getActiveWebContents())) {
++          mActivity.mVireoFluxUpdater.show(
++              CobaltActivity::fetchVireoFluxUpdateMetadata, mActivity::vireofluxPackagedAbi);
++        }
++      });
++      return true;
++    }
++
+     @CobaltJavaScriptInterface
+     public boolean requestCommunityData(String token, String url, String etag) {
+       if (!isCallerAuthorized()
+@@ -1658,6 +1686,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       unregisterDisplayListener();
+     }
+     mVireoFluxDisplayGeneration.incrementAndGet();
++    mVireoFluxUpdater.close();
+     mVireoFluxCommunityExecutor.shutdownNow();
+     if (mVireoFluxObserver != null) {
+       mVireoFluxObserver.observe(null);
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
+new file mode 100644
+index 0000000..4e52ba5
+--- /dev/null
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
+@@ -0,0 +1,567 @@
++package dev.cobalt.coat;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.app.PendingIntent;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageInfo;
++import android.content.pm.PackageInstaller;
++import android.content.pm.PackageManager;
++import android.content.pm.Signature;
++import android.net.Uri;
++import android.os.Build;
++import android.os.SystemClock;
++import android.os.storage.StorageManager;
++import android.provider.Settings;
++import android.widget.Toast;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++import java.net.URI;
++import java.lang.ref.WeakReference;
++import java.security.MessageDigest;
++import java.util.Locale;
++import java.util.UUID;
++import java.util.concurrent.Callable;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++import java.util.zip.ZipFile;
++import javax.net.ssl.HttpsURLConnection;
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++/** Native, user-confirmed updates from the official release repository. */
++public final class VireoFluxUpdater {
++  private static final String DOWNLOAD_ROOT =
++      "https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/";
++  private static final String RELEASE_SIGNER =
++      "788e8e56af532fd6dde7fcbe5ae997d4db5e67a19764f3aba6138c798d530d48";
++  private static final long MAX_APK_BYTES = 256L * 1024 * 1024;
++  private static final Object DOWNLOAD_LOCK = new Object();
++  private static final Pattern VERSION = Pattern.compile("[0-9]{1,5}\\.[0-9]{1,2}\\.[0-9]{1,2}");
++
++  // Activity interactions and installer broadcasts both run on the main thread.
++  private static WeakReference<VireoFluxUpdater> sActiveUpdater = new WeakReference<>(null);
++  private static Intent sPendingConfirmation;
++  private static int sPendingConfirmationSession = -1;
++
++  private final Activity activity;
++  private final ExecutorService worker = Executors.newSingleThreadExecutor();
++  private AlertDialog dialog;
++  private volatile boolean closed;
++  private boolean downloading;
++  private int committedSession = -1;
++  private int preparedSession = -1;
++
++  VireoFluxUpdater(Activity activity) {
++    this.activity = activity;
++  }
++
++  void show(Callable<JSONObject> metadata, Callable<String> installedAbi) {
++    if (committedSession == -1 && sPendingConfirmation != null) {
++      committedSession = sPendingConfirmationSession;
++    }
++    if (committedSession != -1
++        && activity.getPackageManager().getPackageInstaller().getSessionInfo(committedSession) == null) {
++      clearConfirmation(committedSession);
++      committedSession = -1;
++    }
++    if (closed || downloading || dialog != null || activity.isFinishing()
++        || !activity.hasWindowFocus()) {
++      return;
++    }
++    if (preparedSession != -1 || committedSession != -1) {
++      showPending();
++      return;
++    }
++    dialog = new AlertDialog.Builder(activity)
++        .setTitle("VireoFlux TV")
++        .setMessage(localize("Download the latest update and open the Android installer?",
++            "¿Descargar la última actualización y abrir el instalador de Android?"))
++        .setNegativeButton(android.R.string.cancel, null)
++        .setPositiveButton(localize("Download", "Descargar"), (prompt, button) -> {
++          dialog = null;
++          if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
++            try {
++              activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
++                  Uri.fromParts("package", activity.getPackageName(), null)));
++              notifyUser(localize("Allow installation, then check for updates again.",
++                  "Autoriza la instalación y vuelve a buscar actualizaciones."));
++            } catch (RuntimeException e) {
++              notifyFailure();
++            }
++            return;
++          }
++          prepare(metadata, installedAbi);
++        })
++        .create();
++    dialog.setOnDismissListener(prompt -> {
++      if (dialog == prompt) dialog = null;
++    });
++    dialog.show();
++  }
++
++  private void showPending() {
++    int session = preparedSession != -1 ? preparedSession : committedSession;
++    boolean ready = preparedSession == session;
++    AlertDialog.Builder builder = new AlertDialog.Builder(activity)
++        .setTitle("VireoFlux TV")
++        .setMessage(ready
++            ? localize("The verified update is ready to install.", "La actualización verificada está lista.")
++            : localize("Android is waiting for installation confirmation. You can cancel and try again.",
++                "Android espera la confirmación. Puedes cancelar la instalación y volver a intentarlo."))
++        .setNegativeButton(android.R.string.cancel, (prompt, button) -> {
++          abandon(session);
++          if (ready) {
++            preparedSession = -1;
++          } else if (activity.getPackageManager().getPackageInstaller().getSessionInfo(session) == null) {
++            clearConfirmation(session);
++            committedSession = -1;
++          } else {
++            notifyUser(localize("Android is finishing the cancellation. Check again shortly.",
++                "Android está tramitando la cancelación. Vuelve a comprobar en un momento."));
++          }
++        });
++    if (ready) {
++      builder.setPositiveButton(localize("Install", "Instalar"), (prompt, button) -> {
++        preparedSession = -1;
++        commit(session, null);
++      });
++    } else if (sPendingConfirmationSession == session && sPendingConfirmation != null) {
++      builder.setPositiveButton(localize("Continue", "Continuar"), (prompt, button) ->
++          openConfirmation(sPendingConfirmation));
++    }
++    dialog = builder.create();
++    dialog.setOnDismissListener(prompt -> {
++      if (dialog == prompt) dialog = null;
++    });
++    dialog.show();
++  }
++
++  private void prepare(Callable<JSONObject> metadata, Callable<String> installedAbi) {
++    AtomicBoolean cancelled = new AtomicBoolean();
++    AlertDialog progress = new AlertDialog.Builder(activity)
++        .setTitle("VireoFlux TV")
++        .setMessage(localize("Downloading and verifying the update…",
++            "Descargando y verificando la actualización…"))
++        .setCancelable(false)
++        .setNegativeButton(android.R.string.cancel, (prompt, button) -> cancelled.set(true))
++        .create();
++    downloading = true;
++    dialog = progress;
++    progress.show();
++    worker.execute(() -> {
++      try {
++        int session;
++        synchronized (DOWNLOAD_LOCK) {
++          if (closed || cancelled.get()) throw new IOException("APK download cancelled");
++          session = prepareSession(metadata.call(), installedAbi.call(), cancelled);
++        }
++        activity.runOnUiThread(() -> {
++          downloading = false;
++          if (closed || cancelled.get() || activity.isFinishing()) {
++            abandon(session);
++            if (!closed) {
++              progress.dismiss();
++              dialog = null;
++            }
++          } else if (!progress.getWindow().getDecorView().hasWindowFocus()) {
++            preparedSession = session;
++            progress.dismiss();
++            dialog = null;
++            notifyUser(localize("Update ready. Check for updates again to install it.",
++                "Actualización lista. Vuelve a buscar actualizaciones para instalarla."));
++          } else {
++            commit(session, progress);
++          }
++        });
++      } catch (Exception e) {
++        activity.runOnUiThread(() -> {
++          downloading = false;
++          if (closed) return;
++          progress.dismiss();
++          dialog = null;
++          if (!cancelled.get()) {
++            if (e instanceof UpdateFailure) notifyUser(e.getMessage());
++            else if (e instanceof SecurityException) notifyUser(localize(
++                "The update did not pass verification.", "La actualización no pasó la verificación."));
++            else if (e instanceof IOException) notifyUser(localize(
++                "Could not finish the download or write the APK.",
++                "No se pudo terminar la descarga o guardar el APK."));
++            else notifyFailure();
++          }
++        });
++      }
++    });
++  }
++
++  @SuppressWarnings("deprecation")
++  private int prepareSession(JSONObject release, String abi, AtomicBoolean cancelled) throws Exception {
++    if (!abi.matches("arm64-v8a|armeabi-v7a|x86")
++        || release.getBoolean("draft") || release.getBoolean("prerelease")) {
++      throw new IOException("No compatible stable release");
++    }
++    String tag = release.getString("tag_name");
++    if (!tag.startsWith("v") || !VERSION.matcher(tag.substring(1)).matches()) {
++      throw new IOException("Invalid version");
++    }
++    String version = tag.substring(1);
++    String fileName = "VireoFlux-TV-" + version + "-" + abi + "-gold.apk";
++    String url = DOWNLOAD_ROOT + tag + "/" + fileName;
++    JSONArray assets = release.getJSONArray("assets");
++    JSONObject asset = null;
++    for (int index = 0; index < assets.length(); index++) {
++      JSONObject candidate = assets.getJSONObject(index);
++      if (fileName.equals(candidate.optString("name"))
++          && url.equals(candidate.optString("browser_download_url"))) {
++        asset = candidate;
++        break;
++      }
++    }
++    Matcher digest = Pattern.compile("(?im)^([a-f0-9]{64})[ \\t]+" + Pattern.quote(fileName)
++        + "[ \\t]*\\r?$").matcher(release.getString("body"));
++    if (asset == null || !digest.find()) throw new IOException("Missing release integrity metadata");
++    long size = asset.getLong("size");
++    if (size < 1 || size > MAX_APK_BYTES) throw new IOException("Invalid APK size");
++
++    PackageManager manager = activity.getPackageManager();
++    int signingFlags = Build.VERSION.SDK_INT >= 28
++        ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
++    String packageName = activity.getPackageName();
++    PackageInfo installed = manager.getPackageInfo(packageName, signingFlags);
++    long installedCode = versionCode(installed);
++    if (versionCode(version) <= installedCode || !hasReleaseSigner(installed)) {
++      throw new SecurityException("Installed build cannot accept this release");
++    }
++
++    // Keep a download out of the reclaimable cache until it has been staged and verified.
++    File directory = activity.getNoBackupFilesDir();
++    String expected = digest.group(1);
++    File apk = updateArchive(directory, expected, size);
++    try {
++      reserveUpdateSpace(directory, size * 2 - apk.length());
++      download(url, apk, size, expected, cancelled);
++      PackageInfo candidate = manager.getPackageArchiveInfo(apk.getPath(), signingFlags);
++      if (candidate == null || !packageName.equals(candidate.packageName)
++          || !version.equals(candidate.versionName) || versionCode(candidate) != versionCode(version)
++          || !hasReleaseSigner(candidate)) {
++        throw new SecurityException("Unexpected APK identity");
++      }
++      try (ZipFile zip = new ZipFile(apk)) {
++        if (zip.stream().noneMatch(entry -> entry.getName().startsWith("lib/" + abi + "/")
++            && entry.getName().endsWith(".so"))) {
++          throw new SecurityException("APK does not contain the installed ABI");
++        }
++      }
++      PackageInstaller installer = manager.getPackageInstaller();
++      PackageInstaller.SessionParams params =
++          new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
++      params.setAppPackageName(packageName);
++      params.setSize(size);
++      if (Build.VERSION.SDK_INT >= 31) {
++        params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
++      }
++      int sessionId = installer.createSession(params);
++      boolean prepared = false;
++      try {
++        try (PackageInstaller.Session session = installer.openSession(sessionId);
++            InputStream input = new FileInputStream(apk);
++            OutputStream output = session.openWrite("base.apk", 0, size)) {
++          transfer(input, output, size, null, Long.MAX_VALUE, cancelled);
++          session.fsync(output);
++        }
++        prepared = true;
++        return sessionId;
++      } finally {
++        if (!prepared) abandon(sessionId);
++      }
++    } finally {
++      apk.delete();
++    }
++  }
++
++  private static File updateArchive(File directory, String digest, long size) throws IOException {
++    String name = "vireoflux-update-" + digest.toLowerCase(Locale.ROOT) + ".apk";
++    File apk = new File(directory, name);
++    File[] leftovers = directory.listFiles((dir, file) ->
++        file.startsWith("vireoflux-update-") && file.endsWith(".apk") && !file.equals(name));
++    if (leftovers != null) {
++      for (File leftover : leftovers) {
++        if (!leftover.delete() && leftover.exists()) throw new IOException("Could not remove the old APK");
++      }
++    }
++    if (apk.length() > size && !apk.delete() && apk.exists()) {
++      throw new IOException("Could not remove the oversized partial APK");
++    }
++    return apk;
++  }
++
++  private void reserveUpdateSpace(File directory, long bytes) throws IOException {
++    // The archive and the installer session coexist briefly.
++    String shortage = localize("Not enough free space to stage the update.",
++        "No hay espacio suficiente para preparar la actualización.");
++    if (Build.VERSION.SDK_INT >= 26) {
++      StorageManager storage = activity.getSystemService(StorageManager.class);
++      if (storage != null) {
++        try {
++          UUID volume = storage.getUuidForPath(directory);
++          if (storage.getAllocatableBytes(volume) < bytes) throw new UpdateFailure(shortage);
++          storage.allocateBytes(volume, bytes);
++          return;
++        } catch (UpdateFailure e) {
++          throw e;
++        } catch (IOException | SecurityException ignored) {
++          // Fall back when this TV cannot report or reserve allocatable bytes.
++        }
++      }
++    }
++    long usable = directory.getUsableSpace();
++    if (usable > 0 && usable < bytes) throw new UpdateFailure(shortage);
++  }
++
++  private void download(String source, File apk, long size, String expected, AtomicBoolean cancelled)
++      throws Exception {
++    long deadline = SystemClock.elapsedRealtime() + 30 * 60_000;
++    for (int retry = 0; ; retry++) {
++      try {
++        downloadAttempt(source, apk, size, expected, cancelled, deadline);
++        return;
++      } catch (IOException e) {
++        if (retry == 2 || closed || cancelled.get() || e instanceof UpdateFailure) throw e;
++        long pause = Math.min(1_000L << retry, deadline - SystemClock.elapsedRealtime());
++        if (pause <= 0) throw e;
++        Thread.sleep(pause);
++      }
++    }
++  }
++
++  private void downloadAttempt(String source, File apk, long size, String expected,
++      AtomicBoolean cancelled, long deadline) throws Exception {
++    URI uri = URI.create(source);
++    MessageDigest digest = MessageDigest.getInstance("SHA-256");
++    long offset = apk.length();
++    if (offset > 0) {
++      try (InputStream saved = new FileInputStream(apk)) {
++        transfer(saved, null, offset, digest, deadline, cancelled);
++      }
++      if (offset == size) {
++        if (!hex(digest.digest()).equalsIgnoreCase(expected)) {
++          throw new SecurityException("APK digest mismatch");
++        }
++        return;
++      }
++    }
++    for (int attempt = 0; attempt < 4; attempt++) {
++      if (closed || cancelled.get()) throw new IOException("APK download cancelled");
++      HttpsURLConnection connection = (HttpsURLConnection) uri.toURL().openConnection();
++      try {
++        connection.setInstanceFollowRedirects(false);
++        connection.setConnectTimeout(10_000);
++        connection.setReadTimeout(15_000);
++        connection.setRequestProperty("User-Agent", "VireoFluxTV");
++        connection.setRequestProperty("Accept-Encoding", "identity");
++        if (offset > 0) connection.setRequestProperty("Range", "bytes=" + offset + "-");
++        int status = connection.getResponseCode();
++        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
++          String location = connection.getHeaderField("Location");
++          if (location == null) throw new IOException("Missing asset redirect");
++          uri = uri.resolve(location);
++          if (!"https".equals(uri.getScheme()) || uri.getRawUserInfo() != null
++              || uri.getPort() != -1 || uri.getFragment() != null
++              || !("release-assets.githubusercontent.com".equals(uri.getHost())
++                  || "objects.githubusercontent.com".equals(uri.getHost()))) {
++            throw new IOException("Unexpected asset redirect");
++          }
++          continue;
++        }
++        if (status == 200) {
++          offset = 0;
++          digest.reset();
++        } else {
++          boolean exactRange = status == 206 && offset > 0 &&
++              ("bytes " + offset + "-" + (size - 1) + "/" + size)
++                  .equals(connection.getHeaderField("Content-Range"));
++          if (!exactRange) {
++            if (offset > 0 && (status == 416 || status == 206)) {
++              try (FileOutputStream partial = new FileOutputStream(apk)) {
++                partial.getChannel().truncate(0);
++              }
++            }
++            throw new IOException("Unexpected release asset response");
++          }
++        }
++        try (InputStream input = connection.getInputStream();
++            OutputStream output = new FileOutputStream(apk, offset > 0)) {
++          transfer(input, output, size - offset, digest, deadline, cancelled);
++        }
++        if (!hex(digest.digest()).equalsIgnoreCase(expected)) throw new SecurityException("APK digest mismatch");
++        return;
++      } finally {
++        connection.disconnect();
++      }
++    }
++    throw new IOException("Too many asset redirects");
++  }
++
++  private void transfer(
++      InputStream input, OutputStream output, long size, MessageDigest digest, long deadline,
++      AtomicBoolean cancelled)
++      throws IOException {
++    byte[] buffer = new byte[64 * 1024];
++    long total = 0;
++    for (int count; (count = input.read(buffer)) != -1; ) {
++      total += count;
++      if (SystemClock.elapsedRealtime() >= deadline) {
++        throw new UpdateFailure(localize("The download timed out.", "Se agotó el tiempo de descarga."));
++      }
++      if (closed || cancelled.get() || Thread.currentThread().isInterrupted() || total > size) {
++        throw new IOException("APK transfer stopped");
++      }
++      if (digest != null) digest.update(buffer, 0, count);
++      if (output != null) output.write(buffer, 0, count);
++    }
++    if (total != size) throw new IOException("Incomplete APK");
++  }
++
++  private void commit(int sessionId, AlertDialog progress) {
++    PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
++    try (PackageInstaller.Session session = installer.openSession(sessionId)) {
++      Intent callback = new Intent(activity, InstallResult.class);
++      int flags = PendingIntent.FLAG_CANCEL_CURRENT;
++      if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
++      sActiveUpdater = new WeakReference<>(this);
++      committedSession = sessionId;
++      session.commit(PendingIntent.getBroadcast(activity, sessionId, callback, flags).getIntentSender());
++    } catch (IOException | RuntimeException e) {
++      abandon(sessionId);
++      notifyFailure();
++    } finally {
++      if (progress != null) progress.dismiss();
++      dialog = null;
++    }
++  }
++
++  private void openConfirmation(Intent confirmation) {
++    if (confirmation == null || closed || activity.isFinishing()) return;
++    try {
++      activity.startActivity(new Intent(confirmation));
++    } catch (RuntimeException ignored) {
++      notifyUser(localize("Open Updates to continue the installation.",
++          "Abre Actualizaciones para continuar la instalación."));
++    }
++  }
++
++  private static void clearConfirmation(int session) {
++    if (sPendingConfirmationSession == session) {
++      sPendingConfirmation = null;
++      sPendingConfirmationSession = -1;
++    }
++  }
++
++  private static final class UpdateFailure extends IOException {
++    private static final long serialVersionUID = 1L;
++
++    UpdateFailure(String message) {
++      super(message);
++    }
++  }
++
++  private void abandon(int sessionId) {
++    try {
++      activity.getPackageManager().getPackageInstaller().abandonSession(sessionId);
++    } catch (IllegalArgumentException | SecurityException ignored) {
++      // The session can already be gone after an installer failure.
++    }
++  }
++
++  void close() {
++    closed = true;
++    worker.shutdownNow();
++    if (preparedSession != -1) {
++      abandon(preparedSession);
++      preparedSession = -1;
++    }
++    if (dialog != null) dialog.dismiss();
++  }
++
++  private void notifyFailure() {
++    notifyUser(localize("The update could not be installed. Check again or use GitHub Releases.",
++        "No se pudo instalar la actualización. Busca de nuevo o usa GitHub Releases."));
++  }
++
++  private void notifyUser(String message) {
++    Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
++  }
++
++  private static long versionCode(String version) {
++    String[] parts = version.split("\\.");
++    return Math.max(1,
++        Long.parseLong(parts[0]) * 10_000 + Long.parseLong(parts[1]) * 100 + Long.parseLong(parts[2]));
++  }
++
++  @SuppressWarnings("deprecation")
++  private static long versionCode(PackageInfo info) {
++    return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
++  }
++
++  @SuppressWarnings("deprecation")
++  private static boolean hasReleaseSigner(PackageInfo info) throws Exception {
++    Signature[] signers = Build.VERSION.SDK_INT >= 28
++        ? (info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners()) : info.signatures;
++    return signers != null && signers.length == 1
++        && RELEASE_SIGNER.equals(hex(MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray())));
++  }
++
++  private static String hex(byte[] bytes) {
++    StringBuilder value = new StringBuilder(bytes.length * 2);
++    for (byte b : bytes) value.append(Character.forDigit((b >>> 4) & 15, 16))
++        .append(Character.forDigit(b & 15, 16));
++    return value.toString();
++  }
++
++  private static String localize(String english, String spanish) {
++    return "es".equals(Locale.getDefault().getLanguage()) ? spanish : english;
++  }
++
++  public static final class InstallResult extends BroadcastReceiver {
++    @Override
++    @SuppressWarnings("deprecation")
++    public void onReceive(Context context, Intent result) {
++      int status = result.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
++      int session = result.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
++      if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
++        Intent confirm = Build.VERSION.SDK_INT >= 33
++            ? result.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class)
++            : result.getParcelableExtra(Intent.EXTRA_INTENT);
++        if (session != -1 && confirm != null) {
++          sPendingConfirmationSession = session;
++          sPendingConfirmation = confirm;
++          VireoFluxUpdater active = sActiveUpdater.get();
++          if (active != null && active.committedSession == session && active.activity.hasWindowFocus()) {
++            active.openConfirmation(confirm);
++          }
++          return;
++        }
++        if (session != -1) {
++          try {
++            context.getPackageManager().getPackageInstaller().abandonSession(session);
++          } catch (IllegalArgumentException | SecurityException ignored) {
++            // Android removed the session already.
++          }
++        }
++      }
++      clearConfirmation(session);
++      if (status == PackageInstaller.STATUS_SUCCESS) return;
++      Toast.makeText(context, localize("Update installation did not complete.",
++          "La instalación de la actualización no se completó."), Toast.LENGTH_LONG).show();
++    }
++  }
++}
+diff --git a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2 b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
+index cdd70e8..de73ff3 100644
+--- a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
++++ b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
+@@ -28,6 +28,9 @@
+
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+     <uses-permission android:name="android.permission.INTERNET"/>
++    {% if enable_apk_updater %}
++    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
++    {% endif %}
+     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+@@ -58,6 +61,10 @@
+         {% if debuggable == 'true' %}
+         <profileable android:shell="true" android:enabled="true" />
+         {% endif %}
++        {% if enable_apk_updater %}
++        <receiver android:name="dev.cobalt.coat.VireoFluxUpdater$InstallResult"
++                  android:exported="false"/>
++        {% endif %}
+         {% block main_activity %}
+         <activity android:name="dev.cobalt.app.MainActivity"
+                   android:launchMode="singleTask"

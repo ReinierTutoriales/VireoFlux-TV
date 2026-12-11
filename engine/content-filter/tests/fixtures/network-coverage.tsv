@@ -1,0 +1,4 @@
+script	https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js
+xmlhttprequest	https://www.youtube.com/api/stats/ads?ad=1
+image	https://www.youtube.com/pagead/adview?x=1
+ping	https://www.youtube.com/ptracking?html5=1&video_id=ABCDEFGHIJK&cpn=1&ei=1&ptk=youtube_tv&pltype=content

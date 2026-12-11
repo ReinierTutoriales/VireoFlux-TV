@@ -442,6 +442,16 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
     expect(instance.resolveCommand({ browseEndpoint: { browseId: 'FEhome' } })).toBe('orig-ok');
     expect(forwarded).toHaveLength(3);
 
+    const internal = vi.fn();
+    dispatcher.register({ id: 'test.internal', description: 'Internal action', execute: internal });
+    const unrelated = { signalAction: { customAction: { action: 'flux.test.internal' } } };
+    const legacy = { fluxCommand: 'ui.toggleSettings' };
+    expect(instance.resolveCommand(unrelated)).toBe('orig-ok');
+    expect(instance.resolveCommand(legacy)).toBe('orig-ok');
+    expect(forwarded.slice(-2)).toEqual([unrelated, legacy]);
+    expect(internal).not.toHaveBeenCalled();
+    expect(toggled).toHaveBeenCalledTimes(1);
+
     adapter.dispose();
     expect(instance.resolveCommand).toBe(origResolve);
   });
@@ -638,6 +648,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       body,
       get activeElement() { return activeElement; },
       createElement: (tag: string) => makeEl(tag),
+      addEventListener: () => undefined,
     } as unknown as Document;
 
     const walk = (node: FakeEl | undefined): FakeEl[] =>
@@ -871,7 +882,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(ui.openPage('Protection')).toBe(true);
     const esShield = walk(esOverlay?.children.at(-1)).filter((c) => c.dataset['id'] !== undefined);
     expect(textOf(esShield[1], 'vf-row-label')).toBe('Ocultar promocionados');
-    expect(ui.text('toast.speed', { rate: 1.5 })).toBe('Velocidad 1.5x');
+    expect(ui.text('toast.queueAdded', { count: 2 })).toContain('2');
     ui.close();
 
     ui.disable();

@@ -16,6 +16,14 @@ interface TvWindowShape extends Window {
 
 const MAX_ATTACH_RETRIES = 5;
 const ATTACH_RETRY_MS = 100;
+// The TV dispatcher is a host boundary, not a general Flux command entry point.
+const MENU_COMMANDS = new Set([
+  'playback.next',
+  'skip.undo',
+  'ui.toggleSettings',
+  'queue.playNext',
+  'queue.enqueue',
+]);
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 /**
@@ -145,9 +153,9 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     let inDispatch = false;
 
     const handleSingleCommand = (candidate: Record<string, unknown>): boolean => {
-      const customActionName = extractCustomActionName(candidate);
-      if (customActionName && dispatcher.hasCommand(customActionName)) {
-        void dispatcher.execute(customActionName, extractCustomActionArgs(candidate), {
+      const action = extractMenuCommand(candidate);
+      if (action && dispatcher.hasCommand(action.id)) {
+        void dispatcher.execute(action.id, action.args, {
           source: 'ui',
         });
         return true;
@@ -206,30 +214,15 @@ export class TvCommandAdapter implements CompatibilityAdapter {
   }
 }
 
-function extractCustomActionName(cmd: Record<string, unknown>): string | null {
-  const direct = cmd['fluxCommand'];
-  if (typeof direct === 'string' && direct.length > 0) {
-    return direct;
-  }
+function extractMenuCommand(cmd: Record<string, unknown>): { id: string; args: unknown } | null {
   const signal = cmd['signalAction'];
-  if (isRecord(signal) && isRecord(signal['customAction'])) {
-    const action = signal['customAction']['action'];
-    if (typeof action === 'string' && action.startsWith('flux.')) {
-      return action.slice(5);
-    }
-  }
-  return null;
-}
-
-function extractCustomActionArgs(cmd: Record<string, unknown>): unknown {
-  if ('fluxArgs' in cmd) {
-    return cmd['fluxArgs'];
-  }
-  const signal = cmd['signalAction'];
-  if (isRecord(signal) && isRecord(signal['customAction'])) {
-    return signal['customAction']['parameters'];
-  }
-  return undefined;
+  if (!isRecord(signal)) return null;
+  const custom = signal['customAction'];
+  if (!isRecord(custom)) return null;
+  const action = custom['action'];
+  if (typeof action !== 'string' || !action.startsWith('flux.')) return null;
+  const id = action.slice(5);
+  return MENU_COMMANDS.has(id) ? { id, args: custom['parameters'] } : null;
 }
 
 function isPlaybackSettingsPopup(cmd: Record<string, unknown>): boolean {

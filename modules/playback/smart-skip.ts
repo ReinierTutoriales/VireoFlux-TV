@@ -1,3 +1,4 @@
+import { videoHashPrefix } from '../../core/security/video-hash.js';
 import {
   ALL_SPONSOR_CATEGORIES,
   type ConfigurationStore,
@@ -273,7 +274,7 @@ export class SmartSkipModule implements FeatureModule {
       return [];
     }
 
-    const prefix = (await sha256Hex(videoId)).slice(0, 4);
+    const prefix = await videoHashPrefix(videoId);
     if (signal.aborted) return [];
 
     const endpoint = new URL(
@@ -565,12 +566,6 @@ function extractMatchingVideoSegments(
     }
   }
   return results;
-}
-
-async function sha256Hex(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

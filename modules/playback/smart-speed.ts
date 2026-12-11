@@ -170,18 +170,6 @@ export class SmartSpeedModule implements FeatureModule {
     return this.mediaTarget ? this.mediaTarget.playbackRate : normalized;
   }
 
-  public async stepPreset(direction: 1 | -1): Promise<number> {
-    const presets = this.config.get().smartSpeed.presets;
-    const current = this.resolveTargetRate();
-    let index = presets.findIndex((preset) => preset >= current - 0.001);
-    if (index === -1) {
-      index = presets.length - 1;
-    }
-    const nextIndex = Math.min(presets.length - 1, Math.max(0, index + direction));
-    const chosen = presets[nextIndex] ?? 1;
-    return this.setPlaybackRate(chosen);
-  }
-
   /** Pauses rate management while held; releasing reapplies the effective rate. */
   public setHeld(held: boolean): void {
     if (this.held === held) return;
