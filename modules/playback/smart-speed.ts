@@ -76,6 +76,13 @@ export class SmartSpeedModule implements FeatureModule {
       }),
     );
     this.cleanups.push(
+      this.playback.on('stateChanged', ({ previous, current }) => {
+        if (previous.sessionId === current.sessionId && previous.channelId !== current.channelId) {
+          this.applyEffectiveRate();
+        }
+      }),
+    );
+    this.cleanups.push(
       this.config.onChange(({ previous, current }) => {
         const before = previous.smartSpeed;
         const after = current.smartSpeed;
