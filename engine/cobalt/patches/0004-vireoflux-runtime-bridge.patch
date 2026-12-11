@@ -76,7 +76,7 @@ index 5f04631..6e89013 100644
  
  /* Abstract activity used by AndroidTV. Extends the base with the Chromium content-shell wiring. */
  public abstract class CobaltActivity extends BaseCobaltActivity {
-@@ -83,6 +103,55 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -83,6 +103,65 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
    private static final String YOUTUBE_URL = "https://www.youtube.com/tv";
    private static final String COBALT_USING_ANDROID_OVERLAY = "cobalt-using-android-overlay";
  
@@ -119,6 +119,16 @@ index 5f04631..6e89013 100644
 +                  "guide.hide-news",
 +                  "guide.hide-sports")));
 +  private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
++  @Nullable private android.view.SurfaceHolder mVireoFluxPendingHolder;
++  @Nullable private android.view.SurfaceHolder.Callback mVireoFluxPendingCallback;
++
++  private void clearVireoFluxPendingFrameRate() {
++    if (mVireoFluxPendingHolder != null && mVireoFluxPendingCallback != null) {
++      mVireoFluxPendingHolder.removeCallback(mVireoFluxPendingCallback);
++    }
++    mVireoFluxPendingHolder = null;
++    mVireoFluxPendingCallback = null;
++  }
 +  @Nullable private WebContentsObserver mVireoFluxObserver;
 +  @Nullable private WebContents mVireoFluxObservedWebContents;
 +  @Nullable private Page mVireoFluxLastInjectedPage;
@@ -132,7 +142,7 @@ index 5f04631..6e89013 100644
    // How many seconds before the app exits if it fails to land YouTube home page.
    private static final int DEFAULT_HANG_APP_CRASH_TIMEOUT_SECONDS = 120;
  
-@@ -502,6 +571,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -502,6 +581,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      super.onCreate(savedInstanceState);
  
      setupStartupGuard();
@@ -142,7 +152,7 @@ index 5f04631..6e89013 100644
      createContent(savedInstanceState);
  
      NetworkChangeNotifier.init();
-@@ -550,7 +622,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -550,7 +632,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      //    This makes the annotated methods in these objects accessible from JavaScript.
      JavascriptInjector javascriptInjector = JavascriptInjector.fromWebContents(webContents);
  
@@ -152,7 +162,7 @@ index 5f04631..6e89013 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +632,533 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +642,538 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -446,24 +456,28 @@ index 5f04631..6e89013 100644
 +              || mVideoSurfaceView == null) {
 +            return;
 +          }
++          clearVireoFluxPendingFrameRate();
 +          Surface surface = mVideoSurfaceView.getHolder().getSurface();
 +          if (surface == null || !surface.isValid()) {
 +            android.view.SurfaceHolder holder = mVideoSurfaceView.getHolder();
-+            android.view.SurfaceHolder.Callback callback = new android.view.SurfaceHolder.Callback() {
-+              @Override public void surfaceCreated(android.view.SurfaceHolder ready) {
-+                ready.removeCallback(this);
-+                if (generation == mVireoFluxDisplayGeneration.get() && !isFinishing()
-+                    && !isDestroyed() && mVideoSurfaceView != null
-+                    && mVideoSurfaceView.getHolder() == ready) {
-+                  applyFrameRateHint(fps, seamlessOnly);
++            mVireoFluxPendingHolder = holder;
++            mVireoFluxPendingCallback = new android.view.SurfaceHolder.Callback() {
++              private void retry(android.view.SurfaceHolder ready) {
++                if (generation != mVireoFluxDisplayGeneration.get() || isFinishing()
++                    || isDestroyed() || mVideoSurfaceView == null
++                    || mVideoSurfaceView.getHolder() != ready) {
++                  ready.removeCallback(this);
++                  return;
 +                }
++                if (ready.getSurface() == null || !ready.getSurface().isValid()) return;
++                clearVireoFluxPendingFrameRate();
++                applyFrameRateHint(fps, seamlessOnly);
 +              }
-+              @Override public void surfaceChanged(android.view.SurfaceHolder h, int format, int w, int hgt) {}
++              @Override public void surfaceCreated(android.view.SurfaceHolder ready) { retry(ready); }
++              @Override public void surfaceChanged(android.view.SurfaceHolder h, int format, int w, int hgt) { retry(h); }
 +              @Override public void surfaceDestroyed(android.view.SurfaceHolder h) {}
 +            };
-+            holder.addCallback(callback);
-+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-+                () -> holder.removeCallback(callback), 2000);
++            holder.addCallback(mVireoFluxPendingCallback);
 +            return;
 +          }
 +          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -495,6 +509,7 @@ index 5f04631..6e89013 100644
 +              || mVideoSurfaceView == null) {
 +            return;
 +          }
++          clearVireoFluxPendingFrameRate();
 +          Surface surface = mVideoSurfaceView.getHolder().getSurface();
 +          if (surface == null || !surface.isValid()) {
 +            return;
@@ -690,20 +705,22 @@ index 5f04631..6e89013 100644
    }
  
    /**
-@@ -641,6 +1235,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1250,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
 +    mVireoFluxDisplayGeneration.incrementAndGet();
++    clearVireoFluxPendingFrameRate();
 +    mCachedCapabilitiesJson = null;
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1293,16 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1309,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
 +    mVireoFluxDisplayGeneration.incrementAndGet();
++    clearVireoFluxPendingFrameRate();
 +    if (mVireoFluxObserver != null) {
 +      mVireoFluxObserver.observe(null);
 +      mVireoFluxObserver = null;
