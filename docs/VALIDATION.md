@@ -784,6 +784,7 @@ Foreground frame-rate retry waits for the surface to return and rechecks the pla
 ## Maintenance regression gates (2026-12-11)
 
 - Channel metadata arriving after video binding must preserve the session ID, abort signal and media listeners; missing metadata must not erase a known channel.
+- With channel exemptions configured, SmartSkip waits for the channel ID before requesting segments or offering a skip. An exempt or unresolved channel stays unmodified. Host regression tests cover an immediate segment at 0:00 with late metadata for both an exempt and a non-exempt channel, plus an already-scheduled timer that becomes ineligible. An empty exemption list still permits skips before channel metadata arrives.
 - Interrupted APK downloads may retain incomplete bytes after I/O failures; explicit cancellation and integrity failures must remove the archive. Verify resumed range, full digest and signer before installation.
 - Display hints queued while the video surface is invalid must be retried only for the current generation. Verify surface recreation, navigation and restoration on device.
 - Fast-forward mode must permit the specific ad playback requests while normal mode retains blocking. Verify both modes and unrelated request blocking.

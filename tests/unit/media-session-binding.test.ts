@@ -626,7 +626,7 @@ it('cancels pending sponsor skips when late metadata identifies an exempt channe
         categoryPolicies: { ...current.smartSkip.categoryPolicies, sponsor: 'auto' } },
     }));
     const video = videoFixture();
-    runtime.player.bind(video, { videoId: 'abcDEF12345' });
+    runtime.player.bind(video, { videoId: 'abcDEF12345', channelId: 'other-channel' });
     const sessionId = runtime.playback.getSnapshot().sessionId;
     await vi.waitFor(() => expect(timers.size).toBe(1));
     const stale = [...timers][0];
@@ -636,6 +636,44 @@ it('cancels pending sponsor skips when late metadata identifies an exempt channe
     stale?.();
     expect(seek).not.toHaveBeenCalled();
     expect(fetchFn).toHaveBeenCalledTimes(1);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it.each([
+  { channelId: 'channel', shouldSkip: false },
+  { channelId: 'other-channel', shouldSkip: true },
+])('waits for channel identity before an immediate skip ($channelId)', async ({ channelId, shouldSkip }) => {
+  const seek = vi.fn();
+  const fetchFn = vi.fn(async () => new Response(JSON.stringify([{
+    videoID: 'abcDEF12345',
+    segments: [{ UUID: 'sponsor-1', category: 'sponsor', actionType: 'skip', segment: [0, 20] }],
+  }])));
+  const runtime = new VireoFluxRuntime({ fetchFn, onSeekTo: seek });
+  await runtime.start();
+  try {
+    await runtime.config.update((current) => ({
+      ...current,
+      smartSkip: { ...current.smartSkip, enabled: true, channelAllowlist: ['channel'],
+        categoryPolicies: { ...current.smartSkip.categoryPolicies, sponsor: 'auto' } },
+    }));
+    const video = videoFixture();
+    runtime.player.bind(video, { videoId: 'abcDEF12345' });
+    const sessionId = runtime.playback.getSnapshot().sessionId;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(seek).not.toHaveBeenCalled();
+
+    runtime.player.bind(video, { videoId: 'abcDEF12345', channelId });
+    expect(runtime.playback.getSnapshot().sessionId).toBe(sessionId);
+    if (shouldSkip) {
+      await vi.waitFor(() => expect(seek).toHaveBeenCalledWith(20, sessionId));
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    } else {
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(seek).not.toHaveBeenCalled();
+    }
   } finally {
     await runtime.dispose();
   }

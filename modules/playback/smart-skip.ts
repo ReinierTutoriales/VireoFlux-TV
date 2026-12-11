@@ -215,7 +215,9 @@ export class SmartSkipModule implements FeatureModule {
     if (!settings.enabled) {
       return false;
     }
-    if (snapshot.channelId && settings.channelAllowlist.includes(snapshot.channelId)) {
+    // A skip cannot be reversed automatically if late metadata identifies an exempt channel.
+    if (settings.channelAllowlist.length > 0 &&
+        (!snapshot.channelId || settings.channelAllowlist.includes(snapshot.channelId))) {
       return false;
     }
     return Object.values(settings.categoryPolicies).some((policy) => policy !== 'off');
