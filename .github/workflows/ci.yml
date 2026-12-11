@@ -209,6 +209,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Audit Rust dependency advisories
+        run: |
+          set -euo pipefail
+          cargo install cargo-audit --locked
+          cargo audit --file Cargo.lock
+
       - name: Check Rust formatting and lints
         run: |
           set -euo pipefail
