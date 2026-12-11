@@ -1,6 +1,6 @@
 {
   "name": "vireoflux-tv",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "license": "GPL-3.0-only",
   "description": "VireoFlux TV core runtime contracts and local functional modules for Cobalt 27.lts.22 Android TV",
