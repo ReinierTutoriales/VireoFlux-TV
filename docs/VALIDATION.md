@@ -780,3 +780,13 @@ A manual check with a compatible update can open the native consent dialog; back
 The TV resolver only dispatches the five commands emitted by the VireoFlux playback and card menus. Registered internal commands and other host commands pass to the original TV resolver. Commands without a production entry point were retired. Seek and Picture-in-picture regressions use the available entry points.
 
 Foreground frame-rate retry waits for the surface to return and rechecks the playback session before requesting the hint again. An APK left by process interruption can resume using the file keyed by the expected digest. Obsolete partial files are removed before reserving only the remaining download bytes plus the installer staging copy. The final size, digest and signer checks still apply.
+
+## Maintenance regression gates (2026-12-11)
+
+- Channel metadata arriving after video binding must preserve the session ID, abort signal and media listeners; missing metadata must not erase a known channel.
+- Interrupted APK downloads may retain incomplete bytes after I/O failures; explicit cancellation and integrity failures must remove the archive. Verify resumed range, full digest and signer before installation.
+- Display hints queued while the video surface is invalid must be retried only for the current generation. Verify surface recreation, navigation and restoration on device.
+- Fast-forward mode must permit the specific ad playback requests while normal mode retains blocking. Verify both modes and unrelated request blocking.
+- CI must audit the Rust lockfile for known advisories.
+
+Status: implementation changes are present; these gates are not recorded as passed until the corresponding host, native and device checks actually run.
