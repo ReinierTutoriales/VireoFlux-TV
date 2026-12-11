@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "repository": "https://github.com/youtube/cobalt.git",
-  "release": "27.lts.22",
-  "commit": "5b112bd0155049c22771f98910d8c207dc94cd18",
-  "release_date": "2026-12-05",
-  "build_id": 1041506,
+  "release": "27.lts.30",
+  "commit": "bfcce9d91fc7c9da5083a071314d27be49874031",
+  "release_date": "2026-12-11",
+  "build_id": 1041523,
   "chromium": "138.0.7204.311",
   "v8": "13.8.258.54",
   "starboard_api": 18,
-  "evergreen": "7.22.2",
+  "evergreen": "7.30.2",
   "android_tv": {
     "is_androidtv": true,
     "use_evergreen": false,
@@ -27,7 +27,7 @@
     "cobalt/doc/build_flavours.md": "be520f448b3374b876fc79b76f3f1bb1fd567525"
   },
   "upstream_pins": {
-    "gn": "git_revision:ebc8f16ca7b0d36a3e532ee90896f9eb48e5423b",
+    "gn": "git_revision:8ea3af9118a65387fe4d8428db6f59c5927dd55a",
     "ninja": "version:3@1.12.1.chromium.4",
     "ndk_cipd": "KXOia11cm9lVdUdPlbGLu8sCz6Y4ey_HV2s8_8qeqhgC",
     "androidx_cipd": "9M_oLgBtkrh0KgREsjJ3gxoZQMhwRaZ2PUSGverQ0foC",

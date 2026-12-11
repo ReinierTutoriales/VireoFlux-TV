@@ -1,3 +1,4 @@
+import { VIDEO_ID } from '../validation/media-input.js';
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
@@ -543,7 +544,7 @@ export class VireoFluxRuntime {
         return false;
       }
       const rec = args as Record<string, unknown>;
-      if (typeof rec['videoId'] !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(rec['videoId'])) {
+      if (typeof rec['videoId'] !== 'string' || !VIDEO_ID.test(rec['videoId'])) {
         return false;
       }
       if (rec['title'] !== undefined && (typeof rec['title'] !== 'string' || rec['title'].length > 200)) {

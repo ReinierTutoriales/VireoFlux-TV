@@ -47,6 +47,7 @@ export class FluxDisplayModule implements FeatureModule {
   private enabled = false;
   private capabilities: NativeCapabilities | null = null;
   private lastRequestedFps: number | null = null;
+  private lastAttempt: { readonly sessionId: number; readonly fps: number } | null = null;
   private lastSeamlessOnly = true;
   private needsRestore = false;
   /** Duration of the video of the last request, for a request sent again without the video. */
@@ -169,6 +170,9 @@ export class FluxDisplayModule implements FeatureModule {
       return false;
     }
 
+    const attempt = { sessionId, fps: normalizedFps };
+    this.lastAttempt = attempt;
+    if (media?.duration !== undefined) this.lastDuration = media.duration;
     const result = await this.bridge.setFrameRateHint(
       this.getContext(),
       normalizedFps,
@@ -193,9 +197,9 @@ export class FluxDisplayModule implements FeatureModule {
       return false;
     }
     this.needsRestore = true;
+    if (this.lastAttempt !== attempt) return false;
     this.lastRequestedFps = normalizedFps;
     this.lastSeamlessOnly = seamlessOnly;
-    if (media?.duration !== undefined) this.lastDuration = media.duration;
     if (!seamlessOnly && result.data !== 'already-matched') {
       const pref = caps.matchContentFrameRate;
       if ((pref === 'seamless' || pref === 'never') && !this.toldBlocked) {
@@ -214,16 +218,17 @@ export class FluxDisplayModule implements FeatureModule {
    * give the video a new surface, which has no frame rate of its own. Same rate, so no hold.
    */
   public async reapplyAfterResume(): Promise<void> {
-    const fps = this.lastRequestedFps;
-    if (fps === null) return;
+    const attempt = this.lastAttempt;
+    if (!attempt || attempt.sessionId !== this.playback.getSnapshot().sessionId) return;
+    const { fps, sessionId } = attempt;
     // The TV settings may have changed while the app was away; native re-reads them after onStop.
     this.capabilities = null;
-    const sessionId = this.playback.getSnapshot().sessionId;
     if (await this.requestFrameRate(fps, undefined, true)) return;
     const canRetry = (): boolean => {
       const current = this.playback.getSnapshot();
       return current.sessionId === sessionId && current.phase !== 'idle' && current.phase !== 'ended' &&
-        this.wantsVideoFrameRate() && this.lastRequestedFps === fps;
+        this.wantsVideoFrameRate() && this.lastAttempt?.sessionId === sessionId &&
+        this.lastAttempt.fps === fps;
     };
     if (canRetry()) {
       // The native surface can be recreated after the foreground event.
@@ -317,6 +322,8 @@ export class FluxDisplayModule implements FeatureModule {
   }
 
   private async restoreIfNeeded(): Promise<void> {
+    this.lastAttempt = null;
+    this.lastDuration = undefined;
     if (!this.needsRestore) return;
     this.needsRestore = false;
     this.lastRequestedFps = null;

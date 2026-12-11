@@ -1,3 +1,4 @@
+import { isRecord } from '../../core/validation/media-input.js';
 import { videoHashPrefix } from '../../core/security/video-hash.js';
 import type { ConfigurationStore } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
@@ -411,8 +412,4 @@ function buildBrandingThumbnailUrl(
 
 function isValidVideoId(videoId: string): boolean {
   return /^[A-Za-z0-9_-]{6,32}$/.test(videoId);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

@@ -185,6 +185,23 @@ export function cycleArray<T>(list: readonly T[], current: T, direction: 1 | -1,
   return list[next] ?? fallback;
 }
 
+function stepNumber(list: readonly number[], current: number, direction: 1 | -1, fallback: number): number {
+  const start = Math.max(0, list.indexOf(current));
+  return list[Math.max(0, Math.min(list.length - 1, start + direction))] ?? fallback;
+}
+
+function disabledDependency(id: string, settings: VireoFluxSettings): FluxMessageKey | null {
+  if (id.startsWith('contentFilter.') && id !== 'contentFilter.enabled' && !settings.contentFilter.enabled) return 'dependency.shield';
+  if (id.startsWith('smartSkip.policy.') && !settings.smartSkip.enabled) return 'dependency.skip';
+  if (id.startsWith('clearView.replace') && !settings.clearView.enabled) return 'dependency.clarity';
+  if (id === 'captions.fontSizePercent' && !settings.captions.enabled) return 'dependency.captions';
+  if (id === 'smartSpeed.defaultRate' && !settings.smartSpeed.enabled) return 'dependency.speed';
+  if ((id === 'display.seamlessOnly' || id === 'display.switchHoldMs') &&
+      !(settings.display.enabled && settings.display.autoFrameRate)) return 'dependency.display';
+  if (id === 'ui.clock24Hour' && !settings.ui.showClock) return 'dependency.clock';
+  return null;
+}
+
 /** Entry names as the TV client's side menu shows them in English. */
 const GUIDE_ENTRY_LABELS: Readonly<Record<GuideEntry, string>> = {
   music: 'Music',
@@ -309,7 +326,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       contentFilter: {
         ...s.contentFilter,
-        hideWatchedAtPercent: cycleArray(
+        hideWatchedAtPercent: stepNumber(
           WATCHED_PERCENT_STEPS,
           s.contentFilter.hideWatchedAtPercent,
           dir,
@@ -356,7 +373,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       smartSpeed: {
         ...s.smartSpeed,
-        defaultRate: cycleArray(s.smartSpeed.presets, s.smartSpeed.defaultRate, dir, 1),
+        defaultRate: stepNumber(s.smartSpeed.presets, s.smartSpeed.defaultRate, dir, 1),
       },
     }),
     (s) => ({ values: s.smartSpeed.presets, current: s.smartSpeed.defaultRate }),
@@ -480,7 +497,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'display.seamlessOnly',
     'Display',
     'Seamless switches only',
-    'Avoids switches that blank the screen',
+    'Avoids switches that blank the screen. Videos under 10 minutes always use seamless switching',
     (s) => s.display.seamlessOnly,
     (s) => ({ ...s, display: { ...s.display, seamlessOnly: !s.display.seamlessOnly } }),
   ),
@@ -495,7 +512,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       display: {
         ...s.display,
-        switchHoldMs: cycleArray(SWITCH_HOLD_MS_STEPS, s.display.switchHoldMs, dir, 0),
+        switchHoldMs: stepNumber(SWITCH_HOLD_MS_STEPS, s.display.switchHoldMs, dir, 0),
       },
     }),
     (s) => ({ values: SWITCH_HOLD_MS_STEPS, current: s.display.switchHoldMs }),
@@ -511,7 +528,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       display: {
         ...s.display,
-        dimAfterMinutes: cycleArray(DIM_AFTER_MINUTES_STEPS, s.display.dimAfterMinutes, dir, 0),
+        dimAfterMinutes: stepNumber(DIM_AFTER_MINUTES_STEPS, s.display.dimAfterMinutes, dir, 0),
       },
     }),
     (s) => ({ values: DIM_AFTER_MINUTES_STEPS, current: s.display.dimAfterMinutes }),
@@ -535,7 +552,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       captions: {
         ...s.captions,
-        fontSizePercent: cycleArray(CAPTION_SIZE_CYCLE, s.captions.fontSizePercent, dir, 100),
+        fontSizePercent: stepNumber(CAPTION_SIZE_CYCLE, s.captions.fontSizePercent, dir, 100),
       },
     }),
     (s) => ({ values: CAPTION_SIZE_CYCLE, current: s.captions.fontSizePercent }),
@@ -622,7 +639,6 @@ interface FluxUIPage {
   readonly itemIndexes: readonly number[];
 }
 
-/** A rendered row: a technology page in the main menu, or a setting inside a page. */
 /** Cobalt's `window.h5vcc.accessibility` (27.lts `h_5_vcc_accessibility.idl`) and Web Speech. */
 type SpeechWindow = Window & {
   readonly h5vcc?: { readonly accessibility?: { readonly textToSpeech?: boolean } };
@@ -630,6 +646,7 @@ type SpeechWindow = Window & {
   readonly SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance;
 };
 
+/** A rendered menu page or setting row. */
 interface RowView {
   readonly row: HTMLButtonElement;
   readonly pageIndex: number | null;
@@ -637,7 +654,18 @@ interface RowView {
   readonly value: HTMLElement | null;
 }
 
-export type FluxUIView = 'menu' | string;
+
+/**
+ * Writes only when the value differs. Rewriting equal text replaces the text node, which wakes
+ * every page `MutationObserver` watching the subtree (ClearView, the TV page) for nothing.
+ */
+function setText(el: Node, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function setAttr(el: Element, name: string, value: string): void {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
 
 /**
  * FluxUI: the VireoFlux TV settings surface, drawn over the TV client.
@@ -652,18 +680,6 @@ export type FluxUIView = 'menu' | string;
  *   setting turns VireoFlux surfaces pure black and never paints TV client surfaces.
  * - Player HUD, action toasts, skip prompt and the optional clock hold no timers while hidden.
  */
-/**
- * Writes only when the value differs. Rewriting equal text replaces the text node, which wakes
- * every page `MutationObserver` watching the subtree (ClearView, the TV page) for nothing.
- */
-function setText(el: Node, text: string): void {
-  if (el.textContent !== text) el.textContent = text;
-}
-
-function setAttr(el: Element, name: string, value: string): void {
-  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-}
-
 export class FluxUIModule implements FeatureModule {
   public readonly id = 'flux-ui';
 
@@ -788,7 +804,7 @@ export class FluxUIModule implements FeatureModule {
   }
 
   /** `menu`, or the category of the open technology page. */
-  public getView(): FluxUIView {
+  public getView(): string {
     return this.pageIndex === null ? 'menu' : (this.pages[this.pageIndex]?.category ?? 'menu');
   }
 
@@ -887,6 +903,7 @@ export class FluxUIModule implements FeatureModule {
     if (!this.enabled || !this.isOpenState) {
       return false;
     }
+    if (/^[0-9]$/.test(key)) return true;
     // A held OK key must not toggle the same row repeatedly.
     if (options?.repeat && ACTIVATE_KEYS.has(key)) {
       return true;
@@ -920,8 +937,6 @@ export class FluxUIModule implements FeatureModule {
     if (key === 'ArrowRight' || key === 'ArrowLeft') {
       if (item.step) {
         this.trackWork(this.stepRow(itemIndex, key === 'ArrowRight' ? 1 : -1));
-      } else if (key === 'ArrowLeft' && this.pageIndex !== null) {
-        this.showView(null, this.pageIndex);
       }
       return true;
     }
@@ -987,7 +1002,6 @@ export class FluxUIModule implements FeatureModule {
     } else {
       await this.config.update((current) => item.toggle(current));
     }
-    this.refreshRows();
     return true;
   }
 
@@ -998,7 +1012,6 @@ export class FluxUIModule implements FeatureModule {
     }
     const stepFn = item.step;
     await this.config.update((current) => stepFn(current, direction));
-    this.refreshRows();
     return true;
   }
 
@@ -1356,7 +1369,7 @@ export class FluxUIModule implements FeatureModule {
     row.addEventListener('click', () => {
       const position = this.rows.findIndex((view) => view.itemIndex === itemIndex);
       if (position >= 0) this.cursor = position;
-      void this.activateRow(itemIndex);
+      this.trackWork(this.activateRow(itemIndex));
     });
     list.appendChild(row);
     return { row, pageIndex: null, itemIndex, value };
@@ -1378,7 +1391,8 @@ export class FluxUIModule implements FeatureModule {
         const page = this.pages[view.pageIndex];
         const primary = page ? this.items[page.primaryIndex] : undefined;
         if (primary && view.value) {
-          const on = primary.getValue(settings);
+          const on = primary.getValue(settings) ||
+            (primary.id === 'display.autoFrameRate' && settings.display.dimAfterMinutes > 0);
           setAttr(view.row, 'data-state', on ? 'on' : 'off');
           setText(view.value, formatMessage(locale, on ? 'status.on' : 'status.off'));
         }
@@ -1386,6 +1400,13 @@ export class FluxUIModule implements FeatureModule {
       }
       const item = view.itemIndex === null ? undefined : this.items[view.itemIndex];
       if (!item) continue;
+      const copy = localizeItemText(locale, item.id, item);
+      const dependency = disabledDependency(item.id, settings);
+      const description = dependency ? `${copy.description} · ${formatMessage(locale, dependency)}` : copy.description;
+      const textBox = view.row.children[0];
+      const desc = textBox?.children[1] as HTMLElement | undefined;
+      if (desc) setText(desc, description);
+      setAttr(view.row, 'aria-label', `${copy.label}. ${description}`);
       const checked = item.getValue(settings);
       setAttr(view.row, 'data-state', checked ? 'on' : 'off');
       if (item.kind === 'stepper' && item.getDisplayValue && view.value) {
@@ -1476,7 +1497,7 @@ export class FluxUIModule implements FeatureModule {
     const updateText = (): void => {
       if (!this.clockEl) return;
       const latestUi = this.config.get().ui;
-      setText(this.clockEl, formatClockText(new Date(), latestUi.clock24Hour));
+      setText(this.clockEl, formatClockText(new Date(), latestUi.clock24Hour, this.getLocale()));
     };
     updateText();
     this.clearClockTimers();
@@ -1672,13 +1693,13 @@ export const FLUX_UI_CSS = [
   `@media (prefers-reduced-motion:reduce){${O} *,${O} .vf-panel{transition:none!important;animation:none!important}}`,
 ].join('');
 
-export function formatClockText(date: Date, use24Hour: boolean): string {
+export function formatClockText(date: Date, use24Hour: boolean, locale: FluxLocale = 'en'): string {
   const hours = date.getHours();
   const minutes = String(date.getMinutes()).padStart(2, '0');
   if (use24Hour) {
     return `${String(hours).padStart(2, '0')}:${minutes}`;
   }
-  const period = hours >= 12 ? 'PM' : 'AM';
+  const period = locale === 'es' ? (hours >= 12 ? 'p. m.' : 'a. m.') : (hours >= 12 ? 'PM' : 'AM');
   const hour12 = hours % 12 === 0 ? 12 : hours % 12;
   return `${hour12}:${minutes} ${period}`;
 }

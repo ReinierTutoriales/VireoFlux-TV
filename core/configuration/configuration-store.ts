@@ -1,3 +1,4 @@
+import { CHANNEL_ID } from '../validation/media-input.js';
 import { TypedEventBus, type DisposeFn } from '../events/typed-event-bus.js';
 
 export const SETTINGS_STORAGE_KEY = 'vireoflux.settings';
@@ -75,11 +76,10 @@ export interface ContentFilterSettings {
 
 /** Most channels that can be hidden; the native bridge enforces the same bound. */
 export const MAX_HIDDEN_CHANNELS = 200;
-const CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{22}$/;
 
 /** True for a channel id in the form the TV client reports (`UC` and 22 more characters). */
 export function isChannelId(value: unknown): value is string {
-  return typeof value === 'string' && CHANNEL_ID_PATTERN.test(value);
+  return typeof value === 'string' && CHANNEL_ID.test(value);
 }
 
 /** Side menu entries that can be hidden, as observed in the TV client's guide response. */
@@ -136,7 +136,6 @@ export interface FluxUISettings {
 export interface FluxUpdateSettings {
   readonly enabled: boolean;
   readonly autoCheck: boolean;
-  readonly notifyOnStable: boolean;
 }
 
 export interface VireoFluxSettings {
@@ -325,7 +324,6 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
   update: {
     enabled: true,
     autoCheck: true,
-    notifyOnStable: true,
   },
 };
 
@@ -455,6 +453,7 @@ export class ConfigurationStore {
       ...replacement,
       contentFilter: { ...replacement.contentFilter, enabled: this.current.contentFilter.enabled },
     }).settings;
+    if (JSON.stringify(next) === JSON.stringify(this.current)) return;
     await this.storage.writeAtomic(SETTINGS_BACKUP_KEY, JSON.stringify(this.current));
     await this.storage.writeAtomic(SETTINGS_STORAGE_KEY, JSON.stringify(next));
     this.commit(next);
@@ -663,10 +662,6 @@ function migrateSettings(raw: unknown): {
     update: {
       enabled: readBoolean(updateRaw['enabled'], DEFAULT_SETTINGS.update.enabled),
       autoCheck: readBoolean(updateRaw['autoCheck'], DEFAULT_SETTINGS.update.autoCheck),
-      notifyOnStable: readBoolean(
-        updateRaw['notifyOnStable'],
-        DEFAULT_SETTINGS.update.notifyOnStable,
-      ),
     },
   };
 

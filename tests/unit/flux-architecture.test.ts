@@ -306,6 +306,8 @@ describe('FluxUIModule', () => {
     // Select opens the FluxShield page, a second Select toggles FluxShield.
     expect(await ui.handleKeyDown('Enter')).toBe(true);
     expect(ui.getView()).toBe('Protection');
+    expect(ui.routeKey('5')).toBe(true);
+    expect(ui.getView()).toBe('Protection');
     expect(store.get().contentFilter.enabled).toBe(false);
     expect(await ui.handleKeyDown('Enter')).toBe(true);
     expect(store.get().contentFilter.enabled).toBe(true);
@@ -574,6 +576,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
   it('renders the technology menu and pages with switches and steppers, localizes, and cleans up on disable', async () => {
     expect(formatClockText(new Date(2026, 0, 1, 0, 5), true)).toBe('00:05');
     expect(formatClockText(new Date(2026, 0, 1, 13, 7), false)).toBe('1:07 PM');
+    expect(formatClockText(new Date(2026, 0, 1, 13, 7), false, 'es')).toBe('1:07 p. m.');
+    expect(formatClockText(new Date(2026, 0, 1, 0, 5), false, 'es')).toBe('12:05 a. m.');
 
     const store = new ConfigurationStore(new InMemoryStorageAdapter());
     await store.load();
@@ -752,11 +756,13 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(watchedRow?.getAttribute('aria-valuemax')).toBe('100');
     await ui.handleKeyDown('ArrowLeft');
     expect(store.get().contentFilter.hideWatchedAtPercent).toBe(0);
+    await ui.handleKeyDown('ArrowLeft');
+    expect(store.get().contentFilter.hideWatchedAtPercent).toBe(0);
     // Up/Down stop at the ends instead of wrapping.
     for (let i = 0; i < 6; i += 1) await ui.handleKeyDown('ArrowDown');
     expect(ui.getFocusedIndex()).toBe(13);
 
-    // Back returns to the menu with focus on the page just left; Left on a switch does the same.
+    // Back returns to the menu with focus on the page just left.
     await ui.handleKeyDown('BrowserBack');
     expect(ui.isOpen()).toBe(true);
     expect(ui.getView()).toBe('menu');
@@ -803,6 +809,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.handleKeyDown('ArrowRight');
     expect(ui.getView()).toBe('Clarity');
     expect(hintText()).toBe('OK to change  ·  Back to return');
+    await ui.handleKeyDown('ArrowLeft');
+    expect(ui.getView()).toBe('Clarity');
+    expect(liveRows()[1]?.getAttribute('aria-label')).toContain('Requires Clear titles');
     await ui.handleKeyDown('BrowserBack');
     expect(ui.getView()).toBe('menu');
 

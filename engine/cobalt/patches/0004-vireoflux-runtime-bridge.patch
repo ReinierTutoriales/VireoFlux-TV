@@ -132,7 +132,7 @@ index 5f04631..6e89013 100644
 +  @Nullable private WebContentsObserver mVireoFluxObserver;
 +  @Nullable private WebContents mVireoFluxObservedWebContents;
 +  @Nullable private Page mVireoFluxLastInjectedPage;
-+  @Nullable private Page mVireoFluxPrimaryPage;
++  @Nullable private volatile Page mVireoFluxPrimaryPage;
 +  @Nullable private Runnable mVireoFluxPendingActivation;
 +  @Nullable private String mVerifiedVireoFluxBundle;
 +  private boolean mVireoFluxBundleLoadStarted;
@@ -162,7 +162,7 @@ index 5f04631..6e89013 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +642,538 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +642,522 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -436,94 +436,83 @@ index 5f04631..6e89013 100644
 +    return sb.toString();
 +  }
 +
-+  String applyFrameRateHint(float fps, boolean seamlessOnly) {
-+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R
-+        || isFinishing()
-+        || isDestroyed()
-+        || mVideoSurfaceView == null) {
-+      return "rejected";
++  boolean requestFrameRate(float fps, boolean seamlessOnly, int token) {
++    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || isFinishing() || isDestroyed()) {
++      return false;
 +    }
-+    Display display = seamlessOnly ? null : DisplayUtil.getDefaultDisplay();
-+    // Read the current mode before scheduling the hint, never from cached capabilities.
-+    boolean alreadyMatched =
-+        display != null && Math.abs(display.getMode().getRefreshRate() - fps) < 0.01f;
-+    final int generation = mVireoFluxDisplayGeneration.incrementAndGet();
-+    runOnUiThread(
-+        () -> {
-+          if (generation != mVireoFluxDisplayGeneration.get()
-+              || isFinishing()
-+              || isDestroyed()
-+              || mVideoSurfaceView == null) {
-+            return;
++    Page page = mVireoFluxPrimaryPage;
++    if (page == null) return false;
++    int generation = mVireoFluxDisplayGeneration.incrementAndGet();
++    long deadline = SystemClock.elapsedRealtime() + 2000;
++    runOnUiThread(() -> {
++      if (generation != mVireoFluxDisplayGeneration.get() || page != mVireoFluxPrimaryPage
++          || isFinishing() || isDestroyed()) return;
++      clearVireoFluxPendingFrameRate();
++      WebContents contents = getActiveWebContents();
++      if (!isVireoFluxBundleActive(contents)) return;
++      if (mVideoSurfaceView == null) {
++        deliverFrameRateResult(page, contents, token, fps == 0f ? "accepted" : "rejected");
++        return;
++      }
++      android.view.SurfaceHolder holder = mVideoSurfaceView.getHolder();
++      Surface surface = holder.getSurface();
++      if (surface != null && surface.isValid()) {
++        deliverFrameRateResult(page, contents, token,
++            applySurfaceFrameRate(surface, fps, seamlessOnly, deadline));
++      } else if (fps == 0f) {
++        // A destroyed surface no longer carries a frame-rate vote.
++        deliverFrameRateResult(page, contents, token, "accepted");
++      } else {
++        mVireoFluxPendingHolder = holder;
++        mVireoFluxPendingCallback = new android.view.SurfaceHolder.Callback() {
++          private void retry(android.view.SurfaceHolder ready) {
++            if (generation != mVireoFluxDisplayGeneration.get() || page != mVireoFluxPrimaryPage
++                || mVideoSurfaceView == null || mVideoSurfaceView.getHolder() != ready) {
++              ready.removeCallback(this);
++              return;
++            }
++            Surface current = ready.getSurface();
++            if (current == null || !current.isValid()) return;
++            clearVireoFluxPendingFrameRate();
++            deliverFrameRateResult(page, contents, token,
++                applySurfaceFrameRate(current, fps, seamlessOnly, deadline));
 +          }
-+          clearVireoFluxPendingFrameRate();
-+          Surface surface = mVideoSurfaceView.getHolder().getSurface();
-+          if (surface == null || !surface.isValid()) {
-+            android.view.SurfaceHolder holder = mVideoSurfaceView.getHolder();
-+            mVireoFluxPendingHolder = holder;
-+            mVireoFluxPendingCallback = new android.view.SurfaceHolder.Callback() {
-+              private void retry(android.view.SurfaceHolder ready) {
-+                if (generation != mVireoFluxDisplayGeneration.get() || isFinishing()
-+                    || isDestroyed() || mVideoSurfaceView == null
-+                    || mVideoSurfaceView.getHolder() != ready) {
-+                  ready.removeCallback(this);
-+                  return;
-+                }
-+                if (ready.getSurface() == null || !ready.getSurface().isValid()) return;
-+                clearVireoFluxPendingFrameRate();
-+                applyFrameRateHint(fps, seamlessOnly);
-+              }
-+              @Override public void surfaceCreated(android.view.SurfaceHolder ready) { retry(ready); }
-+              @Override public void surfaceChanged(android.view.SurfaceHolder h, int format, int w, int hgt) { retry(h); }
-+              @Override public void surfaceDestroyed(android.view.SurfaceHolder h) {}
-+            };
-+            holder.addCallback(mVireoFluxPendingCallback);
-+            return;
-+          }
-+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-+            int strategy =
-+                seamlessOnly
-+                    ? Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
-+                    : Surface.CHANGE_FRAME_RATE_ALWAYS;
-+            surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, strategy);
-+          } else {
-+            surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
-+          }
-+        });
-+    return alreadyMatched ? "accepted-matching-mode" : "accepted";
++          @Override public void surfaceCreated(android.view.SurfaceHolder ready) { retry(ready); }
++          @Override public void surfaceChanged(android.view.SurfaceHolder h, int f, int w, int ht) { retry(h); }
++          @Override public void surfaceDestroyed(android.view.SurfaceHolder h) {}
++        };
++        holder.addCallback(mVireoFluxPendingCallback);
++      }
++    });
++    return true;
 +  }
 +
-+  String restoreDefaultFrameRate() {
-+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R
-+        || isFinishing()
-+        || isDestroyed()
-+        || mVideoSurfaceView == null) {
++  private String applySurfaceFrameRate(Surface surface, float fps, boolean seamlessOnly, long deadline) {
++    if (SystemClock.elapsedRealtime() >= deadline) return "rejected";
++    try {
++      Display display = fps == 0f || seamlessOnly ? null : DisplayUtil.getDefaultDisplay();
++      boolean matching = display != null && Math.abs(display.getMode().getRefreshRate() - fps) < 0.01f;
++      int compatibility = fps == 0f
++          ? Surface.FRAME_RATE_COMPATIBILITY_DEFAULT : Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE;
++      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
++        int strategy = seamlessOnly
++            ? Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS : Surface.CHANGE_FRAME_RATE_ALWAYS;
++        surface.setFrameRate(fps, compatibility, strategy);
++      } else {
++        surface.setFrameRate(fps, compatibility);
++      }
++      return matching ? "accepted-matching-mode" : "accepted";
++    } catch (RuntimeException error) {
++      Log.w(TAG, "VireoFlux display frame-rate request failed", error);
 +      return "rejected";
 +    }
-+    final int generation = mVireoFluxDisplayGeneration.incrementAndGet();
-+    runOnUiThread(
-+        () -> {
-+          if (generation != mVireoFluxDisplayGeneration.get()
-+              || isFinishing()
-+              || isDestroyed()
-+              || mVideoSurfaceView == null) {
-+            return;
-+          }
-+          clearVireoFluxPendingFrameRate();
-+          Surface surface = mVideoSurfaceView.getHolder().getSurface();
-+          if (surface == null || !surface.isValid()) {
-+            return;
-+          }
-+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-+            surface.setFrameRate(
-+                0f,
-+                Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
-+                Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
-+          } else {
-+            surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
-+          }
-+        });
-+    return "accepted";
++  }
++
++  private void deliverFrameRateResult(Page page, WebContents contents, int token, String result) {
++    if (page != mVireoFluxPrimaryPage || !isVireoFluxBundleActive(contents)) return;
++    contents.evaluateJavaScript(
++        "window.dispatchEvent(new CustomEvent('vireoflux:frame-rate-result',{detail:{token:"
++            + token + ",result:'" + result + "'}}));", null);
 +  }
 +
 +  /**
@@ -667,19 +656,14 @@ index 5f04631..6e89013 100644
 +    }
 +
 +    @CobaltJavaScriptInterface
-+    public String setFrameRateHint(double fps, boolean seamlessOnly) {
-+      if (!isCallerAuthorized() || !Double.isFinite(fps) || fps < 23.9 || fps > 120.0) {
-+        return "rejected";
-+      }
-+      return mActivity.applyFrameRateHint((float) fps, seamlessOnly);
++    public boolean setFrameRateHint(double fps, boolean seamlessOnly, int token) {
++      return isCallerAuthorized() && token > 0 && Double.isFinite(fps) && fps >= 23.9 && fps <= 120.0
++          && mActivity.requestFrameRate((float) fps, seamlessOnly, token);
 +    }
 +
 +    @CobaltJavaScriptInterface
-+    public String restoreFrameRate() {
-+      if (!isCallerAuthorized()) {
-+        return "rejected";
-+      }
-+      return mActivity.restoreDefaultFrameRate();
++    public boolean restoreFrameRate(int token) {
++      return isCallerAuthorized() && token > 0 && mActivity.requestFrameRate(0f, true, token);
 +    }
 +
 +    @CobaltJavaScriptInterface
@@ -705,7 +689,7 @@ index 5f04631..6e89013 100644
    }
  
    /**
-@@ -641,6 +1250,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1234,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -715,7 +699,7 @@ index 5f04631..6e89013 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1309,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1293,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }

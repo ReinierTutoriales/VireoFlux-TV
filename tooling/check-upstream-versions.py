@@ -130,7 +130,8 @@ def main():
             print(f"{name}: {error}")
             failures.append(name)
             rows.append((name, str(current), "Unavailable", type(error).__name__))
-    check("Cobalt", lock["release"], lambda: release("youtube/cobalt", r"\d+\.lts\.\d+"))
+    cobalt_major = re.escape(lock["release"].split(".", 1)[0])
+    check("Cobalt", lock["release"], lambda: release("youtube/cobalt", rf"{cobalt_major}\.lts\.[1-9]\d*0"))
     check("Rust", rust["toolchain"]["channel"], lambda: tomllib.loads(fetch("https://static.rust-lang.org/dist/channel-rust-stable.toml").decode())["pkg"]["rust"]["version"].split()[0])
     try:
         packages = android()

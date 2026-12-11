@@ -87,7 +87,7 @@ new file mode 100644
 index 0000000..857135f
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
-@@ -0,0 +1,583 @@
+@@ -0,0 +1,595 @@
 +package dev.cobalt.coat;
 +
 +import android.app.Activity;
@@ -339,7 +339,8 @@ index 0000000..857135f
 +    reserveUpdateSpace(directory, size * 2 - apk.length());
 +    downloadForInstall(url, apk, size, expected, cancelled);
 +    try {
-+      PackageInfo candidate = manager.getPackageArchiveInfo(apk.getPath(), signingFlags);
++      PackageInfo candidate = manager.getPackageArchiveInfo(
++          apk.getPath(), archiveSigningFlags(Build.VERSION.SDK_INT));
 +      if (candidate == null || !packageName.equals(candidate.packageName)
 +          || !version.equals(candidate.versionName) || versionCode(candidate) != versionCode(version)
 +          || !hasReleaseSigner(candidate)) {
@@ -619,9 +620,20 @@ index 0000000..857135f
 +  }
 +
 +  @SuppressWarnings("deprecation")
++  private static int archiveSigningFlags(int sdk) {
++    if (sdk < 28) return PackageManager.GET_SIGNATURES;
++    return PackageManager.GET_SIGNING_CERTIFICATES
++        | (sdk <= 29 ? PackageManager.GET_SIGNATURES : 0);
++  }
++
++  @SuppressWarnings("deprecation")
 +  private static boolean hasReleaseSigner(PackageInfo info) throws Exception {
-+    Signature[] signers = Build.VERSION.SDK_INT >= 28
-+        ? (info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners()) : info.signatures;
++    // The legacy field on API 28+ can report the oldest certificate after a rotation.
++    Signature[] signers = info.signatures;
++    if (Build.VERSION.SDK_INT >= 28) {
++      signers = info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners();
++    }
++
 +    return signers != null && signers.length == 1
 +        && RELEASE_SIGNER.equals(hex(MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray())));
 +  }

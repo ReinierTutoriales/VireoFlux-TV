@@ -434,6 +434,57 @@ def main() -> None:
     )
 
     source = added_source((APK_PATCH,), APK_TARGET)
+    signer_logic = "\n".join(extract_method(source, method)
+                             for method in ("archiveSigningFlags", "hasReleaseSigner", "hex"))
+    run_java_class(
+        "ApkSignerTest",
+        "import java.security.MessageDigest;\npublic class ApkSignerTest {\n"
+        + signer_logic + r'''
+  static class Build { static class VERSION { static int SDK_INT; } }
+  static class PackageManager {
+    static final int GET_SIGNATURES = 64, GET_SIGNING_CERTIFICATES = 1 << 27;
+  }
+  record Signature(byte value) {
+    byte[] toByteArray() { return new byte[] {value}; }
+  }
+  record SigningInfo(Signature[] signers) {
+    Signature[] getApkContentsSigners() { return signers; }
+  }
+  static class PackageInfo {
+    SigningInfo signingInfo;
+    Signature[] signatures;
+  }
+  static final String RELEASE_SIGNER =
+      "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a";
+
+  public static void main(String[] args) throws Exception {
+    Signature official = new Signature((byte) 1);
+    Signature other = new Signature((byte) 2);
+    for (int sdk : new int[] {27, 28, 29, 30, 35}) {
+      Build.VERSION.SDK_INT = sdk;
+      boolean requiresLegacyFlag = sdk == 28 || sdk == 29;
+      int expect = sdk < 28 ? PackageManager.GET_SIGNATURES
+          : PackageManager.GET_SIGNING_CERTIFICATES | (requiresLegacyFlag ? PackageManager.GET_SIGNATURES : 0);
+      if (archiveSigningFlags(sdk) != expect) throw new AssertionError("Flags: " + sdk);
+      PackageInfo info = new PackageInfo();
+      info.signatures = new Signature[] {official};
+      if (hasReleaseSigner(info) != (sdk < 28)) {
+        throw new AssertionError("Legacy-only signer: " + sdk);
+      }
+      if (sdk >= 28) {
+        info.signingInfo = new SigningInfo(new Signature[] {other});
+        if (hasReleaseSigner(info)) throw new AssertionError("Ignored wrong current signer");
+        info.signingInfo = new SigningInfo(new Signature[] {official, other});
+        if (hasReleaseSigner(info)) throw new AssertionError("Accepted multiple signers");
+        info.signingInfo = new SigningInfo(new Signature[] {official});
+      }
+      if (!hasReleaseSigner(info)) throw new AssertionError("Rejected official signer: " + sdk);
+    }
+    System.out.println("APK signer: API flags and exact release certificate verified");
+  }
+}
+''',
+    )
     methods = ("updateArchive", "downloadForInstall", "download", "downloadAttempt",
                "transfer", "hex", "localize")
     failure = source.split("  private static final class UpdateFailure", 1)[1].split("\n  }", 1)[0]

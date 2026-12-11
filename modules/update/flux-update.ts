@@ -1,3 +1,4 @@
+import { isRecord } from '../../core/validation/media-input.js';
 import type { ConfigurationStore } from '../../core/configuration/configuration-store.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { FetchLike } from '../playback/smart-skip.js';
@@ -317,8 +318,4 @@ function isValidSemver(v: string): boolean {
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
