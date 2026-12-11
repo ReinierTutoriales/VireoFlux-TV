@@ -7,6 +7,7 @@ export type FluxLocale = 'en' | 'es';
 const EN = {
   'panel.title': 'VireoFlux',
   'panel.label': 'VireoFlux TV settings',
+  'panel.actionFailed': 'Could not apply this action. Try again.',
   'dependency.shield': 'Requires FluxShield',
   'dependency.skip': 'Requires Skip segments',
   'dependency.clarity': 'Requires Clear titles',
@@ -96,6 +97,7 @@ export type FluxMessageKey = keyof typeof EN;
 const ES: Record<FluxMessageKey, string> = {
   'panel.title': 'VireoFlux',
   'panel.label': 'Ajustes de VireoFlux TV',
+  'panel.actionFailed': 'No se pudo aplicar esta acción. Vuelve a intentarlo.',
   'dependency.shield': 'Requiere FluxShield',
   'dependency.skip': 'Requiere Saltar segmentos',
   'dependency.clarity': 'Requiere Títulos claros',

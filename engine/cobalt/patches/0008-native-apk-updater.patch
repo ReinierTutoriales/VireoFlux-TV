@@ -53,11 +53,17 @@ index 7235002..5d7e509 100644
    boolean startCommunityRequest(String token, String url, String etag, int kind) {
      if (isFinishing() || isDestroyed()) {
        return false;
-@@ -1462,6 +1477,19 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1462,6 +1477,25 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
      }
 
 +    // Web content can only request the native consent dialog, with no URL or APK arguments.
++    @CobaltJavaScriptInterface
++    public boolean resumePendingUpdate() {
++      return isCallerAuthorized() && mActivity.mVireoFluxUpdater.hasPendingInstall()
++          && showUpdateDialog();
++    }
++
 +    @CobaltJavaScriptInterface
 +    public boolean showUpdateDialog() {
 +      if (!isCallerAuthorized()) return false;
@@ -73,7 +79,7 @@ index 7235002..5d7e509 100644
      @CobaltJavaScriptInterface
      public boolean requestCommunityData(String token, String url, String etag) {
        if (!isCallerAuthorized()
-@@ -1658,7 +1686,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1658,7 +1692,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        unregisterDisplayListener();
      }
      mVireoFluxDisplayGeneration.incrementAndGet();
@@ -87,7 +93,7 @@ new file mode 100644
 index 0000000..857135f
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
-@@ -0,0 +1,595 @@
+@@ -0,0 +1,607 @@
 +package dev.cobalt.coat;
 +
 +import android.app.Activity;
@@ -140,6 +146,7 @@ index 0000000..857135f
 +
 +  // Activity interactions and installer broadcasts both run on the main thread.
 +  private static WeakReference<VireoFluxUpdater> sActiveUpdater = new WeakReference<>(null);
++  private static volatile int sCommittedSession = -1;
 +  private static Intent sPendingConfirmation;
 +  private static int sPendingConfirmationSession = -1;
 +
@@ -148,27 +155,28 @@ index 0000000..857135f
 +  private AlertDialog dialog;
 +  private volatile boolean closed;
 +  private boolean downloading;
-+  private int committedSession = -1;
-+  private int preparedSession = -1;
++  private volatile int preparedSession = -1;
 +
 +  VireoFluxUpdater(Activity activity) {
 +    this.activity = activity;
 +  }
 +
++  boolean hasPendingInstall() {
++    return preparedSession != -1 || sCommittedSession != -1;
++  }
++
 +  void show(Callable<JSONObject> metadata, Callable<String> installedAbi) {
-+    if (committedSession == -1 && sPendingConfirmation != null) {
-+      committedSession = sPendingConfirmationSession;
-+    }
-+    if (committedSession != -1
-+        && activity.getPackageManager().getPackageInstaller().getSessionInfo(committedSession) == null) {
-+      clearConfirmation(committedSession);
-+      committedSession = -1;
++    if (sCommittedSession != -1
++        && activity.getPackageManager().getPackageInstaller().getSessionInfo(sCommittedSession) == null) {
++      clearConfirmation(sCommittedSession);
++      sCommittedSession = -1;
 +    }
 +    if (closed || downloading || dialog != null || activity.isFinishing()
 +        || !activity.hasWindowFocus()) {
 +      return;
 +    }
-+    if (preparedSession != -1 || committedSession != -1) {
++    sActiveUpdater = new WeakReference<>(this);
++    if (hasPendingInstall()) {
 +      showPending();
 +      return;
 +    }
@@ -200,7 +208,7 @@ index 0000000..857135f
 +  }
 +
 +  private void showPending() {
-+    int session = preparedSession != -1 ? preparedSession : committedSession;
++    int session = preparedSession != -1 ? preparedSession : sCommittedSession;
 +    boolean ready = preparedSession == session;
 +    AlertDialog.Builder builder = new AlertDialog.Builder(activity)
 +        .setTitle("VireoFlux TV")
@@ -214,7 +222,7 @@ index 0000000..857135f
 +            preparedSession = -1;
 +          } else if (activity.getPackageManager().getPackageInstaller().getSessionInfo(session) == null) {
 +            clearConfirmation(session);
-+            committedSession = -1;
++            sCommittedSession = -1;
 +          } else {
 +            notifyUser(localize("Android is finishing the cancellation. Check again shortly.",
 +                "Android está tramitando la cancelación. Vuelve a comprobar en un momento."));
@@ -226,8 +234,9 @@ index 0000000..857135f
 +        commit(session, null);
 +      });
 +    } else if (sPendingConfirmationSession == session && sPendingConfirmation != null) {
-+      builder.setPositiveButton(localize("Continue", "Continuar"), (prompt, button) ->
-+          openConfirmation(sPendingConfirmation));
++      builder.setPositiveButton(localize("Continue", "Continuar"), (prompt, button) -> {
++        if (sPendingConfirmationSession == session) openConfirmation(sPendingConfirmation);
++      });
 +    }
 +    dialog = builder.create();
 +    dialog.setOnDismissListener(prompt -> {
@@ -545,10 +554,12 @@ index 0000000..857135f
 +      int flags = PendingIntent.FLAG_CANCEL_CURRENT;
 +      if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
 +      sActiveUpdater = new WeakReference<>(this);
-+      committedSession = sessionId;
++      sCommittedSession = sessionId;
 +      session.commit(PendingIntent.getBroadcast(activity, sessionId, callback, flags).getIntentSender());
 +    } catch (IOException | RuntimeException e) {
 +      abandon(sessionId);
++      clearConfirmation(sessionId);
++      sCommittedSession = -1;
 +      notifyFailure();
 +    } finally {
 +      if (progress != null) progress.dismiss();
@@ -655,28 +666,35 @@ index 0000000..857135f
 +    public void onReceive(Context context, Intent result) {
 +      int status = result.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
 +      int session = result.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
++      if (session == -1 || (sCommittedSession != -1 && sCommittedSession != session)) return;
 +      if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
++        if (context.getPackageManager().getPackageInstaller().getSessionInfo(session) == null) return;
 +        Intent confirm = Build.VERSION.SDK_INT >= 33
 +            ? result.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class)
 +            : result.getParcelableExtra(Intent.EXTRA_INTENT);
-+        if (session != -1 && confirm != null) {
++        if (confirm != null) {
++          sCommittedSession = session;
 +          sPendingConfirmationSession = session;
 +          sPendingConfirmation = confirm;
 +          VireoFluxUpdater active = sActiveUpdater.get();
-+          if (active != null && active.committedSession == session && active.activity.hasWindowFocus()) {
-+            active.openConfirmation(confirm);
++          if (active != null && !active.closed) {
++            if (active.activity.hasWindowFocus()) {
++              active.openConfirmation(confirm);
++            } else {
++              active.notifyUser(localize("Open Updates to continue the installation.",
++                  "Abre Actualizaciones para continuar la instalación."));
++            }
 +          }
 +          return;
 +        }
-+        if (session != -1) {
-+          try {
-+            context.getPackageManager().getPackageInstaller().abandonSession(session);
-+          } catch (IllegalArgumentException | SecurityException ignored) {
-+            // Android removed the session already.
-+          }
++        try {
++          context.getPackageManager().getPackageInstaller().abandonSession(session);
++        } catch (IllegalArgumentException | SecurityException ignored) {
++          // Android removed the session already.
 +        }
 +      }
 +      clearConfirmation(session);
++      if (sCommittedSession == session) sCommittedSession = -1;
 +      if (status == PackageInstaller.STATUS_SUCCESS) return;
 +      Toast.makeText(context, localize("Update installation did not complete.",
 +          "La instalación de la actualización no se completó."), Toast.LENGTH_LONG).show();

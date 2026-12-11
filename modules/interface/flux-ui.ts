@@ -57,9 +57,11 @@ export interface FluxUISettingItem {
   readonly step?: (current: VireoFluxSettings, direction: 1 | -1) => VireoFluxSettings;
   /**
    * For `action` rows: runs once per activation and returns optional feedback. The overlay
-   * closes first so the action applies to the content underneath.
+   * closes first unless the action only manages settings or shows feedback.
    */
   readonly run?: () => Promise<string | null>;
+  readonly keepOpen?: boolean;
+  readonly exclusive?: boolean;
 }
 
 /** Values a stepper cycles through and its current value. */
@@ -91,6 +93,7 @@ export function actionItem(
   label: string,
   description: string,
   run: () => Promise<string | null>,
+  behavior?: { readonly keepOpen?: boolean; readonly exclusive?: boolean },
 ): FluxUISettingItem {
   return {
     id,
@@ -101,6 +104,7 @@ export function actionItem(
     getValue: () => false,
     toggle: (s) => s,
     run,
+    ...behavior,
   };
 }
 
@@ -690,6 +694,7 @@ export class FluxUIModule implements FeatureModule {
   private readonly items: readonly FluxUISettingItem[];
   private readonly pages: readonly FluxUIPage[];
   private readonly inflightWork = new Set<Promise<void>>();
+  private readonly activeActions = new Set<string>();
   private shieldToggle: Promise<void> = Promise.resolve();
 
   private enabled = false;
@@ -765,7 +770,7 @@ export class FluxUIModule implements FeatureModule {
         if (before.theme !== after.theme || before.reduceMotion !== after.reduceMotion) {
           this.syncSurfaceAttributes();
         }
-        if (before.showClock !== after.showClock || before.clock24Hour !== after.clock24Hour) {
+        if (before.showClock !== after.showClock || before.clock24Hour !== after.clock24Hour || before.locale !== after.locale) {
           this.syncClock();
         }
       });
@@ -833,8 +838,12 @@ export class FluxUIModule implements FeatureModule {
     this.isOpenState = true;
     this.pageIndex = null;
     this.cursor = 0;
-    this.overlayConfigSub = this.config.onChange(() => {
-      this.refreshRows();
+    this.overlayConfigSub = this.config.onChange(({ previous, current }) => {
+      if (previous.ui.locale !== current.ui.locale && this.doc && this.overlayEl) {
+        this.showView(this.pageIndex, this.cursor);
+      } else {
+        this.refreshRows();
+      }
     });
     if (this.doc) {
       this.previousFocus = this.doc.activeElement;
@@ -899,13 +908,13 @@ export class FluxUIModule implements FeatureModule {
    * preventDefault() before the event finishes dispatching. Side effects run as tracked work.
    * While open, navigation keys never reach the TV client underneath.
    */
-  public routeKey(key: string, options?: { readonly repeat?: boolean }): boolean {
+  public routeKey(key: string, options?: { readonly repeat?: boolean; readonly shiftKey?: boolean }): boolean {
     if (!this.enabled || !this.isOpenState) {
       return false;
     }
     if (/^[0-9]$/.test(key)) return true;
     // A held OK key must not toggle the same row repeatedly.
-    if (options?.repeat && ACTIVATE_KEYS.has(key)) {
+    if (options?.repeat && (ACTIVATE_KEYS.has(key) || CLOSE_KEYS.has(key))) {
       return true;
     }
     const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
@@ -914,8 +923,8 @@ export class FluxUIModule implements FeatureModule {
       else this.close();
       return true;
     }
-    if (key === 'ArrowDown' || key === 'ArrowUp') {
-      this.moveCursor(key === 'ArrowDown' ? 1 : -1);
+    if (key === 'Tab' || key === 'ArrowDown' || key === 'ArrowUp') {
+      this.moveCursor(key === 'ArrowUp' || (key === 'Tab' && options?.shiftKey) ? -1 : 1);
       return true;
     }
     if (!page) {
@@ -949,7 +958,7 @@ export class FluxUIModule implements FeatureModule {
     const tracked: Promise<void> = work
       .then(
         () => undefined,
-        () => undefined,
+        () => this.showActionToast(this.text('panel.actionFailed')),
       )
       .finally(() => {
         this.inflightWork.delete(tracked);
@@ -969,11 +978,16 @@ export class FluxUIModule implements FeatureModule {
       return false;
     }
     if (item.kind === 'action') {
-      if (!item.run) return false;
-      this.close();
-      const feedback = await item.run();
-      if (feedback) this.showActionToast(feedback);
-      return true;
+      if (!item.run || (item.exclusive && this.activeActions.has(item.id))) return false;
+      if (item.exclusive) this.activeActions.add(item.id);
+      if (!item.keepOpen) this.close();
+      try {
+        const feedback = await item.run();
+        if (feedback) this.showActionToast(feedback);
+        return true;
+      } finally {
+        if (item.exclusive) this.activeActions.delete(item.id);
+      }
     }
     if (item.id === 'contentFilter.enabled' && this.bridge && this.getContext) {
       const bridge = this.bridge;
@@ -995,6 +1009,7 @@ export class FluxUIModule implements FeatureModule {
             ...current,
             contentFilter: { ...current.contentFilter, enabled: before },
           }));
+          this.showActionToast(this.text('panel.actionFailed'));
         }
       });
       this.shieldToggle = press.catch(() => undefined);
@@ -1068,7 +1083,7 @@ export class FluxUIModule implements FeatureModule {
     toast.setAttribute('role', 'status');
     toast.setAttribute('aria-live', 'polite');
     toast.textContent = message;
-    this.doc.body.appendChild(toast);
+    (this.overlayEl ?? this.doc.body).appendChild(toast);
     this.actionToastEl = toast;
     this.actionToastTimer = setTimeout(() => this.clearActionToast(), durationMs);
   }
@@ -1219,7 +1234,7 @@ export class FluxUIModule implements FeatureModule {
       'keydown',
       (event: Event) => {
         const keyEvent = event as KeyboardEvent;
-        if (this.routeKey(keyEvent.key, { repeat: Boolean(keyEvent.repeat) })) {
+        if (this.routeKey(keyEvent.key, { repeat: keyEvent.repeat, shiftKey: keyEvent.shiftKey })) {
           keyEvent.preventDefault();
           keyEvent.stopPropagation();
         }
@@ -1236,6 +1251,8 @@ export class FluxUIModule implements FeatureModule {
   private renderPanel(doc: Document, overlay: HTMLElement, entering: boolean): void {
     this.panelEl?.remove();
     const locale = this.getLocale();
+    setAttr(overlay, 'lang', locale);
+    setAttr(overlay, 'aria-label', formatMessage(locale, 'panel.label'));
     const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
     const panel = doc.createElement('div');
     panel.className = entering ? 'vf-panel vf-enter' : 'vf-panel';
@@ -1302,6 +1319,14 @@ export class FluxUIModule implements FeatureModule {
   ): RowView {
     const row = doc.createElement('button');
     row.type = 'button';
+    row.tabIndex = -1;
+    row.addEventListener('focus', () => {
+      const position = this.rows.findIndex((view) => view.row === row);
+      if (position < 0 || position === this.cursor) return;
+      this.cursor = position;
+      this.keepRowVisible(row);
+      this.announceFocused();
+    });
     row.className = 'vireoflux-setting-row vf-page-row';
     row.dataset['page'] = page.category;
     const chip = this.span(doc, 'vf-icon-chip');
@@ -1335,6 +1360,14 @@ export class FluxUIModule implements FeatureModule {
     const kind = item.kind ?? 'switch';
     const row = doc.createElement('button');
     row.type = 'button';
+    row.tabIndex = -1;
+    row.addEventListener('focus', () => {
+      const position = this.rows.findIndex((view) => view.row === row);
+      if (position < 0 || position === this.cursor) return;
+      this.cursor = position;
+      this.keepRowVisible(row);
+      this.announceFocused();
+    });
     row.className = 'vireoflux-setting-row';
     row.dataset['index'] = String(itemIndex);
     row.dataset['id'] = item.id;
@@ -1685,6 +1718,7 @@ export const FLUX_UI_CSS = [
   `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.85);letter-spacing:.02em;pointer-events:none}`,
   `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;contain:layout paint style;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border-radius:2em;padding:.65em 1.3em}`,
   `#${HUD_ID}{inset-block-end:var(--vf-safe-y);inset-inline-start:var(--vf-safe-x);color:var(--vf-muted);pointer-events:none}`,
+  `${O} #${ACTION_TOAST_ID}{inset:auto auto var(--vf-safe-y) var(--vf-safe-x);max-width:45vw}`,
   `#${ACTION_TOAST_ID}{inset-block-start:calc(var(--vf-safe-y) + 2.2em);inset-inline-end:var(--vf-safe-x);pointer-events:none}`,
   `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);font-weight:600;padding:.75em 1.5em;outline:none;transition:transform .15s var(--vf-ease)}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}`,

@@ -58,6 +58,7 @@ export interface VireoFluxRuntimeOptions {
   readonly document?: Document | null;
   readonly appVersion?: string;
   readonly abi?: SupportedAbi;
+  readonly resumePendingUpdate?: () => boolean;
   readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
@@ -213,13 +214,14 @@ export class VireoFluxRuntime {
           'Check for updates',
           'Checks for a newer official release and offers to update',
           async () => {
+            if (options?.resumePendingUpdate?.()) return null;
             const version = options?.appVersion;
             if (version) this.ui.showActionToast(this.ui.text('update.checking'), 60_000);
             const result = await this.update.checkForUpdate(undefined, true);
             switch (result.status) {
               case 'update_available':
               case 'not_modified':
-                if (result.update && options?.showUpdateDialog?.()) {
+                if (result.update && this.ui.getView() === 'Updates' && options?.showUpdateDialog?.()) {
                   return this.ui.text('update.installOffered', { version: result.update.version });
                 }
                 return result.update
@@ -232,12 +234,16 @@ export class VireoFluxRuntime {
               case 'disabled':
                 return this.ui.text('update.disabled');
               default:
-                if (result.reason === 'Aborted') return null;
+                if (result.reason === 'Aborted') {
+                  this.ui.clearActionToast();
+                  return null;
+                }
                 return result.reason === 'Installed version unknown' || !version
                   ? this.ui.text('update.unknownVersion')
                   : this.ui.text('update.failed', { version });
             }
           },
+          { keepOpen: true, exclusive: true },
         ),
         actionItem(
           'display.pictureInPicture',
@@ -297,6 +303,7 @@ export class VireoFluxRuntime {
             const saved = await this.smartSpeed.setPlaybackRate(playbackRate, channelId);
             return this.ui.text('speed.channelSaved', { rate: saved });
           },
+          { keepOpen: true },
         ),
         actionItem(
           'contentFilter.hideChannel',
@@ -325,6 +332,7 @@ export class VireoFluxRuntime {
             if (outcome === 'shown') return this.ui.text('channel.shown');
             return this.ui.text(saved.contentFilter.enabled ? 'channel.hidden' : 'channel.hiddenNeedsShield');
           },
+          { keepOpen: true },
         ),
         actionItem(
           'contentFilter.showHiddenChannels',
@@ -343,6 +351,7 @@ export class VireoFluxRuntime {
               ? this.ui.text('channel.noneHidden')
               : this.ui.text('channel.hiddenCleared', { count });
           },
+          { keepOpen: true },
         ),
         actionItem(
           'contentFilter.ruleVersion',
@@ -360,6 +369,7 @@ export class VireoFluxRuntime {
               ? this.ui.text('rules.packaged')
               : this.ui.text('rules.generation', { generation });
           },
+          { keepOpen: true },
         ),
         actionItem(
           'smartSkip.channelExemption',
@@ -384,6 +394,7 @@ export class VireoFluxRuntime {
             });
             return this.ui.text(exempt ? 'skip.channelIncluded' : 'skip.channelExempt');
           },
+          { keepOpen: true },
         ),
         actionItem(
           'smartSkip.savedTime',
@@ -396,6 +407,7 @@ export class VireoFluxRuntime {
               this.ui.text('skip.savedTime', { minutes: Math.floor(total / 60), seconds: total % 60 }),
             );
           },
+          { keepOpen: true },
         ),
         actionItem(
           'ui.restoreSettings',
@@ -404,6 +416,7 @@ export class VireoFluxRuntime {
           'Returns to the settings saved before the last full change',
           async () =>
             this.ui.text((await this.config.restoreBackup()) ? 'vault.restored' : 'vault.noBackup'),
+          { keepOpen: true },
         ),
         actionItem(
           'ui.resetSettings',
@@ -414,6 +427,7 @@ export class VireoFluxRuntime {
             await this.config.reset();
             return this.ui.text('vault.reset');
           },
+          { keepOpen: true },
         ),
       ],
     });

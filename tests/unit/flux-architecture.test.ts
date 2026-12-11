@@ -356,6 +356,55 @@ describe('FluxUIModule', () => {
 });
 
 describe('FluxUpdateModule', () => {
+  it('keeps the Updates page open and offers one installer for overlapping presses', async () => {
+    const file = 'VireoFlux-TV-0.2.0-arm64-v8a-gold.apk';
+    const fetchFn = vi.fn(async () => Response.json({
+      tag_name: 'v0.2.0',
+      draft: false,
+      prerelease: false,
+      body: `${'a'.repeat(64)}  ${file}`,
+      assets: [{
+        name: file,
+        size: 80_000_000,
+        browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${file}`,
+      }],
+    }));
+    const showUpdateDialog = vi.fn(() => true);
+    const runtime = new VireoFluxRuntime({
+      document: null, appVersion: '0.1.5', abi: 'arm64-v8a', fetchFn, showUpdateDialog,
+    });
+    await runtime.start();
+    try {
+      runtime.ui.open();
+      expect(runtime.ui.openPage('Updates')).toBe(true);
+      const index = runtime.ui.getItemIndex('update.checkNow');
+      expect(await Promise.all([runtime.ui.activateRow(index), runtime.ui.activateRow(index)]))
+        .toEqual([true, false]);
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(showUpdateDialog).toHaveBeenCalledTimes(1);
+      expect(runtime.ui.getView()).toBe('Updates');
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it('resumes an existing installer session before making a release request', async () => {
+    const resumePendingUpdate = vi.fn(() => true);
+    const fetchFn = vi.fn(async () => new Response(null, { status: 503 }));
+    const runtime = new VireoFluxRuntime({ document: null, fetchFn, resumePendingUpdate });
+    await runtime.start();
+    try {
+      runtime.ui.open();
+      expect(runtime.ui.openPage('Updates')).toBe(true);
+      expect(await runtime.ui.activateRow(runtime.ui.getItemIndex('update.checkNow'))).toBe(true);
+      expect(resumePendingUpdate).toHaveBeenCalledTimes(1);
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(runtime.ui.getView()).toBe('Updates');
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it('verifies semantic version, ABI, SHA-256, and rejects downgrades or web installs', async () => {
     const store = new ConfigurationStore();
     const validSha = 'a'.repeat(64);
@@ -365,12 +414,13 @@ describe('FluxUpdateModule', () => {
           tag_name: 'v0.2.0',
           draft: false,
           prerelease: false,
-          body: `${validSha}  vireoflux-tv-arm64-v8a-0.2.0.apk`,
+          body: `${validSha}  VireoFlux-TV-0.2.0-arm64-v8a-gold.apk`,
           assets: [
             {
-              name: 'vireoflux-tv-arm64-v8a-0.2.0.apk',
+              name: 'VireoFlux-TV-0.2.0-arm64-v8a-gold.apk',
+              size: 80_000_000,
               browser_download_url:
-                'https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/vireoflux-tv-arm64-v8a-0.2.0.apk',
+                'https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/VireoFlux-TV-0.2.0-arm64-v8a-gold.apk',
             },
           ],
         }),
@@ -634,6 +684,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
           if (el.isConnected) {
             el.focused = true;
             activeElement = el;
+            for (const listener of el.listeners['focus'] ?? []) listener();
           }
         },
         remove() {
@@ -735,6 +786,14 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     ]);
     expect(textOf(livePanel(), 'vf-title')).toBe('FluxShield');
     expect(fakeDoc.activeElement).toBe(shieldRows[0]);
+
+    shieldRows[7]?.focus();
+    expect(ui.getFocusedIndex()).toBe(7);
+    expect(ui.routeKey('Tab', { shiftKey: true })).toBe(true);
+    expect(fakeDoc.activeElement).toBe(shieldRows[6]);
+    await ui.handleKeyDown('Escape', { repeat: true });
+    expect(ui.getView()).toBe('Protection');
+    shieldRows[0]?.focus();
 
     // Toggle cosmeticFiltering via ArrowDown + Enter; the card reflects the state in place.
     await ui.handleKeyDown('ArrowDown');
@@ -892,6 +951,28 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const esShield = walk(esOverlay?.children.at(-1)).filter((c) => c.dataset['id'] !== undefined);
     expect(textOf(esShield[1], 'vf-row-label')).toBe('Ocultar promocionados');
     expect(ui.text('toast.queueAdded', { count: 2 })).toContain('2');
+
+    // Traverse every page in each locale, including pages without numeric rows.
+    for (const locale of ['en', 'es'] as const) {
+      await store.update((current) => ({ ...current, ui: { ...current.ui, locale } }));
+      expect(esOverlay?.getAttribute('lang')).toBe(locale);
+      for (const [index, entry] of esMenu.entries()) {
+        const category = entry.dataset['page'];
+        expect(category).toBeDefined();
+        if (!category) continue;
+        expect(ui.openPage(category)).toBe(true);
+        const rows = walk(esOverlay?.children.at(-1)).filter((row) => row.dataset['id'] !== undefined);
+        expect(rows.length).toBeGreaterThan(0);
+        expect(activeElement).toBe(rows[0]);
+        for (const row of rows.slice(1)) {
+          expect(ui.routeKey('ArrowDown')).toBe(true);
+          expect(activeElement).toBe(row);
+        }
+        expect(ui.routeKey('Escape')).toBe(true);
+        expect(ui.getView()).toBe('menu');
+        expect(ui.getFocusedIndex()).toBe(index);
+      }
+    }
     ui.close();
 
     ui.disable();
