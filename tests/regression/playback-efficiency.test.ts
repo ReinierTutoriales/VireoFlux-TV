@@ -305,6 +305,10 @@ describe('FluxShare focus', () => {
     expect(dialog.attrs['role']).toBe('dialog');
     expect(dialog.attrs['aria-modal']).toBe('true');
     expect(dialog.tabIndex).toBe(-1);
+    const held = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter', repeat: true });
+    view.dispatchEvent(held);
+    expect(held.defaultPrevented).toBe(true);
+    expect(doc.activeElement).toBe(dialog);
 
     view.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' }));
     expect(doc.activeElement).toBe(previous);

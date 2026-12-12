@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_HIDDEN_CHANNELS } from '../../core/configuration/configuration-store.js';
+import { MAX_HIDDEN_CHANNELS, MAX_SKIP_EXEMPTIONS } from '../../core/configuration/configuration-store.js';
 import { readPlayerChannelId } from '../../core/runtime/tv-document.js';
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 
@@ -71,6 +71,17 @@ describe('per-channel actions', () => {
     expect(rt.config.get().smartSpeed.channelRates[CHANNEL]).toBe(1.5);
     expect(await run('smartSpeed.channelRate')).toBe(rt.ui.text('speed.channelCleared'));
     expect(rt.config.get().smartSpeed.channelRates[CHANNEL]).toBeUndefined();
+  });
+
+  it('reports a full skip exception list and still lets the user remove an exception', async () => {
+    const { rt, run } = await start(CHANNEL);
+    const ids = Array.from({ length: MAX_SKIP_EXEMPTIONS }, (_, i) => 'UC' + String(i).padStart(22, '0'));
+    await rt.config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, channelAllowlist: ids } }));
+    expect(await run('smartSkip.channelExemption')).toBe(rt.ui.text('skip.channelLimit', { max: ids.length }));
+    expect(rt.config.get().smartSkip.channelAllowlist).toEqual(ids);
+    rt.playback.startSession({ videoId: 'zyxwvutsrqp', channelId: ids[0] ?? CHANNEL });
+    expect(await run('smartSkip.channelExemption')).toBe(rt.ui.text('skip.channelIncluded'));
+    expect(rt.config.get().smartSkip.channelAllowlist).toEqual(ids.slice(1));
   });
 
   it('toggles segment skipping for the current channel', async () => {

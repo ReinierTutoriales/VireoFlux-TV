@@ -59,7 +59,7 @@ export interface FluxUISettingItem {
    * For `action` rows: runs once per activation and returns optional feedback. The overlay
    * closes first unless the action only manages settings or shows feedback.
    */
-  readonly run?: () => Promise<string | null>;
+  readonly run?: (signal?: AbortSignal) => Promise<string | null>;
   readonly keepOpen?: boolean;
   readonly exclusive?: boolean;
 }
@@ -92,7 +92,7 @@ export function actionItem(
   category: FluxUISettingCategory,
   label: string,
   description: string,
-  run: () => Promise<string | null>,
+  run: (signal?: AbortSignal) => Promise<string | null>,
   behavior?: { readonly keepOpen?: boolean; readonly exclusive?: boolean },
 ): FluxUISettingItem {
   return {
@@ -249,9 +249,16 @@ export function stepItem(
   description: string,
   getValue: (s: VireoFluxSettings) => boolean,
   getDisplayValue: (s: VireoFluxSettings) => string,
-  step: (s: VireoFluxSettings, dir: 1 | -1) => VireoFluxSettings,
+  applyStep: (s: VireoFluxSettings, dir: 1 | -1) => VireoFluxSettings,
   getRange?: (s: VireoFluxSettings) => StepRange,
 ): FluxUISettingItem {
+  const step = (current: VireoFluxSettings, direction: 1 | -1): VireoFluxSettings => {
+    // Numeric steppers clamp at their endpoints. Named choices wrap.
+    const range = getRange?.(current);
+    if (range && typeof range.current === 'number' &&
+        range.current === range.values[direction === 1 ? range.values.length - 1 : 0]) return current;
+    return applyStep(current, direction);
+  };
   return {
     id,
     category,
@@ -711,7 +718,8 @@ export class FluxUIModule implements FeatureModule {
   private readonly items: readonly FluxUISettingItem[];
   private readonly pages: readonly FluxUIPage[];
   private readonly inflightWork = new Set<Promise<void>>();
-  private readonly activeActions = new Set<string>();
+  private readonly activeActions = new Map<string, AbortController>();
+  private readonly isInputBlocked: (() => boolean) | undefined;
   private shieldToggle: Promise<void> = Promise.resolve();
 
   private enabled = false;
@@ -751,8 +759,10 @@ export class FluxUIModule implements FeatureModule {
     readonly getContext?: () => BridgeCallContext;
     readonly document?: Document | null;
     readonly items?: readonly FluxUISettingItem[];
+    readonly isInputBlocked?: () => boolean;
     readonly extraItems?: readonly FluxUISettingItem[];
   }) {
+    this.isInputBlocked = deps.isInputBlocked;
     this.config = deps.config;
     this.bridge = deps.bridge;
     this.getContext = deps.getContext;
@@ -850,7 +860,7 @@ export class FluxUIModule implements FeatureModule {
   }
 
   public open(): void {
-    if (!this.enabled || this.isOpenState) {
+    if (!this.enabled || this.isOpenState || this.isInputBlocked?.()) {
       return;
     }
     this.clearSkipPrompt();
@@ -876,6 +886,7 @@ export class FluxUIModule implements FeatureModule {
     if (!this.isOpenState) {
       return;
     }
+    this.cancelPageActions();
     this.isOpenState = false;
     this.pageIndex = null;
     this.overlayConfigSub?.();
@@ -947,7 +958,7 @@ export class FluxUIModule implements FeatureModule {
       return true;
     }
     if (key === 'Tab' || key === 'ArrowDown' || key === 'ArrowUp') {
-      this.moveCursor(key === 'ArrowUp' || (key === 'Tab' && options?.shiftKey) ? -1 : 1);
+      this.moveCursor(key === 'ArrowUp' || (key === 'Tab' && options?.shiftKey) ? -1 : 1, key === 'Tab');
       return true;
     }
     if (!page) {
@@ -1002,14 +1013,15 @@ export class FluxUIModule implements FeatureModule {
     }
     if (item.kind === 'action') {
       if (!item.run || (item.exclusive && this.activeActions.has(item.id))) return false;
-      if (item.exclusive) this.activeActions.add(item.id);
       if (!item.keepOpen) this.close();
+      const controller = item.exclusive ? new AbortController() : undefined;
+      if (controller) this.activeActions.set(item.id, controller);
       try {
-        const feedback = await item.run();
-        if (feedback) this.showActionToast(feedback);
+        const feedback = await item.run(controller?.signal);
+        if (feedback && !controller?.signal.aborted) this.showActionToast(feedback);
         return true;
       } finally {
-        if (item.exclusive) this.activeActions.delete(item.id);
+        if (controller && this.activeActions.get(item.id) === controller) this.activeActions.delete(item.id);
       }
     }
     if (item.id === 'contentFilter.enabled' && this.bridge && this.getContext) {
@@ -1063,8 +1075,10 @@ export class FluxUIModule implements FeatureModule {
         parts.push(`${Number(state.playbackRate.toFixed(2))}x`);
       }
       if (state.queueTotal !== undefined && state.queueTotal > 0) {
-        const position = Math.max(1, (state.queueIndex ?? 0) + 1);
-        parts.push(this.text('hud.queue', { position, total: state.queueTotal }));
+        const index = state.queueIndex ?? -1;
+        parts.push(index < 0
+          ? this.text('hud.pending', { total: state.queueTotal })
+          : this.text('hud.queue', { position: index + 1, total: state.queueTotal }));
       }
       if (state.requestedFrameRate !== undefined && state.requestedFrameRate !== null && state.requestedFrameRate > 0) {
         // The rate requested for the video; the display mode Android chose is not read back.
@@ -1125,11 +1139,17 @@ export class FluxUIModule implements FeatureModule {
     return this.pages[this.pageIndex]?.itemIndexes.length ?? 0;
   }
 
-  private moveCursor(delta: 1 | -1): void {
+  private moveCursor(delta: 1 | -1, wrap: boolean): void {
     const length = this.viewLength();
     if (length === 0) return;
-    const next = Math.max(0, Math.min(length - 1, this.cursor + delta));
-    if (next === this.cursor) return;
+    const next = wrap
+      ? (this.cursor + delta + length) % length
+      : Math.max(0, Math.min(length - 1, this.cursor + delta));
+    if (next === this.cursor) {
+      const row = this.rows[next]?.row;
+      if (row && this.doc?.activeElement !== row) row.focus({ preventScroll: true });
+      return;
+    }
     this.cursor = next;
     this.focusCursor();
   }
@@ -1212,8 +1232,16 @@ export class FluxUIModule implements FeatureModule {
     thumb.style.transform = indicator.thumbOffset > 0 ? `translateY(${indicator.thumbOffset}px)` : '';
   }
 
+  private cancelPageActions(): void {
+    if (!this.activeActions.size) return;
+    for (const controller of this.activeActions.values()) controller.abort();
+    this.activeActions.clear();
+    this.clearActionToast();
+  }
+
   /** Switches between the main menu (null) and a technology page, then focuses `cursor`. */
   private showView(pageIndex: number | null, cursor: number): void {
+    if (this.pageIndex !== pageIndex) this.cancelPageActions();
     this.pageIndex = pageIndex;
     this.cursor = cursor;
     if (this.doc && this.overlayEl) {
@@ -1290,6 +1318,13 @@ export class FluxUIModule implements FeatureModule {
       );
     }
 
+    const signal = this.keyController.signal;
+    overlay.addEventListener('mousedown', (event) => {
+      if (event.target === overlay) event.preventDefault();
+    }, { signal });
+    keyTarget.addEventListener('focusin', (event) => {
+      if (!overlay.contains(event.target as Node)) this.focusCursor();
+    }, { capture: true, signal });
     doc.body.appendChild(overlay);
     this.overlayEl = overlay;
     this.renderPanel(doc, overlay, true);
@@ -1525,7 +1560,7 @@ export class FluxUIModule implements FeatureModule {
   }
 
   public showSkipPrompt(label: string, onSelect: () => void, durationMs = 6000): void {
-    if (!this.enabled || !this.doc?.body || this.isOpenState) {
+    if (!this.enabled || !this.doc?.body || this.isOpenState || this.isInputBlocked?.()) {
       return;
     }
     this.clearSkipPrompt();
@@ -1718,7 +1753,7 @@ export const FLUX_UI_CSS = [
   // Panel: Material 3 large shape and tonal surfaces. Per Cobalt's clients performance guide
   // (cobalt/doc/clients_performance_guide.md, 27.lts.22): no overflow clipping under rounded
   // corners, no opacity animation of the panel subtree (it needs an offscreen surface), no shadows.
-  `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:none;contain:strict}`,
+  `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:auto;contain:strict}`,
   `${O} .vf-panel{position:absolute;inset-block-start:4.5vh;max-height:91vh;inset-inline-end:2.5vw;width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border-radius:1.4em;pointer-events:auto}`,
   `${O} .vf-panel.vf-enter{animation:vf-panel-in .24s var(--vf-ease)}`,
   `@keyframes vf-panel-in{from{transform:translateX(1.5em)}to{transform:none}}`,

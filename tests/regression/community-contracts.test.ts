@@ -234,6 +234,34 @@ describe('update checks need the installed version', () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
+  it('discards the previous update visit even when the user returns before the reply', async () => {
+    const showUpdateDialog = vi.fn(() => true);
+    const runtime = new VireoFluxRuntime({ document: null, appVersion: '0.1.2', showUpdateDialog });
+    await runtime.start();
+    try {
+      const check = vi.spyOn(runtime.update, 'checkForUpdate').mockResolvedValue({
+        status: 'update_available',
+        update: {
+          version: '0.1.3', releaseNotes: '', sha256: 'a'.repeat(64),
+          assetName: 'VireoFlux-TV-0.1.3-armeabi-v7a-gold.apk',
+          assetUrl: 'https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.3/VireoFlux-TV-0.1.3-armeabi-v7a-gold.apk',
+        },
+      });
+      runtime.ui.open();
+      runtime.ui.openPage('Updates');
+      const feedback = vi.spyOn(runtime.ui, 'showActionToast');
+      const first = runtime.ui.activateRow(runtime.ui.getItemIndex('update.checkNow'));
+      runtime.ui.routeKey('Escape');
+      runtime.ui.openPage('Updates');
+      await first;
+      expect(check.mock.calls[0]?.[0]?.aborted).toBe(true);
+      expect(showUpdateDialog).not.toHaveBeenCalled();
+      expect(feedback).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it.each([false, true])('checks manually with native update consent available: %s', async (nativeInstall) => {
     const showUpdateDialog = vi.fn(() => true);
     const response = Promise.withResolvers<Response>();
