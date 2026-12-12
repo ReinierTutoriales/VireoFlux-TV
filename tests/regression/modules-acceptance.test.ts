@@ -373,6 +373,60 @@ describe('SmartSkipModule acceptance', () => {
 });
 
 describe('ClearViewModule acceptance', () => {
+  it('reuses branding until the vote threshold or provider changes', async () => {
+    const config = new ConfigurationStore();
+    const card = { videoId: 'abcdefghijk', originalTitle: 'Original', originalThumbnailUrl: '' };
+    const fetchFn = vi.fn(async () => Response.json({ titles: [{ title: 'Alternative', votes: 1 }] }));
+    const module = new ClearViewModule({ config, fetchFn });
+    const select = (minVotesThreshold: number, apiBaseUrl = 'https://first.invalid') =>
+      config.update((s) => ({
+        ...s, clearView: { ...s.clearView, enabled: true, replaceTitles: true, minVotesThreshold, apiBaseUrl },
+      }));
+    await select(0);
+    module.enable();
+    try {
+      expect((await module.resolveCard(card)).title).toBe('Alternative');
+      await config.update((s) => ({ ...s, ui: { ...s.ui, showClock: true } }));
+      expect((await module.resolveCard(card)).title).toBe('Alternative');
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      await select(5);
+      expect((await module.resolveCard(card)).title).toBe('Original');
+      await select(5, 'https://second.invalid');
+      expect((await module.resolveCard(card)).title).toBe('Original');
+      expect(fetchFn).toHaveBeenCalledTimes(3);
+    } finally {
+      module.dispose();
+    }
+  });
+
+  it('discards a late branding reply after switching providers', async () => {
+    const config = new ConfigurationStore();
+    await config.update((s) => ({ ...s, clearView: { ...s.clearView, enabled: true, replaceTitles: true } }));
+    const started = Promise.withResolvers<AbortSignal | null | undefined>();
+    const pending = Promise.withResolvers<Response>();
+    const fetchFn = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(new Response(null, { status: 404 }))
+      .mockImplementationOnce((_url, init) => {
+        started.resolve(init?.signal);
+        return pending.promise;
+      });
+    const module = new ClearViewModule({ config, fetchFn });
+    const card = { videoId: 'abcdefghijk', originalTitle: 'Original', originalThumbnailUrl: '' };
+    module.enable();
+    try {
+      const first = module.resolveCard(card);
+      const signal = await started.promise;
+      await config.update((s) => ({ ...s, clearView: { ...s.clearView, apiBaseUrl: 'https://new.invalid' } }));
+      expect(signal?.aborted).toBe(true);
+      pending.resolve(Response.json({ titles: [{ title: 'Stale', votes: 10 }] }));
+      expect((await first).title).toBe('Original');
+      expect((await module.resolveCard(card)).title).toBe('Original');
+      expect(fetchFn).toHaveBeenCalledTimes(2);
+    } finally {
+      module.dispose();
+    }
+  });
+
   it('retains the original presentation of each repeated card when disabled', async () => {
     const runtime = new VireoFluxRuntime();
     try {

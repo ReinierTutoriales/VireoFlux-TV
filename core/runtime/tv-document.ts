@@ -1,5 +1,6 @@
 import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
+import { brandingSourceChanged } from '../../modules/interface/clear-view.js';
 import { ClearViewDomObserver } from '../../modules/interface/clear-view-observer.js';
 import {
   createSettingsStorage,
@@ -699,6 +700,7 @@ function startTvRuntime(view: Window, doc: Document): void {
     syncVideoCodec();
     runtime.config.onChange(({ previous, current }) => {
       syncClearViewObserver(
+        brandingSourceChanged(previous.clearView, current.clearView) ||
         previous.clearView.replaceTitles !== current.clearView.replaceTitles ||
         previous.clearView.replaceThumbnails !== current.clearView.replaceThumbnails ||
         previous.clearView.thumbnailBaseUrl !== current.clearView.thumbnailBaseUrl,
