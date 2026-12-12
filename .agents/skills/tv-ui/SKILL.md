@@ -11,3 +11,5 @@ Cobalt 27.lts exposes no page accessibility tree to TalkBack (`CobaltA11yHelper`
 Sources: https://developer.android.com/training/tv/get-started/navigation ; https://developer.android.com/media/optimize/performance/frame-rate ; https://developer.android.com/design/ui/tv ; https://developer.android.com/develop/ui/compose/side-effects
 
 Test the focused row and scroll indicator when changing settings expands or shortens descriptions without a resize event. Check both ends of the list before sending another key.
+
+Exercise overlapping inputs with the runtime wired up. While a QR is visible, send a held OK, a settings event and a manual skip prompt. Check which surface receives the next fresh key. Leave and reopen a settings page before a delayed reply arrives.

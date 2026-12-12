@@ -623,6 +623,25 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     shield.dispose();
   });
 
+  it('avoids serializing unchanged caption steps without dropping queued changes', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, captions: { ...s.captions, fontSizePercent: 200 } }));
+    const ui = new FluxUIModule({ config, document: null });
+    ui.enable();
+    const row = ui.getItemIndex('captions.fontSizePercent');
+    const stringify = vi.spyOn(JSON, 'stringify');
+    try {
+      await ui.stepRow(row, 1);
+      expect(stringify).not.toHaveBeenCalled();
+    } finally {
+      stringify.mockRestore();
+    }
+    await Promise.all([ui.stepRow(row, -1), ui.stepRow(row, 1)]);
+    expect(config.get().captions.fontSizePercent).toBe(200);
+    ui.disable();
+  });
+
   it('renders the technology menu and pages with switches and steppers, localizes, and cleans up on disable', async () => {
     expect(formatClockText(new Date(2026, 0, 1, 0, 5), true)).toBe('00:05');
     expect(formatClockText(new Date(2026, 0, 1, 13, 7), false)).toBe('1:07 PM');
@@ -709,7 +728,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const walk = (node: FakeEl | undefined): FakeEl[] =>
       node ? [node, ...node.children.flatMap((child) => walk(child))] : [];
 
-    const ui = new FluxUIModule({ config: store, document: fakeDoc });
+    let blocked = true;
+    const ui = new FluxUIModule({ config: store, document: fakeDoc, isInputBlocked: () => blocked });
     ui.enable();
     expect(ui.getLocale()).toBe('en');
     expect(rootEl.getAttribute('data-vireoflux-theme')).toBe('amoled');
@@ -719,6 +739,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const card = makeEl('button');
     body.appendChild(card);
     card.focus();
+    ui.open();
+    ui.showSkipPrompt('Skip', () => undefined);
+    expect(ui.isOpen()).toBe(false);
+    expect(body.children).toEqual([card]);
+    blocked = false;
     ui.open();
 
     const overlay = body.children.find((c) => c.id === 'vireoflux-tv-settings-overlay');
@@ -760,6 +785,14 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(textOf(menuRows[2], 'vf-state')).toBeUndefined();
     expect(textOf(menuRows[7], 'vf-state')).toBeUndefined();
     expect(textOf(livePanel(), 'vf-status-text')).toBe('FluxShield off');
+    expect(fakeDoc.activeElement).toBe(menuRows[0]);
+
+    card.focus();
+    ui.routeKey('ArrowUp');
+    expect(fakeDoc.activeElement).toBe(menuRows[0]);
+    ui.routeKey('Tab', { shiftKey: true });
+    expect(fakeDoc.activeElement).toBe(menuRows.at(-1));
+    ui.routeKey('Tab');
     expect(fakeDoc.activeElement).toBe(menuRows[0]);
 
     // Repeated Enter from a held remote key does nothing; a fresh Enter opens FluxShield.
@@ -875,6 +908,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(ui.getView()).toBe('menu');
 
     // Player HUD mounts only when active and removes itself when idle.
+    ui.updatePlayerHud({ active: true, queueIndex: -1, queueTotal: 3 });
+    expect(body.children.find((c) => c.id === 'vireoflux-player-hud')?.textContent).toBe('Queued: 3');
     ui.updatePlayerHud({
       active: true,
       playbackRate: 1.5,

@@ -76,6 +76,7 @@ export interface ContentFilterSettings {
 
 /** Most channels that can be hidden; the native bridge enforces the same bound. */
 export const MAX_HIDDEN_CHANNELS = 200;
+export const MAX_SKIP_EXEMPTIONS = 256;
 
 /** True for a channel id in the form the TV client reports (`UC` and 22 more characters). */
 export function isChannelId(value: unknown): value is string {
@@ -405,7 +406,9 @@ export class ConfigurationStore {
       return Promise.reject(new Error('ConfigurationStore is disposed'));
     }
     return this.enqueue(async () => {
-      const validated = migrateSettings(updater(this.current)).settings;
+      const next = updater(this.current);
+      if (next === this.current) return this.current;
+      const validated = migrateSettings(next).settings;
       const serialized = JSON.stringify(validated);
       if (serialized !== JSON.stringify(this.current)) {
         await this.storage.writeAtomic(SETTINGS_STORAGE_KEY, serialized);
@@ -793,7 +796,7 @@ function sanitizeIdList(value: unknown): readonly string[] {
   const result: string[] = [];
   const seen = new Set<string>();
   for (const entry of value) {
-    if (result.length >= 256) break;
+    if (result.length >= MAX_SKIP_EXEMPTIONS) break;
     if (typeof entry === 'string') {
       const trimmed = entry.trim();
       if (trimmed.length > 0 && trimmed.length <= 64 && !seen.has(trimmed)) {

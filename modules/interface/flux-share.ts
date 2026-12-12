@@ -44,6 +44,10 @@ export class FluxShareOverlay {
 
   public constructor(private readonly doc: Document | null) {}
 
+  public isOpen(): boolean {
+    return this.overlay !== null;
+  }
+
   /** Returns false when there is no document, the id is invalid or the TV cannot draw. */
   public show(videoId: string, caption: string): boolean {
     const url = shareUrlFor(videoId);
@@ -111,7 +115,7 @@ export class FluxShareOverlay {
       (event: KeyboardEvent) => {
         event.preventDefault();
         event.stopImmediatePropagation();
-        this.close();
+        if (!event.repeat) this.close();
       },
       { capture: true, signal: this.keyController.signal },
     );

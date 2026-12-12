@@ -3,6 +3,7 @@ import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
   MAX_HIDDEN_CHANNELS,
+  MAX_SKIP_EXEMPTIONS,
   type StorageAdapter,
   type VideoCodecPreference,
   type VireoFluxSettings,
@@ -191,6 +192,7 @@ export class VireoFluxRuntime {
     });
     this.share = new FluxShareOverlay(doc);
     this.ui = new FluxUIModule({
+      isInputBlocked: () => this.share.isOpen() || this.dim.getState() !== 'off',
       config: this.config,
       bridge: this.bridge,
       getContext,
@@ -213,11 +215,12 @@ export class VireoFluxRuntime {
           'Updates',
           'Check for updates',
           'Checks for a newer official release and offers to update',
-          async () => {
+          async (signal) => {
             if (options?.resumePendingUpdate?.()) return null;
             const version = options?.appVersion;
             if (version) this.ui.showActionToast(this.ui.text('update.checking'), 60_000);
-            const result = await this.update.checkForUpdate(undefined, true);
+            const result = await this.update.checkForUpdate(signal, true);
+            if (signal?.aborted) return null;
             switch (result.status) {
               case 'update_available':
               case 'not_modified':
@@ -381,9 +384,12 @@ export class VireoFluxRuntime {
             if (!channelId) return this.ui.text('channel.unknown');
             // Decided inside the queued update, so repeated presses toggle from the stored list.
             let exempt = false;
+            let full = false;
             await this.config.update((current) => {
               const list = current.smartSkip.channelAllowlist;
               exempt = list.includes(channelId);
+              full = !exempt && list.length >= MAX_SKIP_EXEMPTIONS;
+              if (full) return current;
               return {
                 ...current,
                 smartSkip: {
@@ -392,6 +398,7 @@ export class VireoFluxRuntime {
                 },
               };
             });
+            if (full) return this.ui.text('skip.channelLimit', { max: MAX_SKIP_EXEMPTIONS });
             return this.ui.text(exempt ? 'skip.channelIncluded' : 'skip.channelExempt');
           },
           { keepOpen: true },
