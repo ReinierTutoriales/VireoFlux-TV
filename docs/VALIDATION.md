@@ -847,3 +847,15 @@ Changing Skip alters the length of dependency descriptions without resizing the 
 Version 0.1.7 (Android version code 107) includes the [settings reflow fix](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/167) and [panel input and update fixes](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/168). The previous [ARMv7 gold build](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48892385144) completed in one segment. The engine and toolchain inputs are unchanged since that build. Follow the [dispatch policy](BUILD.md#engine-dispatch-policy) for one full APK from the merged main commit and sign only that revision.
 
 Pending device checks include upgrading over 0.1.6 with settings intact, navigating the last FluxSkip row, holding OK on a QR code, leaving and reopening Updates during a check, and playing video with FluxShield on and off. Confirm the release signer, package, ABI, version and SHA-256 before installation.
+
+### Settings persistence and dependency review after 0.1.7
+
+Against `1556075`, a host run with the default in-memory store counted full settings serializations during load, enabling the clock, reset, restore and reload. Counts changed from 2/4/6/6/2 to 0/2/2/2/2. Change notifications remained 0/1/1/1/0. The regression in `tests/regression/player-tools.test.ts` failed before the change (four calls on update) and passed after it. Persistence reuses the two serialized snapshots for comparison and storage. The store still publishes a change only after a successful write. These counts do not measure TV latency or disk writes.
+
+The dependency check found two compatible lock updates. [psl 2.1.277](https://github.com/addr-rs/psl/commit/32c422f671a642525d30f851848a0f8c53665db5) replaces 2.1.276 in the native domain resolver. [PostCSS 8.5.35](https://github.com/postcss/postcss/releases/tag/8.5.35) replaces 8.5.34 in the development toolchain. Keep the Android NDK and Build Tools coupled to Cobalt 27.lts.30. The upstream rule check found no reviewable change. Validate the updated native module in the next full APK and repeat settings backup and restore on TV.
+
+### Provider changes and development watch
+
+Two tests in `tests/regression/modules-acceptance.test.ts` failed on `aa134e9` and passed after the cache correction. Changing the metadata origin or vote threshold invalidates both positive and negative results and refreshes visible cards. A delayed reply from the previous provider cannot replace the original title. An unrelated clock change keeps the cached result. Repeat on TV after restoring settings during a pending request.
+
+The [development watch](BUILD.md) retrieved 11 branch tips on 2026-12-12. The native host smoke test checks an exact domain, a subdomain and a misleading prefix. The separate repeated-label probe still reports the [upstream matcher limitation](https://github.com/brave/adblock-rust/pull/780) with 0.13.7. Promote that probe to a required assertion when the fix ships in a verified stable version. No change to production network rules or playback.

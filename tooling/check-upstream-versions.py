@@ -108,6 +108,48 @@ def segment_categories():
 COBALT_COUPLED = frozenset({"SDK", "Build Tools", "NDK", "sccache binary"})
 
 
+def development_report(lock, npm, cargo):
+    """Report upstream changes separately. Never use a development ref to resolve a pin."""
+    lts = lock["release"].rsplit(".", 1)[0]
+    tools = npm["devDependencies"]
+    matcher = "v" + cargo["dependencies"]["adblock"]["version"].lstrip("=")
+    branches = [
+        ("youtube/cobalt", lts, lock["commit"]),
+        ("youtube/cobalt", "main", lock["commit"]),
+        ("brave/adblock-rust", "master", matcher),
+        ("brave/adblock-rust", "0.14.x", matcher),
+        ("ajayyy/SponsorBlockServer", "master", None),
+        ("ajayyy/SponsorBlock", "master", None),
+        ("ajayyy/DeArrow", "master", None),
+        ("evanw/esbuild", "main", "v" + tools["esbuild"]),
+        ("vitest-dev/vitest", "main", "v" + tools["vitest"]),
+        ("oxc-project/oxc", "main", "oxlint_v" + tools["oxlint"]),
+        ("mozilla/sccache", "main", sccache_binary()),
+    ]
+
+    def inspect(entry):
+        repo, branch, base = entry
+        url = f"https://github.com/{repo}"
+        label = f"[{repo}/{branch}]({url}/commits/{branch})"
+        try:
+            sha = json.loads(fetch(f"https://api.github.com/repos/{repo}/commits/{branch}"))["sha"]
+            if not re.fullmatch(r"[0-9a-f]{40}", sha):
+                raise ValueError("Invalid commit")
+            head = f"[{sha[:10]}]({url}/commit/{sha})"
+            review = "API contract only" if base is None else (
+                "At pin" if base == sha else f"[Compare with pin]({url}/compare/{base}...{sha})")
+            return f"| {label} | {head} | {review} |"
+        except Exception as error:
+            return f"| {label} | Unavailable | {type(error).__name__} |"
+
+    lines = ["", "## Development watch (advisory)", "",
+             "Review applicable fixes and benchmarks before adoption. Branch tips do not change stable pins.",
+             "", "| Upstream | Head | Review |", "|---|---|---|"]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        lines.extend(pool.map(inspect, branches))
+    return "\n".join(lines)
+
+
 def main():
     lock = json.loads((ROOT / "engine/cobalt/upstream.lock").read_text())
     rust = tomllib.loads((ROOT / "engine/content-filter/rust-toolchain.toml").read_text())
@@ -246,6 +288,7 @@ def main():
         rows.append(("SponsorBlock categories", "configuration-store.ts", "Unavailable", type(error).__name__))
     rows.append(("Chromium / V8 / GN / Ninja / depot_tools / CIPD / clang / JDK / Debian base image", "Cobalt lock", "Coupled upstream pins", "Review against candidate Cobalt DEPS and Dockerfile; do not update independently"))
     report = "\n".join(["# Upstream dependency freshness", "", "| Component | Pinned | Stable candidate | Action |", "|---|---|---|---|"] + ["| " + " | ".join(row) + " |" for row in rows])
+    report += "\n" + development_report(lock, npm, cargo)
     print(report)
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:

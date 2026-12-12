@@ -2,7 +2,7 @@
 """Compiles and checks pure Java logic from the Cobalt activity and rule updater patches.
 
 The methods are copied verbatim from the patch's added lines, so the test exercises the code that
-ships. Android and Chromium classes are not needed: these methods use only java.net and java.util.
+ships. Small stand-ins count codec enumeration, preference writes and native notifications.
 Requires a JDK (javac and java) on PATH.
 """
 
@@ -40,6 +40,78 @@ CONSTANTS = (
     "VIREOFLUX_VIDEO_CODEC_PREFERENCES",
 )
 
+CODEC_HARNESS = r"""
+  static class Build {
+    static class VERSION { static int SDK_INT = 29; }
+    static class VERSION_CODES { static final int Q = 29; }
+  }
+  static class JSONArray extends java.util.ArrayList<String> {
+    private static final long serialVersionUID = 1L;
+    void put(String value) { add(value); }
+  }
+  record MediaCodecInfo(String getName, boolean isEncoder, boolean isHardwareAccelerated,
+                        String... getSupportedTypes) {}
+  static class MediaCodecList {
+    static final int REGULAR_CODECS = 0;
+    static int scans;
+    static MediaCodecInfo[] entries;
+    MediaCodecList(int kind) { scans++; }
+    MediaCodecInfo[] getCodecInfos() { return entries; }
+  }
+  static class SharedPreferences {
+    String stored = "vp9";
+    int writes;
+    String getString(String key, String fallback) { return stored; }
+    SharedPreferences edit() { return this; }
+    SharedPreferences putString(String key, String value) { stored = value; return this; }
+    void apply() { writes++; }
+  }
+  static class Context {
+    static final int MODE_PRIVATE = 0;
+    final SharedPreferences prefs = new SharedPreferences();
+    SharedPreferences getSharedPreferences(String name, int mode) { return prefs; }
+  }
+  static class BaseStarboardBridgeJni {
+    static final BaseStarboardBridgeJni instance = new BaseStarboardBridgeJni();
+    static BaseStarboardBridgeJni get() { return instance; }
+    final java.util.List<String> calls = new java.util.ArrayList<>();
+    void setVideoCodecPreference(String value) { calls.add(value); }
+  }
+
+  static void checkCodecs() {
+    Context context = new Context();
+    syncVideoCodecPreference(context, null);
+    syncVideoCodecPreference(context, "vp9");
+    syncVideoCodecPreference(context, "avc");
+    syncVideoCodecPreference(context, null);
+    syncVideoCodecPreference(context, "auto");
+    check(context.prefs.writes == 2 && BaseStarboardBridgeJni.get().calls.equals(
+        Arrays.asList("vp9", "avc", "avc", "auto")), "restore, deduplicate and update codec");
+
+    NativeLogicTest activity = new NativeLogicTest();
+    MediaCodecInfo avc = new MediaCodecInfo("vendor", false, true, "video/AVC");
+    MediaCodecInfo software = new MediaCodecInfo("OMX.google.test", false, false, "video/av01");
+    MediaCodecInfo encoder = new MediaCodecInfo("vendor", true, true, "video/x-vnd.on2.vp9");
+    MediaCodecList.entries = new MediaCodecInfo[] {encoder, software, avc};
+    check(activity.queryHardwareVideoCodecs().equals(Arrays.asList("avc")), "hardware decoders only");
+    activity.queryHardwareVideoCodecs();
+    check(MediaCodecList.scans == 1, "reuse decoder list after display refresh");
+    Build.VERSION.SDK_INT = 28;
+    MediaCodecList.entries = new MediaCodecInfo[] {software, avc,
+        new MediaCodecInfo("c2.android.test", false, false, "video/x-vnd.on2.vp9")};
+    check(new NativeLogicTest().queryHardwareVideoCodecs().equals(Arrays.asList("avc")),
+        "legacy software exclusions");
+    // Reaching the null sentinel would fail if discovery continued after the last codec.
+    MediaCodecList.entries = new MediaCodecInfo[] {avc,
+        new MediaCodecInfo("vendor", false, true, "video/x-vnd.on2.vp9", "video/av01"), null};
+    check(new NativeLogicTest().queryHardwareVideoCodecs().equals(Arrays.asList("av1", "vp9", "avc")),
+        "new activity rescans, returns stable order and stops at all three");
+    MediaCodecList.entries = new MediaCodecInfo[0];
+    check(new NativeLogicTest().queryHardwareVideoCodecs().isEmpty(), "no reported decoders");
+  }
+"""
+
+
 HARNESS_MAIN = r"""
   static int failures = 0;
 
@@ -51,6 +123,7 @@ HARNESS_MAIN = r"""
   }
 
   public static void main(String[] args) {
+    checkCodecs();
     String release = "https://api.github.com/repos/ReinierTutoriales/VireoFlux-TV/releases/latest";
     String channelRelease =
         "https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json";
@@ -408,6 +481,10 @@ def main() -> None:
     source = added_source(PATCHES, TARGET)
     body = "\n".join(extract_constant(source, c) for c in CONSTANTS)
     body += "\n" + "\n".join(extract_method(source, m) for m in METHODS)
+    bridge = added_source((PATCHES[1],), TARGET.replace("CobaltActivity", "BaseStarboardBridge"))
+    body += "\n" + extract_method(bridge, "syncVideoCodecPreference")
+    body += "\n  private JSONArray mHardwareVideoCodecs;\n" + CODEC_HARNESS
+    body += "\n".join(extract_method(source, m) for m in ("queryHardwareVideoCodecs", "isHardwareDecoder"))
     body = body.replace("@VisibleForTesting", "").replace("@Nullable", "")
     java = (
         "import java.net.URI;\nimport java.net.URISyntaxException;\nimport java.util.Arrays;\n"

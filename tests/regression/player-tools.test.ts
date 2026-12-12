@@ -120,6 +120,30 @@ describe('FluxVault (regression CFG-01: memory and storage diverged after a fail
     expect(changed).toHaveBeenCalledOnce();
   });
 
+  it('serializes each settings snapshot once per write and skips unchanged notifications', async () => {
+    const store = new ConfigurationStore();
+    await store.load();
+    const changed = vi.fn();
+    store.onChange(changed);
+    const stringify = vi.spyOn(JSON, 'stringify');
+    try {
+      await store.update((s) => ({ ...s, ui: { ...s.ui, showClock: true } }));
+      expect(stringify).toHaveBeenCalledTimes(2);
+      stringify.mockClear();
+      await store.reset();
+      expect(stringify).toHaveBeenCalledTimes(2);
+      stringify.mockClear();
+      await store.restoreBackup();
+      expect(stringify).toHaveBeenCalledTimes(2);
+    } finally {
+      stringify.mockRestore();
+    }
+    await store.load();
+    await store.update((s) => ({ ...s }));
+    expect(store.get().ui.showClock).toBe(true);
+    expect(changed).toHaveBeenCalledTimes(3);
+  });
+
   it('applies concurrent updates in order without losing either', async () => {
     const store = new ConfigurationStore();
     await store.load();

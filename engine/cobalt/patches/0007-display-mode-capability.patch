@@ -1,5 +1,5 @@
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 8de637e..488cbb8 100644
+index e2c2bab..34d17b3 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -21,6 +21,7 @@ import android.content.Intent;
@@ -10,7 +10,7 @@ index 8de637e..488cbb8 100644
  import android.media.MediaCodecInfo;
  import android.media.MediaCodecList;
  import android.net.Uri;
-@@ -1071,6 +1072,19 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1093,6 +1094,19 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsSeamlessFrameRate", supportsSeamlessFrameRate);
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
@@ -30,7 +30,7 @@ index 8de637e..488cbb8 100644
        caps.put("contentEngineAvailable", contentEngineAvailable);
        caps.put("hardwareVideoCodecs", queryHardwareVideoCodecs());
        try {
-@@ -1086,6 +1100,26 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1108,6 +1122,26 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      return mCachedCapabilitiesJson;
    }
  
@@ -54,6 +54,6 @@ index 8de637e..488cbb8 100644
 +    }
 +  }
 +
+   @Nullable private JSONArray mHardwareVideoCodecs;
+
    /** Codecs with a hardware decoder, in the order FluxUI offers them. */
-   private static JSONArray queryHardwareVideoCodecs() {
-     boolean av1 = false;

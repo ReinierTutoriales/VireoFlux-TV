@@ -381,8 +381,10 @@ export class ConfigurationStore {
           }
         }
       }
-      this.commit(next);
-      return next;
+      if (next !== this.current && JSON.stringify(next) !== JSON.stringify(this.current)) {
+        this.commit(next);
+      }
+      return this.current;
     });
   }
 
@@ -408,12 +410,7 @@ export class ConfigurationStore {
     return this.enqueue(async () => {
       const next = updater(this.current);
       if (next === this.current) return this.current;
-      const validated = migrateSettings(next).settings;
-      const serialized = JSON.stringify(validated);
-      if (serialized !== JSON.stringify(this.current)) {
-        await this.storage.writeAtomic(SETTINGS_STORAGE_KEY, serialized);
-        this.commit(validated);
-      }
+      await this.persist(migrateSettings(next).settings, false);
       return this.current;
     });
   }
@@ -456,9 +453,15 @@ export class ConfigurationStore {
       ...replacement,
       contentFilter: { ...replacement.contentFilter, enabled: this.current.contentFilter.enabled },
     }).settings;
-    if (JSON.stringify(next) === JSON.stringify(this.current)) return;
-    await this.storage.writeAtomic(SETTINGS_BACKUP_KEY, JSON.stringify(this.current));
-    await this.storage.writeAtomic(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+    await this.persist(next, true);
+  }
+
+  private async persist(next: VireoFluxSettings, keepBackup: boolean): Promise<void> {
+    const serialized = JSON.stringify(next);
+    const previous = JSON.stringify(this.current);
+    if (serialized === previous) return;
+    if (keepBackup) await this.storage.writeAtomic(SETTINGS_BACKUP_KEY, previous);
+    await this.storage.writeAtomic(SETTINGS_STORAGE_KEY, serialized);
     this.commit(next);
   }
 
@@ -474,9 +477,7 @@ export class ConfigurationStore {
   private commit(next: VireoFluxSettings): void {
     const previous = this.current;
     this.current = next;
-    if (JSON.stringify(previous) !== JSON.stringify(next)) {
-      this.bus.emit('changed', { previous, current: next });
-    }
+    this.bus.emit('changed', { previous, current: next });
   }
 
   /** Runs `task` after every earlier task; a failed task does not block later ones. */

@@ -1,6 +1,6 @@
 import { isRecord } from '../../core/validation/media-input.js';
 import { videoHashPrefix } from '../../core/security/video-hash.js';
-import type { ConfigurationStore } from '../../core/configuration/configuration-store.js';
+import type { ClearViewSettings, ConfigurationStore } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { FetchLike } from '../playback/smart-skip.js';
@@ -20,6 +20,10 @@ export interface ResolvedCardPresentation {
   readonly isThumbnailReplaced: boolean;
   readonly originalTitle: string;
   readonly originalThumbnailUrl: string;
+}
+
+export function brandingSourceChanged(before: ClearViewSettings, after: ClearViewSettings): boolean {
+  return before.apiBaseUrl !== after.apiBaseUrl || before.minVotesThreshold !== after.minVotesThreshold;
 }
 
 interface ValidatedBrandingEntry {
@@ -83,9 +87,11 @@ export class ClearViewModule implements FeatureModule {
     }
     this.enabled = true;
     this.cleanups.push(
-      this.config.onChange(({ current }) => {
+      this.config.onChange(({ previous, current }) => {
         const { enabled, replaceTitles, replaceThumbnails } = current.clearView;
-        if (!enabled || (!replaceTitles && !replaceThumbnails)) {
+        const changed = brandingSourceChanged(previous.clearView, current.clearView);
+        if (changed) this.cache.clear();
+        if (changed || !enabled || (!replaceTitles && !replaceThumbnails)) {
           this.cancelActiveRequests();
         }
       }),
@@ -101,11 +107,11 @@ export class ClearViewModule implements FeatureModule {
       this.cleanups.pop()?.();
     }
     this.cancelActiveRequests();
+    this.cache.clear();
   }
 
   public dispose(): void {
     this.disable();
-    this.cache.clear();
   }
 
   public async resolveBatch(
@@ -147,9 +153,10 @@ export class ClearViewModule implements FeatureModule {
       return passthroughPresentation(item);
     }
 
+    const source = settings;
     const branding = await this.getBranding(item.videoId, callerSignal);
     settings = this.config.get().clearView;
-    if (!branding || callerSignal?.aborted || !this.enabled || !settings.enabled) {
+    if (!branding || callerSignal?.aborted || !this.enabled || !settings.enabled || brandingSourceChanged(source, settings)) {
       return passthroughPresentation(item);
     }
 
@@ -166,7 +173,9 @@ export class ClearViewModule implements FeatureModule {
       nextThumb = (await this.resolveThumbnail(nextThumb, callerSignal)) ?? item.originalThumbnailUrl;
       const previousThumbnailBase = settings.thumbnailBaseUrl;
       settings = this.config.get().clearView;
-      if (callerSignal?.aborted || !this.enabled || !settings.enabled) return passthroughPresentation(item);
+      if (callerSignal?.aborted || !this.enabled || !settings.enabled || brandingSourceChanged(source, settings)) {
+        return passthroughPresentation(item);
+      }
       if (!settings.replaceThumbnails || settings.thumbnailBaseUrl !== previousThumbnailBase) {
         nextThumb = item.originalThumbnailUrl;
       }
