@@ -841,3 +841,9 @@ A late 24 fps reply could clear a pending 60 fps hint for the next video. FluxDi
 ### FluxUI settings reflow after 0.1.6
 
 Changing Skip alters the length of dependency descriptions without resizing the window. The panel now checks the focused row and scroll indicator once after a settings update changes visible text. The regression in `tests/unit/flux-ui-scroll.test.ts` covers list growth, shrinkage and an unrelated clock preference. In a 1920 × 1080 host browser with Spanish text, the indicator changed from 405 to 464 px on activation. When the setting changed programmatically with the last row selected, the row ended 22 px inside the list instead of 193 px below it. Repeat on TV with the remote following the [TV navigation guidance](https://developer.android.com/training/tv/get-started/navigation).
+
+### 0.1.7 release candidate
+
+Version 0.1.7 (Android version code 107) includes the [settings reflow fix](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/167) and [panel input and update fixes](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/168). The previous [ARMv7 gold build](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48892385144) completed in one segment. The engine and toolchain inputs are unchanged since that build. Follow the [dispatch policy](BUILD.md#engine-dispatch-policy) for one full APK from the merged main commit and sign only that revision.
+
+Pending device checks include upgrading over 0.1.6 with settings intact, navigating the last FluxSkip row, holding OK on a QR code, leaving and reopening Updates during a check, and playing video with FluxShield on and off. Confirm the release signer, package, ABI, version and SHA-256 before installation.
