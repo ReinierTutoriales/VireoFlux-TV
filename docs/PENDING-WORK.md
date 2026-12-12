@@ -1,20 +1,21 @@
 # Pending work and implementation plan
 
-Updated 2026-12-11. [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
+Updated 2026-12-12. [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
 
 ## 1. Open gates on delivered work
 
 | Item | State | Next action | Owner |
 |---|---|---|---|
-| Release 0.1.5 | [Published as Latest](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.5) from `932585c` (code 105). The owner confirmed a manual upgrade over 0.1.4, playback, and retained settings and session. | Test the in-app updater fix on Android 9 and 10 after manually installing the corrected build. | Owner with maintainer |
+| Release 0.1.6 | [Published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.6) from `2a572f3` (code 106, ARMv7 gold). [Build and signature checks](VALIDATION.md#016-release) passed. | Verify upgrade from 0.1.5, remote focus, settings and session retention on TV. | Owner with maintainer |
+| Release 0.1.5 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.5) from `932585c` (code 105). The owner confirmed a manual upgrade over 0.1.4, playback, and retained settings and session. | Test the in-app updater fix on Android 9 and 10 after manually installing the corrected build. | Owner with maintainer |
 | Release 0.1.4 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.4) from `7374c6d` (version code 104). | Keep as the baseline for upgrade validation. | Owner with maintainer |
 | Release 0.1.3 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.3) from `2b9ea10`. The owner confirmed installation over 0.1.2. The [signed release job](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48670295500) verified the signing certificate. | Check playback, the remote and manual update checks on the installed APK. | Owner with maintainer |
 | Release 0.1.2 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.2). The owner verified upgrade to 0.1.3. | Retire legacy artifacts after TV migration and owner authorization. | Owner with maintainer |
 | Signed FluxShield rules | [rules-channel](https://github.com/ReinierTutoriales/VireoFlux-TV/tree/rules-channel) serves generation `1797003079` with `/pagead/` and image coverage for `/api/stats/ads`. | Verify activation, restart restoration and rollback rejection on TV. | Owner with maintainer |
 | Device regression | The [earlier Android 14 audit](VALIDATION.md#device-audit-on-onn-4k-and-onn-4k-pro-2026-12-09) passed FluxShield, Shorts hiding, D-pad, HOME/resume and low-memory checks. The 24 Hz switch and TalkBack fixes still need confirmation. | Check the default frame-rate notice, a 24 Hz switch with the TV set to Always, and FluxUI with TalkBack on and off. | Owner with maintainer |
 | Backup scope | Patch 0006 restricts backup to `vireoflux_backup.xml`. | Verify with `adb shell bmgr` on the TV. | Maintainer |
-| Maintenance branch verification | [Local validation](VALIDATION.md#maintenance-branch-follow-up-2026-12-10) passed. | Verify native Android ARM64 and ARMv7 linking. Native cancellation of already-dispatched requests remains open. | Maintainer |
-| Android and settings follow-up | [Changes and host checks](VALIDATION.md#android-compatibility-and-settings-follow-up-2026-12-11). | Compile the complete engine and verify Android 9/10 upgrades, refresh-rate recovery, and the settings panel with a TV remote. | Maintainer |
+| Maintenance branch verification | [Local validation](VALIDATION.md#maintenance-branch-follow-up-2026-12-10) passed. | The [native CI checks](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48891476095) passed for ARM64 and ARMv7. Native cancellation of already-dispatched requests remains open. | Maintainer |
+| Android and settings follow-up | [Changes and host checks](VALIDATION.md#android-compatibility-and-settings-follow-up-2026-12-11). | Verify Android 9/10 upgrades, refresh-rate recovery, and the settings panel with a TV remote. | Maintainer |
 | Signed fast-forward exemptions | The current two path exceptions remain in Rust. A signed directive needs a backward-compatible grammar and mixed-version tests. | Revisit when the rule channel needs to change these paths independently of the APK. | Maintainer |
 | ARM64 APK distribution | Published releases currently have an ARMv7 APK. | Build ARM64 and ARMv7 from the same commit and validate signing, ABI selection and installation before publishing both assets. | Owner with maintainer |
 
