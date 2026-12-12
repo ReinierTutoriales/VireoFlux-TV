@@ -51,6 +51,7 @@ describe('FluxUI list scrolling', () => {
 
   it('skips layout reads at list bounds and recalculates scroll on 720p to 1080p resize', async () => {
     let scale = 1;
+    let rowPitch = 70;
     let layoutReads = 0;
     const listeners = new Map<string, Array<(event: unknown) => void>>();
 
@@ -134,7 +135,7 @@ describe('FluxUI list scrolling', () => {
                 get: () => {
                   layoutReads += 1;
                   const rows = (target.children as Array<Record<string, unknown>>).length;
-                  return rows * Math.round(70 * scale);
+                  return rows * Math.round(rowPitch * scale);
                 },
                 configurable: true,
               });
@@ -142,7 +143,7 @@ describe('FluxUI list scrolling', () => {
             if (prop === 'className' && typeof value === 'string' && value.includes('vireoflux-setting-row')) {
               const rowIndex = getChildren(trackNode)?.length ?? 0;
               Object.defineProperty(target, 'offsetTop', {
-                get: () => rowIndex * Math.round(70 * scale),
+                get: () => rowIndex * Math.round(rowPitch * scale),
                 configurable: true,
               });
               Object.defineProperty(target, 'offsetHeight', {
@@ -189,6 +190,22 @@ describe('FluxUI list scrolling', () => {
     expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
     const scrollEl = getChildren(listNode)?.[1];
     expect((scrollEl?.attrs as Record<string, string> | undefined)?.['data-visible']).toBe('true');
+
+    layoutReads = 0;
+    await store.update((s) => ({ ...s, ui: { ...s.ui, clock24Hour: !s.ui.clock24Hour } }));
+    expect(layoutReads).toBe(0);
+
+    // Changing Skip adds or removes dependency text without a viewport resize.
+    const thumb = getChildren(scrollEl)?.[0];
+    expect(getStyle(thumb)?.height).toBe('378px');
+    rowPitch = 90;
+    await store.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }));
+    expect(getStyle(thumb)?.height).toBe('294px');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-701px)');
+    rowPitch = 70;
+    await store.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }));
+    expect(getStyle(thumb)?.height).toBe('378px');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
 
     ui.dispose();
   });

@@ -679,8 +679,10 @@ interface RowView {
  * Writes only when the value differs. Rewriting equal text replaces the text node, which wakes
  * every page `MutationObserver` watching the subtree (ClearView, the TV page) for nothing.
  */
-function setText(el: Node, text: string): void {
-  if (el.textContent !== text) el.textContent = text;
+function setText(el: Node, text: string): boolean {
+  if (el.textContent === text) return false;
+  el.textContent = text;
+  return true;
 }
 
 function setAttr(el: Element, name: string, value: string): void {
@@ -689,8 +691,7 @@ function setAttr(el: Element, name: string, value: string): void {
 
 /**
  * FluxUI: the VireoFlux TV settings surface, drawn over the TV client.
- * - A right-side panel. The main menu lists each technology (FluxShield, FluxPlayback, FluxSkip,
- *   FluxClarity, FluxDisplay, FluxCaptions, FluxUI, FluxUpdate, FluxSupport) with its icon and state; OK opens
+ * - A right-side panel. The main menu lists each available page with its icon and state. OK opens
  *   its page of switches and value steppers. The focused card is inverted for 10-foot legibility.
  * - D-pad: Up/Down move, OK or Right opens a page, Left/Right step values, OK toggles, Back
  *   returns to the menu and then closes, restoring the previous focus.
@@ -860,7 +861,9 @@ export class FluxUIModule implements FeatureModule {
       if (previous.ui.locale !== current.ui.locale && this.doc && this.overlayEl) {
         this.showView(this.pageIndex, this.cursor);
       } else {
-        this.refreshRows();
+        // A longer description can move the focused row without a window resize.
+        const row = this.rows[this.cursor]?.row;
+        if (this.refreshRows() && row) this.keepRowVisible(row);
       }
     });
     if (this.doc) {
@@ -1462,16 +1465,17 @@ export class FluxUIModule implements FeatureModule {
     return { row, pageIndex: null, itemIndex, value };
   }
 
-  /** Updates states and values in place; the panel structure is not rebuilt on setting changes. */
-  private refreshRows(): void {
-    if (!this.panelEl) return;
+  /** Updates rows in place and reports whether the visible text changed. */
+  private refreshRows(): boolean {
+    if (!this.panelEl) return false;
+    let textChanged = false;
     const settings = this.config.get();
     const locale = this.getLocale();
     if (this.statusEl) {
       const shieldOn = settings.contentFilter.enabled;
       setAttr(this.statusEl, 'data-on', String(shieldOn));
       const text = this.statusEl.children[1] as HTMLElement | undefined;
-      if (text) setText(text, formatMessage(locale, shieldOn ? 'shield.on' : 'shield.off'));
+      if (text) textChanged = setText(text, formatMessage(locale, shieldOn ? 'shield.on' : 'shield.off'));
     }
     for (const view of this.rows) {
       if (view.pageIndex !== null) {
@@ -1481,7 +1485,7 @@ export class FluxUIModule implements FeatureModule {
           const on = primary.getValue(settings) ||
             (primary.id === 'display.autoFrameRate' && settings.display.dimAfterMinutes > 0);
           setAttr(view.row, 'data-state', on ? 'on' : 'off');
-          setText(view.value, formatMessage(locale, on ? 'status.on' : 'status.off'));
+          if (setText(view.value, formatMessage(locale, on ? 'status.on' : 'status.off'))) textChanged = true;
         }
         continue;
       }
@@ -1492,7 +1496,7 @@ export class FluxUIModule implements FeatureModule {
       const description = dependency ? `${copy.description} · ${formatMessage(locale, dependency)}` : copy.description;
       const textBox = view.row.children[0];
       const desc = textBox?.children[1] as HTMLElement | undefined;
-      if (desc) setText(desc, description);
+      if (desc && setText(desc, description)) textChanged = true;
       setAttr(view.row, 'aria-label', `${copy.label}. ${description}`);
       const checked = item.getValue(settings);
       setAttr(view.row, 'data-state', checked ? 'on' : 'off');
@@ -1500,7 +1504,7 @@ export class FluxUIModule implements FeatureModule {
         const raw = item.getDisplayValue(settings);
         const valueKey = `value.${raw}`;
         const shown = hasMessage(valueKey) ? formatMessage(locale, valueKey) : raw;
-        setText(view.value, shown);
+        if (setText(view.value, shown)) textChanged = true;
         setAttr(view.row, 'aria-valuetext', shown);
         const aria = item.getRange ? stepperAriaValues(item.getRange(settings)) : null;
         if (aria) {
@@ -1517,6 +1521,7 @@ export class FluxUIModule implements FeatureModule {
       }
     }
     this.announceFocused();
+    return textChanged;
   }
 
   public showSkipPrompt(label: string, onSelect: () => void, durationMs = 6000): void {

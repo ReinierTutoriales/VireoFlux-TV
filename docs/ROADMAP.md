@@ -2,6 +2,8 @@
 
 Follow the [engineering guide](ENGINEERING-GUIDE.md) for sequencing and boundaries. [Pending work](PENDING-WORK.md#1-open-gates-on-delivered-work) tracks the current release and its open gates. [Validation](VALIDATION.md) preserves the build and device evidence.
 
+The [0.1.6 ARMv7 gold release](VALIDATION.md#016-release) is published. Device upgrade and playback checks remain open.
+
 ## P0 — foundation
 - [x] Identify latest published stable official Cobalt release and pin exact SHA and upstream toolchain references (see [upstream.lock](../engine/cobalt/upstream.lock)).
 - [x] Review official upstream integration points and justify future owned engine patches in [ADR 0002](adr/0002-cobalt-androidtv-integration-and-security.md) (`--no-rbe`, release `debuggable=false`, strict `JavascriptInjector` origin allowlist, `com.reiniertutoriales.vireofluxtv` manifest identity, `CobaltContentBrowserClient` filtering boundary).
