@@ -75,6 +75,30 @@ def sccache_binary():
         raise ValueError("sccache binary version not found")
     return match.group(1)
 
+def index_path(name):
+    """Path of a crate in the crates.io sparse index."""
+    name = name.lower()
+    if len(name) <= 2:
+        return f"{len(name)}/{name}"
+    if len(name) == 3:
+        return f"3/{name[0]}/{name}"
+    return f"{name[:2]}/{name[2:4]}/{name}"
+
+def yanked_crates():
+    """Registry packages in Cargo.lock whose locked version crates.io marks as yanked."""
+    lock = (ROOT / "engine/content-filter/Cargo.lock").read_text()
+    packages = re.findall(r'name = "([^"]+)"\nversion = "([^"]+)"\nsource = "registry\+', lock)
+    def check(package):
+        name, locked = package
+        for line in fetch("https://index.crates.io/" + index_path(name)).decode().splitlines():
+            entry = json.loads(line)
+            if entry["vers"] == locked:
+                return entry["yanked"]
+        raise ValueError(f"{name} {locked} not in the index")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        flags = list(pool.map(check, packages))
+    return len(packages), [package for package, yanked in zip(packages, flags) if yanked]
+
 def node_stable():
     stable = [entry["version"] for entry in json.loads(fetch("https://nodejs.org/dist/index.json"))
               if re.fullmatch(r"v\d+\.\d+\.\d+", entry["version"])]
@@ -136,8 +160,16 @@ def development_report(lock, npm, cargo):
             if not re.fullmatch(r"[0-9a-f]{40}", sha):
                 raise ValueError("Invalid commit")
             head = f"[{sha[:10]}]({url}/commit/{sha})"
-            review = "API contract only" if base is None else (
-                "At pin" if base == sha else f"[Compare with pin]({url}/compare/{base}...{sha})")
+            if base is None:
+                review = "API contract only"
+            elif base == sha:
+                review = "At pin"
+            else:
+                compare = json.loads(fetch(f"https://api.github.com/repos/{repo}/compare/{base}...{sha}"))
+                recent = [c["commit"]["message"].splitlines()[0].replace("|", "\\|")
+                          for c in reversed(compare.get("commits", [])[-5:])]
+                review = (f"[{compare['ahead_by']} commits after the pin]({url}/compare/{base}...{sha})"
+                          + "".join("<br>" + subject for subject in recent))
             return f"| {label} | {head} | {review} |"
         except Exception as error:
             return f"| {label} | Unavailable | {type(error).__name__} |"
@@ -230,6 +262,16 @@ def main():
         print(f"Cargo.lock: {error}")
         failures.append("Cargo.lock")
         rows.append(("Cargo.lock (transitive)", "locked", "Unavailable", type(error).__name__))
+    try:
+        count, yanked = yanked_crates()
+        for name, locked in yanked:
+            rows.append(("Cargo.lock:" + name, locked, "yanked", "Replace the yanked version"))
+        if not yanked:
+            rows.append(("Cargo.lock (yanked)", f"{count} registry crates", "-", "None yanked"))
+    except Exception as error:
+        print(f"Cargo.lock yanked check: {error}")
+        failures.append("Cargo.lock yanked check")
+        rows.append(("Cargo.lock (yanked)", "locked", "Unavailable", type(error).__name__))
     try:
         if not (ROOT / "node_modules").is_dir():
             raise RuntimeError("node_modules missing; run npm ci first")

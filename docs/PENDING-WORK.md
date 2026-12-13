@@ -55,9 +55,9 @@ Device gates, in this order:
 - **Implemented 2026-12-06, updated 2026-12-13.** [Host checks](VALIDATION.md#fluxcodec-preference-and-decoder-discovery) passed. Device validation remains open ([ADR 0007](adr/0007-native-services.md)).
   - `capabilities.query` caches the hardware decoder list per activity. Display refreshes reuse this list. FluxUI offers Auto plus those codecs on the FluxVideo page; the row stays visible with Auto alone when native reports none. When synchronizing settings, the runtime sends Auto if the configured codec is absent from the reported list.
   - The bridge method `setVideoCodecPreference` accepts only `auto`, `av1`, `vp9` or `avc` (BridgeGuard and Java) and stores it in SharedPreferences.
-  - Patch 0006 hides only the codecs the player takes before the preferred one; AVC is never hidden and AV1 counts as Auto ([2026-12-13](VALIDATION.md#codec-preference-by-player-order-2026-12-13)).
+  - Patch 0006 hides only the codecs the player takes before the preferred one; AVC is never hidden and AV1 counts as Auto. The check runs after Starboard's support cache and is never cached ([2026-12-13](VALIDATION.md#codec-preference-by-player-order-2026-12-13)).
 - **Rejected.** Overriding `MediaSource.isTypeSupported` in the page, and pruning formats from the player response.
-- **Device gates.** Preferring VP9 or AVC changes the selected codec; Auto restores the player's choice; a title without the preferred codec still plays.
+- **Device gates.** Preferring VP9 or AVC changes the selected codec; Auto restores the player's choice; a title without the preferred codec still plays; record any title that offers no AVC.
 
 ### FluxGuide: side menu (guide) visibility
 - **Implemented 2026-12-06, host-verified only.** See [VALIDATION](VALIDATION.md#fluxguide-and-per-channel-actions).

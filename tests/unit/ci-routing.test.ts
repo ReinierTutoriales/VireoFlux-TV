@@ -27,8 +27,10 @@ describe('CI path routing', () => {
     }
   });
 
-  it('runs the codec preference check when its fixture changes', () => {
+  it('runs the codec preference and upstream fix watch checks when their inputs change', () => {
     expect(route('tooling/test-codec-preference.py').cobalt).toBe('true');
+    expect(route('tooling/check-upstream-fixes.py').cobalt).toBe('true');
+    expect(route('tooling/test-check-upstream-fixes.py').cobalt).toBe('true');
   });
 
   it('validates version and manifest inputs even when changed alone', () => {

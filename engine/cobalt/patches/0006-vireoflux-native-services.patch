@@ -524,7 +524,7 @@ index cd131d3..cdd70e8 100644
          {% if debuggable == 'true' %}
          <profileable android:shell="true" android:enabled="true" />
 diff --git a/starboard/android/shared/base_starboard_bridge.cc b/starboard/android/shared/base_starboard_bridge.cc
-index 9eb227d..7c8cfed 100644
+index 9eb227d..12c5b2b 100644
 --- a/starboard/android/shared/base_starboard_bridge.cc
 +++ b/starboard/android/shared/base_starboard_bridge.cc
 @@ -12,6 +12,9 @@
@@ -537,15 +537,7 @@ index 9eb227d..7c8cfed 100644
  #include "base/android/jni_array.h"
  #include "base/android/jni_string.h"
  #include "base/strings/string_number_conversions.h"
-@@ -25,6 +28,7 @@
- #include "starboard/common/time.h"
- #include "starboard/shared/starboard/application.h"
- #include "starboard/shared/starboard/audio_sink/audio_sink_internal.h"
-+#include "starboard/shared/starboard/media/mime_supportability_cache.h"
- #include "third_party/jni_zero/jni_zero.h"
- 
- // TODO(b/492704919): Android TV shouldn't call into Cobalt here. Remove this.
-@@ -49,6 +53,8 @@ using jni_zero::JavaParamRef;
+@@ -49,6 +52,8 @@ using jni_zero::JavaParamRef;
  using jni_zero::ScopedJavaGlobalRef;
  using jni_zero::ScopedJavaLocalRef;
  
@@ -554,7 +546,7 @@ index 9eb227d..7c8cfed 100644
  // Global pointer to hold the single instance of ApplicationAndroid.
  ApplicationAndroid* g_native_app_instance = nullptr;
  static pthread_mutex_t g_native_app_init_mutex PTHREAD_MUTEX_INITIALIZER;
-@@ -78,6 +84,26 @@ jboolean JNI_BaseStarboardBridge_InitJNI(
+@@ -78,6 +83,21 @@ jboolean JNI_BaseStarboardBridge_InitJNI(
    return true;
  }
  
@@ -570,18 +562,13 @@ index 9eb227d..7c8cfed 100644
 +  } else if (value == "avc") {
 +    codec = kSbMediaVideoCodecH264;
 +  }
-+  // MediaIsVideoSupported answers from the preference, and its answers are
-+  // cached per mime string; a new preference makes them outdated.
-+  if (g_preferred_video_codec.exchange(codec, std::memory_order_relaxed) !=
-+      codec) {
-+    MimeSupportabilityCache::GetInstance()->ClearCachedMimeSupportabilities();
-+  }
++  g_preferred_video_codec.store(codec, std::memory_order_relaxed);
 +}
 +
  jlong JNI_BaseStarboardBridge_CurrentMonotonicTime(JNIEnv* env) {
    return CurrentMonotonicTime();
  }
-@@ -453,6 +479,10 @@ std::string StarboardBridge::GetBuildFingerprint(JNIEnv* env) const {
+@@ -453,6 +473,10 @@ std::string StarboardBridge::GetBuildFingerprint(JNIEnv* env) const {
        Java_BaseStarboardBridge_getBuildFingerprint(env, j_starboard_bridge_));
  }
  
@@ -593,7 +580,7 @@ index 9eb227d..7c8cfed 100644
    SB_DCHECK(env);
    return static_cast<int64_t>(Java_BaseStarboardBridge_getPlayServicesVersion(
 diff --git a/starboard/android/shared/media_is_video_supported.cc b/starboard/android/shared/media_is_video_supported.cc
-index d0d981a..da33ba1 100644
+index d0d981a..08c4d60 100644
 --- a/starboard/android/shared/media_is_video_supported.cc
 +++ b/starboard/android/shared/media_is_video_supported.cc
 @@ -20,6 +20,7 @@
@@ -604,7 +591,7 @@ index d0d981a..da33ba1 100644
  #include "starboard/common/size.h"
  #include "starboard/configuration.h"
  #include "starboard/media.h"
-@@ -27,6 +28,26 @@
+@@ -27,6 +28,35 @@
  
  namespace starboard {
  
@@ -628,26 +615,18 @@ index d0d981a..da33ba1 100644
 +
 +}  // namespace
 +
++// A preferred codec hides only the codecs the player takes before it; AVC, the
++// last one, is never hidden.
++bool IsVideoCodecHiddenByPreference(SbMediaVideoCodec video_codec) {
++  const int preferred_rank =
++      VireoFluxCodecRank(StarboardBridge::GetVideoCodecPreference());
++  return preferred_rank >= 0 &&
++         VireoFluxCodecRank(video_codec) > preferred_rank;
++}
++
  bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
                             const MimeType* mime_type,
                             int profile,
-@@ -40,6 +61,16 @@ bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
-                            int64_t bitrate,
-                            int fps,
-                            bool decode_to_texture_required) {
-+  // VireoFlux TV: a preferred codec hides only the codecs the player takes
-+  // before it, so every video keeps the preferred codec or a later one. The
-+  // answer depends on neither size nor bitrate, which keeps
-+  // MimeSupportabilityCache valid; the JNI setter clears it on a change.
-+  const int preferred_rank =
-+      VireoFluxCodecRank(StarboardBridge::GetVideoCodecPreference());
-+  if (preferred_rank >= 0 && VireoFluxCodecRank(video_codec) > preferred_rank) {
-+    return false;
-+  }
-+
-   // 10-bit video with SDR color doesn't need an HDR display.
-   if (!IsSDRColor(primary_id, transfer_id, matrix_id) &&
-       !MediaCapabilitiesCache::GetInstance()
 diff --git a/starboard/android/shared/starboard_bridge.h b/starboard/android/shared/starboard_bridge.h
 index e43fa4a..53ac3c4 100644
 --- a/starboard/android/shared/starboard_bridge.h
@@ -673,3 +652,41 @@ index e43fa4a..53ac3c4 100644
    jni_zero::ScopedJavaLocalRef<jobject> OpenCobaltService(
        JNIEnv* env,
        jlong native_service,
+diff --git a/starboard/shared/starboard/media/media_support_internal.h b/starboard/shared/starboard/media/media_support_internal.h
+index 5d5b23f..2530301 100644
+--- a/starboard/shared/starboard/media/media_support_internal.h
++++ b/starboard/shared/starboard/media/media_support_internal.h
+@@ -22,6 +22,12 @@
+ 
+ namespace starboard {
+ 
++#if defined(__ANDROID__)
++// VireoFlux TV: whether the user's preferred video codec hides |video_codec|.
++// Defined in starboard/android/shared/media_is_video_supported.cc.
++bool IsVideoCodecHiddenByPreference(SbMediaVideoCodec video_codec);
++#endif  // defined(__ANDROID__)
++
+ // Indicates whether this platform supports decoding |video_codec| and
+ // |audio_codec| along with decrypting using |key_system|. If |video_codec| is
+ // |kSbMediaVideoCodecNone| or if |audio_codec| is |kSbMediaAudioCodecNone|,
+diff --git a/starboard/shared/starboard/media/mime_util.cc b/starboard/shared/starboard/media/mime_util.cc
+index 72ca2c6..0c22f40 100644
+--- a/starboard/shared/starboard/media/mime_util.cc
++++ b/starboard/shared/starboard/media/mime_util.cc
+@@ -224,6 +224,16 @@ SbMediaSupportType CanPlayMimeAndKeySystem(const char* mime,
+     return kSbMediaSupportTypeNotSupported;
+   }
+ 
++#if defined(__ANDROID__)
++  // VireoFlux TV: the codec preference is applied on top of the cached
++  // platform support and never cached itself, so no cached answer depends on
++  // it and a preference change needs no cache invalidation.
++  if (mime_info->has_video_info() &&
++      IsVideoCodecHiddenByPreference(mime_info->video_info().codec)) {
++    return kSbMediaSupportTypeNotSupported;
++  }
++#endif  // defined(__ANDROID__)
++
+   // Get cached key system supportability. Note that we check if audio or video
+   // codec supports key system separately.
+   if (mime_info->has_audio_info()) {

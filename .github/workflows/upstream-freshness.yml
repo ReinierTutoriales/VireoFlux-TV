@@ -24,11 +24,16 @@ jobs:
       - name: Install locked npm dependencies without lifecycle scripts
         run: npm ci --ignore-scripts
       - name: Validate audit script syntax
-        run: python3 -m py_compile tooling/check-upstream-versions.py
+        run: python3 -m py_compile tooling/check-upstream-versions.py tooling/check-upstream-fixes.py
       - name: Check official upstream releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tooling/check-upstream-versions.py
+      - name: Check upstream fixes and patch compatibility
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tooling/check-upstream-fixes.py
       - name: Verify the published rule channel and release mirror
         if: ${{ !cancelled() }}
         env:
