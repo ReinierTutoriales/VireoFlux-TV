@@ -12,6 +12,19 @@ assert "syncVideoCodecPreference(this, null)" in services
 assert "CobaltContentBrowserClient.setVideoCodecPreference(" in services
 added = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
 
+# GN checks literal includes even under a preprocessor guard. Keep the
+# Starboard header out of the host source set used by the Mojo tests.
+android_file = "content_engine_service_android.cc"
+owners = [section.split()[0] for section in patch.split("diff --git ")
+          if '+#include "starboard/media.h"' in section]
+assert owners == ["a/cobalt/browser/vireoflux_content_engine/" + android_file], "Starboard probe must be Android-only"
+target = added.split('source_set("vireoflux_content_engine") {', 1)[1].split("\n}", 1)[0]
+android = target.split("if (is_android) {", 1)[1].split("}", 1)[0]
+assert f'sources += [ "{android_file}" ]' in android
+assert 'deps += [ "//starboard:starboard_group" ]' in android
+assert target.count(android_file) == 1
+
+
 def function(signature):
     start = added.index(signature)
     return added[start:added.index("\n}", start) + 2]
@@ -26,7 +39,6 @@ source = r"""
 #include <cstdint>
 #include <string>
 #include <string_view>
-#define BUILDFLAG(flag) 1
 enum Support { No, Maybe, kSbMediaSupportTypeProbably };
 Support result = No;
 Support SbMediaCanPlayMimeAndKeySystem(const char* mime, const char* key) {
@@ -59,9 +71,10 @@ struct ContentEngineService {
   size_t JsonBufferLimit(const GURL&) const;
   std::atomic<uint8_t> video_codec_{0};
   void SetVideoCodecPreference(const std::string&);
+  static bool SupportsClearVideo(const char*);
 };
 """ + "\n".join(function(s) for s in (
-    "bool IsPlayerResponse(", "bool SupportsClearVideo(",
+    "bool IsPlayerResponse(", "bool ContentEngineService::SupportsClearVideo(const char* mime) {\n  return SbMedia",
     "void ContentEngineService::SetVideoCodecPreference(",
     "size_t ContentEngineService::JsonBufferLimit(")) + r"""
 int main() {
@@ -90,7 +103,7 @@ int main() {
   assert(!service.JsonBufferLimit({endpoint}));
   for (auto answer : {No, Maybe, kSbMediaSupportTypeProbably}) {
     result = answer;
-    assert(SupportsClearVideo("probe") == (answer == kSbMediaSupportTypeProbably));
+    assert(ContentEngineService::SupportsClearVideo("probe") == (answer == kSbMediaSupportTypeProbably));
   }
 }
 """
