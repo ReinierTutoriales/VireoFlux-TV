@@ -745,8 +745,7 @@ export class FluxUIModule implements FeatureModule {
   private skipPromptPreviousFocus: HTMLElement | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private actionToastTimer: ReturnType<typeof setTimeout> | null = null;
-  private clockAlignTimer: ReturnType<typeof setTimeout> | null = null;
-  private clockIntervalTimer: ReturnType<typeof setInterval> | null = null;
+  private clockTimer: ReturnType<typeof setTimeout> | null = null;
   private rows: RowView[] = [];
   private lastSpoken = '';
   private keyController: AbortController | null = null;
@@ -817,7 +816,6 @@ export class FluxUIModule implements FeatureModule {
     this.skipPromptKeys = null;
     this.surfaceConfigSub?.();
     this.surfaceConfigSub = null;
-    this.clearClockTimers();
     this.clearActionToast();
     this.close();
     this.clearSurfaceAttributes();
@@ -1605,14 +1603,15 @@ export class FluxUIModule implements FeatureModule {
     if (restore && previous?.isConnected) previous.focus({ preventScroll: true });
   }
 
-  private syncClock(): void {
+  public syncClock(): void {
+    this.clearClockTimer();
     const uiSettings = this.config.get().ui;
     if (!this.enabled || !this.doc?.body || !uiSettings.showClock) {
-      this.clearClockTimers();
       this.clockEl?.remove();
       this.clockEl = null;
       return;
     }
+    if (this.doc.visibilityState === 'hidden') return;
     this.ensureStyles(this.doc);
     if (!this.clockEl) {
       const clock = this.doc.createElement('div');
@@ -1621,36 +1620,16 @@ export class FluxUIModule implements FeatureModule {
       this.doc.body.appendChild(clock);
       this.clockEl = clock;
     }
-    const updateText = (): void => {
-      if (!this.clockEl) return;
-      const latestUi = this.config.get().ui;
-      setText(this.clockEl, formatClockText(new Date(), latestUi.clock24Hour, this.getLocale()));
-    };
-    updateText();
-    this.clearClockTimers();
     const now = new Date();
-    const msUntilNextMinute = Math.max(
-      250,
-      (60 - now.getSeconds()) * 1000 - now.getMilliseconds(),
-    );
-    this.clockAlignTimer = setTimeout(() => {
-      this.clockAlignTimer = null;
-      updateText();
-      if (this.enabled && this.config.get().ui.showClock) {
-        this.clockIntervalTimer = setInterval(updateText, 60_000);
-      }
-    }, msUntilNextMinute);
+    setText(this.clockEl, formatClockText(now, uiSettings.clock24Hour, this.getLocale()));
+    const delay = (60 - now.getSeconds()) * 1000 - now.getMilliseconds();
+    this.clockTimer = setTimeout(() => this.syncClock(), delay);
   }
 
-  private clearClockTimers(): void {
-    if (this.clockAlignTimer !== null) {
-      clearTimeout(this.clockAlignTimer);
-      this.clockAlignTimer = null;
-    }
-    if (this.clockIntervalTimer !== null) {
-      clearInterval(this.clockIntervalTimer);
-      this.clockIntervalTimer = null;
-    }
+  private clearClockTimer(): void {
+    if (this.clockTimer === null) return;
+    clearTimeout(this.clockTimer);
+    this.clockTimer = null;
   }
 
   private ensureStyles(doc: Document): void {
@@ -1664,7 +1643,7 @@ export class FluxUIModule implements FeatureModule {
   private unmountDom(): void {
     this.clearSkipPrompt();
     this.clearActionToast();
-    this.clearClockTimers();
+    this.clearClockTimer();
     this.clockEl?.remove();
     this.clockEl = null;
     this.hudEl?.remove();
@@ -1754,7 +1733,7 @@ export const FLUX_UI_CSS = [
   // (cobalt/doc/clients_performance_guide.md, 27.lts.22): no overflow clipping under rounded
   // corners, no opacity animation of the panel subtree (it needs an offscreen surface), no shadows.
   `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:auto;contain:strict}`,
-  `${O} .vf-panel{position:absolute;inset-block-start:4.5vh;max-height:91vh;inset-inline-end:2.5vw;width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border-radius:1.4em;pointer-events:auto}`,
+  `${O} .vf-panel{position:absolute;inset-block-start:var(--vf-safe-y);max-height:calc(100vh - 2 * var(--vf-safe-y));inset-inline-end:var(--vf-safe-x);width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border-radius:1.4em;pointer-events:auto}`,
   `${O} .vf-panel.vf-enter{animation:vf-panel-in .24s var(--vf-ease)}`,
   `@keyframes vf-panel-in{from{transform:translateX(1.5em)}to{transform:none}}`,
   `${O} .vf-header{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:1.2em 1.3em .9em}`,
@@ -1805,9 +1784,9 @@ export const FLUX_UI_CSS = [
   `${O} .vireoflux-setting-row:focus .vf-control-stepper .vf-chevron{opacity:.85}`,
   // Material 3 switch: outlined track with a small handle off, filled track with a large handle on.
   `${O} .vf-switch{position:relative;display:inline-block;box-sizing:border-box;width:2.6em;height:1.6em;border-radius:1em;border:.12em solid var(--vf-outline);background:var(--vf-track);transition:background-color .15s var(--vf-ease),border-color .15s var(--vf-ease)}`,
-  `${O} .vf-knob{position:absolute;inset-block-start:50%;inset-inline-start:.28em;width:.8em;height:.8em;margin-block-start:-.4em;border-radius:50%;background:var(--vf-outline);transition:transform .15s var(--vf-ease),width .15s var(--vf-ease),height .15s var(--vf-ease),margin .15s var(--vf-ease)}`,
+  `${O} .vf-knob{position:absolute;inset-block-start:50%;inset-inline-start:.28em;width:.8em;height:.8em;margin-block-start:-.4em;border-radius:50%;background:var(--vf-outline);transition:transform .15s var(--vf-ease)}`,
   `${O} .vireoflux-setting-row[data-state="on"] .vf-switch{background:var(--vf-accent);border-color:var(--vf-accent)}`,
-  `${O} .vireoflux-setting-row[data-state="on"] .vf-knob{width:1.1em;height:1.1em;margin-block-start:-.55em;background:var(--vf-on-accent);transform:translateX(.95em)}`,
+  `${O} .vireoflux-setting-row[data-state="on"] .vf-knob{background:var(--vf-on-accent);transform:translateX(1.1em) scale(1.375)}`,
   `${O} .vireoflux-setting-row:focus[data-state="on"] .vf-switch{background:var(--vf-focus-accent);border-color:var(--vf-focus-accent)}`,
   `${O} .vireoflux-setting-row:focus[data-state="on"] .vf-knob{background:var(--vf-on-focus-accent)}`,
   `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-switch{border-color:var(--vf-focus-muted);background:transparent}`,

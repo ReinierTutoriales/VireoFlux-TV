@@ -12,6 +12,7 @@ function fakeDocument() {
   const rootWrites: string[] = [];
   const attrs: Record<string, string> = {};
   const node = () => ({ id: '', textContent: '', remove: () => undefined, setAttribute: () => undefined });
+  const body = { appendChild: vi.fn() };
   const doc = {
     documentElement: {
       setAttribute: (k: string, v: string) => {
@@ -22,17 +23,47 @@ function fakeDocument() {
       removeAttribute: () => undefined,
     },
     head: { appendChild: () => undefined },
-    body: { appendChild: () => undefined },
+    body,
     getElementById: () => null,
     addEventListener: () => undefined,
     createElement: node,
   } as unknown as Document;
-  return { doc, rootWrites, attrs };
+  return { doc, rootWrites, attrs, body };
 }
 
 describe('FluxUI idle writes', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('suspends the clock while hidden and realigns a single timer on return', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 13, 9, 15, 30));
+    const store = new ConfigurationStore(new InMemoryStorageAdapter());
+    await store.load();
+    await store.update((s) => ({ ...s, ui: { ...s.ui, showClock: true, clock24Hour: true } }));
+    const { doc, body } = fakeDocument();
+    const ui = new FluxUIModule({ config: store, document: doc });
+    ui.enable();
+    const clock = body.appendChild.mock.calls[0]?.[0] as HTMLElement;
+    expect(clock.textContent).toBe('09:15');
+    vi.advanceTimersByTime(30_000);
+    expect(clock.textContent).toBe('09:16');
+
+    Object.assign(doc, { visibilityState: 'hidden' });
+    ui.syncClock();
+    await store.update((s) => ({ ...s, ui: { ...s.ui, locale: 'es' } }));
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(185_000);
+    Object.assign(doc, { visibilityState: 'visible' });
+    ui.syncClock();
+    ui.syncClock();
+    expect(clock.textContent).toBe('09:19');
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(55_000);
+    expect(clock.textContent).toBe('09:20');
+    ui.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('leaves the page root and the clock alone when unrelated settings change', async () => {

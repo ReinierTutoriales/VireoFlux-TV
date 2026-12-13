@@ -30,6 +30,20 @@ describe('FluxUI stylesheet', () => {
     expect(FLUX_UI_CSS).toMatch(/#vireoflux[^{]*\{[^}]*contain:strict/);
   });
 
+  it('keeps both panel edges inside the shared safe area', () => {
+    const panel = FLUX_UI_CSS.match(/\.vf-panel\{([^}]*)\}/)?.[1];
+    expect(panel).toContain('inset-inline-end:var(--vf-safe-x)');
+    expect(panel).toContain('inset-block-start:var(--vf-safe-y)');
+    expect(panel).toContain('max-height:calc(100vh - 2 * var(--vf-safe-y))');
+  });
+
+  it('moves and scales switch handles without animating layout', () => {
+    const knobs = FLUX_UI_CSS.match(/\.vf-knob\{[^}]*\}/g) ?? [];
+    expect(knobs[0]).toMatch(/transition:transform [^,;}]+}/);
+    expect(knobs.join('')).toMatch(/transform:translateX[^}]*scale/);
+    for (const state of knobs.slice(1)) expect(state).not.toMatch(/width:|height:|margin/);
+  });
+
   it('uses the system typeface: nothing bundled, downloaded or declared', () => {
     expect(FLUX_UI_CSS).not.toMatch(/@font-face/);
     expect(FLUX_UI_CSS).toContain('--vf-font:Roboto,"Noto Sans",sans-serif');

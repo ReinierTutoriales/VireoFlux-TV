@@ -749,6 +749,7 @@ function startTvRuntime(view: Window, doc: Document): void {
     doc.addEventListener(
       'visibilitychange',
       () => {
+        runtime.ui.syncClock();
         if (doc.visibilityState === 'visible') {
           const ceiling = autoQualityCeiling(readStartupCapabilities(nativeBridge).displayModeLines);
           if (ceiling !== autoCeiling) {
