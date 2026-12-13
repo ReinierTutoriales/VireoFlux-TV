@@ -69,7 +69,7 @@ index f1c7588..b9266f0 100644
      configs += [ "//build/config/compiler:strip_debug" ]
    }
 diff --git a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
-index cfc24f8..d0bc7cc 100644
+index cfc24f8..111dc2d 100644
 --- a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
 +++ b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/MainActivity.java
 @@ -15,11 +15,20 @@
@@ -112,7 +112,7 @@ index cfc24f8..d0bc7cc 100644
  
    @Override
    protected StarboardBridge createStarboardBridge(String[] args, String startDeepLink) {
-@@ -55,5 +70,109 @@ public class MainActivity extends CobaltActivity {
+@@ -55,5 +70,115 @@ public class MainActivity extends CobaltActivity {
    @Override
    public void onCreate(Bundle savedInstanceState) {
      super.onCreate(savedInstanceState);
@@ -127,6 +127,12 @@ index cfc24f8..d0bc7cc 100644
 +    if (mRulesUpdater != null) {
 +      mRulesUpdater.onStart();
 +    }
++  }
++
++  @Override
++  protected void onStop() {
++    if (mRulesUpdater != null) mRulesUpdater.onStop();
++    super.onStop();
 +  }
 +
 +  @Override
@@ -224,10 +230,10 @@ index cfc24f8..d0bc7cc 100644
  }
 diff --git a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java
 new file mode 100644
-index 0000000..f084f7a
+index 0000000..6a86c51
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java
-@@ -0,0 +1,353 @@
+@@ -0,0 +1,402 @@
 +package dev.cobalt.app;
 +
 +import android.content.Context;
@@ -248,15 +254,15 @@ index 0000000..f084f7a
 +import java.net.HttpURLConnection;
 +import java.net.URI;
 +import java.util.Arrays;
-+import java.util.concurrent.ExecutorService;
-+import java.util.concurrent.Executors;
 +import java.util.concurrent.Future;
++import java.util.concurrent.ScheduledThreadPoolExecutor;
++import java.util.concurrent.TimeUnit;
 +
 +/**
 + * Keeps FluxShield rules current through the signed rule channel (ADR 0004).
 + *
-+ * <p>On each activity start it restores the last verified rules once per process, then, at most
-+ * every 12 hours and only while FluxShield is on, downloads the signed manifest. Native code
++ * <p>On activity start it restores the last verified rules once per process, then, every
++ * 12 hours while visible and enabled, downloads the signed manifest. Native code
 + * verifies the Ed25519 signature, the exact size and the SHA-256 digest before activation. A
 + * generation that is not newer than the highest one ever activated is ignored (rollback
 + * protection). Any failure keeps the active rules.
@@ -282,6 +288,7 @@ index 0000000..f084f7a
 +  private static boolean sRestoreAttempted;
 +  private static boolean sChecking;
 +  private static long sRetryAfterMs;
++  private static long sBackoffMs;
 +  @Nullable private static PendingSnapshot sPendingSnapshot;
 +
 +  // Retained only after a failed write. The verified payload is bounded by the native rule limit.
@@ -301,8 +308,8 @@ index 0000000..f084f7a
 +
 +  private final SharedPreferences mPrefs;
 +  private final File mDir;
-+  private final ExecutorService mExecutor =
-+      Executors.newSingleThreadExecutor(
++  private final ScheduledThreadPoolExecutor mExecutor =
++      new ScheduledThreadPoolExecutor(1,
 +          runnable -> {
 +            Thread thread = new Thread(runnable, "VireoFluxRules");
 +            thread.setDaemon(true);
@@ -310,29 +317,62 @@ index 0000000..f084f7a
 +            return thread;
 +          });
 +  @Nullable private Future<?> mPending;
++  private boolean mStarted;
++  private long mScheduleId;
++  private final SharedPreferences.OnSharedPreferenceChangeListener mListener =
++      (prefs, key) -> {
++        if (MainActivity.PREF_CONTENT_ENGINE_ENABLED.equals(key)) restartCheck();
++      };
 +
 +  VireoFluxRulesUpdater(Context context, SharedPreferences prefs) {
++    mExecutor.setRemoveOnCancelPolicy(true);
 +    mPrefs = prefs;
 +    mDir = new File(context.getFilesDir(), "vireoflux-rules");
 +  }
 +
-+  /** Called on the main thread from Activity#onStart. Never blocks. */
-+  void onStart() {
-+    if (mExecutor.isShutdown() || (mPending != null && !mPending.isDone())) {
++  synchronized void onStart() {
++    if (mStarted || mExecutor.isShutdown() || !CobaltContentBrowserClient.isRulesChannelAvailable()) {
 +      return;
 +    }
-+    if (!CobaltContentBrowserClient.isRulesChannelAvailable()) {
-+      return;
-+    }
-+    mPending = mExecutor.submit(this::run);
++    mStarted = true;
++    mPrefs.registerOnSharedPreferenceChangeListener(mListener);
++    restartCheck();
 +  }
 +
-+  /** Called from Activity#onDestroy; interrupts any download in progress. */
-+  void shutdown() {
++  synchronized void onStop() {
++    mStarted = false;
++    mPrefs.unregisterOnSharedPreferenceChangeListener(mListener);
++    if (mPending != null) mPending.cancel(false);
++    mPending = null;
++  }
++
++  synchronized void shutdown() {
++    onStop();
 +    mExecutor.shutdownNow();
 +  }
 +
-+  private void run() {
++  private synchronized void restartCheck() {
++    if (!mStarted) return;
++    if (mPending != null) mPending.cancel(false);
++    long id = ++mScheduleId;
++    mPending = mExecutor.submit(() -> run(id));
++  }
++
++  // One worker per activity. A lifecycle change may queue a fresh check during a download.
++  private void run(long id) {
++    synchronized (this) {
++      if (!mStarted || id != mScheduleId) return;
++      mPending = null;
++    }
++    long delay = checkAndGetDelay(id);
++    synchronized (this) {
++      if (mStarted && id == mScheduleId && delay > 0) {
++        mPending = mExecutor.schedule(() -> run(id), delay, TimeUnit.MILLISECONDS);
++      }
++    }
++  }
++
++  private long checkAndGetDelay(long id) {
 +    synchronized (RULES_STORAGE_LOCK) {
 +      if (!sRestoreAttempted) {
 +        restoreStoredRules();
@@ -345,20 +385,18 @@ index 0000000..f084f7a
 +          Log.w(TAG, "Verified rule snapshot still could not be saved: " + e.getMessage());
 +        }
 +      }
-+      if (!CobaltContentBrowserClient.isContentEngineEnabled()) {
-+        return;
-+      }
-+      long now = System.currentTimeMillis();
-+      if (sChecking || android.os.SystemClock.elapsedRealtime() < sRetryAfterMs
-+          || !isCheckDue(now, mPrefs.getLong(PREF_LAST_CHECK, 0))) {
-+        return;
-+      }
++      // Both settings entry points persist before notifying native code.
++      if (!mPrefs.getBoolean(MainActivity.PREF_CONTENT_ENGINE_ENABLED, true)) return 0;
++      if (sChecking) return 60_000;
++      long delay = remainingDelay(System.currentTimeMillis(), mPrefs.getLong(PREF_LAST_CHECK, 0),
++          sRetryAfterMs - android.os.SystemClock.elapsedRealtime());
++      if (delay > 0) return delay;
 +      sChecking = true;
 +    }
++    long nextDelay;
 +    boolean success = false;
 +    try {
-+      checkForUpdate();
-+      success = true;
++      success = checkForUpdate(id);
 +    } catch (IOException e) {
 +      Log.w(TAG, "Rule channel check failed; keeping the active rules: " + e.getMessage());
 +    } finally {
@@ -366,22 +404,36 @@ index 0000000..f084f7a
 +        if (success) {
 +          mPrefs.edit().putLong(PREF_LAST_CHECK, System.currentTimeMillis()).apply();
 +          sRetryAfterMs = 0;
-+        } else {
-+          sRetryAfterMs = android.os.SystemClock.elapsedRealtime() + 60_000;
++          sBackoffMs = 0;
++        } else if (isCurrent(id)) {
++          sBackoffMs = nextBackoff(sBackoffMs);
++          sRetryAfterMs = android.os.SystemClock.elapsedRealtime() + sBackoffMs;
 +        }
++        nextDelay = success ? CHECK_INTERVAL_MS : sBackoffMs;
 +        sChecking = false;
 +      }
 +    }
++    return nextDelay;
 +  }
 +
-+  @VisibleForTesting
-+  static boolean isCheckDue(long nowMs, long lastCheckMs) {
-+    // A clock moved backwards also counts as due, so a wrong clock cannot stop updates.
-+    return nowMs < lastCheckMs || nowMs - lastCheckMs >= CHECK_INTERVAL_MS;
++  static long nextBackoff(long previous) {
++    return previous == 0 ? 60_000 : Math.min(previous * 2, 60 * 60_000L);
 +  }
 +
-+  private void checkForUpdate() throws IOException {
++  static long remainingDelay(long now, long last, long retry) {
++    long interval = last <= 0 || now < last ? 0 : CHECK_INTERVAL_MS - (now - last);
++    return Math.max(0, Math.max(interval, retry));
++  }
++
++  private synchronized boolean isCurrent(long id) {
++    return mStarted && id == mScheduleId && mPrefs.getBoolean(MainActivity.PREF_CONTENT_ENGINE_ENABLED, true);
++  }
++
++  // A stopped activity can finish the in-flight read, but must not start another request.
++  private boolean checkForUpdate(long id) throws IOException {
++    if (!isCurrent(id)) return false;
 +    byte[] manifest = fetch("rules.manifest", MAX_MANIFEST_BYTES);
++    if (!isCurrent(id)) return false;
 +    byte[] signature = fetch("rules.manifest.sig", SIGNATURE_BYTES);
 +    long[] info = CobaltContentBrowserClient.verifyRulesManifest(manifest, signature);
 +    if (info == null || info.length != 2) {
@@ -392,17 +444,19 @@ index 0000000..f084f7a
 +    long stored = mPrefs.getLong(PREF_GENERATION, 0);
 +    long active = CobaltContentBrowserClient.getContentEngineGeneration();
 +    if (!isAcceptable(generation, stored, active) || size <= 0 || size > Integer.MAX_VALUE) {
-+      return;
++      return true;
 +    }
++    if (!isCurrent(id)) return false;
 +    byte[] rules = fetch("rules-" + Long.toUnsignedString(generation) + ".txt", (int) size);
 +    if (rules.length != size) {
 +      throw new IOException("rule size does not match the manifest");
 +    }
 +    synchronized (RULES_STORAGE_LOCK) {
++      if (!isCurrent(id)) return false;
 +      if (!isAcceptable(
 +          generation, mPrefs.getLong(PREF_GENERATION, 0),
 +          CobaltContentBrowserClient.getContentEngineGeneration())) {
-+        return;
++        return true;
 +      }
 +      if (CobaltContentBrowserClient.applySignedRules(manifest, signature, rules) != generation) {
 +        throw new IOException("Signed rules rejected by the content engine");
@@ -411,6 +465,7 @@ index 0000000..f084f7a
 +      persistPendingSnapshot();
 +      Log.i(TAG, "Activated and saved rule generation " + Long.toUnsignedString(generation));
 +    }
++    return true;
 +  }
 +
 +  /**
@@ -1007,7 +1062,7 @@ index 0000000..2f0fa21
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..d2272b9
+index 0000000..8ac4074
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 @@ -0,0 +1,479 @@
@@ -1183,7 +1238,7 @@ index 0000000..d2272b9
 +    base::AutoLock auto_lock(lock_);
 +    if (!active_handle_) {
 +      active_handle_ = std::move(created);
-+      active_generation_ = 1;
++      active_generation_ = vireoflux_content_filter_generation(raw);
 +      return true;
 +    }
 +    existing_handle = active_handle_;
@@ -1492,7 +1547,7 @@ index 0000000..d2272b9
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..f713719
+index 0000000..a41fc2b
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 @@ -0,0 +1,146 @@
@@ -1534,7 +1589,7 @@ index 0000000..f713719
 +  // active yet. Must run on a sequence that permits blocking I/O.
 +  bool EnsureBundledRulesLoaded();
 +
-+  // Loads generation 1 (if uninitialized) or replaces the active snapshot with
++  // Pass 1 to initialize with the manifest generation (1 for fixtures), else
 +  // a strictly newer verified generation. On invalid SHA-256, malformed UTF-8,
 +  // budget overflow, or non-increasing generation, returns false and preserves
 +  // the last known valid generation.
@@ -1644,7 +1699,7 @@ index 0000000..f713719
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..e39239a
+index 0000000..ec4edef
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 @@ -0,0 +1,861 @@
@@ -2460,7 +2515,7 @@ index 0000000..e39239a
 +  auto* service = ContentEngineService::GetInstance();
 +  service->ResetForTesting();
 +  ASSERT_TRUE(service->EnsureBundledRulesLoaded());
-+  EXPECT_EQ(service->ActiveGeneration(), 1u);
++  EXPECT_GT(service->ActiveGeneration(), 1u);
 +
 +  FakeTerminalURLLoaderFactory terminal;
 +  auto factory = BuildInterceptedFactory(&terminal);

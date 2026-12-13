@@ -11,6 +11,8 @@ label="${1:-baseline}"
 reps="${REPS:-3}"
 top_samples="${TOP_SAMPLES:-5}"
 video_url="${VIDEO_URL:-}"
+pss_samples="${PSS_SAMPLES:-1}"
+[[ "$pss_samples" =~ ^([1-9]|[1-5][0-9]|60)$ ]] || { echo "PSS_SAMPLES must be 1..60" >&2; exit 2; }
 out_dir="${OUT_DIR:-.}"
 # One Cobalt feature to enable for this run, for example CobaltStartupPreconnect. Honored only by
 # non-gold builds (devel or qa); gold ignores intent arguments.
@@ -88,12 +90,23 @@ adb -s "$device" logcat -c
 if [[ -n "$video_url" ]]; then
   adb -s "$device" shell am start -W -a android.intent.action.VIEW -d "$video_url" "$pkg" | tee -a "$report"
 else
-  printf 'Start playback of the reference video with the target codec, wait ~30s, then press ENTER...\n'
+  printf 'Start the reference video and press ENTER when playback starts...\n'
   read -r _
 fi
 
-printf -- '--- dumpsys meminfo (playback) ---\n' | tee -a "$report"
-adb -s "$device" shell dumpsys meminfo "$pkg" | grep -E "TOTAL PSS:|TOTAL RSS:|TOTAL SWAP|Native Heap|Dalvik Heap|Graphics|GL mtrack" | tee -a "$report" || true
+sleep 30
+peak=0
+for ((i = 1; i <= pss_samples; i++)); do
+  printf -- '--- dumpsys meminfo (playback %d/%d) ---\n' "$i" "$pss_samples" | tee -a "$report"
+  memory=$(adb -s "$device" shell dumpsys meminfo "$pkg")
+  grep -E "TOTAL PSS:|TOTAL RSS:|TOTAL SWAP|Native Heap|Dalvik Heap|Graphics|GL mtrack" <<< "$memory" | tee -a "$report" || true
+  if [[ "$memory" =~ TOTAL[[:space:]]+PSS:[[:space:]]*([0-9]+) ]]; then
+    value=${BASH_REMATCH[1]}
+    if ((value > peak)); then peak=$value; fi
+  fi
+  if ((i < pss_samples)); then sleep 2; fi
+done
+if ((peak > 0)); then printf 'Highest sampled playback PSS (KiB): %d\n' "$peak" | tee -a "$report"; fi
 
 printf -- "--- top -b -n %s (playback) ---\n" "$top_samples" | tee -a "$report"
 adb -s "$device" shell top -b -n "$top_samples" -d 1 | grep -iE "vireoflux|PID" | tee -a "$report" || true

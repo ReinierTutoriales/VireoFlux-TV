@@ -9,6 +9,7 @@ on:
     paths:
       - engine/content-filter/lists/default-rules.txt
       - engine/content-filter/lists/default-rules.sha256
+      - engine/content-filter/lists/default-rules.manifest
       # The tool writes the manifest; a format change must reach the published channel.
       - tooling/rules-release.mjs
       # A change in where or how the channel is published must reach it too.
@@ -60,7 +61,10 @@ jobs:
             exit 0
           fi
           out="$RUNNER_TEMP/release"
-          node tooling/rules-release.mjs sign --rules engine/content-filter/lists/default-rules.txt --out "$out"
+          manifest=engine/content-filter/lists/default-rules.manifest
+          generation=$(awk '$1 == "generation" {print $2}' "$manifest")
+          node tooling/rules-release.mjs sign --rules engine/content-filter/lists/default-rules.txt --out "$out" --generation "$generation"
+          cmp "$manifest" "$out/rules.manifest"
           # The secret must match a committed anchor, or TVs would reject the release.
           node tooling/rules-release.mjs verify --dir "$out" --anchors engine/content-filter/keys/rules-signing.pub
           {
@@ -82,8 +86,12 @@ jobs:
           git init -q -b "$BRANCH" "$dir"
           cd "$dir"
           git remote add origin "https://github.com/$GH_REPO.git"
-          if git -c http.extraheader="$auth" fetch -q --depth 1 origin "$BRANCH"; then
-            git checkout -q -B "$BRANCH" FETCH_HEAD
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "$BRANCH"
+          git checkout -q -B "$BRANCH" FETCH_HEAD
+          if ! cmp -s rules.manifest "$OUT/rules.manifest"; then
+            previous=$(awk '$1 == "generation" {print $2}' rules.manifest)
+            current=$(awk '$1 == "generation" {print $2}' "$OUT/rules.manifest")
+            test "$current" -gt "$previous" || { echo "Refusing stale rule publication" >&2; exit 1; }
           fi
           cp "$OUT"/rules-*.txt "$OUT/rules.manifest" "$OUT/rules.manifest.sig" .
           # Keep the three newest rule files for clients that fetched an older manifest.

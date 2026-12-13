@@ -101,8 +101,8 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 \
             https://dl.google.com/android/repository/android-ndk-r28-linux.zip \
             --output "$archive"
-          # Google publishes this archive checksum in Android SDK repository metadata.
-          printf '%s  %s\n' 894f469c5192a116d21f412de27966140a530ebc "$archive" | sha1sum --check
+          # SHA-256 of the r28 archive checked against the Android SDK repository SHA-1.
+          printf '%s  %s\n' a186b67e8810cb949514925e4f7a2255548fb55f5e9b0824a6430d012c1b695b "$archive" | sha256sum --check
           unzip -q "$archive" -d "$ndk_workspace"
           bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28"
       - name: Save host and Android-link-validated native candidate patch

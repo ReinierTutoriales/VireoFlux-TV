@@ -65,9 +65,14 @@ pub unsafe extern "C" fn vireoflux_content_filter_create(
     let Some(compiled) = (unsafe { compile_snapshot(rules, length, expected_sha256) }) else {
         return ptr::null_mut();
     };
+    // SAFETY: compile_snapshot checked the non-null 32-byte digest against these rules.
+    let digest = unsafe { &*expected_sha256.cast::<[u8; 32]>() };
+    let Some(generation) = channel::initial_generation(digest) else {
+        return ptr::null_mut();
+    };
     Box::into_raw(Box::new(VireofluxContentFilter {
         update: Mutex::new(()),
-        active: RwLock::new(Snapshot::new(1, compiled)),
+        active: RwLock::new(Snapshot::new(generation, compiled)),
     }))
 }
 
@@ -988,7 +993,19 @@ mod tests {
             !handle.is_null(),
             "bundled default-rules.txt must pass SHA-256 verification"
         );
-        assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
+        let generation = unsafe { vireoflux_content_filter_generation(handle) };
+        assert!(generation > 1);
+        for stale in [1, generation - 1, generation] {
+            assert!(!unsafe {
+                vireoflux_content_filter_replace(
+                    handle,
+                    stale,
+                    rules.as_ptr(),
+                    rules.len(),
+                    digest.as_ptr(),
+                )
+            });
+        }
         let text = std::str::from_utf8(rules).expect("UTF-8 rules");
         assert!(
             !text.contains(".invalid") && !text.contains("vireoflux-"),

@@ -27,11 +27,51 @@ describe('CI path routing', () => {
     }
   });
 
+  it('validates version and manifest inputs even when changed alone', () => {
+    for (const file of ['package.json', 'package-lock.json', 'tooling/rules-release.mjs', 'engine/content-filter/lists/default-rules.manifest']) {
+      expect(route(file).docs, file).toBe('true');
+    }
+  });
+
   it('fails closed: a path no rule names runs every check', () => {
     expect(route('LICENSE')).toEqual({ docs: 'true', ts: 'true', cobalt: 'true' });
   });
 
   it('keeps documentation-only changes to the documentation checks', () => {
     expect(route('docs/VALIDATION.md')).toEqual({ docs: 'true', ts: 'false', cobalt: 'false' });
+  });
+});
+
+describe('rule generation gate', () => {
+  const step = workflow.split('Require a newer generation for a changed rule manifest')[1]?.split('      - name:')[0] ?? '';
+
+  it('checks both the PR base and the previous main tip', () => {
+    expect(step).toContain("github.event_name == 'pull_request' || github.event_name == 'push'");
+    expect(step).toContain('github.event.pull_request.base.sha || github.event.before');
+  });
+
+  it('accepts initial and unchanged manifests, but rejects a reused or older generation', () => {
+    const script = step.split('run: |')[1] ?? '';
+    expect(script).toContain('git show');
+    const run = (previous: string, changed: boolean, base = 'a'.repeat(40)) => execFileSync('bash', ['-c', `
+      git() {
+        case "$1" in
+          rev-parse) test "$BASE_SHA" != missing ;;
+          cat-file) test -n "$PREVIOUS" ;;
+          diff) test "$CHANGED" = false ;;
+          show) printf 'generation %s\\n' "$PREVIOUS" ;;
+          *) exit 2 ;;
+        esac
+      }
+      ${script}`], { env: { ...process.env, BASE_SHA: base, PREVIOUS: previous, CHANGED: String(changed) }, stdio: 'pipe' });
+    const current = Number(readFileSync('engine/content-filter/lists/default-rules.manifest', 'utf8').match(/^generation (\d+)$/m)?.[1]);
+    expect(Number.isSafeInteger(current)).toBe(true);
+    run('', true);
+    run('', true, '0'.repeat(40));
+    expect(() => run('', true, 'missing')).toThrow();
+    run(String(current), false);
+    run(String(current - 1), true);
+    expect(() => run(String(current), true)).toThrow();
+    expect(() => run(String(current + 1), true)).toThrow();
   });
 });

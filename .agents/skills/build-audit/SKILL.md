@@ -21,6 +21,8 @@ description: Audit and optimize Cobalt, CI, container, dependency cache and APK 
 8. Publish to a review branch, verify remote HEAD and open PR after writing. Report actual commands/results, missing validation and remaining blockers. Never equate a successful commit with a passing CI run. Do not merge without owner authorization.
 
 ## Engine dispatch
+For a release candidate, verify that package.json and its lock agree and that the candidate version exceeds the latest published version before dispatch. A 0.1.7 build after publication needed a second build at 0.1.8. Compare against the last successful engine SHA when main is already merged.
+
 Before dispatching `cobalt-engine`, run `node tooling/plan-validation.mjs` and follow the [engine dispatch policy](../../../docs/BUILD.md#engine-dispatch-policy). Dispatch once per closed, pushed batch whose local checks pass. A verified failure motivated this rule: runs dispatched mid-batch, then cancelled and re-dispatched for small edits, discarded hours of build time.
 
 ## Evidence ledger
