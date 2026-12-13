@@ -1164,6 +1164,161 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     adapter.dispose();
   });
 
+  it('injects into the TV overlay panel format and forwards CLOSE_POPUP without consuming the item', async () => {
+    const dispatcher = new FluxCommandDispatcher();
+    const calls: Array<{ id: string; args: unknown }> = [];
+    for (const id of ['playback.next', 'skip.undo', 'queue.enqueue', 'queue.playNext']) {
+      dispatcher.register({
+        id,
+        description: id,
+        execute: (args) => {
+          calls.push({ id, args });
+          return true;
+        },
+      });
+    }
+    const forwarded: unknown[] = [];
+    const resolveCommand = vi.fn((cmd: unknown) => {
+      forwarded.push(cmd);
+      return 'ok';
+    });
+    const fakeWindow = {
+      _yttv: { Rx: { instance: { resolveCommand } } },
+    } as unknown as Window & {
+      _yttv: { Rx: { instance: { resolveCommand: (cmd: Record<string, unknown>) => unknown } } };
+    };
+    const fakeDoc = { defaultView: fakeWindow } as unknown as Document;
+    const adapter = new TvCommandAdapter(fakeDoc, dispatcher, (key) => formatMessage('es', key));
+    const resolve = (cmd: Record<string, unknown>): unknown =>
+      fakeWindow._yttv.Rx.instance.resolveCommand(cmd);
+
+    // Media-card menu in the client's two-panel overlay shape with compactLinkRenderer items.
+    const cardItems: Array<Record<string, unknown>> = [
+      {
+        compactLinkRenderer: {
+          title: { simpleText: 'Guardar' },
+          serviceEndpoint: {
+            playlistEditEndpoint: { actions: [{ addedVideoId: 'dQw4w9WgXcQ' }] },
+          },
+        },
+      },
+    ];
+    const cardCmd = {
+      openPopupAction: {
+        popup: {
+          overlaySectionRenderer: {
+            overlay: {
+              overlayTwoPanelRenderer: {
+                actionPanel: {
+                  overlayPanelRenderer: {
+                    content: { overlayPanelItemListRenderer: { items: cardItems } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    resolve(cardCmd);
+    resolve(cardCmd);
+    expect(cardItems.map((i) => i['vireofluxId'])).toEqual([
+      undefined,
+      'vireoflux.queue.playNext',
+      'vireoflux.queue.enqueue',
+    ]);
+    const enqueue = cardItems[2]?.['compactLinkRenderer'] as {
+      title: { simpleText: string };
+      serviceEndpoint: Record<string, unknown>;
+    };
+    expect(enqueue.title.simpleText).toBe(formatMessage('es', 'menu.enqueue'));
+
+    // Pressing the item twice dispatches twice and forwards only CLOSE_POPUP to the client.
+    resolve(enqueue.serviceEndpoint);
+    await Promise.resolve();
+    resolve(enqueue.serviceEndpoint);
+    await Promise.resolve();
+    expect(
+      (enqueue.serviceEndpoint['commandExecutorCommand'] as { commands: unknown[] }).commands,
+    ).toHaveLength(2);
+    expect(calls).toEqual([
+      { id: 'queue.enqueue', args: { videoId: 'dQw4w9WgXcQ' } },
+      { id: 'queue.enqueue', args: { videoId: 'dQw4w9WgXcQ' } },
+    ]);
+    const closes = forwarded.slice(-2);
+    expect(closes).toEqual([
+      { commandExecutorCommand: { commands: [{ signalAction: { signal: 'CLOSE_POPUP' } }] } },
+      { commandExecutorCommand: { commands: [{ signalAction: { signal: 'CLOSE_POPUP' } }] } },
+    ]);
+
+    // Playback-settings popup given directly as an overlayPanelRenderer.
+    const panelItems: Array<Record<string, unknown>> = [];
+    resolve({
+      openPopupAction: {
+        uniqueId: 'playback-settings',
+        popup: {
+          overlayPanelRenderer: {
+            content: { overlayPanelItemListRenderer: { items: panelItems } },
+          },
+        },
+      },
+    });
+    expect(panelItems.map((i) => i['vireofluxId'])).toEqual([
+      'vireoflux.playback.next',
+      'vireoflux.skip.undo',
+      'vireoflux.settings.open',
+    ]);
+    expect(panelItems.every((i) => 'compactLinkRenderer' in i)).toBe(true);
+    adapter.dispose();
+  });
+
+  it('attaches TvCommandAdapter on a later remote key once the startup retries are exhausted', () => {
+    vi.useFakeTimers();
+    try {
+      const listeners = new Map<string, Array<() => void>>();
+      const registry: Record<string, unknown> = {};
+      const fakeWindow = {
+        _yttv: registry,
+        addEventListener: (type: string, fn: () => void, options?: AddEventListenerOptions) => {
+          const list = listeners.get(type) ?? [];
+          list.push(fn);
+          listeners.set(type, list);
+          options?.signal?.addEventListener('abort', () => {
+            listeners.set(
+              type,
+              (listeners.get(type) ?? []).filter((l) => l !== fn),
+            );
+          });
+        },
+      };
+      const fakeDoc = { defaultView: fakeWindow } as unknown as Document;
+      const adapter = new TvCommandAdapter(fakeDoc, new FluxCommandDispatcher());
+      vi.advanceTimersByTime(10_000);
+      expect(adapter.isAttached()).toBe(false);
+      expect(listeners.has('yt-navigate-finish')).toBe(false);
+
+      const resolveCommand = vi.fn(() => 'ok');
+      registry['Rx'] = { instance: { resolveCommand } };
+      for (const fn of [...(listeners.get('keydown') ?? [])]) fn();
+      expect(adapter.isAttached()).toBe(true);
+      const wrapped = (registry['Rx'] as { instance: { resolveCommand: unknown } }).instance
+        .resolveCommand;
+      expect(wrapped).not.toBe(resolveCommand);
+      // Attached: listeners are removed and a later signal does not wrap the wrapper.
+      expect(listeners.get('keydown')).toEqual([]);
+      for (const fn of [...(listeners.get('load') ?? [])]) fn();
+      expect(
+        (registry['Rx'] as { instance: { resolveCommand: unknown } }).instance.resolveCommand,
+      ).toBe(wrapped);
+      adapter.dispose();
+      expect(
+        (registry['Rx'] as { instance: { resolveCommand: unknown } }).instance.resolveCommand,
+      ).toBe(resolveCommand);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('caches cosmetic selectors by (url, generation) and invalidates when rule generation changes without navigation', async () => {
     let cosmeticCalls = 0;
     let liveGeneration = 1;

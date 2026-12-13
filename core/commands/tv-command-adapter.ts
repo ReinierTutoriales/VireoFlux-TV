@@ -57,8 +57,8 @@ export class TvCommandAdapter implements CompatibilityAdapter {
       return;
     }
     const onSignal = (): void => {
-      if (!this.disposed && !this.isAttached()) {
-        this.attachOnce(view);
+      if (!this.disposed && !this.isAttached() && this.attachOnce(view)) {
+        this.stopAttaching();
       }
     };
     if (typeof doc.addEventListener === 'function') {
@@ -72,7 +72,11 @@ export class TvCommandAdapter implements CompatibilityAdapter {
         once: true,
         signal: this.attachController.signal,
       });
-      view.addEventListener('yt-navigate-finish', onSignal, {
+      // The TV client creates its command dispatcher during startup, at a time that varies by
+      // device; a remote key is the last chance before any menu can open.
+      view.addEventListener('keydown', onSignal, {
+        capture: true,
+        passive: true,
         signal: this.attachController.signal,
       });
     }
@@ -97,11 +101,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
 
   public dispose(): void {
     this.disposed = true;
-    this.attachController.abort();
-    if (this.retryTimer !== null) {
-      clearTimeout(this.retryTimer);
-      this.retryTimer = null;
-    }
+    this.stopAttaching();
     if (this.target && this.originalResolve && this.target.resolveCommand === this.wrappedResolve) {
       this.target.resolveCommand = this.originalResolve;
     }
@@ -110,12 +110,20 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     this.wrappedResolve = null;
   }
 
+  private stopAttaching(): void {
+    this.attachController.abort();
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
   private tryAttach(view: TvWindowShape): void {
-    if (this.disposed) {
+    if (this.disposed || this.isAttached()) {
       return;
     }
     if (this.attachOnce(view)) {
-      this.attachController.abort();
+      this.stopAttaching();
       return;
     }
     if (this.retriesRemaining > 0) {
@@ -198,7 +206,12 @@ export class TvCommandAdapter implements CompatibilityAdapter {
             return true;
           }
           if (interceptedAny) {
-            executor['commands'] = remaining;
+            // Forward a copy: the endpoint belongs to a menu item that can be pressed again.
+            return orig.call(
+              this,
+              { ...cmd, commandExecutorCommand: { ...executor, commands: remaining } },
+              context,
+            );
           }
         }
 
@@ -230,16 +243,44 @@ function isPlaybackSettingsPopup(cmd: Record<string, unknown>): boolean {
   return isRecord(openPopup) && openPopup['uniqueId'] === 'playback-settings';
 }
 
-function getPopupMenuItems(cmd: Record<string, unknown>): unknown[] | null {
+interface PopupItems {
+  readonly items: unknown[];
+  /** TV overlay panel list (`compactLinkRenderer` items) rather than a menu renderer. */
+  readonly overlay: boolean;
+}
+
+function getPopupMenuItems(cmd: Record<string, unknown>): PopupItems | null {
   const openPopup = cmd['openPopupAction'];
   if (!isRecord(openPopup)) return null;
   const popup = openPopup['popup'];
   if (!isRecord(popup)) return null;
+  const panel = overlayPanel(popup);
+  if (panel) {
+    const content = panel['content'];
+    const list = isRecord(content) ? content['overlayPanelItemListRenderer'] : undefined;
+    const items = isRecord(list) ? list['items'] : undefined;
+    return Array.isArray(items) ? { items, overlay: true } : null;
+  }
   const menu =
     popup['overlayToastRenderer'] ?? popup['menuRenderer'] ?? popup['multiPageMenuRenderer'];
   if (!isRecord(menu)) return null;
   const items = menu['items'];
-  return Array.isArray(items) ? items : null;
+  return Array.isArray(items) ? { items, overlay: false } : null;
+}
+
+/**
+ * The TV client's overlay panel: alone, or as the action panel of a two-panel overlay section
+ * (`openPopupAction.popup.overlaySectionRenderer.overlay.overlayTwoPanelRenderer.actionPanel`).
+ */
+function overlayPanel(popup: Record<string, unknown>): Record<string, unknown> | null {
+  const direct = popup['overlayPanelRenderer'];
+  if (isRecord(direct)) return direct;
+  const section = popup['overlaySectionRenderer'];
+  const overlay = isRecord(section) ? section['overlay'] : undefined;
+  const twoPanel = isRecord(overlay) ? overlay['overlayTwoPanelRenderer'] : undefined;
+  const action = isRecord(twoPanel) ? twoPanel['actionPanel'] : undefined;
+  const panel = isRecord(action) ? action['overlayPanelRenderer'] : undefined;
+  return isRecord(panel) ? panel : null;
 }
 
 function collectExistingFluxIds(items: readonly unknown[]): Set<string> {
@@ -253,30 +294,46 @@ function collectExistingFluxIds(items: readonly unknown[]): Set<string> {
 }
 
 function makeMenuActionItem(
+  overlay: boolean,
   vireofluxId: string,
   label: string,
   action: string,
   parameters?: Record<string, unknown>,
 ): Record<string, unknown> {
+  const flux = {
+    signalAction: {
+      customAction: {
+        action,
+        ...(parameters !== undefined ? { parameters } : {}),
+      },
+    },
+  };
+  if (overlay) {
+    // The client's own overlay items close the panel with a CLOSE_POPUP signal; the Flux action
+    // is taken out of the executor by the wrapper and the close goes to the client.
+    return {
+      vireofluxId,
+      compactLinkRenderer: {
+        title: { simpleText: label },
+        serviceEndpoint: {
+          commandExecutorCommand: { commands: [{ signalAction: { signal: 'CLOSE_POPUP' } }, flux] },
+        },
+      },
+    };
+  }
   return {
     vireofluxId,
     menuNavigationItemRenderer: {
       text: { simpleText: label },
-      navigationEndpoint: {
-        signalAction: {
-          customAction: {
-            action,
-            ...(parameters !== undefined ? { parameters } : {}),
-          },
-        },
-      },
+      navigationEndpoint: flux,
     },
   };
 }
 
 function injectFluxPlaybackMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel): void {
-  const items = getPopupMenuItems(cmd);
-  if (!items) return;
+  const popup = getPopupMenuItems(cmd);
+  if (!popup) return;
+  const { items, overlay } = popup;
   const existingIds = collectExistingFluxIds(items);
 
   const entries: readonly [string, FluxMessageKey, string][] = [
@@ -287,7 +344,7 @@ function injectFluxPlaybackMenuEntries(cmd: Record<string, unknown>, label: Flux
 
   for (const [id, key, action] of entries) {
     if (!existingIds.has(id)) {
-      items.push(makeMenuActionItem(id, label(key), action));
+      items.push(makeMenuActionItem(overlay, id, label(key), action));
     }
   }
 }
@@ -296,6 +353,7 @@ function extractContextVideoId(items: readonly unknown[]): string | null {
   for (const item of items) {
     if (!isRecord(item)) continue;
     for (const rendererKey of [
+      'compactLinkRenderer',
       'menuNavigationItemRenderer',
       'menuServiceItemRenderer',
     ]) {
@@ -323,22 +381,23 @@ function extractContextVideoId(items: readonly unknown[]): string | null {
 }
 
 function injectFluxCardContextEntries(cmd: Record<string, unknown>, label: FluxMenuLabel): void {
-  const items = getPopupMenuItems(cmd);
-  if (!items) return;
+  const popup = getPopupMenuItems(cmd);
+  if (!popup) return;
+  const { items, overlay } = popup;
   const videoId = extractContextVideoId(items);
   if (!videoId) return;
 
   const existingIds = collectExistingFluxIds(items);
   if (!existingIds.has('vireoflux.queue.playNext')) {
     items.push(
-      makeMenuActionItem('vireoflux.queue.playNext', label('menu.playNext'), 'flux.queue.playNext', {
+      makeMenuActionItem(overlay, 'vireoflux.queue.playNext', label('menu.playNext'), 'flux.queue.playNext', {
         videoId,
       }),
     );
   }
   if (!existingIds.has('vireoflux.queue.enqueue')) {
     items.push(
-      makeMenuActionItem('vireoflux.queue.enqueue', label('menu.enqueue'), 'flux.queue.enqueue', {
+      makeMenuActionItem(overlay, 'vireoflux.queue.enqueue', label('menu.enqueue'), 'flux.queue.enqueue', {
         videoId,
       }),
     );
