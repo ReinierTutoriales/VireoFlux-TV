@@ -57,7 +57,7 @@ Device gates, in this order:
   - The bridge method `setVideoCodecPreference` accepts only `auto`, `av1`, `vp9` or `avc` (BridgeGuard and Java) and stores it in SharedPreferences.
   - Patches 0001 and 0006 apply a [per-video preference](VALIDATION.md#codec-preference-by-player-order-2026-12-13) for matching modes after a native support check. Stored AV1 acts as Auto.
 - **Rejected.** Page-wide overrides and unconditional codec removal. Limited replacement in an individual response supersedes the previous blanket rejection because a global gate can hide a title's only format.
-- **Device gates.** Confirm actual codec choice, playback without the preferred format, return to Auto, SABR behavior and preservation of manual quality choices with FluxShield on and off.
+- **Device gates.** Confirm actual codec choice, playback without the preferred format, return to Auto, SABR behavior and preservation of manual quality choices with FluxShield on and off. With VP9 or AVC set, the player response is buffered whole (up to 512 KiB) before the page receives it: measure time to first frame against Auto on the same TV and title.
 
 ### FluxGuide: side menu (guide) visibility
 - **Implemented 2026-12-06, host-verified only.** See [VALIDATION](VALIDATION.md#fluxguide-and-per-channel-actions).
