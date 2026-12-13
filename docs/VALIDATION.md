@@ -702,6 +702,10 @@ Baseline: VireoFlux TV `1290595`, Cobalt `27.lts.22` at `5b112bd0155049c22771f98
 - **FluxSkip:** reuse the canonical category order and use the current playback duration when an asynchronous lookup returns for the same session. The regression changes duration during a lookup and checks the seek target.
 - **Validation:** `npm run check` passed with 229 tests, and the stricter TypeScript unused-local and unused-parameter checks passed.
 
+## Upstream fix triage (2026-12-13)
+
+The 44 Cobalt main commits that touch patched files and are missing from 27.lts, the unreleased adblock-rust commits and the toolchain pins were reviewed against this product; none fixes a defect it has, so none is backported: [evidence/2026-12-13-upstream-fix-triage.md](evidence/2026-12-13-upstream-fix-triage.md). `tooling/check-upstream-fixes.py` applies patches to the index only and reports removal conditions without upstream PRs as manual review.
+
 ## Host audit history
 
 Findings of the 2026-12-07 host audits and their fixes: [evidence/2026-12-07-host-audits.md](evidence/2026-12-07-host-audits.md).

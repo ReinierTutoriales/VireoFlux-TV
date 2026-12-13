@@ -129,23 +129,28 @@ def compatibility(revision, files, names):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(body)
         git(tree, "init", "-q")
-        git(tree, "add", "-A")
-        git(tree, "-c", "user.name=watch", "-c", "user.email=watch@localhost", "commit", "-qm", "upstream")
+        git(tree, "add", "-A")  # Patches apply to the index only; no commit, so no identity.
         for name in names:
             patch = str(PATCHES / name)
-            # Upstream already contains the whole patch when it applies in reverse to pristine files.
-            reverse = git(tree, "apply", "--check", "-R", patch, check=False).returncode == 0
-            forward = git(tree, "apply", "--check", patch, check=False)
+            # Upstream already contains the whole patch when it applies in reverse.
+            reverse = git(tree, "apply", "--cached", "--check", "-R", patch, check=False).returncode == 0
+            forward = git(tree, "apply", "--cached", "--check", patch, check=False)
             if forward.returncode == 0:
-                git(tree, "apply", "--index", patch)
+                git(tree, "apply", "--cached", patch)
             results.append((name, forward.returncode == 0, failing_files(forward.stderr), reverse))
     return results, missing
 
 
-def removal_met(conditions, lts_prs):
-    """Patches whose removal condition names a PR the LTS branch now mentions."""
-    return [(name, sorted(pr_numbers(text) & lts_prs)) for name, text in conditions
-            if pr_numbers(text) & lts_prs]
+def removal_status(conditions, lts_prs):
+    """Per patch: "met" or "pending" when its removal condition names PRs, else "manual"."""
+    statuses = []
+    for name, text in conditions:
+        prs = pr_numbers(text)
+        if not prs:
+            statuses.append((name, "manual", []))
+        else:
+            statuses.append((name, "met" if prs & lts_prs else "pending", sorted(prs & lts_prs or prs)))
+    return statuses
 
 
 def report(lock):
@@ -164,10 +169,14 @@ def report(lock):
     lines = ["# Upstream fix watch (advisory)", "",
              f"Pin `{pin[:10]}` ({lock['release']}); `{lts}` head `{lts_head[:10]}`; main `{main[:10]}`; "
              f"branch point {since[:10]}. {len(files)} upstream files are patched.", ""]
-    met = removal_met(entries, lts_prs)
-    lines += ["## Removal conditions", ""]
-    lines += [f"- `{name}`: {lts} now mentions " + ", ".join(f"#{pr}" for pr in prs) +
-              "; check whether the patch can be dropped." for name, prs in met] or ["- None met."]
+    lines += ["## Removal conditions", "",
+              f"`met`: {lts} now mentions the PRs the condition names; check whether the patch can be dropped. "
+              "`pending`: those PRs are not in it yet. `manual`: the condition names no PR, so this watch "
+              "cannot evaluate it; a conflict or an already-upstream result below is the signal to review it.", "",
+              "| Patch | Status | PRs | Condition |", "|---|---|---|---|"]
+    for (name, status, prs), (_, text) in zip(removal_status(entries, lts_prs), entries):
+        condition = " ".join(text.split()).replace("|", "\\|")
+        lines.append(f"| `{name}` | {status} | {', '.join(f'#{pr}' for pr in prs) or '-'} | {condition} |")
 
     revisions = [("main", main)] + ([(lts, lts_head)] if lts_head != pin else [])
     for label, revision in revisions:

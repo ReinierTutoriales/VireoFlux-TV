@@ -47,8 +47,10 @@ for item in fake_pages("commits", sha="lts"):
 found = watch.fix_candidates(files, "2026-03-11T00:00:00Z", lts_prs, "main")
 assert [entry["pr"] for _, entry in found] == ["14372"], found
 tracked = entries + [("0010-example.patch", "The pinned Cobalt LTS includes PR #14372.")]
-assert watch.removal_met(tracked, {"14372"}) == [("0010-example.patch", ["14372"])]
-assert watch.removal_met(tracked, lts_prs) == []
+statuses = {name: (status, prs) for name, status, prs in watch.removal_status(tracked, {"14372"})}
+assert statuses["0010-example.patch"] == ("met", ["14372"])
+assert statuses["0001-vireoflux-content-engine.patch"] == ("manual", [])
+assert watch.removal_status(tracked, lts_prs)[-1] == ("0010-example.patch", "pending", ["14372"])
 
 # The report renders from recorded answers without network access.
 def fake_api(endpoint, **params):
@@ -65,5 +67,6 @@ text = watch.report({"commit": "pin", "release": "27.lts.30"})
 assert "| `0006-vireoflux-native-services.patch` | no | `starboard/android/shared/media_is_video_supported.cc` | - |" in text
 assert "| `0003-package-local-modules.patch` | yes | - | yes |" in text
 assert "[#14372](https://github.com/youtube/cobalt/pull/14372)" in text
+assert "| `0002-tv-launcher-identity.patch` | manual | - | Upstream exposes" in text
 assert "## Series against 27.lts" in text  # the LTS head moved past the pin
 print("Upstream fix watch: host checks passed")
