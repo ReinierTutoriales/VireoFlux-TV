@@ -784,7 +784,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(textOf(menuRows[0], 'vf-state')).toBe('Off');
     expect(textOf(menuRows[2], 'vf-state')).toBeUndefined();
     expect(textOf(menuRows[7], 'vf-state')).toBeUndefined();
-    expect(textOf(livePanel(), 'vf-status-text')).toBe('FluxShield off');
+    // The FluxShield state is shown once, on its row; the header carries only the product name.
+    expect(textOf(livePanel(), 'vf-title')).toBe('VireoFlux TV');
+    expect(walk(livePanel()).some((c) => c.className === 'vf-status')).toBe(false);
     expect(fakeDoc.activeElement).toBe(menuRows[0]);
 
     card.focus();
@@ -981,7 +983,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const esMenu = walk(esOverlay).filter((c) => c.className.includes('vf-page-row'));
     expect(textOf(esMenu[0], 'vf-row-desc')).toBe('Bloqueo de anuncios');
     expect(textOf(esMenu[0], 'vf-state')).toBe('Desactivado');
-    expect(textOf(esOverlay, 'vf-status-text')).toBe('FluxShield desactivado');
+    expect(walk(esOverlay).some((c) => c.className === 'vf-status')).toBe(false);
     expect(ui.openPage('Protection')).toBe(true);
     const esShield = walk(esOverlay?.children.at(-1)).filter((c) => c.dataset['id'] !== undefined);
     expect(textOf(esShield[1], 'vf-row-label')).toBe('Ocultar promocionados');

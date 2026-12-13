@@ -260,6 +260,12 @@ Live TV client check, 2026-12-05. The live TV document (`https://www.youtube.com
 
 Host-verified: unit tests cover panel structure, focus movement, steppers, Back focus restoration, Spanish rendering, locale resolution, localized menu labels and the native open event. Chromium screenshots at 1920×1080 show no console errors. Physical-remote focus, Menu key delivery, font rendering and low-memory behavior on a TV are pending device validation.
 
+### Header and type scale (2026-12-13)
+
+- **Problem (rendered in Chromium at 1920 × 1080 with Roboto, `42d65a9`).** The header chip ("FluxShield off") repeated the FluxShield row state on the menu and appeared on every page, where on long page titles it touched the title. Menu rows showed "On" in a pill and "Off" as bare text. The header read "VireoFlux" instead of the product name. The title used weight 600, which static Roboto (Android 11 and earlier) lacks, so it rendered as Bold there.
+- **Change.** The header chip and its strings are removed; FluxShield's state stays on its row. Off states use the same pill as On on a neutral tonal surface. The header reads "VireoFlux TV". Weights and tracking follow [androidx tv-material `TypeScaleTokens`](https://github.com/androidx/androidx/blob/androidx-main/tv/tv-material/src/main/java/androidx/tv/material3/tokens/TypeScaleTokens.kt): title large 400, title medium and label 500, tracking 0.2 sp on labels and descriptions, 0.1 sp on values, 0.5 sp on hints; chips keep none. Sizes, line heights and the 81 px rows are unchanged.
+- **Checks.** Chromium renders of the menu and FluxPlayback page in English and Spanish, before and after: no console errors, and every description wraps to the same number of lines as before (one Spanish description wraps to two lines in both). `tests/unit/flux-architecture.test.ts` asserts the header title and the absence of the chip; 264 TypeScript tests passed. Font rendering on a TV is pending device validation.
+
 ## FluxGuide and per-channel actions
 
 Status: host-verified, 2026-12-06. Not validated on Android TV hardware. The guide option names change patch 0004, so this needs one engine build.
