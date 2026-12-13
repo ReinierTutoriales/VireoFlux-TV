@@ -3037,7 +3037,7 @@ index 0000000..656ead1
 +      body_mode_ = BodyMode::kPruning;
 +      base::ThreadPool::PostTaskAndReplyWithResult(
 +          FROM_HERE,
-+          {base::TaskPriority::USER_BLOCKING,
++          {base::MayBlock(), base::TaskPriority::USER_BLOCKING,
 +           base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
 +          base::BindOnce(&PruneResponseBody, current_url_.spec(),
 +                         std::exchange(buffered_body_, std::string())),
