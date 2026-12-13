@@ -670,10 +670,10 @@ index dd2384b..6b1c6f3 100644
    void UpdateMediaCapabilities_Locked();
    void LoadAudioConfigurations_Locked();
 diff --git a/starboard/android/shared/media_capabilities_cache_test.cc b/starboard/android/shared/media_capabilities_cache_test.cc
-index 71122fe..292b5e6 100644
+index 71122fe..b62b9c8 100644
 --- a/starboard/android/shared/media_capabilities_cache_test.cc
 +++ b/starboard/android/shared/media_capabilities_cache_test.cc
-@@ -461,4 +461,44 @@ TEST_F(MediaCapabilitiesCacheTest, RejectLowPerformanceSoftwareDecoder) {
+@@ -461,4 +461,49 @@ TEST_F(MediaCapabilitiesCacheTest, RejectLowPerformanceSoftwareDecoder) {
              "OMX.test.soft.vp9.decoder");
  }
  
@@ -699,11 +699,16 @@ index 71122fe..292b5e6 100644
 +        video_caps["video/av01"] = std::move(caps);
 +      }));
 +
-+  // Within the hardware decoder's range, both queries find a decoder.
++  // Within the hardware decoder's range, it counts.
 +  EXPECT_TRUE(cache_->HasHardwareVideoDecoderFor(
 +      "video/av01", /*must_support_secure=*/false, /*must_support_hdr=*/false,
 +      /*must_support_tunnel_mode=*/false, Resolution::k1080p,
 +      /*bitrate=*/5'000'000, /*fps=*/60));
++  // Above its bitrate limit the hardware decoder no longer counts either.
++  EXPECT_FALSE(cache_->HasHardwareVideoDecoderFor(
++      "video/av01", /*must_support_secure=*/false, /*must_support_hdr=*/false,
++      /*must_support_tunnel_mode=*/false, Resolution::k1080p,
++      /*bitrate=*/30'000'000, /*fps=*/60));
 +
 +  // Beyond it, only the software decoder can play the stream: it still counts
 +  // as a decoder, but not as a hardware decoder.
@@ -719,10 +724,10 @@ index 71122fe..292b5e6 100644
 +
  }  // namespace starboard
 diff --git a/starboard/android/shared/media_is_video_supported.cc b/starboard/android/shared/media_is_video_supported.cc
-index d0d981a..061e693 100644
+index d0d981a..b42c1aa 100644
 --- a/starboard/android/shared/media_is_video_supported.cc
 +++ b/starboard/android/shared/media_is_video_supported.cc
-@@ -20,6 +20,7 @@
+@@ -20,13 +20,24 @@
  
  #include "starboard/android/shared/media_capabilities_cache.h"
  #include "starboard/android/shared/media_common.h"
@@ -730,7 +735,8 @@ index d0d981a..061e693 100644
  #include "starboard/common/size.h"
  #include "starboard/configuration.h"
  #include "starboard/media.h"
-@@ -27,6 +28,15 @@
+ #include "starboard/shared/starboard/media/media_util.h"
++#include "starboard/shared/starboard/media/mime_supportability_cache.h"
  
  namespace starboard {
  
@@ -746,7 +752,7 @@ index d0d981a..061e693 100644
  bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
                             const MimeType* mime_type,
                             int profile,
-@@ -89,6 +99,25 @@ bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
+@@ -89,6 +100,30 @@ bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
    // profiles.
    const bool needs_hdr_capable_decoder =
        !Is8BitSDRVideo(bit_depth, primary_id, transfer_id, matrix_id);
@@ -754,19 +760,24 @@ index d0d981a..061e693 100644
 +  // VireoFlux TV: while the user prefers another selectable codec and this
 +  // device has a hardware decoder for it with the same requirements, report
 +  // this codec as unsupported so the player picks the preferred one. When only
-+  // a software decoder could play the preferred codec, nothing changes. The
-+  // bitrate is left out because MimeSupportabilityCache strips it from the key
-+  // and assumes support never returns at a higher bitrate.
-+  if (IsVireoFluxSelectableVideoCodec(video_codec)) {
-+    const SbMediaVideoCodec preferred =
-+        StarboardBridge::GetVideoCodecPreference();
-+    if (preferred != kSbMediaVideoCodecNone && preferred != video_codec &&
-+        MediaCapabilitiesCache::GetInstance()->HasHardwareVideoDecoderFor(
-+            SupportedVideoCodecToMimeType(preferred), require_secure_playback,
-+            needs_hdr_capable_decoder, must_support_tunnel_mode,
-+            Size(frame_width, frame_height), /*bitrate=*/0, fps)) {
-+      return false;
-+    }
++  // a software decoder could play the preferred codec, nothing changes.
++  // Such an answer can turn true at a higher bitrate, past the preferred
++  // decoder's limit, which breaks the assumption MimeSupportabilityCache is
++  // built on, so that cache stays off while a preference is set. It is set
++  // after MediaCapabilitiesCache exists, because creating it turns the cache on.
++  const SbMediaVideoCodec preferred =
++      StarboardBridge::GetVideoCodecPreference();
++  MediaCapabilitiesCache* const capabilities =
++      MediaCapabilitiesCache::GetInstance();
++  MimeSupportabilityCache::GetInstance()->SetCacheEnabled(
++      preferred == kSbMediaVideoCodecNone);
++  if (preferred != kSbMediaVideoCodecNone && preferred != video_codec &&
++      IsVireoFluxSelectableVideoCodec(video_codec) &&
++      capabilities->HasHardwareVideoDecoderFor(
++          SupportedVideoCodecToMimeType(preferred), require_secure_playback,
++          needs_hdr_capable_decoder, must_support_tunnel_mode,
++          Size(frame_width, frame_height), bitrate, fps)) {
++    return false;
 +  }
 +
    return MediaCapabilitiesCache::GetInstance()->HasVideoDecoderFor(
