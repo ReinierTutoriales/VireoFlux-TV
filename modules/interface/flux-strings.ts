@@ -371,7 +371,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredCodec': {
     label: 'Códec preferido',
-    description: 'Se usa si este TV lo decodifica por hardware; si no, Automático',
+    description: 'Prefiere un formato compatible a igual resolución y fotogramas por segundo',
   },
   'smartSkip.savedTime': {
     label: 'Tiempo ahorrado',

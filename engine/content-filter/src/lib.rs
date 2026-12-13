@@ -1,4 +1,5 @@
 mod channel;
+mod codec;
 mod request_policy;
 mod response;
 mod settings_entry;

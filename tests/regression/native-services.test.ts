@@ -270,8 +270,8 @@ describe('preferred video codec', () => {
     expect(guard.validate(CTX, { operation: 'playback.setVideoCodecPreference' }).ok).toBe(false);
   });
 
-  it('offers only the hardware codecs native reports, and only Auto without them', async () => {
-    const withCodecs = new VireoFluxRuntime({ hardwareVideoCodecs: ['vp9', 'avc'] });
+  it('offers the hardware codecs native reports except AV1, and only Auto without them', async () => {
+    const withCodecs = new VireoFluxRuntime({ hardwareVideoCodecs: ['av1', 'vp9', 'avc'] });
     const without = new VireoFluxRuntime();
     try {
       await withCodecs.start();
@@ -304,6 +304,8 @@ describe('preferred video codec', () => {
     expect(effectiveVideoCodec('av1', [])).toBe('auto');
     expect(effectiveVideoCodec('vp9', ['vp9', 'avc'])).toBe('vp9');
     expect(effectiveVideoCodec('auto', ['av1'])).toBe('auto');
+    // AV1 is the player's first choice already; preferring it hides nothing.
+    expect(effectiveVideoCodec('av1', ['av1', 'vp9'])).toBe('auto');
     const runtime = new VireoFluxRuntime({ hardwareVideoCodecs: ['vp9'] });
     try {
       await runtime.start();

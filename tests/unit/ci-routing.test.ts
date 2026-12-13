@@ -27,6 +27,12 @@ describe('CI path routing', () => {
     }
   });
 
+  it('runs the codec preference and upstream fix watch checks when their inputs change', () => {
+    expect(route('tooling/test-codec-preference.py').cobalt).toBe('true');
+    expect(route('tooling/check-upstream-fixes.py').cobalt).toBe('true');
+    expect(route('tooling/test-check-upstream-fixes.py').cobalt).toBe('true');
+  });
+
   it('validates version and manifest inputs even when changed alone', () => {
     for (const file of ['package.json', 'package-lock.json', 'tooling/rules-release.mjs', 'engine/content-filter/lists/default-rules.manifest']) {
       expect(route(file).docs, file).toBe('true');

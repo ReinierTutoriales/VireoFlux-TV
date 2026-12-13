@@ -51,9 +51,12 @@ pub(crate) fn parse_cap(list: &str) -> Option<Option<u32>> {
 /// Whether `url` is a streaming request whose response may carry a next-request policy:
 /// `https://<host>.googlevideo.com/videoplayback?...sabr=1...`.
 pub(crate) fn is_stream_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else {
-        return false;
-    };
+    playback_query(url).is_some_and(|query| query.split('&').any(|pair| pair == "sabr=1"))
+}
+
+/// Shared endpoint boundary for the wait cap and manual codec selection.
+pub(crate) fn playback_query(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("https://")?;
     let (authority, path_and_query) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
     let host_ok = authority
         .strip_suffix(".googlevideo.com")
@@ -63,14 +66,22 @@ pub(crate) fn is_stream_url(url: &str) -> bool {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
         });
-    if !host_ok {
-        return false;
+    if !host_ok
+        || authority
+            .split('.')
+            .any(|label| label.is_empty() || label.starts_with('-') || label.ends_with('-'))
+    {
+        return None;
     }
-    let path_and_query = path_and_query.split('#').next().unwrap_or("");
-    let Some(query) = path_and_query.strip_prefix("/videoplayback?") else {
-        return false;
-    };
-    query.split('&').any(|pair| pair == "sabr=1")
+    let query = path_and_query
+        .split('#')
+        .next()?
+        .strip_prefix("/videoplayback?")?;
+    (!query.is_empty()
+        && !query
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control()))
+    .then_some(query)
 }
 
 /// Lowers every next-request wait above `cap_ms` to `cap_ms`, in place. Returns true when at

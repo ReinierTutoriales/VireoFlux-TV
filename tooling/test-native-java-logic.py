@@ -38,6 +38,7 @@ CONSTANTS = (
     "VIREOFLUX_RELEASES_PATH",
     "VIREOFLUX_CHANNEL_RELEASE_PATH",
     "VIREOFLUX_VIDEO_CODEC_PREFERENCES",
+    "VIREOFLUX_PREFS_NAME",
 )
 
 CODEC_HARNESS = r"""
@@ -71,11 +72,9 @@ CODEC_HARNESS = r"""
     final SharedPreferences prefs = new SharedPreferences();
     SharedPreferences getSharedPreferences(String name, int mode) { return prefs; }
   }
-  static class BaseStarboardBridgeJni {
-    static final BaseStarboardBridgeJni instance = new BaseStarboardBridgeJni();
-    static BaseStarboardBridgeJni get() { return instance; }
-    final java.util.List<String> calls = new java.util.ArrayList<>();
-    void setVideoCodecPreference(String value) { calls.add(value); }
+  static class CobaltContentBrowserClient {
+    static final java.util.List<String> calls = new java.util.ArrayList<>();
+    static void setVideoCodecPreference(String value) { calls.add(value); }
   }
 
   static void checkCodecs() {
@@ -85,7 +84,7 @@ CODEC_HARNESS = r"""
     syncVideoCodecPreference(context, "avc");
     syncVideoCodecPreference(context, null);
     syncVideoCodecPreference(context, "auto");
-    check(context.prefs.writes == 2 && BaseStarboardBridgeJni.get().calls.equals(
+    check(context.prefs.writes == 2 && CobaltContentBrowserClient.calls.equals(
         Arrays.asList("vp9", "avc", "avc", "auto")), "restore, deduplicate and update codec");
 
     NativeLogicTest activity = new NativeLogicTest();
@@ -490,8 +489,7 @@ def main() -> None:
     source = added_source(PATCHES, TARGET)
     body = "\n".join(extract_constant(source, c) for c in CONSTANTS)
     body += "\n" + "\n".join(extract_method(source, m) for m in METHODS)
-    bridge = added_source((PATCHES[1],), TARGET.replace("CobaltActivity", "BaseStarboardBridge"))
-    body += "\n" + extract_method(bridge, "syncVideoCodecPreference")
+    body += "\n" + extract_method(source, "syncVideoCodecPreference")
     body += "\n  private JSONArray mHardwareVideoCodecs;\n" + CODEC_HARNESS
     body += "\n".join(extract_method(source, m) for m in ("queryHardwareVideoCodecs", "isHardwareDecoder"))
     body = body.replace("@VisibleForTesting", "").replace("@Nullable", "")
