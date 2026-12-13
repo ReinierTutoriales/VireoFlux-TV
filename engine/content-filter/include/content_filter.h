@@ -14,7 +14,7 @@ typedef struct VireofluxContentFilter VireofluxContentFilter;
 // Both buffers must remain readable and unchanged throughout the call.
 // expected_sha256 is the trusted binary SHA-256 digest (32 bytes).
 // Returns NULL if verification fails or the input exceeds its size budget.
-// The first snapshot has generation 1.
+// The packaged digest starts at its manifest generation. Other snapshots start at 1.
 VireofluxContentFilter* vireoflux_content_filter_create(const uint8_t* rules,
                                                        size_t length,
                                                        const uint8_t expected_sha256[32]);

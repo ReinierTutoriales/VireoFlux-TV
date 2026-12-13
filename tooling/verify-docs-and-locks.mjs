@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LOCK_PATH as UPSTREAM_LOCK, validateLock } from './fluxshield-upstream.mjs';
+import { buildManifest } from './rules-release.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
@@ -12,6 +13,15 @@ function assert(condition, message) {
   if (!condition) {
     errors.push(message);
   }
+}
+
+const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+const lockfile = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+assert(lockfile.version === version && lockfile.packages[''].version === version, 'App and lock versions differ');
+for (const file of ['PENDING-WORK.md', 'ROADMAP.md', 'VALIDATION.md']) {
+  const record = fs.readFileSync(path.join(root, 'docs', file), 'utf8');
+  const marker = file === 'VALIDATION.md' ? '### ' + version + ' release candidate' : 'Source version: `' + version + '`';
+  assert(record.includes(marker), file + ' must track source version ' + version);
 }
 
 // 1. Validate engine/cobalt/upstream.lock
@@ -111,6 +121,13 @@ function verifyRuleSnapshot(relativeTxt, { production }) {
   }
 }
 verifyRuleSnapshot('engine/content-filter/lists/default-rules.txt', { production: true });
+const rulesBase = path.join(root, 'engine/content-filter/lists/default-rules');
+const manifest = fs.readFileSync(rulesBase + '.manifest');
+const generation = /^generation ([1-9]\d*)$/m.exec(manifest.toString('ascii'))?.[1];
+assert(generation && BigInt(generation) > 1n && BigInt(generation) <= BigInt(Number.MAX_SAFE_INTEGER)
+  && buildManifest(fs.readFileSync(rulesBase + '.txt'), BigInt(generation)).equals(manifest),
+  'Update default-rules.manifest with a newer generation and the canonical content digest');
+
 verifyRuleSnapshot('engine/content-filter/tests/fixtures/verification-rules.txt', { production: false });
 
 // 2b. Every reviewed upstream YouTube rule has a decision that the packaged list confirms (ADR 0006).

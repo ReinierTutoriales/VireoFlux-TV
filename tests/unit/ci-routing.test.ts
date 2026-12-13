@@ -27,6 +27,12 @@ describe('CI path routing', () => {
     }
   });
 
+  it('validates version and manifest inputs even when changed alone', () => {
+    for (const file of ['package.json', 'package-lock.json', 'tooling/rules-release.mjs', 'engine/content-filter/lists/default-rules.manifest']) {
+      expect(route(file).docs, file).toBe('true');
+    }
+  });
+
   it('fails closed: a path no rule names runs every check', () => {
     expect(route('LICENSE')).toEqual({ docs: 'true', ts: 'true', cobalt: 'true' });
   });

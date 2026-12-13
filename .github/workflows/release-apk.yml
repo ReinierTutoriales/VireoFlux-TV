@@ -170,7 +170,8 @@ jobs:
           fi
 
           # Check existing release state to support safe retries if mirroring was interrupted.
-          existing_json=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\")" || true)
+          existing_json=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -c --arg tag "$tag" '.[] | select(.tag_name == $tag)')
           if [[ -n "$existing_json" ]]; then
             is_draft=$(jq -r '.draft' <<< "$existing_json")
             if [[ "$is_draft" == "true" ]]; then

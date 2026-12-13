@@ -31,6 +31,19 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Require a newer generation for a changed rule manifest
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          manifest=engine/content-filter/lists/default-rules.manifest
+          if git cat-file -e "$BASE_SHA:$manifest" && ! git diff --quiet "$BASE_SHA" HEAD -- "$manifest"; then
+            previous=$(git show "$BASE_SHA:$manifest" | awk '$1 == "generation" {print $2}')
+            current=$(awk '$1 == "generation" {print $2}' "$manifest")
+            test "$current" -gt "$previous" || { echo "Rule generation must increase" >&2; exit 1; }
+          fi
+
       - name: Compute transitive change flags
         id: detect
         env:
@@ -67,7 +80,7 @@ jobs:
             [[ -z "$file" ]] && continue
             routed=false
             case "$file" in
-              *.md|docs/*|.github/workflows/*|engine/cobalt/upstream.lock|engine/cobalt/patches/*|tooling/verify-docs-and-locks.mjs)
+              *.md|docs/*|package.json|package-lock.json|tooling/rules-release.mjs|.github/workflows/*|engine/cobalt/upstream.lock|engine/cobalt/patches/*|tooling/verify-docs-and-locks.mjs)
                 docs_or_locks=true
                 routed=true
                 ;;
@@ -256,8 +269,8 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 \
             https://dl.google.com/android/repository/android-ndk-r28-linux.zip \
             --output "$archive"
-          # Google publishes this archive checksum in Android SDK repository metadata.
-          printf '%s  %s\n' 894f469c5192a116d21f412de27966140a530ebc "$archive" | sha1sum --check
+          # SHA-256 of the r28 archive checked against the Android SDK repository SHA-1.
+          printf '%s  %s\n' a186b67e8810cb949514925e4f7a2255548fb55f5e9b0824a6430d012c1b695b "$archive" | sha256sum --check
           unzip -q "$archive" -d "$ndk_workspace"
           bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28" arm64-v8a
           bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28" armeabi-v7a

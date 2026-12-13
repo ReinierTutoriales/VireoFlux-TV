@@ -55,12 +55,14 @@ jobs:
           persist-credentials: false
 
       - name: Check host resources
+        env:
+          STAGE: ${{ inputs.stage }}
         run: |
           set -euo pipefail
           df -h .
           free -h
           nproc
-          if [[ "${{ inputs.stage }}" != bootstrap-only ]]; then
+          if [[ "$STAGE" != bootstrap-only ]]; then
             available=$(df -Pk . | awk 'NR==2 {print $4}')
             if (( available < 50 * 1024 * 1024 )); then
               echo "::error::Insufficient workspace disk; use a larger Linux runner."
@@ -92,8 +94,18 @@ jobs:
           set -euo pipefail
           export PATH="$HOME/.cargo/bin:$PATH"
           if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
-              https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal
+            case "$(uname -m)" in
+              x86_64) digest=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55 ;;
+              aarch64) digest=9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282 ;;
+              *) echo "Unsupported rustup host" >&2; exit 1 ;;
+            esac
+            installer=$(mktemp -d "$RUNNER_TEMP/rustup.XXXXXXXX")/rustup-init
+            trap 'rm -f "$installer"' EXIT
+            curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
+              "https://static.rust-lang.org/rustup/archive/1.29.3/$(uname -m)-unknown-linux-gnu/rustup-init" -o "$installer"
+            printf '%s  %s\n' "$digest" "$installer" | sha256sum --check
+            chmod 700 "$installer"
+            "$installer" -y --default-toolchain none --profile minimal --no-modify-path
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
           rustc --version

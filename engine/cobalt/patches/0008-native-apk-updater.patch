@@ -90,10 +90,10 @@ index 7235002..5d7e509 100644
        mVireoFluxObserver.observe(null);
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
 new file mode 100644
-index 0000000..857135f
+index 0000000..792bddc
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
-@@ -0,0 +1,607 @@
+@@ -0,0 +1,635 @@
 +package dev.cobalt.coat;
 +
 +import android.app.Activity;
@@ -142,6 +142,7 @@ index 0000000..857135f
 +      "788e8e56af532fd6dde7fcbe5ae997d4db5e67a19764f3aba6138c798d530d48";
 +  private static final long MAX_APK_BYTES = 256L * 1024 * 1024;
 +  private static final Object DOWNLOAD_LOCK = new Object();
++  private static boolean sSessionsChecked;
 +  private static final Pattern VERSION = Pattern.compile("[0-9]{1,5}\\.[0-9]{1,2}\\.[0-9]{1,2}");
 +
 +  // Activity interactions and installer broadcasts both run on the main thread.
@@ -262,6 +263,11 @@ index 0000000..857135f
 +        int session;
 +        synchronized (DOWNLOAD_LOCK) {
 +          if (closed || cancelled.get()) throw new IOException("APK download cancelled");
++          // Only before this process creates its first session, under DOWNLOAD_LOCK.
++          if (!sSessionsChecked) {
++            sSessionsChecked = true;
++            recoverInterruptedSessions();
++          }
 +          session = prepareSession(metadata.call(), installedAbi.call(), cancelled);
 +        }
 +        activity.runOnUiThread(() -> {
@@ -418,6 +424,28 @@ index 0000000..857135f
 +      throw new IOException("Could not remove the oversized partial APK");
 +    }
 +    return apk;
++  }
++
++  private void recoverInterruptedSessions() {
++    // Older versions cannot reliably distinguish a sealed session awaiting confirmation.
++    if (Build.VERSION.SDK_INT < 28) return;
++    PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
++    try {
++      for (PackageInstaller.SessionInfo info : installer.getMySessions()) {
++        if (canDiscardSession(activity.getPackageName(), info.getAppPackageName(),
++                info.isActive(), info.isSealed(), Build.VERSION.SDK_INT >= 29 && info.isCommitted())
++            && info.getSessionId() != sCommittedSession) {
++          abandon(info.getSessionId());
++        }
++      }
++    } catch (SecurityException | IllegalStateException ignored) {
++      // A TV may restrict session enumeration. Preserve the normal installer path.
++    }
++  }
++
++  static boolean canDiscardSession(
++      String ownPackage, String target, boolean active, boolean sealed, boolean committed) {
++    return ownPackage.equals(target) && !active && !sealed && !committed;
 +  }
 +
 +  private void reserveUpdateSpace(File directory, long bytes) throws IOException {

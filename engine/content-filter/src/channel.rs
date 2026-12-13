@@ -76,6 +76,19 @@ pub(crate) fn verify(
     parse_manifest(manifest, max_rules_bytes)
 }
 
+/// The APK authenticates its embedded manifest. Remote manifests always go through verify().
+pub(crate) fn initial_generation(digest: &[u8; 32]) -> Option<u64> {
+    let bundled = parse_manifest(
+        include_bytes!("../lists/default-rules.manifest"),
+        super::MAX_RULES_BYTES,
+    )?;
+    Some(if bundled.sha256 == *digest {
+        bundled.generation
+    } else {
+        1
+    })
+}
+
 fn parse_manifest(manifest: &[u8], max_rules_bytes: usize) -> Option<Manifest> {
     let text = std::str::from_utf8(manifest).ok()?;
     let body = text.strip_suffix('\n')?;

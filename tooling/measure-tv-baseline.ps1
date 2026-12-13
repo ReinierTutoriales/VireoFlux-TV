@@ -9,7 +9,8 @@ param(
   [string]$OutDir = ".",
   # One Cobalt feature to enable for this run, for example CobaltStartupPreconnect. Honored only by
   # non-gold builds (devel or qa); gold ignores intent arguments.
-  [string]$EnableFeature = ""
+  [string]$EnableFeature = "",
+  [ValidateRange(1, 60)][int]$PssSamples = 1
 )
 
 $ErrorActionPreference = "Stop"
@@ -104,13 +105,26 @@ adb -s $Device logcat -c
 if ($VideoUrl -ne "") {
   adb -s $Device shell am start -W -a android.intent.action.VIEW -d $VideoUrl $Package | Tee-Object -FilePath $Report -Append
 } else {
-  Read-Host "Start playback of the reference video with the target codec, wait ~30s, then press ENTER"
+  Read-Host "Start the reference video and press ENTER when playback starts"
 }
 
-"--- dumpsys meminfo (playback) ---" | Tee-Object -FilePath $Report -Append
-adb -s $Device shell dumpsys meminfo $Package |
-  Select-String -Pattern "TOTAL PSS:|TOTAL RSS:|TOTAL SWAP|Native Heap|Dalvik Heap|Graphics|GL mtrack" |
-  ForEach-Object { $_.Line } | Tee-Object -FilePath $Report -Append
+Start-Sleep -Seconds 30
+$PeakKiB = 0
+for ($i = 1; $i -le $PssSamples; $i++) {
+  "--- dumpsys meminfo (playback $i/$PssSamples) ---" | Tee-Object -FilePath $Report -Append
+  $Memory = adb -s $Device shell dumpsys meminfo $Package
+  $Memory | Select-String -Pattern "TOTAL PSS:|TOTAL RSS:|TOTAL SWAP|Native Heap|Dalvik Heap|Graphics|GL mtrack" |
+    ForEach-Object { $_.Line } | Tee-Object -FilePath $Report -Append
+  foreach ($Line in $Memory) {
+    if ($Line -match 'TOTAL\s+PSS:\s*([0-9]+)') {
+      $PeakKiB = [Math]::Max($PeakKiB, [int]$Matches[1])
+    }
+  }
+  if ($i -lt $PssSamples) { Start-Sleep -Seconds 2 }
+}
+if ($PeakKiB -gt 0) {
+  "Highest sampled playback PSS (KiB): $PeakKiB" | Tee-Object -FilePath $Report -Append
+}
 
 "--- top -b -n $TopSamples (playback) ---" | Tee-Object -FilePath $Report -Append
 adb -s $Device shell top -b -n $TopSamples -d 1 |

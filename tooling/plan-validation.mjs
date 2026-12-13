@@ -30,7 +30,7 @@ const BUNDLE_INPUTS = [
 
 /** Local checks, in the order they should run. Each maps a path pattern to commands. */
 const CHECKS = [
-  { id: 'docs', pattern: /(\.md$|^docs\/|^engine\/cobalt\/upstream\.lock$|^engine\/cobalt\/patches\/)/, commands: ['npm run verify:docs'] },
+  { id: 'docs', pattern: /(^package(-lock)?\.json$|^tooling\/(rules-release|verify-docs-and-locks)\.mjs$|^engine\/content-filter\/lists\/|\.md$|^docs\/|^engine\/cobalt\/upstream\.lock$|^engine\/cobalt\/patches\/)/, commands: ['npm run verify:docs'] },
   {
     id: 'typescript',
     pattern: /^(core\/|modules\/|tests\/|tooling\/.*\.(mjs|d\.mts)$|package(-lock)?\.json$|tsconfig\.json$|\.oxlintrc\.json$|vitest\.config\.ts$)/,

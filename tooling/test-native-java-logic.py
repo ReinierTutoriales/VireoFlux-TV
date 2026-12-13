@@ -317,6 +317,15 @@ RULES_MAIN = r"""
     if (isAcceptable(3, 4, 1) || isAcceptable(4, 4, 4) || !isAcceptable(4, 4, 1)) {
       throw new AssertionError("rollback floor or active generation not respected");
     }
+    long interval = 12 * 60 * 60_000L;
+    if (remainingDelay(1, 0, 0) != 0 || remainingDelay(100, 101, 0) != 0
+        || remainingDelay(200, 100, -1) != interval - 100
+        || remainingDelay(interval + 100, 100, 0) != 0
+        || remainingDelay(interval + 101, 100, 45_000) != 45_000
+        || nextBackoff(0) != 60_000 || nextBackoff(60_000) != 120_000
+        || nextBackoff(3_600_000) != 3_600_000) {
+      throw new AssertionError("foreground delay, clock rollback or retry cap");
+    }
     StoredRulesTest updater = new StoredRulesTest();
     sPendingSnapshot = new PendingSnapshot(7, manifest, signature, rules);
     try {
@@ -494,9 +503,55 @@ def main() -> None:
     run_java_class("NativeLogicTest", java)
 
     source = added_source((RULES_PATCH,), RULES_TARGET)
+    checks = "\n".join(extract_method(source, name) for name in ("checkForUpdate", "isCurrent", "isAcceptable"))
+    run_java_class("ChannelLifecycleTest", "import java.io.IOException;\npublic class ChannelLifecycleTest {\n"
+                   + checks.replace("@VisibleForTesting", "") + r"""
+  static final int MAX_MANIFEST_BYTES = 256, SIGNATURE_BYTES = 64;
+  static final Object RULES_STORAGE_LOCK = new Object();
+  static final String PREF_GENERATION = "generation", TAG = "rules";
+  static class MainActivity { static final String PREF_CONTENT_ENGINE_ENABLED = "enabled"; }
+  static class Log { static void i(String tag, String text) {} }
+  static class CobaltContentBrowserClient {
+    static int activations;
+    static long[] verifyRulesManifest(byte[] manifest, byte[] signature) { return new long[]{7, 1}; }
+    static long getContentEngineGeneration() { return 1; }
+    static long applySignedRules(byte[] m, byte[] s, byte[] r) { activations++; return 7; }
+  }
+  static class PendingSnapshot { PendingSnapshot(long g, byte[] m, byte[] s, byte[] r) {} }
+  static PendingSnapshot sPendingSnapshot;
+  static class Preferences {
+    boolean enabled = true;
+    boolean getBoolean(String key, boolean fallback) { return enabled; }
+    long getLong(String key, long fallback) { return fallback; }
+  }
+  final Preferences mPrefs = new Preferences();
+  boolean mStarted = true;
+  long mScheduleId = 1;
+  int requests, stopAfter;
+  void persistPendingSnapshot() {}
+  byte[] fetch(String name, int limit) {
+    if (++requests == stopAfter) {
+      if (requests == 1) mStarted = false;
+      if (requests == 2) mPrefs.enabled = false;
+      if (requests == 3) mScheduleId++;
+    }
+    return new byte[limit];
+  }
+  public static void main(String[] args) throws IOException {
+    for (int step = 1; step <= 3; step++) {
+      ChannelLifecycleTest updater = new ChannelLifecycleTest();
+      updater.stopAfter = step;
+      if (updater.checkForUpdate(1) || updater.requests != step || CobaltContentBrowserClient.activations != 0)
+        throw new AssertionError("stale update after request " + step);
+    }
+    if (!new ChannelLifecycleTest().checkForUpdate(1) || CobaltContentBrowserClient.activations != 1)
+      throw new AssertionError("active check failed");
+  }
+}
+""")
     methods = ("writeStoredSnapshot", "readStoredManifest", "readStoredPart", "isAcceptable",
-               "persistPendingSnapshot")
-    body = extract_constant(source, "MAX_MANIFEST_BYTES") + "\n"
+               "persistPendingSnapshot", "remainingDelay", "nextBackoff")
+    body = extract_constant(source, "CHECK_INTERVAL_MS") + "\n" + extract_constant(source, "MAX_MANIFEST_BYTES") + "\n"
     body += "\n".join(extract_method(source, method) for method in methods)
     pending = source.split("  private static final class PendingSnapshot {", 1)[1].split("\n  }", 1)[0]
     run_java_class(
@@ -511,6 +566,23 @@ def main() -> None:
     )
 
     source = added_source((APK_PATCH,), APK_TARGET)
+    run_java_class("SessionTest", "public class SessionTest {\n" + extract_method(source, "canDiscardSession")
+                   + r"""
+  public static void main(String[] args) {
+    for (String target : new String[] {"app", "other", null}) {
+      for (int state = 0; state < 8; state++) {
+        boolean discard = canDiscardSession("app", target, (state & 1) != 0, (state & 2) != 0,
+            (state & 4) != 0);
+        if (discard != ("app".equals(target) && state == 0)) {
+          throw new AssertionError("unexpected cleanup for " + target + " state " + state);
+        }
+      }
+    }
+    System.out.println("installer sessions: all 24 state combinations passed");
+  }
+}
+""")
+
     signer_logic = "\n".join(extract_method(source, method)
                              for method in ("archiveSigningFlags", "hasReleaseSigner", "hex"))
     run_java_class(
