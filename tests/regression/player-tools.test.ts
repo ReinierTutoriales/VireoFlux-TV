@@ -274,6 +274,19 @@ function key(view: EventTarget, name: string): KeyboardEvent {
 }
 
 describe('FluxDim', () => {
+  it('does not query idle preferences per key when dimming is disabled', () => {
+    const { doc, view } = fakeDocument();
+    const playback = new PlaybackStateMachine();
+    const getDimAfterMinutes = vi.fn(() => 0);
+    const dim = new FluxDim({ document: doc, playback, getDimAfterMinutes });
+    const { snapshot } = playback.startSession({ videoId: 'abcDEF12345', durationSec: 60 });
+    playback.updateSession({ sessionId: snapshot.sessionId, phase: 'playing' });
+    getDimAfterMinutes.mockClear();
+    for (let i = 0; i < 100; i++) key(view, 'ArrowDown');
+    expect(getDimAfterMinutes).not.toHaveBeenCalled();
+    dim.dispose();
+  });
+
   it('dims after idle playback, wakes on a consumed key, and follows the playback phase', () => {
     vi.useFakeTimers();
     try {

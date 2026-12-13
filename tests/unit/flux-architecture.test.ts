@@ -784,7 +784,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(textOf(menuRows[0], 'vf-state')).toBe('Off');
     expect(textOf(menuRows[2], 'vf-state')).toBeUndefined();
     expect(textOf(menuRows[7], 'vf-state')).toBeUndefined();
-    expect(textOf(livePanel(), 'vf-status-text')).toBe('FluxShield off');
+    // The FluxShield state is shown once, on its row; the header carries only the product name.
+    expect(textOf(livePanel(), 'vf-title')).toBe('VireoFlux TV');
+    expect(walk(livePanel()).some((c) => c.className === 'vf-status')).toBe(false);
     expect(fakeDoc.activeElement).toBe(menuRows[0]);
 
     card.focus();
@@ -820,6 +822,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(textOf(livePanel(), 'vf-title')).toBe('FluxShield');
     expect(fakeDoc.activeElement).toBe(shieldRows[0]);
 
+    // A synthesized click need not be preceded by pointer focus.
+    for (const click of shieldRows[7]?.listeners['click'] ?? []) click();
+    expect(fakeDoc.activeElement).toBe(shieldRows[7]);
     shieldRows[7]?.focus();
     expect(ui.getFocusedIndex()).toBe(7);
     expect(ui.routeKey('Tab', { shiftKey: true })).toBe(true);
@@ -875,7 +880,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(qualityPos).toBe(0);
     const qualityRow = liveRows()[qualityPos];
     expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
-    for (let i = 0; i < qualityPos; i += 1) await ui.handleKeyDown('ArrowDown');
+    // Holding the key that entered FluxVideo must not select a fixed resolution.
+    expect(await ui.handleKeyDown('ArrowRight', { repeat: true })).toBe(true);
+    expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
     expect(textOf(qualityRow, 'vf-value')).toBe('2160p');
@@ -981,7 +988,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const esMenu = walk(esOverlay).filter((c) => c.className.includes('vf-page-row'));
     expect(textOf(esMenu[0], 'vf-row-desc')).toBe('Bloqueo de anuncios');
     expect(textOf(esMenu[0], 'vf-state')).toBe('Desactivado');
-    expect(textOf(esOverlay, 'vf-status-text')).toBe('FluxShield desactivado');
+    expect(walk(esOverlay).some((c) => c.className === 'vf-status')).toBe(false);
     expect(ui.openPage('Protection')).toBe(true);
     const esShield = walk(esOverlay?.children.at(-1)).filter((c) => c.dataset['id'] !== undefined);
     expect(textOf(esShield[1], 'vf-row-label')).toBe('Ocultar promocionados');
@@ -1160,6 +1167,197 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       { id: 'skip.undo', args: undefined },
     ]);
     adapter.dispose();
+  });
+
+  it('injects into the TV overlay panel format and forwards CLOSE_POPUP without consuming the item', async () => {
+    const dispatcher = new FluxCommandDispatcher();
+    const calls: Array<{ id: string; args: unknown }> = [];
+    for (const id of ['playback.next', 'skip.undo', 'queue.enqueue', 'queue.playNext']) {
+      dispatcher.register({
+        id,
+        description: id,
+        execute: (args) => {
+          calls.push({ id, args });
+          return true;
+        },
+      });
+    }
+    const forwarded: unknown[] = [];
+    const resolveCommand = vi.fn((cmd: unknown) => {
+      forwarded.push(cmd);
+      return 'ok';
+    });
+    const fakeWindow = {
+      _yttv: { Rx: { instance: { resolveCommand } } },
+    } as unknown as Window & {
+      _yttv: { Rx: { instance: { resolveCommand: (cmd: Record<string, unknown>) => unknown } } };
+    };
+    const fakeDoc = { defaultView: fakeWindow } as unknown as Document;
+    const adapter = new TvCommandAdapter(fakeDoc, dispatcher, (key) => formatMessage('es', key));
+    const resolve = (cmd: Record<string, unknown>): unknown =>
+      fakeWindow._yttv.Rx.instance.resolveCommand(cmd);
+
+    // Media-card menu in the client's two-panel overlay shape with compactLinkRenderer items.
+    const cardItems: Array<Record<string, unknown>> = [
+      {
+        compactLinkRenderer: {
+          title: { simpleText: 'Guardar' },
+          serviceEndpoint: {
+            playlistEditEndpoint: { actions: [{ addedVideoId: 'dQw4w9WgXcQ' }] },
+          },
+        },
+      },
+    ];
+    const cardCmd = {
+      openPopupAction: {
+        popup: {
+          overlaySectionRenderer: {
+            overlay: {
+              overlayTwoPanelRenderer: {
+                actionPanel: {
+                  overlayPanelRenderer: {
+                    content: { overlayPanelItemListRenderer: { items: cardItems } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    resolve(cardCmd);
+    resolve(cardCmd);
+    expect(cardItems.map((i) => i['vireofluxId'])).toEqual([
+      undefined,
+      'vireoflux.queue.playNext',
+      'vireoflux.queue.enqueue',
+    ]);
+    const enqueue = cardItems[2]?.['compactLinkRenderer'] as {
+      title: { simpleText: string };
+      serviceEndpoint: Record<string, unknown>;
+    };
+    expect(enqueue.title.simpleText).toBe(formatMessage('es', 'menu.enqueue'));
+
+    // Pressing the item twice dispatches twice and forwards only CLOSE_POPUP to the client.
+    resolve(enqueue.serviceEndpoint);
+    await Promise.resolve();
+    resolve(enqueue.serviceEndpoint);
+    await Promise.resolve();
+    expect(
+      (enqueue.serviceEndpoint['commandExecutorCommand'] as { commands: unknown[] }).commands,
+    ).toHaveLength(2);
+    expect(calls).toEqual([
+      { id: 'queue.enqueue', args: { videoId: 'dQw4w9WgXcQ' } },
+      { id: 'queue.enqueue', args: { videoId: 'dQw4w9WgXcQ' } },
+    ]);
+    const closes = forwarded.slice(-2);
+    expect(closes).toEqual([
+      { commandExecutorCommand: { commands: [{ signalAction: { signal: 'CLOSE_POPUP' } }] } },
+      { commandExecutorCommand: { commands: [{ signalAction: { signal: 'CLOSE_POPUP' } }] } },
+    ]);
+
+    // Playback-settings popup given directly as an overlayPanelRenderer.
+    const panelItems: Array<Record<string, unknown>> = [];
+    resolve({
+      openPopupAction: {
+        uniqueId: 'playback-settings',
+        popup: {
+          overlayPanelRenderer: {
+            content: { overlayPanelItemListRenderer: { items: panelItems } },
+          },
+        },
+      },
+    });
+    expect(panelItems.map((i) => i['vireofluxId'])).toEqual([
+      'vireoflux.playback.next',
+      'vireoflux.skip.undo',
+      'vireoflux.settings.open',
+    ]);
+    expect(panelItems.every((i) => 'compactLinkRenderer' in i)).toBe(true);
+    adapter.dispose();
+  });
+
+  it('refreshes a reused TV card menu and rejects ambiguous or missing video targets', async () => {
+    const dispatcher = new FluxCommandDispatcher();
+    const execute = vi.fn(() => true);
+    dispatcher.register({ id: 'queue.enqueue', description: 'queue', execute });
+    const instance = { resolveCommand: (_cmd: unknown) => true };
+    const doc = { defaultView: { _yttv: { Rx: { instance } } } } as unknown as Document;
+    const adapter = new TvCommandAdapter(doc, dispatcher);
+    const card = (videoId: string) => ({
+      compactLinkRenderer: { serviceEndpoint: { watchEndpoint: { videoId } } },
+    });
+    const items: Record<string, unknown>[] = [card('aaaaaaaaaaa')];
+    const cmd = { openPopupAction: { popup: {
+      overlayPanelRenderer: { content: { overlayPanelItemListRenderer: { items } } },
+    } } };
+    instance.resolveCommand(cmd);
+    items[0] = card('bbbbbbbbbbb');
+    instance.resolveCommand(cmd);
+    expect(items).toHaveLength(3);
+    const enqueue = items[2]?.['compactLinkRenderer'] as { serviceEndpoint: unknown };
+    instance.resolveCommand(enqueue.serviceEndpoint);
+    await Promise.resolve();
+    expect(execute).toHaveBeenCalledWith({ videoId: 'bbbbbbbbbbb' }, { source: 'ui' });
+    items.push(card('ccccccccccc'));
+    instance.resolveCommand(cmd);
+    expect(items).toEqual([card('bbbbbbbbbbb'), card('ccccccccccc')]);
+    items.pop();
+    instance.resolveCommand(cmd);
+    items[0] = {};
+    instance.resolveCommand(cmd);
+    expect(items).toEqual([{}]);
+    items[0] = card('aaaaaaaaaaa');
+    Object.freeze(items);
+    expect(instance.resolveCommand(cmd)).toBe(true);
+    adapter.dispose();
+  });
+
+  it('attaches TvCommandAdapter on a later remote key once the startup retries are exhausted', () => {
+    vi.useFakeTimers();
+    try {
+      const listeners = new Map<string, Array<() => void>>();
+      const registry: Record<string, unknown> = {};
+      const fakeWindow = {
+        _yttv: registry,
+        addEventListener: (type: string, fn: () => void, options?: AddEventListenerOptions) => {
+          const list = listeners.get(type) ?? [];
+          list.push(fn);
+          listeners.set(type, list);
+          options?.signal?.addEventListener('abort', () => {
+            listeners.set(
+              type,
+              (listeners.get(type) ?? []).filter((l) => l !== fn),
+            );
+          });
+        },
+      };
+      const fakeDoc = { defaultView: fakeWindow } as unknown as Document;
+      const adapter = new TvCommandAdapter(fakeDoc, new FluxCommandDispatcher());
+      vi.advanceTimersByTime(10_000);
+      expect(adapter.isAttached()).toBe(false);
+      expect(listeners.has('yt-navigate-finish')).toBe(false);
+
+      const resolveCommand = vi.fn(() => 'ok');
+      registry['Rx'] = { instance: { resolveCommand } };
+      for (const fn of [...(listeners.get('keydown') ?? [])]) fn();
+      expect(adapter.isAttached()).toBe(true);
+      const wrapped = (registry['Rx'] as { instance: { resolveCommand: unknown } }).instance
+        .resolveCommand;
+      expect(wrapped).not.toBe(resolveCommand);
+      // Attached: listeners are removed and a later signal does not wrap the wrapper.
+      expect(listeners.get('keydown')).toEqual([]);
+      for (const fn of [...(listeners.get('load') ?? [])]) fn();
+      expect(
+        (registry['Rx'] as { instance: { resolveCommand: unknown } }).instance.resolveCommand,
+      ).toBe(wrapped);
+      adapter.dispose();
+      expect(
+        (registry['Rx'] as { instance: { resolveCommand: unknown } }).instance.resolveCommand,
+      ).toBe(resolveCommand);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('caches cosmetic selectors by (url, generation) and invalidates when rule generation changes without navigation', async () => {

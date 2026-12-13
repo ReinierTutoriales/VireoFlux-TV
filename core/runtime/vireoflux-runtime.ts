@@ -529,16 +529,6 @@ export class VireoFluxRuntime {
     });
 
     this.commands.register<undefined, boolean>({
-      id: 'ui.back',
-      description: 'Close VireoFlux TV overlay if open',
-      execute: () => {
-        if (!this.ui.isOpen()) return false;
-        this.ui.close();
-        return true;
-      },
-    });
-
-    this.commands.register<undefined, boolean>({
       id: 'playback.next',
       description: 'Advance to next item in playback queue',
       execute: () => {

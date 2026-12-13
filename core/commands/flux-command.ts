@@ -6,7 +6,6 @@ export type FluxCommandId =
   | 'playback.previous'
   | 'skip.undo'
   | 'ui.toggleSettings'
-  | 'ui.back'
   | (string & {});
 
 export interface FluxCommandContext {

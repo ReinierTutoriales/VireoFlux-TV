@@ -5,7 +5,7 @@
 export type FluxLocale = 'en' | 'es';
 
 const EN = {
-  'panel.title': 'VireoFlux',
+  'panel.title': 'VireoFlux TV',
   'panel.label': 'VireoFlux TV settings',
   'panel.actionFailed': 'Could not apply this action. Try again.',
   'dependency.shield': 'Requires FluxShield',
@@ -18,8 +18,6 @@ const EN = {
   'panel.hintMenu': 'OK to open  ·  Back to close',
   'panel.hintPage': 'OK to change  ·  ◀ ▶ to adjust  ·  Back to return',
   'panel.hintToggle': 'OK to change  ·  Back to return',
-  'shield.on': 'FluxShield on',
-  'shield.off': 'FluxShield off',
   'status.on': 'On',
   'status.off': 'Off',
   'page.Protection': 'Ad blocking',
@@ -97,7 +95,7 @@ const EN = {
 export type FluxMessageKey = keyof typeof EN;
 
 const ES: Record<FluxMessageKey, string> = {
-  'panel.title': 'VireoFlux',
+  'panel.title': 'VireoFlux TV',
   'panel.label': 'Ajustes de VireoFlux TV',
   'panel.actionFailed': 'No se pudo aplicar esta acción. Vuelve a intentarlo.',
   'dependency.shield': 'Requiere FluxShield',
@@ -110,8 +108,6 @@ const ES: Record<FluxMessageKey, string> = {
   'panel.hintMenu': 'OK para abrir  ·  Atrás para cerrar',
   'panel.hintPage': 'OK para cambiar  ·  ◀ ▶ para ajustar  ·  Atrás para volver',
   'panel.hintToggle': 'OK para cambiar  ·  Atrás para volver',
-  'shield.on': 'FluxShield activo',
-  'shield.off': 'FluxShield desactivado',
   'status.on': 'Activado',
   'status.off': 'Desactivado',
   'page.Protection': 'Bloqueo de anuncios',
