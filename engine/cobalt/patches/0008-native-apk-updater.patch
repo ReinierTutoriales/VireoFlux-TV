@@ -90,7 +90,7 @@ index 7235002..5d7e509 100644
        mVireoFluxObserver.observe(null);
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
 new file mode 100644
-index 0000000..792bddc
+index 0000000..3e3ef53
 --- /dev/null
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
 @@ -0,0 +1,635 @@
@@ -427,8 +427,8 @@ index 0000000..792bddc
 +  }
 +
 +  private void recoverInterruptedSessions() {
-+    // Older versions cannot reliably distinguish a sealed session awaiting confirmation.
-+    if (Build.VERSION.SDK_INT < 28) return;
++    // SessionInfo.isSealed() is public from Android 8 (API 26).
++    if (Build.VERSION.SDK_INT < 26) return;
 +    PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
 +    try {
 +      for (PackageInstaller.SessionInfo info : installer.getMySessions()) {

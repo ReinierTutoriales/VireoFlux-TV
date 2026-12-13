@@ -32,13 +32,15 @@ jobs:
           fetch-depth: 0
 
       - name: Require a newer generation for a changed rule manifest
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
           manifest=engine/content-filter/lists/default-rules.manifest
-          if git cat-file -e "$BASE_SHA:$manifest" && ! git diff --quiet "$BASE_SHA" HEAD -- "$manifest"; then
+          if [[ "$BASE_SHA" =~ ^0+$ ]]; then exit 0; fi
+          git rev-parse --verify "$BASE_SHA^{commit}" >/dev/null
+          if git cat-file -e "$BASE_SHA:$manifest" 2>/dev/null && ! git diff --quiet "$BASE_SHA" HEAD -- "$manifest"; then
             previous=$(git show "$BASE_SHA:$manifest" | awk '$1 == "generation" {print $2}')
             current=$(awk '$1 == "generation" {print $2}' "$manifest")
             test "$current" -gt "$previous" || { echo "Rule generation must increase" >&2; exit 1; }

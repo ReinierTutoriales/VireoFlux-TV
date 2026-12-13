@@ -566,9 +566,48 @@ def main() -> None:
     )
 
     source = added_source((APK_PATCH,), APK_TARGET)
-    run_java_class("SessionTest", "public class SessionTest {\n" + extract_method(source, "canDiscardSession")
-                   + r"""
+    cleanup = "\n".join(extract_method(source, method)
+                        for method in ("recoverInterruptedSessions", "canDiscardSession"))
+    run_java_class("SessionTest", "public class SessionTest {\n" + cleanup + r"""
+  static class Build { static class VERSION { static int SDK_INT; } }
+  static class PackageInstaller {
+    record SessionInfo(int state) {
+      int getSessionId() { return 7; }
+      String getAppPackageName() { return "app"; }
+      boolean isActive() { return false; }
+      boolean isSealed() {
+        if (Build.VERSION.SDK_INT < 26) throw new AssertionError("isSealed unavailable");
+        return state == 1;
+      }
+      boolean isCommitted() {
+        if (Build.VERSION.SDK_INT < 29) throw new AssertionError("isCommitted unavailable");
+        return state == 2;
+      }
+    }
+    int state;
+    SessionInfo[] getMySessions() { return new SessionInfo[]{new SessionInfo(state)}; }
+  }
+  final SessionTest activity = this;
+  final PackageInstaller installer = new PackageInstaller();
+  SessionTest getPackageManager() { return this; }
+  PackageInstaller getPackageInstaller() { return installer; }
+  String getPackageName() { return "app"; }
+  int sCommittedSession = -1;
+  int discarded = -1;
+  void abandon(int id) { discarded = id; }
   public static void main(String[] args) {
+    for (int sdk : new int[]{24, 25, 26, 27, 28, 29, 36}) {
+      Build.VERSION.SDK_INT = sdk;
+      for (int state = 0; state <= 3; state++) {
+        if (state == 2 && sdk < 29) continue;
+        SessionTest test = new SessionTest();
+        test.installer.state = state;
+        if (state == 3) test.sCommittedSession = 7;
+        test.recoverInterruptedSessions();
+        if (test.discarded != (sdk >= 26 && state == 0 ? 7 : -1))
+          throw new AssertionError("cleanup API " + sdk + " state " + state);
+      }
+    }
     for (String target : new String[] {"app", "other", null}) {
       for (int state = 0; state < 8; state++) {
         boolean discard = canDiscardSession("app", target, (state & 1) != 0, (state & 2) != 0,

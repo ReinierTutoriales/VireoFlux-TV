@@ -3,7 +3,7 @@
 Keep product repository small; fetch verified official engine source or supported prebuilt runtime using exact revision, integrity metadata and toolchain lock after viability test. Maintain patch series with rationale and upstream removal condition. Avoid vendoring a full Chromium tree.
 
 ## CI routing
-For `main`, require pull requests and the aggregate `ci-gate` check, block force pushes and deletion, and verify the [effective rules](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch). These are repository settings. Defining the job alone does not enforce it.
+For `main`, require pull requests and the aggregate `ci-gate` check, block force pushes and deletion, and verify the [effective rules](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch). The owner can import [the main ruleset](main-ruleset.json) from Settings → Rules → Rulesets → New ruleset → Import a ruleset. It targets only `main`, binds the check to GitHub Actions, requires the branch to be up to date and requires no additional reviewer. It does not require signed commits. Confirm enforcement in GitHub after import. The JSON file alone changes no settings.
 
 The [CI workflow](../.github/workflows/ci.yml) routes documentation and lock checks, TypeScript checks and packaging, and native tooling and Rust checks. Brand assets and generators trigger TypeScript tests. Unrecognized paths trigger all checks. The aggregate `ci-gate` reports the outcome even when individual jobs are skipped.
 
