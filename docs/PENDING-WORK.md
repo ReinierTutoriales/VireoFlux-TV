@@ -52,12 +52,12 @@ Device gates, in this order:
 ## 2. Features: implemented host-only and not implemented
 
 ### FluxCodec: codec preference (AV1, VP9, AVC)
-- **Implemented 2026-12-06, updated 2026-12-12.** [Host checks](VALIDATION.md#fluxcodec-preference-and-decoder-discovery) passed. Device validation remains open ([ADR 0007](adr/0007-native-services.md)).
+- **Implemented 2026-12-06, updated 2026-12-13.** [Host checks](VALIDATION.md#fluxcodec-preference-and-decoder-discovery) passed. Device validation remains open ([ADR 0007](adr/0007-native-services.md)).
   - `capabilities.query` caches the hardware decoder list per activity. Display refreshes reuse this list. FluxUI offers Auto plus those codecs on the FluxVideo page; the row stays visible with Auto alone when native reports none. When synchronizing settings, the runtime sends Auto if the configured codec is absent from the reported list.
   - The bridge method `setVideoCodecPreference` accepts only `auto`, `av1`, `vp9` or `avc` (BridgeGuard and Java) and stores it in SharedPreferences.
-  - Patch 0006 publishes the saved choice over JNI at bridge initialization and on changes. `MediaIsVideoSupported` reads the native atomic value. It reports another selectable codec as unsupported only when the preferred codec has a hardware decoder for the same stream requirements (secure, HDR, tunnel, size, bitrate, frame rate); a software decoder never counts ([2026-12-13](VALIDATION.md#hardware-only-preferred-codec-2026-12-13)).
+  - Patch 0006 applies an [advisory hardware preference](VALIDATION.md#hardware-only-preferred-codec-2026-12-13) after native checks. The shared MIME cache remains independent of the preference.
 - **Rejected.** Overriding `MediaSource.isTypeSupported` in the page, and pruning formats from the player response.
-- **Device gates.** Changing the preference changes the selected format; Auto and fallback never leave a video without a playable format; resolutions offered only in another codec are not lost.
+- **Device gates.** Record whether the player honors the hint; Auto and fallback never leave a video without a playable format; resolutions offered only in another codec are not lost.
 
 ### FluxGuide: side menu (guide) visibility
 - **Implemented 2026-12-06, host-verified only.** See [VALIDATION](VALIDATION.md#fluxguide-and-per-channel-actions).

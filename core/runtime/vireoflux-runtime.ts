@@ -758,7 +758,7 @@ function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeo
       'smartSpeed.preferredCodec',
       'Video',
       'Preferred codec',
-      'Used when this TV decodes it in hardware; otherwise Auto',
+      'Suggests a codec to the player while keeping other formats available',
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) !== 'auto',
       (s) => CODEC_LABELS[effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware)],
       (s, dir) => ({

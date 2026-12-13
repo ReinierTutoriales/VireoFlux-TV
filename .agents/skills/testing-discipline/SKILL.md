@@ -12,3 +12,5 @@ Before pushing Rust changes in `engine/content-filter`, run the same first steps
 Cobalt compiles patch C++ with `-Wshadow -Werror`: a lambda parameter must not reuse the name of a local or structured binding in the enclosing function (verified failure 2026-12-08: `receiver` in the factory-sequence lambda of `filtering_url_loader_factory.cc` stopped the APK build). The `full-apk` stage skips the Content Engine GTests; after changing engine C++ also run the `content-engine-tests` stage, and never report a C++ test as passed from a `full-apk` run.
 
 For asynchronous display hints, delay the first reply until the next session has sent its hint. Check both acceptance and rejection of the second hint and count restores on exit.
+
+For codec preferences, test both bitrate orders through the MIME cache and finish an old query after switching to Auto. A decoder-only check misses stale cached decisions. Verify that a title offering only the alternative remains playable.
