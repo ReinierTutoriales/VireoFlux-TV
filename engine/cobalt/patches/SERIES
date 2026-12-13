@@ -46,9 +46,9 @@
 # Purpose: Native services for the local modules: cookie-free GET of community data and the
 #          VireoFlux TV latest release to allowlisted hosts and paths only (the page CSP refuses
 #          them), returned to the injected bundle as an event; installed version and hardware video
-#          codecs in the capabilities; a codec hint after Starboard checks video
-#          support; a settings snapshot kept for Android backup, whose rules include only
-#          that file.
+#          codecs in the capabilities; a preferred codec that hides the codecs YouTube's player
+#          takes before it in Starboard's video support; a settings snapshot kept for Android
+#          backup, whose rules include only that file.
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md, docs/adr/0007-native-services.md
 # Removal condition: Upstream offers an embedder network service for allowlisted page data, a codec
 #                    preference hook in Starboard, and embedder backup rules in cobalt_apk.

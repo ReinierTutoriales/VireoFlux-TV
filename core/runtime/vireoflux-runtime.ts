@@ -738,27 +738,29 @@ const CODEC_LABELS: Readonly<Record<VideoCodecPreference, string>> = {
 /**
  * The codec preference native should enforce on this TV: the stored choice when this TV decodes
  * it in hardware, otherwise automatic. A choice restored from another TV's backup, or one whose
- * hardware decoder is no longer reported, must not force a software decoder.
+ * hardware decoder is no longer reported, must not force a software decoder. AV1 is the player's
+ * own first choice, so preferring it is automatic.
  */
 export function effectiveVideoCodec(
   preference: VideoCodecPreference,
   hardware: readonly VideoCodecPreference[],
 ): VideoCodecPreference {
-  return preference !== 'auto' && hardware.includes(preference) ? preference : 'auto';
+  return preference !== 'auto' && preference !== 'av1' && hardware.includes(preference) ? preference : 'auto';
 }
 
 /**
  * Codec row of FluxVideo. Always shown; its choices are Auto plus the hardware codecs native
- * reports, so a TV that reports none offers only Auto. The stored choice is never rewritten here.
+ * reports other than AV1, so a TV that reports none offers only Auto. The stored choice is never
+ * rewritten here.
  */
 function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeof stepItem>[] {
-  const choices: readonly VideoCodecPreference[] = ['auto', ...hardware.filter((codec) => codec !== 'auto')];
+  const choices: readonly VideoCodecPreference[] = ['auto', ...hardware.filter((codec) => effectiveVideoCodec(codec, hardware) !== 'auto')];
   return [
     stepItem(
       'smartSpeed.preferredCodec',
       'Video',
       'Preferred codec',
-      'Suggests a codec to the player while keeping other formats available',
+      'Hides the codecs the player would try first; videos without this one use the next',
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) !== 'auto',
       (s) => CODEC_LABELS[effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware)],
       (s, dir) => ({

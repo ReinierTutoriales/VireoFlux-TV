@@ -13,4 +13,4 @@ Cobalt compiles patch C++ with `-Wshadow -Werror`: a lambda parameter must not r
 
 For asynchronous display hints, delay the first reply until the next session has sent its hint. Check both acceptance and rejection of the second hint and count restores on exit.
 
-For codec preferences, test both bitrate orders through the MIME cache and finish an old query after switching to Auto. A decoder-only check misses stale cached decisions. Verify that a title offering only the alternative remains playable.
+For codec preferences, run the gate through the transcribed MIME cache with both bitrate orders and a return to Auto; an answer that depends on decoders, size or bitrate breaks the cache's monotonic contract. A `maybe`/`probably` difference is invisible to the player: Cobalt's `isTypeSupported` is boolean. Verify that a title without the preferred codec stays playable.

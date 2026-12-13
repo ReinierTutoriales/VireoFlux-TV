@@ -371,7 +371,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredCodec': {
     label: 'Códec preferido',
-    description: 'Sugiere el códec al reproductor sin bloquear otros formatos',
+    description: 'Oculta los códecs que el reproductor probaría antes; los vídeos sin este usan el siguiente',
   },
   'smartSkip.savedTime': {
     label: 'Tiempo ahorrado',

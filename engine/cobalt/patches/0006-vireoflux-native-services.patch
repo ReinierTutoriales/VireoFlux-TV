@@ -524,32 +524,40 @@ index cd131d3..cdd70e8 100644
          {% if debuggable == 'true' %}
          <profileable android:shell="true" android:enabled="true" />
 diff --git a/starboard/android/shared/base_starboard_bridge.cc b/starboard/android/shared/base_starboard_bridge.cc
-index 9eb227d..12c5b2b 100644
+index 9eb227d..7c8cfed 100644
 --- a/starboard/android/shared/base_starboard_bridge.cc
 +++ b/starboard/android/shared/base_starboard_bridge.cc
 @@ -12,6 +12,9 @@
  // See the License for the specific language governing permissions and
  // limitations under the License.
-
+ 
 +#include <atomic>
 +#include <string>
 +
  #include "base/android/jni_array.h"
  #include "base/android/jni_string.h"
  #include "base/strings/string_number_conversions.h"
-@@ -49,6 +52,8 @@ using jni_zero::JavaParamRef;
+@@ -25,6 +28,7 @@
+ #include "starboard/common/time.h"
+ #include "starboard/shared/starboard/application.h"
+ #include "starboard/shared/starboard/audio_sink/audio_sink_internal.h"
++#include "starboard/shared/starboard/media/mime_supportability_cache.h"
+ #include "third_party/jni_zero/jni_zero.h"
+ 
+ // TODO(b/492704919): Android TV shouldn't call into Cobalt here. Remove this.
+@@ -49,6 +53,8 @@ using jni_zero::JavaParamRef;
  using jni_zero::ScopedJavaGlobalRef;
  using jni_zero::ScopedJavaLocalRef;
-
+ 
 +std::atomic<SbMediaVideoCodec> g_preferred_video_codec{kSbMediaVideoCodecNone};
 +
  // Global pointer to hold the single instance of ApplicationAndroid.
  ApplicationAndroid* g_native_app_instance = nullptr;
  static pthread_mutex_t g_native_app_init_mutex PTHREAD_MUTEX_INITIALIZER;
-@@ -78,6 +83,21 @@ jboolean JNI_BaseStarboardBridge_InitJNI(
+@@ -78,6 +84,26 @@ jboolean JNI_BaseStarboardBridge_InitJNI(
    return true;
  }
-
+ 
 +void JNI_BaseStarboardBridge_SetVideoCodecPreference(
 +    JNIEnv* env,
 +    const JavaParamRef<jstring>& preference) {
@@ -562,16 +570,21 @@ index 9eb227d..12c5b2b 100644
 +  } else if (value == "avc") {
 +    codec = kSbMediaVideoCodecH264;
 +  }
-+  g_preferred_video_codec.store(codec, std::memory_order_relaxed);
++  // MediaIsVideoSupported answers from the preference, and its answers are
++  // cached per mime string; a new preference makes them outdated.
++  if (g_preferred_video_codec.exchange(codec, std::memory_order_relaxed) !=
++      codec) {
++    MimeSupportabilityCache::GetInstance()->ClearCachedMimeSupportabilities();
++  }
 +}
 +
  jlong JNI_BaseStarboardBridge_CurrentMonotonicTime(JNIEnv* env) {
    return CurrentMonotonicTime();
  }
-@@ -453,6 +473,10 @@ std::string StarboardBridge::GetBuildFingerprint(JNIEnv* env) const {
+@@ -453,6 +479,10 @@ std::string StarboardBridge::GetBuildFingerprint(JNIEnv* env) const {
        Java_BaseStarboardBridge_getBuildFingerprint(env, j_starboard_bridge_));
  }
-
+ 
 +SbMediaVideoCodec StarboardBridge::GetVideoCodecPreference() {
 +  return g_preferred_video_codec.load(std::memory_order_relaxed);
 +}
@@ -579,187 +592,62 @@ index 9eb227d..12c5b2b 100644
  int64_t StarboardBridge::GetPlayServicesVersion(JNIEnv* env) const {
    SB_DCHECK(env);
    return static_cast<int64_t>(Java_BaseStarboardBridge_getPlayServicesVersion(
-diff --git a/starboard/android/shared/media_capabilities_cache.cc b/starboard/android/shared/media_capabilities_cache.cc
-index 3e1886d..8b10622 100644
---- a/starboard/android/shared/media_capabilities_cache.cc
-+++ b/starboard/android/shared/media_capabilities_cache.cc
-@@ -422,6 +422,21 @@ bool MediaCapabilitiesCache::HasVideoDecoderFor(const std::string& mime_type,
-               .empty();
- }
-
-+bool MediaCapabilitiesCache::HasHardwareVideoDecoderFor(
-+    const std::string& mime_type,
-+    bool must_support_secure,
-+    bool must_support_hdr,
-+    bool must_support_tunnel_mode,
-+    Size frame_size,
-+    int bitrate,
-+    int fps) {
-+  return !FindVideoDecoder(mime_type, must_support_secure, must_support_hdr,
-+                           /*require_software_codec=*/false,
-+                           must_support_tunnel_mode, frame_size, bitrate, fps,
-+                           /*require_hardware_codec=*/true)
-+              .empty();
-+}
-+
- bool MediaCapabilitiesCache::HasVideoDecoderFor(const std::string& mime_type,
-                                                 bool must_support_secure,
-                                                 bool must_support_hdr,
-@@ -467,7 +482,8 @@ std::string MediaCapabilitiesCache::FindVideoDecoder(
-     bool must_support_tunnel_mode,
-     Size frame_size,
-     int bitrate,
--    int fps) {
-+    int fps,
-+    bool require_hardware_codec) {
-   std::lock_guard scoped_lock(mutex_);
-   UpdateMediaCapabilities_Locked();
-
-@@ -494,6 +510,10 @@ std::string MediaCapabilitiesCache::FindVideoDecoder(
-     if (require_software_codec && !video_capability->is_software_decoder()) {
-       continue;
-     }
-+    // Reject if hardware codec is required but codec is not.
-+    if (require_hardware_codec && video_capability->is_software_decoder()) {
-+      continue;
-+    }
-     // Reject low performance software codec if software codec is not required.
-     // This can help ensure that a hardware decoder is chosen when a device
-     // reports support for a low performing software decoder.
-diff --git a/starboard/android/shared/media_capabilities_cache.h b/starboard/android/shared/media_capabilities_cache.h
-index dd2384b..6b1c6f3 100644
---- a/starboard/android/shared/media_capabilities_cache.h
-+++ b/starboard/android/shared/media_capabilities_cache.h
-@@ -225,6 +225,15 @@ class MediaCapabilitiesCache {
-                           bool must_support_secure,
-                           bool must_support_hdr,
-                           bool must_support_tunnel_mode);
-+  // VireoFlux TV: like HasVideoDecoderFor(), but a software decoder does not
-+  // count, so a codec preference never moves playback onto one.
-+  bool HasHardwareVideoDecoderFor(const std::string& mime_type,
-+                                  bool must_support_secure,
-+                                  bool must_support_hdr,
-+                                  bool must_support_tunnel_mode,
-+                                  Size frame_size,
-+                                  int bitrate,
-+                                  int fps);
-
-   std::string FindAudioDecoder(const std::string& mime_type, int bitrate);
-
-@@ -256,7 +265,8 @@ class MediaCapabilitiesCache {
-                                bool must_support_tunnel_mode,
-                                Size frame_size,
-                                int bitrate,
--                               int fps);
-+                               int fps,
-+                               bool require_hardware_codec = false);
-
-   void UpdateMediaCapabilities_Locked();
-   void LoadAudioConfigurations_Locked();
-diff --git a/starboard/android/shared/media_capabilities_cache_test.cc b/starboard/android/shared/media_capabilities_cache_test.cc
-index 71122fe..b62b9c8 100644
---- a/starboard/android/shared/media_capabilities_cache_test.cc
-+++ b/starboard/android/shared/media_capabilities_cache_test.cc
-@@ -461,4 +461,49 @@ TEST_F(MediaCapabilitiesCacheTest, RejectLowPerformanceSoftwareDecoder) {
-             "OMX.test.soft.vp9.decoder");
- }
-
-+TEST_F(MediaCapabilitiesCacheTest, HasHardwareVideoDecoderFor_SkipsSoftware) {
-+  EXPECT_CALL(*mock_media_capabilities_provider_,
-+              GetCodecCapabilities(testing::_, testing::_))
-+      .WillOnce(testing::Invoke([](auto&, auto& video_caps) {
-+        MediaCapabilitiesProvider::VideoCodecCapabilities caps;
-+        caps.push_back(std::make_unique<MockVideoCodecCapability>(
-+            "OMX.test.hw.av1.decoder",
-+            /*is_secure_req=*/false, /*is_secure_sup=*/false,
-+            /*is_tunnel_req=*/false, /*is_tunnel_sup=*/false,
-+            /*is_software_decoder=*/false,
-+            /*is_hdr_capable=*/false, Range{0, 1920}, Range{0, 1080},
-+            Range{0, 20'000'000}, Range{0, 60}));
-+        caps.push_back(std::make_unique<MockVideoCodecCapability>(
-+            "c2.android.av1.decoder",
-+            /*is_secure_req=*/false, /*is_secure_sup=*/false,
-+            /*is_tunnel_req=*/false, /*is_tunnel_sup=*/false,
-+            /*is_software_decoder=*/true,
-+            /*is_hdr_capable=*/false, Range{0, 3840}, Range{0, 2160},
-+            Range{0, 40'000'000}, Range{0, 60}));
-+        video_caps["video/av01"] = std::move(caps);
-+      }));
-+
-+  // Within the hardware decoder's range, it counts.
-+  EXPECT_TRUE(cache_->HasHardwareVideoDecoderFor(
-+      "video/av01", /*must_support_secure=*/false, /*must_support_hdr=*/false,
-+      /*must_support_tunnel_mode=*/false, Resolution::k1080p,
-+      /*bitrate=*/5'000'000, /*fps=*/60));
-+  // Above its bitrate limit the hardware decoder no longer counts either.
-+  EXPECT_FALSE(cache_->HasHardwareVideoDecoderFor(
-+      "video/av01", /*must_support_secure=*/false, /*must_support_hdr=*/false,
-+      /*must_support_tunnel_mode=*/false, Resolution::k1080p,
-+      /*bitrate=*/30'000'000, /*fps=*/60));
-+
-+  // Beyond it, only the software decoder can play the stream: it still counts
-+  // as a decoder, but not as a hardware decoder.
-+  EXPECT_TRUE(cache_->HasVideoDecoderFor(
-+      "video/av01", /*must_support_secure=*/false, /*must_support_hdr=*/false,
-+      /*must_support_tunnel_mode=*/false, Resolution::k4k,
-+      /*bitrate=*/20'000'000, /*fps=*/60));
-+  EXPECT_FALSE(cache_->HasHardwareVideoDecoderFor(
-+      "video/av01", /*must_support_secure=*/false, /*must_support_hdr=*/false,
-+      /*must_support_tunnel_mode=*/false, Resolution::k4k,
-+      /*bitrate=*/20'000'000, /*fps=*/60));
-+}
-+
- }  // namespace starboard
 diff --git a/starboard/android/shared/media_is_video_supported.cc b/starboard/android/shared/media_is_video_supported.cc
-index d0d981a..57ccc4d 100644
+index d0d981a..da33ba1 100644
 --- a/starboard/android/shared/media_is_video_supported.cc
 +++ b/starboard/android/shared/media_is_video_supported.cc
-@@ -20,13 +20,45 @@
-
+@@ -20,6 +20,7 @@
+ 
  #include "starboard/android/shared/media_capabilities_cache.h"
  #include "starboard/android/shared/media_common.h"
 +#include "starboard/android/shared/starboard_bridge.h"
  #include "starboard/common/size.h"
  #include "starboard/configuration.h"
  #include "starboard/media.h"
- #include "starboard/shared/starboard/media/media_util.h"
-+#include "starboard/shared/starboard/media/parsed_mime_info.h"
-
+@@ -27,6 +28,26 @@
+ 
  namespace starboard {
-
-+// Only called for supported, clear video. A preference may lower confidence
-+// but must never remove the only representation of a video or resolution.
-+SbMediaSupportType MediaVideoSupportHint(const ParsedMimeInfo& info) {
-+  const SbMediaVideoCodec preferred =
-+      StarboardBridge::GetVideoCodecPreference();
-+  if (preferred == kSbMediaVideoCodecNone) {
-+    return kSbMediaSupportTypeProbably;
-+  }
-+  const auto& video = info.video_info();
-+  if (preferred == video.codec ||
-+      (video.codec != kSbMediaVideoCodecAv1 &&
-+       video.codec != kSbMediaVideoCodecVp9 &&
-+       video.codec != kSbMediaVideoCodecH264) ||
-+      video.frame_width <= 0 || video.frame_height <= 0 || video.fps <= 0 ||
-+      video.bitrate <= 0) {
-+    return kSbMediaSupportTypeProbably;
-+  }
+ 
++namespace {
 +
-+  const bool tunnel = info.mime_type().GetParamBoolValue("tunnelmode", false);
-+  const bool needs_hdr = !Is8BitSDRVideo(
-+      video.bit_depth, video.primary_id, video.transfer_id, video.matrix_id);
-+  const bool prefer_alternative =
-+      MediaCapabilitiesCache::GetInstance()->HasHardwareVideoDecoderFor(
-+          SupportedVideoCodecToMimeType(preferred),
-+          /*must_support_secure=*/tunnel, needs_hdr, tunnel,
-+          Size(video.frame_width, video.frame_height), video.bitrate, video.fps);
-+  return prefer_alternative ? kSbMediaSupportTypeMaybe
-+                            : kSbMediaSupportTypeProbably;
++// The order in which YouTube's player prefers the codecs FluxVideo offers:
++// AV1 (up to a height the player sets), then VP9, then AVC. Other codecs have
++// no rank.
++int VireoFluxCodecRank(SbMediaVideoCodec codec) {
++  switch (codec) {
++    case kSbMediaVideoCodecAv1:
++      return 2;
++    case kSbMediaVideoCodecVp9:
++      return 1;
++    case kSbMediaVideoCodecH264:
++      return 0;
++    default:
++      return -1;
++  }
 +}
++
++}  // namespace
 +
  bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
                             const MimeType* mime_type,
                             int profile,
+@@ -40,6 +61,16 @@ bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
+                            int64_t bitrate,
+                            int fps,
+                            bool decode_to_texture_required) {
++  // VireoFlux TV: a preferred codec hides only the codecs the player takes
++  // before it, so every video keeps the preferred codec or a later one. The
++  // answer depends on neither size nor bitrate, which keeps
++  // MimeSupportabilityCache valid; the JNI setter clears it on a change.
++  const int preferred_rank =
++      VireoFluxCodecRank(StarboardBridge::GetVideoCodecPreference());
++  if (preferred_rank >= 0 && VireoFluxCodecRank(video_codec) > preferred_rank) {
++    return false;
++  }
++
+   // 10-bit video with SDR color doesn't need an HDR display.
+   if (!IsSDRColor(primary_id, transfer_id, matrix_id) &&
+       !MediaCapabilitiesCache::GetInstance()
 diff --git a/starboard/android/shared/starboard_bridge.h b/starboard/android/shared/starboard_bridge.h
 index e43fa4a..53ac3c4 100644
 --- a/starboard/android/shared/starboard_bridge.h
@@ -785,55 +673,3 @@ index e43fa4a..53ac3c4 100644
    jni_zero::ScopedJavaLocalRef<jobject> OpenCobaltService(
        JNIEnv* env,
        jlong native_service,
-diff --git a/starboard/shared/starboard/media/media_support_internal.h b/starboard/shared/starboard/media/media_support_internal.h
-index 5d5b23f..741b97a 100644
---- a/starboard/shared/starboard/media/media_support_internal.h
-+++ b/starboard/shared/starboard/media/media_support_internal.h
-@@ -22,6 +22,11 @@
-
- namespace starboard {
-
-+#if defined(__ANDROID__)
-+class ParsedMimeInfo;
-+SbMediaSupportType MediaVideoSupportHint(const ParsedMimeInfo& info);
-+#endif
-+
- // Indicates whether this platform supports decoding |video_codec| and
- // |audio_codec| along with decrypting using |key_system|. If |video_codec| is
- // |kSbMediaVideoCodecNone| or if |audio_codec| is |kSbMediaAudioCodecNone|,
-diff --git a/starboard/shared/starboard/media/mime_util.cc b/starboard/shared/starboard/media/mime_util.cc
-index 72ca2c6..c04ab62 100644
---- a/starboard/shared/starboard/media/mime_util.cc
-+++ b/starboard/shared/starboard/media/mime_util.cc
-@@ -261,10 +261,22 @@ SbMediaSupportType CanPlayMimeAndKeySystem(const char* mime,
-     }
-   }
-
-+  // Cache platform support only. Apply the current preference equally to
-+  // cache hits and fresh answers, after checking the key system.
-+  const auto supported_result = [&]() {
-+#if defined(__ANDROID__)
-+    if (!*key_system && mime_info->has_video_info() &&
-+        !mime_info->has_audio_info()) {
-+      return MediaVideoSupportHint(*mime_info);
-+    }
-+#endif
-+    return kSbMediaSupportTypeProbably;
-+  };
-+
-   // At this point, |key_system| is supported. Return supported here if
-   // mime is also supported. Otherwise, |mime_supportability| must be unknown.
-   if (mime_supportability == kSupportabilitySupported) {
--    return kSbMediaSupportTypeProbably;
-+    return supported_result();
-   }
-   SB_DCHECK_EQ(mime_supportability, kSupportabilityUnknown);
-
-@@ -283,6 +295,6 @@ SbMediaSupportType CanPlayMimeAndKeySystem(const char* mime,
-       mime, mime_supportability);
-
-   return mime_supportability == kSupportabilitySupported
--             ? kSbMediaSupportTypeProbably
-+             ? supported_result()
-              : kSbMediaSupportTypeNotSupported;
- }
