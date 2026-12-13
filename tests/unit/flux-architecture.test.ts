@@ -822,6 +822,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(textOf(livePanel(), 'vf-title')).toBe('FluxShield');
     expect(fakeDoc.activeElement).toBe(shieldRows[0]);
 
+    // A synthesized click need not be preceded by pointer focus.
+    for (const click of shieldRows[7]?.listeners['click'] ?? []) click();
+    expect(fakeDoc.activeElement).toBe(shieldRows[7]);
     shieldRows[7]?.focus();
     expect(ui.getFocusedIndex()).toBe(7);
     expect(ui.routeKey('Tab', { shiftKey: true })).toBe(true);
@@ -1269,6 +1272,42 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'vireoflux.settings.open',
     ]);
     expect(panelItems.every((i) => 'compactLinkRenderer' in i)).toBe(true);
+    adapter.dispose();
+  });
+
+  it('refreshes a reused TV card menu and rejects ambiguous or missing video targets', async () => {
+    const dispatcher = new FluxCommandDispatcher();
+    const execute = vi.fn(() => true);
+    dispatcher.register({ id: 'queue.enqueue', description: 'queue', execute });
+    const instance = { resolveCommand: (_cmd: unknown) => true };
+    const doc = { defaultView: { _yttv: { Rx: { instance } } } } as unknown as Document;
+    const adapter = new TvCommandAdapter(doc, dispatcher);
+    const card = (videoId: string) => ({
+      compactLinkRenderer: { serviceEndpoint: { watchEndpoint: { videoId } } },
+    });
+    const items: Record<string, unknown>[] = [card('aaaaaaaaaaa')];
+    const cmd = { openPopupAction: { popup: {
+      overlayPanelRenderer: { content: { overlayPanelItemListRenderer: { items } } },
+    } } };
+    instance.resolveCommand(cmd);
+    items[0] = card('bbbbbbbbbbb');
+    instance.resolveCommand(cmd);
+    expect(items).toHaveLength(3);
+    const enqueue = items[2]?.['compactLinkRenderer'] as { serviceEndpoint: unknown };
+    instance.resolveCommand(enqueue.serviceEndpoint);
+    await Promise.resolve();
+    expect(execute).toHaveBeenCalledWith({ videoId: 'bbbbbbbbbbb' }, { source: 'ui' });
+    items.push(card('ccccccccccc'));
+    instance.resolveCommand(cmd);
+    expect(items).toEqual([card('bbbbbbbbbbb'), card('ccccccccccc')]);
+    items.pop();
+    instance.resolveCommand(cmd);
+    items[0] = {};
+    instance.resolveCommand(cmd);
+    expect(items).toEqual([{}]);
+    items[0] = card('aaaaaaaaaaa');
+    Object.freeze(items);
+    expect(instance.resolveCommand(cmd)).toBe(true);
     adapter.dispose();
   });
 

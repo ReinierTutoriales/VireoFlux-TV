@@ -735,6 +735,7 @@ export class FluxUIModule implements FeatureModule {
   private scrollEl: HTMLElement | null = null;
   private scrollThumbEl: HTMLElement | null = null;
   private scrollOffset = 0;
+  private listObserver: ResizeObserver | null = null;
   private clockEl: HTMLElement | null = null;
   private hudEl: HTMLElement | null = null;
   private actionToastEl: HTMLElement | null = null;
@@ -890,6 +891,8 @@ export class FluxUIModule implements FeatureModule {
     this.overlayConfigSub = null;
     this.keyController?.abort();
     this.keyController = null;
+    this.listObserver?.disconnect();
+    this.listObserver = null;
     this.overlayEl?.remove();
     this.overlayEl = null;
     this.panelEl = null;
@@ -1224,8 +1227,10 @@ export class FluxUIModule implements FeatureModule {
     const indicator = listScrollIndicator(view, content, offset);
     setAttr(scroll, 'data-visible', indicator.visible ? 'true' : 'false');
     if (!indicator.visible) return;
-    thumb.style.height = `${indicator.thumbHeight}px`;
-    thumb.style.transform = indicator.thumbOffset > 0 ? `translateY(${indicator.thumbOffset}px)` : '';
+    const height = `${indicator.thumbHeight}px`;
+    const transform = indicator.thumbOffset > 0 ? `translateY(${indicator.thumbOffset}px)` : '';
+    if (thumb.style.height !== height) thumb.style.height = height;
+    if (thumb.style.transform !== transform) thumb.style.transform = transform;
   }
 
   private cancelPageActions(): void {
@@ -1303,16 +1308,14 @@ export class FluxUIModule implements FeatureModule {
       },
       { capture: true, signal: this.keyController.signal },
     );
-    if (typeof doc.defaultView?.addEventListener === 'function') {
-      doc.defaultView.addEventListener(
-        'resize',
-        () => {
-          const row = this.rows[this.cursor]?.row;
-          if (row) this.keepRowVisible(row);
-        },
-        { signal: this.keyController.signal },
-      );
-    }
+    const align = (): void => {
+      const row = this.rows[this.cursor]?.row;
+      if (row) this.keepRowVisible(row);
+    };
+    // Font loading can change the track height without resizing the window.
+    const Observer = doc.defaultView?.ResizeObserver;
+    if (Observer) this.listObserver = new Observer(align);
+    else doc.defaultView?.addEventListener?.('resize', align, { signal: this.keyController.signal });
 
     const signal = this.keyController.signal;
     overlay.addEventListener('mousedown', (event) => {
@@ -1328,6 +1331,7 @@ export class FluxUIModule implements FeatureModule {
 
   /** Builds the panel for the current view; the previous panel node is replaced. */
   private renderPanel(doc: Document, overlay: HTMLElement, entering: boolean): void {
+    this.listObserver?.disconnect();
     this.panelEl?.remove();
     const locale = this.getLocale();
     setAttr(overlay, 'lang', locale);
@@ -1389,17 +1393,13 @@ export class FluxUIModule implements FeatureModule {
 
     overlay.appendChild(panel);
     this.panelEl = panel;
+    this.listObserver?.observe(list);
+    this.listObserver?.observe(track);
     this.refreshRows();
     this.focusCursor();
   }
 
-  private buildPageRow(
-    doc: Document,
-    list: HTMLElement,
-    locale: FluxLocale,
-    page: FluxUIPage,
-    pageIndex: number,
-  ): RowView {
+  private createRow(doc: Document): HTMLButtonElement {
     const row = doc.createElement('button');
     row.type = 'button';
     row.tabIndex = -1;
@@ -1410,6 +1410,17 @@ export class FluxUIModule implements FeatureModule {
       this.keepRowVisible(row);
       this.announceFocused();
     });
+    return row;
+  }
+
+  private buildPageRow(
+    doc: Document,
+    list: HTMLElement,
+    locale: FluxLocale,
+    page: FluxUIPage,
+    pageIndex: number,
+  ): RowView {
+    const row = this.createRow(doc);
     row.className = 'vireoflux-setting-row vf-page-row';
     row.dataset['page'] = page.category;
     const chip = this.span(doc, 'vf-icon-chip');
@@ -1441,16 +1452,7 @@ export class FluxUIModule implements FeatureModule {
   ): RowView {
     const item = this.items[itemIndex] as FluxUISettingItem;
     const kind = item.kind ?? 'switch';
-    const row = doc.createElement('button');
-    row.type = 'button';
-    row.tabIndex = -1;
-    row.addEventListener('focus', () => {
-      const position = this.rows.findIndex((view) => view.row === row);
-      if (position < 0 || position === this.cursor) return;
-      this.cursor = position;
-      this.keepRowVisible(row);
-      this.announceFocused();
-    });
+    const row = this.createRow(doc);
     row.className = 'vireoflux-setting-row';
     row.dataset['index'] = String(itemIndex);
     row.dataset['id'] = item.id;
@@ -1483,8 +1485,8 @@ export class FluxUIModule implements FeatureModule {
     }
     row.appendChild(control);
     row.addEventListener('click', () => {
-      const position = this.rows.findIndex((view) => view.itemIndex === itemIndex);
-      if (position >= 0) this.cursor = position;
+      if (row.isConnected === false) return;
+      if (this.doc?.activeElement !== row) row.focus({ preventScroll: true });
       this.trackWork(this.activateRow(itemIndex));
     });
     list.appendChild(row);
@@ -1635,6 +1637,8 @@ export class FluxUIModule implements FeatureModule {
     this.clockEl = null;
     this.hudEl?.remove();
     this.hudEl = null;
+    this.listObserver?.disconnect();
+    this.listObserver = null;
     this.overlayEl?.remove();
     this.overlayEl = null;
     this.panelEl = null;

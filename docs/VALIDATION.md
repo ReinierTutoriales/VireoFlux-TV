@@ -233,6 +233,13 @@ Host evidence: `tests/regression/picture-in-picture.test.ts` covers enter and ex
 
 ## FluxUI settings panel
 
+### Focus and reused menus (2026-12-13)
+
+- Compared with `c72b720` in desktop Chromium, reduced motion, English and Spanish at 1280×720, 1920×1080 and 3840×2160. Traversed ten pages in both directions (120 focus checks per combination). Substituting monospace for the system font on the last FluxSkip row without resizing the window clipped 166 px in Spanish at 1080p. Observing list and track dimensions while open reduced this to zero across all six cases. Window resize remains the fallback without ResizeObserver.
+- A synthesized click on the first switch left focus on the last row. The click now focuses its target before activation, keeping the next remote action aligned with [TV navigation](https://developer.android.com/training/tv/get-started/navigation). On FluxShield at 1080p in Spanish, 13 Down and 13 Up presses made 17 scroll thumb style assignments instead of 52, counted with a style proxy. This measures writes only. The module bundle grew from 175,245 to 175,443 bytes.
+- Reusing a card popup after changing its target queued the previous video. Refresh only owned entries on open. Offer queue actions for a single unambiguous video ID. Leave non-extensible lists to the client. Unrelated command batches pass through without a temporary command array.
+- Regression coverage in `tests/unit/flux-architecture.test.ts` and `tests/unit/flux-ui-scroll.test.ts`. On Cobalt 27.lts.30, verify physical remote focus, font changes, long press on consecutive tiles, queue contents and Back on device. Frame timing remains unmeasured.
+
 Host checks on 2026-12-12 used Chromium, the runtime bundle, a focusable background button and a delayed update response. A held OK left the QR visible. Settings and a manual skip prompt could not take its focus. Clicking outside Settings left the background button untouched. Tab cycled inside the panel and the D-pad stopped at each end, following the [modal dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) and [TV navigation guidance](https://developer.android.com/training/tv/get-started/navigation). Leaving Updates and returning before the reply produced zero native dialog requests.
 
 At 256 skip exceptions the panel reported the limit. A queued video showed a pending count until playback advanced. At 200% caption size, 100 repeated Right events went from 200 full settings serializations to zero under the same conditions. This counts calls to JSON.stringify. Device timing, accessibility and physical remote behavior remain unverified. Repeat with the packaged bundle on Cobalt 27.lts.30 before release.

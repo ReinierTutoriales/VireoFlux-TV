@@ -168,11 +168,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
         });
         return true;
       }
-      if (isPlaybackSettingsPopup(candidate)) {
-        injectFluxPlaybackMenuEntries(candidate, label);
-      } else {
-        injectFluxCardContextEntries(candidate, label);
-      }
+      if (candidate['openPopupAction']) injectMenuEntries(candidate, label);
       return false;
     };
 
@@ -193,19 +189,20 @@ export class TvCommandAdapter implements CompatibilityAdapter {
 
         const executor = cmd['commandExecutorCommand'];
         if (isRecord(executor) && Array.isArray(executor['commands'])) {
-          const remaining: unknown[] = [];
-          let interceptedAny = false;
-          for (const sub of executor['commands']) {
+          const commands = executor['commands'];
+          let remaining: unknown[] | undefined;
+          for (let index = 0; index < commands.length; index++) {
+            const sub = commands[index];
             if (isRecord(sub) && handleSingleCommand(sub)) {
-              interceptedAny = true;
+              remaining ??= commands.slice(0, index);
             } else {
-              remaining.push(sub);
+              remaining?.push(sub);
             }
           }
-          if (interceptedAny && remaining.length === 0) {
+          if (remaining?.length === 0) {
             return true;
           }
-          if (interceptedAny) {
+          if (remaining) {
             // Forward a copy: the endpoint belongs to a menu item that can be pressed again.
             return orig.call(
               this,
@@ -283,16 +280,6 @@ function overlayPanel(popup: Record<string, unknown>): Record<string, unknown> |
   return isRecord(panel) ? panel : null;
 }
 
-function collectExistingFluxIds(items: readonly unknown[]): Set<string> {
-  const existingIds = new Set<string>();
-  for (const item of items) {
-    if (isRecord(item) && typeof item['vireofluxId'] === 'string') {
-      existingIds.add(item['vireofluxId']);
-    }
-  }
-  return existingIds;
-}
-
 function makeMenuActionItem(
   overlay: boolean,
   vireofluxId: string,
@@ -330,26 +317,39 @@ function makeMenuActionItem(
   };
 }
 
-function injectFluxPlaybackMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel): void {
+const PLAYBACK_ENTRIES = [
+  ['vireoflux.playback.next', 'menu.next', 'flux.playback.next'],
+  ['vireoflux.skip.undo', 'menu.undoSkip', 'flux.skip.undo'],
+  ['vireoflux.settings.open', 'menu.settings', 'flux.ui.toggleSettings'],
+] as const;
+const QUEUE_ENTRIES = [
+  ['vireoflux.queue.playNext', 'menu.playNext', 'flux.queue.playNext'],
+  ['vireoflux.queue.enqueue', 'menu.enqueue', 'flux.queue.enqueue'],
+] as const;
+const MENU_IDS = new Set<string>([...PLAYBACK_ENTRIES, ...QUEUE_ENTRIES].map(([id]) => id));
+
+function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel): void {
   const popup = getPopupMenuItems(cmd);
-  if (!popup) return;
+  if (!popup || !Object.isExtensible(popup.items)) return;
   const { items, overlay } = popup;
-  const existingIds = collectExistingFluxIds(items);
-
-  const entries: readonly [string, FluxMessageKey, string][] = [
-    ['vireoflux.playback.next', 'menu.next', 'flux.playback.next'],
-    ['vireoflux.skip.undo', 'menu.undoSkip', 'flux.skip.undo'],
-    ['vireoflux.settings.open', 'menu.settings', 'flux.ui.toggleSettings'],
-  ];
-
-  for (const [id, key, action] of entries) {
-    if (!existingIds.has(id)) {
-      items.push(makeMenuActionItem(overlay, id, label(key), action));
+  // The client can reuse the same list for a different tile or language.
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (isRecord(item) && typeof item['vireofluxId'] === 'string' && MENU_IDS.has(item['vireofluxId'])) {
+      items.splice(i, 1);
     }
+  }
+  const playback = isPlaybackSettingsPopup(cmd);
+  const videoId = playback ? null : extractContextVideoId(items);
+  if (!playback && !videoId) return;
+  const parameters = videoId ? { videoId } : undefined;
+  for (const [id, key, action] of playback ? PLAYBACK_ENTRIES : QUEUE_ENTRIES) {
+    items.push(makeMenuActionItem(overlay, id, label(key), action, parameters));
   }
 }
 
 function extractContextVideoId(items: readonly unknown[]): string | null {
+  let videoId: string | null = null;
   for (const item of items) {
     if (!isRecord(item)) continue;
     for (const rendererKey of [
@@ -364,42 +364,20 @@ function extractContextVideoId(items: readonly unknown[]): string | null {
         if (!isRecord(endpoint)) continue;
         const watch = endpoint['watchEndpoint'];
         if (isRecord(watch) && typeof watch['videoId'] === 'string' && VIDEO_ID.test(watch['videoId'])) {
-          return watch['videoId'];
+          if (videoId && videoId !== watch['videoId']) return null;
+          videoId = watch['videoId'];
         }
         const playlistEdit = endpoint['playlistEditEndpoint'];
         if (isRecord(playlistEdit) && Array.isArray(playlistEdit['actions'])) {
           for (const act of playlistEdit['actions']) {
             if (isRecord(act) && typeof act['addedVideoId'] === 'string' && VIDEO_ID.test(act['addedVideoId'])) {
-              return act['addedVideoId'];
+              if (videoId && videoId !== act['addedVideoId']) return null;
+              videoId = act['addedVideoId'];
             }
           }
         }
       }
     }
   }
-  return null;
-}
-
-function injectFluxCardContextEntries(cmd: Record<string, unknown>, label: FluxMenuLabel): void {
-  const popup = getPopupMenuItems(cmd);
-  if (!popup) return;
-  const { items, overlay } = popup;
-  const videoId = extractContextVideoId(items);
-  if (!videoId) return;
-
-  const existingIds = collectExistingFluxIds(items);
-  if (!existingIds.has('vireoflux.queue.playNext')) {
-    items.push(
-      makeMenuActionItem(overlay, 'vireoflux.queue.playNext', label('menu.playNext'), 'flux.queue.playNext', {
-        videoId,
-      }),
-    );
-  }
-  if (!existingIds.has('vireoflux.queue.enqueue')) {
-    items.push(
-      makeMenuActionItem(overlay, 'vireoflux.queue.enqueue', label('menu.enqueue'), 'flux.queue.enqueue', {
-        videoId,
-      }),
-    );
-  }
+  return videoId;
 }

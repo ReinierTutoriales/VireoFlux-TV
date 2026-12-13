@@ -49,7 +49,7 @@ describe('FluxUI list scrolling', () => {
     expect(FLUX_UI_CSS).toMatch(/\.vf-scroll\[data-visible="true"\]\{opacity:1\}/);
   });
 
-  it('skips layout reads at list bounds and recalculates scroll on 720p to 1080p resize', async () => {
+  it.each([true, false])('keeps focus visible after resize without reads at bounds (observer: %s)', async (supported) => {
     let scale = 1;
     let rowPitch = 70;
     let layoutReads = 0;
@@ -90,7 +90,14 @@ describe('FluxUI list scrolling', () => {
       return el;
     };
 
+    let reflow: () => void = () => undefined;
+    const observed = new Set<unknown>();
     const viewObj = {
+      ResizeObserver: supported ? class {
+        constructor(callback: () => void) { reflow = callback; }
+        observe(node: unknown) { observed.add(node); }
+        disconnect() { observed.clear(); }
+      } : undefined,
       navigator: { language: 'es-ES' },
       addEventListener: (type: string, fn: (event: unknown) => void, opts?: { signal?: AbortSignal }) => {
         if (opts?.signal?.aborted) return;
@@ -184,9 +191,8 @@ describe('FluxUI list scrolling', () => {
 
     // Resize from 720p to 1080p (1.5x): scroll offset must recalculate so the last row stays inside the list.
     scale = 1.5;
-    for (const fn of listeners.get('resize') ?? []) {
-      fn({});
-    }
+    if (supported) reflow();
+    else for (const fn of listeners.get('resize') ?? []) fn({});
     expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
     const scrollEl = getChildren(listNode)?.[1];
     expect((scrollEl?.attrs as Record<string, string> | undefined)?.['data-visible']).toBe('true');
@@ -207,6 +213,14 @@ describe('FluxUI list scrolling', () => {
     expect(getStyle(thumb)?.height).toBe('378px');
     expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
 
+    // A font substitution changes row heights with no resize or settings event.
+    if (supported) {
+      expect(observed.size).toBe(2);
+      rowPitch = 90;
+      reflow();
+      expect(getStyle(trackNode)?.transform).toBe('translateY(-701px)');
+    }
     ui.dispose();
+    expect(observed.size).toBe(0);
   });
 });
