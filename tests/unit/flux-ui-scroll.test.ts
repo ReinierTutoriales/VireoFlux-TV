@@ -175,7 +175,7 @@ describe('FluxUI list scrolling', () => {
     const keyDownListeners = listeners.get('keydown') ?? [];
     for (let i = 0; i < 100; i += 1) {
       for (const fn of keyDownListeners) {
-        fn({ key: 'ArrowUp', repeat: false, preventDefault: () => undefined, stopPropagation: () => undefined });
+        fn({ key: 'ArrowUp', repeat: false, preventDefault: () => undefined, stopImmediatePropagation: () => undefined });
       }
     }
     expect(layoutReads).toBe(0);
@@ -184,7 +184,7 @@ describe('FluxUI list scrolling', () => {
     expect(ui.openPage('Skip')).toBe(true);
     for (let i = 0; i < 12; i += 1) {
       for (const fn of keyDownListeners) {
-        fn({ key: 'ArrowDown', repeat: false, preventDefault: () => undefined, stopPropagation: () => undefined });
+        fn({ key: 'ArrowDown', repeat: false, preventDefault: () => undefined, stopImmediatePropagation: () => undefined });
       }
     }
     expect(getStyle(trackNode)?.transform).toBe('translateY(-280px)');

@@ -233,6 +233,13 @@ Host evidence: `tests/regression/picture-in-picture.test.ts` covers enter and ex
 
 ## FluxUI settings panel
 
+### Remote ownership (2026-12-13)
+
+- Against `f7c6173`, holding Right to open FluxVideo changed Auto to 2160p. Repeated Right is consumed until a fresh Right adjusts the value. Vertical repeats still scroll. Back belongs to the focused surface. Removed the redundant document-level Back command and duplicate panel cleanup.
+- One window capture listener handles the panel and manual skip prompt while FluxUI is enabled. In desktop Chromium at 1920×1080, Spanish on an RTL host, a later window capture listener received 30 of 30 navigation events across ten pages before and zero after. Earlier listeners can still run. MediaPlayPause passed through. Held OK then fresh OK selected the prompt once and restored focus. English and Spanish retain their own LTR direction.
+- With dimming disabled during playback, 100 Down presses made zero idle preference queries instead of 100. The bundle dropped from 175,443 to 175,110 bytes. These counts do not establish TV frame time.
+- Coverage in `flux-architecture`, `flux-ui-speech` and `player-tools`. Follow [Android TV navigation](https://developer.android.com/training/tv/get-started/navigation) on Cobalt 27.lts.30 with a physical remote. Verify native Menu, held Right, Back, media keys, skip and QR focus. No Android key mappings changed.
+
 ### Focus and reused menus (2026-12-13)
 
 - Compared with `c72b720` in desktop Chromium, reduced motion, English and Spanish at 1280×720, 1920×1080 and 3840×2160. Traversed ten pages in both directions (120 focus checks per combination). Substituting monospace for the system font on the last FluxSkip row without resizing the window clipped 166 px in Spanish at 1080p. Observing list and track dimensions while open reduced this to zero across all six cases. Window resize remains the fallback without ResizeObserver.

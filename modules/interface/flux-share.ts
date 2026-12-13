@@ -23,8 +23,6 @@ export const REPOSITORY_URL = 'https://github.com/ReinierTutoriales/VireoFlux-TV
 /** The only fixed links FluxUI shows as a QR code. */
 const FIXED_LINKS: ReadonlySet<string> = new Set([SUPPORT_URL, REPOSITORY_URL]);
 
-/** Video ids are 11 URL-safe characters; anything else is not shared. */
-
 /** Canonical short link for a video, or null for an invalid id. */
 export function shareUrlFor(videoId: string): string | null {
   return VIDEO_ID.test(videoId) ? `https://youtu.be/${videoId}` : null;

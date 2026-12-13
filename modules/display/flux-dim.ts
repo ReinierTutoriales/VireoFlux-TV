@@ -53,11 +53,12 @@ export class FluxDim {
     this.playbackSub = options.playback.on('stateChanged', ({ previous, current }) => {
       if (previous.phase !== current.phase) this.onPhase(current.phase);
     });
+    if (this.phase === 'playing') this.arm();
     options.document?.defaultView?.addEventListener(
       'keydown',
       (event: KeyboardEvent) => {
         if (this.state === 'off') {
-          this.arm();
+          if (this.timer !== null) this.arm();
           return;
         }
         event.preventDefault();

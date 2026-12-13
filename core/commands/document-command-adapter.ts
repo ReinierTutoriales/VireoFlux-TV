@@ -65,11 +65,6 @@ function mapKeyToCommand(key: string): { readonly id: string; readonly args?: un
       return { id: 'playback.seekBy', args: 10 };
     case 'MediaRewind':
       return { id: 'playback.seekBy', args: -10 };
-    case 'Escape':
-    case 'Backspace':
-    case 'GoBack':
-    case 'BrowserBack':
-      return { id: 'ui.back' };
     default:
       // FluxSeek: 0-9 jump to 0-90%; the command declines unless the user turned it on.
       return /^[0-9]$/.test(key) ? { id: 'seek.toPercent', args: Number(key) * 10 } : null;

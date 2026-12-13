@@ -735,20 +735,21 @@ export class FluxUIModule implements FeatureModule {
   private scrollEl: HTMLElement | null = null;
   private scrollThumbEl: HTMLElement | null = null;
   private scrollOffset = 0;
+  private enteredWithRight = false;
   private listObserver: ResizeObserver | null = null;
   private clockEl: HTMLElement | null = null;
   private hudEl: HTMLElement | null = null;
   private actionToastEl: HTMLElement | null = null;
   private sheet: DocumentStylesheet | null = null;
   private toastEl: HTMLButtonElement | null = null;
-  private skipPromptKeys: AbortController | null = null;
+  private keyController: AbortController | null = null;
   private skipPromptPreviousFocus: HTMLElement | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private actionToastTimer: ReturnType<typeof setTimeout> | null = null;
   private clockTimer: ReturnType<typeof setTimeout> | null = null;
   private rows: RowView[] = [];
   private lastSpoken = '';
-  private keyController: AbortController | null = null;
+  private panelController: AbortController | null = null;
   private overlayConfigSub: DisposeFn | null = null;
   private surfaceConfigSub: DisposeFn | null = null;
 
@@ -785,11 +786,12 @@ export class FluxUIModule implements FeatureModule {
     }
     this.enabled = true;
     if (this.doc) {
-      this.skipPromptKeys = new AbortController();
-      const keys: Pick<EventTarget, 'addEventListener'> = this.doc.defaultView ?? this.doc;
-      keys.addEventListener('keydown', this.handleSkipPromptKey, {
+      // Keep one capture position across panel and skip prompt transitions.
+      this.keyController = new AbortController();
+      const target: EventTarget = this.doc.defaultView ?? this.doc;
+      target.addEventListener('keydown', this.handleRemoteKey, {
         capture: true,
-        signal: this.skipPromptKeys.signal,
+        signal: this.keyController.signal,
       });
       // Only the settings these surfaces show: other changes leave the page root and clock alone.
       this.surfaceConfigSub = this.config.onChange(({ previous, current }) => {
@@ -812,11 +814,10 @@ export class FluxUIModule implements FeatureModule {
       return;
     }
     this.enabled = false;
-    this.skipPromptKeys?.abort();
-    this.skipPromptKeys = null;
+    this.keyController?.abort();
+    this.keyController = null;
     this.surfaceConfigSub?.();
     this.surfaceConfigSub = null;
-    this.clearActionToast();
     this.close();
     this.clearSurfaceAttributes();
     this.unmountDom();
@@ -889,8 +890,8 @@ export class FluxUIModule implements FeatureModule {
     this.pageIndex = null;
     this.overlayConfigSub?.();
     this.overlayConfigSub = null;
-    this.keyController?.abort();
-    this.keyController = null;
+    this.panelController?.abort();
+    this.panelController = null;
     this.listObserver?.disconnect();
     this.listObserver = null;
     this.overlayEl?.remove();
@@ -946,6 +947,11 @@ export class FluxUIModule implements FeatureModule {
       return false;
     }
     if (/^[0-9]$/.test(key)) return true;
+    // Right opens a page. Its repeats must not adjust that page's first value.
+    if (key === 'ArrowRight') {
+      if (options?.repeat && this.enteredWithRight) return true;
+      this.enteredWithRight = this.pageIndex === null;
+    }
     // A held OK key must not toggle the same row repeatedly.
     if (options?.repeat && (ACTIVATE_KEYS.has(key) || CLOSE_KEYS.has(key))) {
       return true;
@@ -1292,22 +1298,12 @@ export class FluxUIModule implements FeatureModule {
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-label', formatMessage(locale, 'panel.label'));
+    // Both supported locales read left to right even when the host page uses RTL.
+    overlay.dir = 'ltr';
     overlay.setAttribute('lang', locale);
 
-    // Capture at the window so navigation keys never reach the TV client while the panel is open.
-    this.keyController = new AbortController();
-    const keyTarget: Pick<EventTarget, 'addEventListener'> = doc.defaultView ?? overlay;
-    keyTarget.addEventListener(
-      'keydown',
-      (event: Event) => {
-        const keyEvent = event as KeyboardEvent;
-        if (this.routeKey(keyEvent.key, { repeat: keyEvent.repeat, shiftKey: keyEvent.shiftKey })) {
-          keyEvent.preventDefault();
-          keyEvent.stopPropagation();
-        }
-      },
-      { capture: true, signal: this.keyController.signal },
-    );
+    this.panelController = new AbortController();
+    const keyTarget: EventTarget = doc.defaultView ?? overlay;
     const align = (): void => {
       const row = this.rows[this.cursor]?.row;
       if (row) this.keepRowVisible(row);
@@ -1315,9 +1311,9 @@ export class FluxUIModule implements FeatureModule {
     // Font loading can change the track height without resizing the window.
     const Observer = doc.defaultView?.ResizeObserver;
     if (Observer) this.listObserver = new Observer(align);
-    else doc.defaultView?.addEventListener?.('resize', align, { signal: this.keyController.signal });
+    else doc.defaultView?.addEventListener?.('resize', align, { signal: this.panelController.signal });
 
-    const signal = this.keyController.signal;
+    const signal = this.panelController.signal;
     overlay.addEventListener('mousedown', (event) => {
       if (event.target === overlay) event.preventDefault();
     }, { signal });
@@ -1568,10 +1564,18 @@ export class FluxUIModule implements FeatureModule {
     this.toastTimer = setTimeout(() => this.clearSkipPrompt(), durationMs);
   }
 
-  private readonly handleSkipPromptKey = (event: Event): void => {
+  private readonly handleRemoteKey = (event: Event): void => {
+    const input = event as KeyboardEvent;
+    if (this.isOpenState) {
+      if (this.routeKey(input.key, input)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
     const toast = this.toastEl;
     if (!toast || this.doc?.activeElement !== toast) return;
-    const { key, repeat } = event as KeyboardEvent;
+    const { key, repeat } = input;
     if (!ACTIVATE_KEYS.has(key) && !CLOSE_KEYS.has(key)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -1637,18 +1641,8 @@ export class FluxUIModule implements FeatureModule {
     this.clockEl = null;
     this.hudEl?.remove();
     this.hudEl = null;
-    this.listObserver?.disconnect();
-    this.listObserver = null;
-    this.overlayEl?.remove();
-    this.overlayEl = null;
-    this.panelEl = null;
-    this.listEl = null;
-    this.trackEl = null;
-    this.scrollEl = null;
-    this.scrollThumbEl = null;
     this.sheet?.remove();
     this.sheet = null;
-    this.rows = [];
   }
 }
 

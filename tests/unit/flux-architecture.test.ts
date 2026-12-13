@@ -880,7 +880,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(qualityPos).toBe(0);
     const qualityRow = liveRows()[qualityPos];
     expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
-    for (let i = 0; i < qualityPos; i += 1) await ui.handleKeyDown('ArrowDown');
+    // Holding the key that entered FluxVideo must not select a fixed resolution.
+    expect(await ui.handleKeyDown('ArrowRight', { repeat: true })).toBe(true);
+    expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
     expect(textOf(qualityRow, 'vf-value')).toBe('2160p');

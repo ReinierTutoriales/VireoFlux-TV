@@ -89,9 +89,12 @@ function harness(textToSpeech: boolean) {
     defaultView: view,
     createElement: makeEl,
   } as unknown as Document;
-  const press = (key: string) =>
-    keyListeners.forEach((fn) => fn({ key, repeat: false, preventDefault: () => undefined, stopPropagation: () => undefined }));
-  return { doc, spoken, press, cancels: () => cancels };
+  const press = (key: string) => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key });
+    for (const listener of keyListeners) listener(event);
+    return event;
+  };
+  return { doc, spoken, press, keyListeners, cancels: () => cancels };
 }
 
 describe('FluxUI speech with the system screen reader', () => {
@@ -111,6 +114,28 @@ describe('FluxUI speech with the system screen reader', () => {
     press('ArrowUp');
     press('ArrowUp');
     expect(spoken).toHaveLength(3);
+    ui.dispose();
+  });
+
+  it('shares one capture listener and leaves unowned keys to the client', async () => {
+    const store = new ConfigurationStore(new InMemoryStorageAdapter());
+    await store.load();
+    const { doc, keyListeners, press } = harness(false);
+    const ui = new FluxUIModule({ config: store, document: doc });
+    ui.enable();
+    expect(keyListeners).toHaveLength(1);
+    expect(press('ArrowDown').defaultPrevented).toBe(false);
+    ui.open();
+    expect(keyListeners).toHaveLength(1);
+    const target = new EventTarget();
+    const later: string[] = [];
+    for (const listener of keyListeners) target.addEventListener('keydown', listener);
+    target.addEventListener('keydown', (event) => later.push((event as KeyboardEvent).key));
+    for (const key of ['ArrowDown', 'Enter', 'BrowserBack', 'MediaPlayPause']) {
+      target.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key }));
+    }
+    expect(later).toEqual(['MediaPlayPause']);
+    expect(press('MediaPlayPause').defaultPrevented).toBe(false);
     ui.dispose();
   });
 
