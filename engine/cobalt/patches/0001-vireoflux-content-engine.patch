@@ -869,10 +869,10 @@ index 7326022..ad06f77 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..2ceaab2
+index 0000000..4174966
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,205 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -1047,6 +1047,7 @@ index 0000000..2ceaab2
 +    ":stage_default_rules",
 +  ]
 +  if (is_android) {
++    sources += [ "content_engine_service_android.cc" ]
 +    deps += [ "//starboard:starboard_group" ]
 +  }
 +}
@@ -1079,10 +1080,10 @@ index 0000000..2ceaab2
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..3d01403
+index 0000000..9e71bd2
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,522 @@
+@@ -0,0 +1,520 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1110,7 +1111,6 @@ index 0000000..3d01403
 +#include "base/android/apk_assets.h"
 +#include "base/android/locale_utils.h"
 +#include "base/files/scoped_file.h"
-+#include "starboard/media.h"
 +#endif
 +
 +namespace cobalt::vireoflux {
@@ -1125,14 +1125,6 @@ index 0000000..3d01403
 +  constexpr std::string_view endpoint = "https://www.youtube.com/youtubei/v1/player";
 +  return url == endpoint ||
 +         (url.starts_with(endpoint) && url[endpoint.size()] == '?');
-+}
-+
-+bool SupportsClearVideo(const char* mime) {
-+#if BUILDFLAG(IS_ANDROID)
-+  return SbMediaCanPlayMimeAndKeySystem(mime, "") == kSbMediaSupportTypeProbably;
-+#else
-+  return false;
-+#endif
 +}
 +
 +// The system locale. The VireoFlux TV panel follows the same system language,
@@ -1386,6 +1378,13 @@ index 0000000..3d01403
 +  response_options_ = std::move(shared_options);
 +}
 +
++#if !BUILDFLAG(IS_ANDROID)
++// Host tests have no platform decoder. Preserve every alternative.
++bool ContentEngineService::SupportsClearVideo(const char*) {
++  return false;
++}
++#endif
++
 +void ContentEngineService::SetVideoCodecPreference(const std::string& preference) {
 +  const uint8_t codec = preference == "vp9" ? 1 : preference == "avc" ? 2 : 0;
 +  video_codec_.store(codec, std::memory_order_relaxed);
@@ -1607,10 +1606,10 @@ index 0000000..3d01403
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..1adac4d
+index 0000000..b0f5950
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,149 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1744,6 +1743,8 @@ index 0000000..1adac4d
 +  ContentEngineService();
 +  ~ContentEngineService();
 +
++  static bool SupportsClearVideo(const char* mime);
++
 +  std::atomic<uint8_t> video_codec_{0};
 +  std::atomic<bool> enabled_{true};
 +  std::atomic<bool> async_init_scheduled_{false};
@@ -1758,6 +1759,23 @@ index 0000000..1adac4d
 +}  // namespace cobalt::vireoflux
 +
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
+diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service_android.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service_android.cc
+new file mode 100644
+index 0000000..641def6
+--- /dev/null
++++ b/cobalt/browser/vireoflux_content_engine/content_engine_service_android.cc
+@@ -0,0 +1,11 @@
++#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
++
++#include "starboard/media.h"
++
++namespace cobalt::vireoflux {
++
++bool ContentEngineService::SupportsClearVideo(const char* mime) {
++  return SbMediaCanPlayMimeAndKeySystem(mime, "") == kSbMediaSupportTypeProbably;
++}
++
++}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
 index 0000000..c5b8c14

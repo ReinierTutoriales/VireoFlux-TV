@@ -42,3 +42,5 @@ Regenerate `package-lock.json` only with the Node.js and npm releases in `packag
 - Release drafts: `release-apk` must release a gold run built from the commit it runs on (main HEAD). A draft targeting an older main commit whose workflow files differ was refused with HTTP 403 "Resource not accessible by integration" even with `contents: write` (run 48432803007); after any merge to main, build again before releasing.
 
 Review the development watch alongside stable releases. Trace related upstream changes to the pinned revision and reproduce the affected path before adopting a fix. Keep experimental code out of production and distinguish upstream measurements from local results.
+
+GN checks literal includes inside platform guards. For sources shared with host tests, keep platform-only includes in a translation unit listed under the same GN condition as its dependency. Check both toolchains (run 49137163234 failed on a guarded Starboard include).
