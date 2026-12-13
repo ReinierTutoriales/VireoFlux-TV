@@ -19,6 +19,23 @@ void require(bool condition) {
 }  // namespace
 
 int main() {
+  const std::string prefix =
+      R"({"playabilityStatus":{"status":"OK"},"videoDetails":{"isLiveContent":false},"streamingData":{"adaptiveFormats":[)";
+  const std::string avc =
+      R"({"itag":137,"url":"https://rr1.googlevideo.com/videoplayback?id=sample","mimeType":"video/mp4; codecs=\"avc1.640028\"","width":1920,"height":1080,"fps":30,"bitrate":4000000,"projectionType":"RECTANGULAR","qualityLabel":"1080p"})";
+  const std::string vp9 =
+      R"({"itag":248,"mimeType":"video/webm; codecs=\"vp9\"","width":1920,"height":1080,"fps":30,"bitrate":2000000,"projectionType":"RECTANGULAR","qualityLabel":"1080p"})";
+  const auto probe = [](const char* mime) {
+    return std::strcmp(mime, R"(video/mp4; codecs="avc1.640028"; width=1920; height=1080; framerate=30; bitrate=4000000)") == 0;
+  };
+  const std::string original = prefix + vp9 + "," + avc + "]}}";
+  for (uint8_t preference : {0, 1, 2, 3}) {
+    std::string body = original;
+    body.resize(vireoflux_prefer_video_codec(
+        reinterpret_cast<uint8_t*>(body.data()), body.size(), preference, probe));
+    require(body == (preference == 2 ? prefix + avc + "]}}" : original));
+  }
+
   constexpr char rules[] =
       "||tracker.example.org^$script,third-party\n"
       "@@||tracker.example.org/allowed.js$script\n";

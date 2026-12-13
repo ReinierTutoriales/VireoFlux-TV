@@ -298,8 +298,7 @@ impl PruneRules {
         }
         let mut ranges = scanner.removals;
         ranges.sort_unstable_by_key(|range| range.0);
-        let removed = ranges.iter().map(|(start, end)| end - start).sum();
-        Some(Removals { ranges, removed })
+        Some(Removals::new(ranges))
     }
 
     /// Prunes `body` into a new buffer; the engine path writes into its own buffer instead.
@@ -323,6 +322,11 @@ pub(crate) struct Removals {
 }
 
 impl Removals {
+    pub(crate) fn new(ranges: Vec<(usize, usize)>) -> Self {
+        let removed = ranges.iter().map(|(start, end)| end - start).sum();
+        Self { ranges, removed }
+    }
+
     /// Length of the rewritten body; never more than `body_len`.
     pub(crate) fn output_len(&self, body_len: usize) -> usize {
         body_len - self.removed

@@ -51,13 +51,13 @@ Device gates, in this order:
 
 ## 2. Features: implemented host-only and not implemented
 
-### FluxCodec: codec preference (AV1, VP9, AVC)
+### FluxCodec: codec preference (Auto, VP9, AVC)
 - **Implemented 2026-12-06, updated 2026-12-13.** [Host checks](VALIDATION.md#fluxcodec-preference-and-decoder-discovery) passed. Device validation remains open ([ADR 0007](adr/0007-native-services.md)).
-  - `capabilities.query` caches the hardware decoder list per activity. Display refreshes reuse this list. FluxUI offers Auto plus those codecs on the FluxVideo page; the row stays visible with Auto alone when native reports none. When synchronizing settings, the runtime sends Auto if the configured codec is absent from the reported list.
+  - `capabilities.query` caches the hardware decoder list per activity. Display refreshes reuse this list. FluxUI offers Auto plus available VP9 and AVC on the FluxVideo page; the row stays visible with Auto alone when native reports none. When synchronizing settings, the runtime sends Auto if the configured codec is absent from the reported list.
   - The bridge method `setVideoCodecPreference` accepts only `auto`, `av1`, `vp9` or `avc` (BridgeGuard and Java) and stores it in SharedPreferences.
-  - Patch 0006 hides only the codecs the player takes before the preferred one; AVC is never hidden and AV1 counts as Auto. The check runs after Starboard's support cache and is never cached ([2026-12-13](VALIDATION.md#codec-preference-by-player-order-2026-12-13)).
-- **Rejected.** Overriding `MediaSource.isTypeSupported` in the page, and pruning formats from the player response.
-- **Device gates.** Preferring VP9 or AVC changes the selected codec; Auto restores the player's choice; a title without the preferred codec still plays; record any title that offers no AVC.
+  - Patches 0001 and 0006 apply a [per-video preference](VALIDATION.md#codec-preference-by-player-order-2026-12-13) for matching modes after a native support check. Stored AV1 acts as Auto.
+- **Rejected.** Page-wide overrides and unconditional codec removal. Limited replacement in an individual response supersedes the previous blanket rejection because a global gate can hide a title's only format.
+- **Device gates.** Confirm actual codec choice, playback without the preferred format, return to Auto, SABR behavior and preservation of manual quality choices with FluxShield on and off.
 
 ### FluxGuide: side menu (guide) visibility
 - **Implemented 2026-12-06, host-verified only.** See [VALIDATION](VALIDATION.md#fluxguide-and-per-channel-actions).

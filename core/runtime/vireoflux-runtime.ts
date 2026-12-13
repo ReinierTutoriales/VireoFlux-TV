@@ -760,7 +760,7 @@ function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeo
       'smartSpeed.preferredCodec',
       'Video',
       'Preferred codec',
-      'Hides the codecs the player would try first; videos without this one use the next',
+      'Prefer a compatible format at the same resolution and frame rate',
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) !== 'auto',
       (s) => CODEC_LABELS[effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware)],
       (s, dir) => ({

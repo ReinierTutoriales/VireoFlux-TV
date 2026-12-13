@@ -1,62 +1,5 @@
-diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
-index ddca090..d94cf97 100644
---- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
-+++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/BaseStarboardBridge.java
-@@ -23,6 +23,7 @@ import android.app.Activity;
- import android.app.ActivityManager;
- import android.app.Service;
- import android.content.Context;
-+import android.content.SharedPreferences;
- import android.content.pm.PackageManager;
- import android.content.res.AssetManager;
- import android.hardware.input.InputManager;
-@@ -162,6 +163,7 @@ public class BaseStarboardBridge {
-     Log.i(TAG, "BaseStarboardBridge test init.");
-     BaseStarboardBridgeJni.get().initJNI(this);
-
-+    syncVideoCodecPreference(appContext, null);
-     mAppContext = appContext;
-     mActivityHolder = activityHolder;
-     mServiceHolder = serviceHolder;
-@@ -192,6 +194,7 @@ public class BaseStarboardBridge {
-     // race condition as soon as any of the following objects creates a new thread.
-     mNatives.initJNI(this);
-
-+    syncVideoCodecPreference(appContext, null);
-     mAppContext = appContext;
-     mActivityHolder = activityHolder;
-     mServiceHolder = serviceHolder;
-@@ -221,6 +224,8 @@ public class BaseStarboardBridge {
-
-   @NativeMethods
-   interface Natives {
-+    void setVideoCodecPreference(String preference);
-+
-     long currentMonotonicTime();
-
-     long startNativeStarboard(
-@@ -1087,6 +1092,19 @@ public class BaseStarboardBridge {
-     return Build.FINGERPRINT;
-   }
- 
-+  // Restore before starting Starboard. Serialize settings writes with bridge recreation.
-+  static synchronized void syncVideoCodecPreference(Context context, @Nullable String requested) {
-+    SharedPreferences prefs = context.getSharedPreferences("vireoflux_settings", Context.MODE_PRIVATE);
-+    String key = "video_codec_preference";
-+    String stored = prefs.getString(key, "auto");
-+    if (requested != null) {
-+      if (requested.equals(stored)) return;
-+      prefs.edit().putString(key, requested).apply();
-+      stored = requested;
-+    }
-+    BaseStarboardBridgeJni.get().setVideoCodecPreference(stored != null ? stored : "auto");
-+  }
-+
-   @CalledByNative
-   protected long getPlayServicesVersion() {
-     try {
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index b7de20d..e2c2bab 100644
+index b7de20d..b27a580 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -20,6 +20,9 @@ import android.content.Context;
@@ -135,7 +78,15 @@ index b7de20d..e2c2bab 100644
    private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
    @Nullable private android.view.SurfaceHolder mVireoFluxPendingHolder;
    @Nullable private android.view.SurfaceHolder.Callback mVireoFluxPendingCallback;
-@@ -1053,12 +1094,259 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -653,6 +694,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+         CobaltJavaScriptInterface.class,
+         /* originAllowlist= */ List.of(VIREOFLUX_ALLOWED_ORIGIN));
+
++    syncVideoCodecPreference(this, null);
+     CobaltContentBrowserClient.setContentEngineResponseOptions(
+         sanitizeResponseOptions(
+             getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE)
+@@ -1053,12 +1095,271 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
        caps.put("contentEngineAvailable", contentEngineAvailable);
@@ -152,7 +103,7 @@ index b7de20d..e2c2bab 100644
      mCachedCapabilitiesJson = caps.toString();
      return mCachedCapabilitiesJson;
    }
- 
+
 +  @Nullable private JSONArray mHardwareVideoCodecs;
 +
 +  /** Codecs with a hardware decoder, in the order FluxUI offers them. */
@@ -179,6 +130,18 @@ index b7de20d..e2c2bab 100644
 +    if (avc) codecs.put("avc");
 +    mHardwareVideoCodecs = codecs;
 +    return codecs;
++  }
++
++  static synchronized void syncVideoCodecPreference(Context context, @Nullable String requested) {
++    SharedPreferences prefs = context.getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE);
++    String key = "video_codec_preference";
++    String stored = prefs.getString(key, "auto");
++    if (requested != null) {
++      if (requested.equals(stored)) return;
++      prefs.edit().putString(key, requested).apply();
++      stored = requested;
++    }
++    CobaltContentBrowserClient.setVideoCodecPreference(stored != null ? stored : "auto");
 +  }
 +
 +  private static boolean isHardwareDecoder(MediaCodecInfo info) {
@@ -395,7 +358,7 @@ index b7de20d..e2c2bab 100644
    private static final class VireoFluxBridgeObject implements CobaltJavaScriptAndroidObject {
      private final CobaltActivity mActivity;
      private final Context mContext;
-@@ -1158,6 +1446,64 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1158,6 +1459,64 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        }
        return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
      }
@@ -422,7 +385,7 @@ index b7de20d..e2c2bab 100644
 +          || !VIREOFLUX_VIDEO_CODEC_PREFERENCES.contains(preference)) {
 +        return false;
 +      }
-+      BaseStarboardBridge.syncVideoCodecPreference(mContext, preference);
++      syncVideoCodecPreference(mContext, preference);
 +      return true;
 +    }
 +
@@ -458,9 +421,9 @@ index b7de20d..e2c2bab 100644
 +      return json != null && json.length() <= VIREOFLUX_MAX_SETTINGS_SNAPSHOT_CHARS ? json : "";
 +    }
    }
- 
+
    /**
-@@ -1295,6 +1641,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1295,6 +1654,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      }
      mVireoFluxDisplayGeneration.incrementAndGet();
      clearVireoFluxPendingFrameRate();
@@ -523,170 +486,3 @@ index cd131d3..cdd70e8 100644
              android:label="{% block application_label %}{{ launcher_label | default('Cobalt Shell') }}{% endblock %}">
          {% if debuggable == 'true' %}
          <profileable android:shell="true" android:enabled="true" />
-diff --git a/starboard/android/shared/base_starboard_bridge.cc b/starboard/android/shared/base_starboard_bridge.cc
-index 9eb227d..12c5b2b 100644
---- a/starboard/android/shared/base_starboard_bridge.cc
-+++ b/starboard/android/shared/base_starboard_bridge.cc
-@@ -12,6 +12,9 @@
- // See the License for the specific language governing permissions and
- // limitations under the License.
- 
-+#include <atomic>
-+#include <string>
-+
- #include "base/android/jni_array.h"
- #include "base/android/jni_string.h"
- #include "base/strings/string_number_conversions.h"
-@@ -49,6 +52,8 @@ using jni_zero::JavaParamRef;
- using jni_zero::ScopedJavaGlobalRef;
- using jni_zero::ScopedJavaLocalRef;
- 
-+std::atomic<SbMediaVideoCodec> g_preferred_video_codec{kSbMediaVideoCodecNone};
-+
- // Global pointer to hold the single instance of ApplicationAndroid.
- ApplicationAndroid* g_native_app_instance = nullptr;
- static pthread_mutex_t g_native_app_init_mutex PTHREAD_MUTEX_INITIALIZER;
-@@ -78,6 +83,21 @@ jboolean JNI_BaseStarboardBridge_InitJNI(
-   return true;
- }
- 
-+void JNI_BaseStarboardBridge_SetVideoCodecPreference(
-+    JNIEnv* env,
-+    const JavaParamRef<jstring>& preference) {
-+  const std::string value = ConvertJavaStringToUTF8(env, preference);
-+  SbMediaVideoCodec codec = kSbMediaVideoCodecNone;
-+  if (value == "av1") {
-+    codec = kSbMediaVideoCodecAv1;
-+  } else if (value == "vp9") {
-+    codec = kSbMediaVideoCodecVp9;
-+  } else if (value == "avc") {
-+    codec = kSbMediaVideoCodecH264;
-+  }
-+  g_preferred_video_codec.store(codec, std::memory_order_relaxed);
-+}
-+
- jlong JNI_BaseStarboardBridge_CurrentMonotonicTime(JNIEnv* env) {
-   return CurrentMonotonicTime();
- }
-@@ -453,6 +473,10 @@ std::string StarboardBridge::GetBuildFingerprint(JNIEnv* env) const {
-       Java_BaseStarboardBridge_getBuildFingerprint(env, j_starboard_bridge_));
- }
- 
-+SbMediaVideoCodec StarboardBridge::GetVideoCodecPreference() {
-+  return g_preferred_video_codec.load(std::memory_order_relaxed);
-+}
-+
- int64_t StarboardBridge::GetPlayServicesVersion(JNIEnv* env) const {
-   SB_DCHECK(env);
-   return static_cast<int64_t>(Java_BaseStarboardBridge_getPlayServicesVersion(
-diff --git a/starboard/android/shared/media_is_video_supported.cc b/starboard/android/shared/media_is_video_supported.cc
-index d0d981a..08c4d60 100644
---- a/starboard/android/shared/media_is_video_supported.cc
-+++ b/starboard/android/shared/media_is_video_supported.cc
-@@ -20,6 +20,7 @@
- 
- #include "starboard/android/shared/media_capabilities_cache.h"
- #include "starboard/android/shared/media_common.h"
-+#include "starboard/android/shared/starboard_bridge.h"
- #include "starboard/common/size.h"
- #include "starboard/configuration.h"
- #include "starboard/media.h"
-@@ -27,6 +28,35 @@
- 
- namespace starboard {
- 
-+namespace {
-+
-+// The order in which YouTube's player prefers the codecs FluxVideo offers:
-+// AV1 (up to a height the player sets), then VP9, then AVC. Other codecs have
-+// no rank.
-+int VireoFluxCodecRank(SbMediaVideoCodec codec) {
-+  switch (codec) {
-+    case kSbMediaVideoCodecAv1:
-+      return 2;
-+    case kSbMediaVideoCodecVp9:
-+      return 1;
-+    case kSbMediaVideoCodecH264:
-+      return 0;
-+    default:
-+      return -1;
-+  }
-+}
-+
-+}  // namespace
-+
-+// A preferred codec hides only the codecs the player takes before it; AVC, the
-+// last one, is never hidden.
-+bool IsVideoCodecHiddenByPreference(SbMediaVideoCodec video_codec) {
-+  const int preferred_rank =
-+      VireoFluxCodecRank(StarboardBridge::GetVideoCodecPreference());
-+  return preferred_rank >= 0 &&
-+         VireoFluxCodecRank(video_codec) > preferred_rank;
-+}
-+
- bool MediaIsVideoSupported(SbMediaVideoCodec video_codec,
-                            const MimeType* mime_type,
-                            int profile,
-diff --git a/starboard/android/shared/starboard_bridge.h b/starboard/android/shared/starboard_bridge.h
-index e43fa4a..53ac3c4 100644
---- a/starboard/android/shared/starboard_bridge.h
-+++ b/starboard/android/shared/starboard_bridge.h
-@@ -18,9 +18,11 @@
- #include <jni.h>
- 
- #include <optional>
-+#include <string>
- 
- #include "base/memory/singleton.h"
- #include "starboard/common/size.h"
-+#include "starboard/media.h"
- #include "starboard/player.h"
- #include "third_party/jni_zero/jni_zero.h"
-
-@@ -110,6 +112,8 @@ class StarboardBridge {
- 
-   int64_t GetPlayServicesVersion(JNIEnv* env) const;
- 
-+  static SbMediaVideoCodec GetVideoCodecPreference();
-+
-   jni_zero::ScopedJavaLocalRef<jobject> OpenCobaltService(
-       JNIEnv* env,
-       jlong native_service,
-diff --git a/starboard/shared/starboard/media/media_support_internal.h b/starboard/shared/starboard/media/media_support_internal.h
-index 5d5b23f..2530301 100644
---- a/starboard/shared/starboard/media/media_support_internal.h
-+++ b/starboard/shared/starboard/media/media_support_internal.h
-@@ -22,6 +22,12 @@
- 
- namespace starboard {
- 
-+#if defined(__ANDROID__)
-+// VireoFlux TV: whether the user's preferred video codec hides |video_codec|.
-+// Defined in starboard/android/shared/media_is_video_supported.cc.
-+bool IsVideoCodecHiddenByPreference(SbMediaVideoCodec video_codec);
-+#endif  // defined(__ANDROID__)
-+
- // Indicates whether this platform supports decoding |video_codec| and
- // |audio_codec| along with decrypting using |key_system|. If |video_codec| is
- // |kSbMediaVideoCodecNone| or if |audio_codec| is |kSbMediaAudioCodecNone|,
-diff --git a/starboard/shared/starboard/media/mime_util.cc b/starboard/shared/starboard/media/mime_util.cc
-index 72ca2c6..0c22f40 100644
---- a/starboard/shared/starboard/media/mime_util.cc
-+++ b/starboard/shared/starboard/media/mime_util.cc
-@@ -224,6 +224,16 @@ SbMediaSupportType CanPlayMimeAndKeySystem(const char* mime,
-     return kSbMediaSupportTypeNotSupported;
-   }
- 
-+#if defined(__ANDROID__)
-+  // VireoFlux TV: the codec preference is applied on top of the cached
-+  // platform support and never cached itself, so no cached answer depends on
-+  // it and a preference change needs no cache invalidation.
-+  if (mime_info->has_video_info() &&
-+      IsVideoCodecHiddenByPreference(mime_info->video_info().codec)) {
-+    return kSbMediaSupportTypeNotSupported;
-+  }
-+#endif  // defined(__ANDROID__)
-+
-   // Get cached key system supportability. Note that we check if audio or video
-   // codec supports key system separately.
-   if (mime_info->has_audio_info()) {

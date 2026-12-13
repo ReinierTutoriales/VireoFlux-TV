@@ -149,7 +149,7 @@ def removal_status(conditions, lts_prs):
         if not prs:
             statuses.append((name, "manual", []))
         else:
-            statuses.append((name, "met" if prs & lts_prs else "pending", sorted(prs & lts_prs or prs)))
+            statuses.append((name, "met" if prs <= lts_prs else "pending", sorted(prs)))
     return statuses
 
 

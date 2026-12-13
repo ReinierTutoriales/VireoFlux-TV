@@ -15,7 +15,7 @@ assert all(conditions.values()), "every patch in SERIES needs a removal conditio
 
 files = watch.patched_files(names)
 # Modified and deleted upstream files count; files a patch creates do not.
-assert "starboard/android/shared/media_is_video_supported.cc" in files
+assert "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java" in files
 assert "cobalt/shell/android/java/res/mipmap-hdpi/ic_app.png" in files
 assert not any(path.endswith("vireoflux_backup_rules.xml") for path in files)
 
@@ -52,6 +52,10 @@ assert statuses["0010-example.patch"] == ("met", ["14372"])
 assert statuses["0001-vireoflux-content-engine.patch"] == ("manual", [])
 assert watch.removal_status(tracked, lts_prs)[-1] == ("0010-example.patch", "pending", ["14372"])
 
+pair = [("pair.patch", "Requires #14372 and #13156")]
+assert watch.removal_status(pair, lts_prs) == [("pair.patch", "pending", ["13156", "14372"])]
+assert watch.removal_status(pair, lts_prs | {"14372"})[0][1] == "met"
+
 # The report renders from recorded answers without network access.
 def fake_api(endpoint, **params):
     if endpoint.startswith("compare/"):
@@ -61,10 +65,10 @@ def fake_api(endpoint, **params):
 watch.api = fake_api
 watch.compatibility = lambda revision, paths, patch_names: (
     [(name, name != "0006-vireoflux-native-services.patch",
-      ["starboard/android/shared/media_is_video_supported.cc"] if name.startswith("0006") else [],
+      ["cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java"] if name.startswith("0006") else [],
       name.startswith("0003")) for name in patch_names], [])
 text = watch.report({"commit": "pin", "release": "27.lts.30"})
-assert "| `0006-vireoflux-native-services.patch` | no | `starboard/android/shared/media_is_video_supported.cc` | - |" in text
+assert "| `0006-vireoflux-native-services.patch` | no | `cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java` | - |" in text
 assert "| `0003-package-local-modules.patch` | yes | - | yes |" in text
 assert "[#14372](https://github.com/youtube/cobalt/pull/14372)" in text
 assert "| `0002-tv-launcher-identity.patch` | manual | - | Upstream exposes" in text

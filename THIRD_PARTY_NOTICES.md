@@ -4,6 +4,8 @@ No third-party application source is included; the only bundled third-party data
 
 Workflow provenance: docs/WORKFLOW-PROVENANCE.md.
 
+The video format selector uses [serde 1.0.230](https://docs.rs/serde/1.0.230/) and [serde_json 1.0.157](https://docs.rs/serde_json/1.0.157/) under MIT OR Apache-2.0. Both packages were already included in the locked dependency graph. Include their applicable license texts in distribution notices.
+
 The native Content Engine build depends on Brave `adblock-rust` 0.13.7 (MPL-2.0). The source is available at https://github.com/brave/adblock-rust/tree/v0.13.7 and dependency versions and registry checksums are recorded in `engine/content-filter/Cargo.lock`. Review and include the applicable licenses, source availability notices and transitive dependency notices before distributing an APK.
 
 The signed rule channel ([ADR 0004](docs/adr/0004-fluxshield-signed-rule-channel.md)) adds `ed25519-dalek` 3.0.0, `curve25519-dalek` 5.1.0 and `subtle` 2.6.1 (BSD-3-Clause), `ed25519` 3.0.0 and `signature` 3.0.0 (Apache-2.0 OR MIT), and the build-time macro `curve25519-dalek-derive` 0.1.1 (MIT/Apache-2.0). BSD-3-Clause requires their copyright notice and license text in the APK's notices.

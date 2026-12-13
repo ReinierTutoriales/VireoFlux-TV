@@ -1,0 +1,382 @@
+//! Manual video preference. Only drop a higher-ranked rendition with a matching
+//! clear SDR replacement accepted by Starboard. Keep all other bytes verbatim.
+
+use crate::{response::Removals, stream_policy};
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use std::ffi::{CString, c_char};
+use std::panic::catch_unwind;
+
+const MAX_PLAYER_BYTES: usize = 512 * 1024;
+const MAX_FORMATS: usize = 128;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Player<'a> {
+    #[serde(borrow)]
+    streaming_data: Streams<'a>,
+    playability_status: Status<'a>,
+    video_details: Details,
+}
+
+#[derive(Deserialize)]
+struct Status<'a> {
+    status: &'a str,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Details {
+    is_live_content: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Streams<'a> {
+    #[serde(borrow)]
+    adaptive_formats: &'a RawValue,
+    server_abr_streaming_url: Option<String>,
+    drm_params: Option<&'a RawValue>,
+    license_infos: Option<&'a RawValue>,
+    hls_manifest_url: Option<&'a RawValue>,
+    dash_manifest_url: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Format<'a> {
+    itag: u32,
+    url: Option<String>,
+    mime_type: String,
+    width: Option<u32>,
+    height: Option<u32>,
+    fps: Option<u32>,
+    bitrate: Option<u32>,
+    quality_label: Option<&'a str>,
+    projection_type: Option<&'a str>,
+    drm_families: Option<&'a RawValue>,
+    signature_cipher: Option<&'a RawValue>,
+    cipher: Option<&'a RawValue>,
+    #[serde(borrow)]
+    color_info: Option<Color<'a>>,
+}
+
+#[derive(Deserialize)]
+struct Color<'a> {
+    #[serde(rename = "transferCharacteristics")]
+    transfer: Option<&'a str>,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Codec {
+    Avc,
+    Vp9,
+    Av1,
+}
+
+impl Format<'_> {
+    fn codec(&self) -> Option<Codec> {
+        let (container, code) = self
+            .mime_type
+            .strip_suffix('"')?
+            .split_once("; codecs=\"")?;
+        match (container, code.as_bytes()) {
+            ("video/mp4", [b'a', b'v', b'c', b'1', b'.', profile @ ..])
+                if profile.len() == 6 && profile.iter().all(u8::is_ascii_hexdigit) =>
+            {
+                Some(Codec::Avc)
+            }
+            ("video/webm", b"vp9") => Some(Codec::Vp9),
+            ("video/webm", _)
+                if code
+                    .strip_prefix("vp09.00.")
+                    .and_then(|s| s.strip_suffix(".08"))
+                    .is_some_and(|level| {
+                        matches!(
+                            level,
+                            "10" | "11"
+                                | "20"
+                                | "21"
+                                | "30"
+                                | "31"
+                                | "40"
+                                | "41"
+                                | "50"
+                                | "51"
+                                | "52"
+                                | "60"
+                                | "61"
+                                | "62"
+                        )
+                    }) =>
+            {
+                Some(Codec::Vp9)
+            }
+            ("video/mp4", _)
+                if code
+                    .strip_prefix("av01.0.")
+                    .and_then(|s| s.strip_suffix(".08"))
+                    .is_some_and(|level| {
+                        matches!(
+                            level.as_bytes(),
+                            [b'0'..=b'1', b'0'..=b'9', b'M' | b'H']
+                                | [b'2', b'0'..=b'3', b'M' | b'H']
+                        )
+                    }) =>
+            {
+                Some(Codec::Av1)
+            }
+            _ => None,
+        }
+    }
+
+    fn mode(&self) -> Option<(u32, u32, u32)> {
+        if self.itag == 0
+            || self.projection_type != Some("RECTANGULAR")
+            || self.quality_label?.contains("HDR")
+            || self
+                .color_info
+                .as_ref()
+                .is_some_and(|c| c.transfer != Some("COLOR_TRANSFER_CHARACTERISTICS_BT709"))
+            || !(1..=i32::MAX as u32).contains(&self.bitrate?)
+        {
+            return None;
+        }
+        match (self.width?, self.height?, self.fps?) {
+            mode @ (1..=8192, 1..=8192, 1..=120) => Some(mode),
+            _ => None,
+        }
+    }
+}
+
+fn plan(body: &[u8], preferred: Codec, supported: impl Fn(&str) -> bool) -> Option<Removals> {
+    let player: Player = serde_json::from_slice(body).ok()?;
+    let data = player.streaming_data;
+    if player.playability_status.status != "OK"
+        || player.video_details.is_live_content
+        || data.drm_params.is_some()
+        || data.license_infos.is_some()
+        || data.hls_manifest_url.is_some()
+        || data.dash_manifest_url.is_some()
+    {
+        return None;
+    }
+    let array = data.adaptive_formats.get();
+    if array.len() > 128 * 1024 {
+        return None;
+    }
+    // Every valid format includes an itag. Bound even a malformed array of tiny values.
+    if array.bytes().filter(|b| *b == b',').count() > MAX_FORMATS * 64 {
+        return None;
+    }
+    let raw: Vec<&RawValue> = serde_json::from_str(array).ok()?;
+    if !(2..=MAX_FORMATS).contains(&raw.len()) {
+        return None;
+    }
+    let mut formats = Vec::with_capacity(raw.len());
+    for item in &raw {
+        let format: Format = serde_json::from_str(item.get()).ok()?;
+        if format.drm_families.is_some()
+            || format.signature_cipher.is_some()
+            || format.cipher.is_some()
+        {
+            return None;
+        }
+        formats.push(format);
+    }
+
+    let sabr = data
+        .server_abr_streaming_url
+        .as_deref()
+        .is_some_and(stream_policy::is_stream_url);
+    let mut modes = Vec::new();
+    for f in &formats {
+        if f.codec() != Some(preferred)
+            || !sabr
+                && f.url
+                    .as_deref()
+                    .and_then(stream_policy::playback_query)
+                    .is_none()
+        {
+            continue;
+        }
+        let Some(mode @ (width, height, fps)) = f.mode() else {
+            continue;
+        };
+        if !modes.contains(&mode)
+            && supported(&format!(
+                "{}; width={width}; height={height}; framerate={fps}; bitrate={}",
+                f.mime_type, f.bitrate?
+            ))
+        {
+            modes.push(mode);
+        }
+    }
+    if modes.is_empty() {
+        return None;
+    }
+
+    // RawValue borrows directly from body. Delete runs with one adjacent comma.
+    let offset = |i: usize| (raw[i].get().as_ptr() as usize).checked_sub(body.as_ptr() as usize);
+    let end = |i: usize| offset(i)?.checked_add(raw[i].get().len());
+    let mut ranges = Vec::new();
+    let mut start = None;
+    for (i, f) in formats.iter().enumerate() {
+        let earlier = matches!(f.codec(), Some(Codec::Av1))
+            || preferred == Codec::Avc && f.codec() == Some(Codec::Vp9);
+        if earlier && f.mode().is_some_and(|mode| modes.contains(&mode)) {
+            start.get_or_insert(i);
+        } else if let Some(first) = start.take() {
+            ranges.push((offset(first)?, offset(i)?));
+        }
+    }
+    if let Some(first) = start {
+        ranges.push((end(first.checked_sub(1)?)?, end(raw.len() - 1)?));
+    }
+    (!ranges.is_empty()).then(|| Removals::new(ranges))
+}
+
+/// # Safety
+/// The caller owns length writable bytes for the call. The synchronous probe
+/// must neither retain its string nor access the response.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoflux_prefer_video_codec(
+    body: *mut u8,
+    length: usize,
+    preference: u8,
+    probe: Option<extern "C" fn(*const c_char) -> bool>,
+) -> usize {
+    if body.is_null() || length == 0 || length > MAX_PLAYER_BYTES {
+        return length;
+    }
+    let preferred = match preference {
+        1 => Codec::Vp9,
+        2 => Codec::Avc,
+        _ => return length,
+    };
+    let Some(probe) = probe else { return length };
+    // SAFETY: exclusive slice under the caller's contract; planning only borrows it.
+    let buf = unsafe { std::slice::from_raw_parts_mut(body, length) };
+    let Ok(Some(removals)) = catch_unwind(|| {
+        plan(buf, preferred, |mime| {
+            CString::new(mime).is_ok_and(|s| probe(s.as_ptr()))
+        })
+    }) else {
+        return length;
+    };
+    removals.compact(buf).unwrap_or(length)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VP9: &str = r#"{"itag":248,"mimeType":"video/webm; codecs=\"vp9\"","width":1920,"height":1080,"fps":30,"bitrate":2000000,"projectionType":"RECTANGULAR","qualityLabel":"1080p"}"#;
+    const AVC: &str = r#"{"itag":137,"mimeType":"video/mp4; codecs=\"avc1.640028\"","width":1920,"height":1080,"fps":30,"bitrate":4000000,"projectionType":"RECTANGULAR","qualityLabel":"1080p"}"#;
+    const AV1: &str = r#"{"itag":399,"mimeType":"video/mp4; codecs=\"av01.0.08M.08\"","width":1920,"height":1080,"fps":30,"bitrate":1200000,"projectionType":"RECTANGULAR","qualityLabel":"1080p"}"#;
+    const AUDIO: &str = r#"{"itag":140,"mimeType":"audio/mp4; codecs=\"mp4a.40.2\""}"#;
+
+    fn player(items: &[&str]) -> String {
+        let list = items.join(", ");
+        format!(
+            r#"{{"playabilityStatus":{{"status":"OK"}},"videoDetails":{{"isLiveContent":false}},"streamingData":{{"serverAbrStreamingUrl":"https://rr1.googlevideo.com/videoplayback?id=sample&sabr=1","adaptiveFormats":[{list}],"formats":[1]}},"opaque":9007199254740993}}"#
+        )
+    }
+
+    #[test]
+    fn missing_or_unsupported_preference_keeps_unmatched_formats() {
+        for (preferred, only) in [(Codec::Avc, VP9), (Codec::Vp9, AV1)] {
+            assert!(
+                plan(player(&[only, AUDIO]).as_bytes(), preferred, |_| panic!(
+                    "missing codec"
+                ))
+                .is_none()
+            );
+        }
+        let body = player(&[VP9, AVC]);
+        let rejected = plan(body.as_bytes(), Codec::Avc, |mime| {
+            assert_eq!(
+                mime,
+                r#"video/mp4; codecs="avc1.640028"; width=1920; height=1080; framerate=30; bitrate=4000000"#
+            );
+            false
+        });
+        assert!(rejected.is_none());
+        for variant in [
+            AVC.replace("30,", "60,"),
+            AVC.replace("1080", "720"),
+            AVC.replace("1920", "1280"),
+            AVC.replace("1080p", "1080p HDR"),
+            AVC.replace("4000000", "0"),
+        ] {
+            assert!(plan(player(&[VP9, &variant]).as_bytes(), Codec::Avc, |_| true).is_none());
+        }
+    }
+
+    #[test]
+    fn manual_choice_preserves_audio_other_resolutions_and_unrelated_bytes() {
+        let uhd = VP9
+            .replace("1920", "3840")
+            .replace("1080", "2160")
+            .replace("248", "313");
+        for (preferred, items, expected) in [
+            (
+                Codec::Avc,
+                vec![AV1, VP9, AVC, AUDIO, uhd.as_str()],
+                vec![AVC, AUDIO, uhd.as_str()],
+            ),
+            (Codec::Avc, vec![AVC, AUDIO, AV1, VP9], vec![AVC, AUDIO]),
+            (
+                Codec::Vp9,
+                vec![AVC, AV1, AUDIO, VP9],
+                vec![AVC, AUDIO, VP9],
+            ),
+            (Codec::Avc, vec![AV1, AVC, AUDIO, VP9], vec![AVC, AUDIO]),
+        ] {
+            let mut body = player(&items).into_bytes();
+            let edits = plan(&body, preferred, |_| true).unwrap();
+            let len = edits.compact(&mut body).unwrap();
+            assert_eq!(&body[..len], player(&expected).as_bytes());
+        }
+    }
+
+    #[test]
+    fn malformed_urls_and_codec_tokens_cannot_displace_tracks() {
+        let url = "https://rr1.googlevideo.com/videoplayback?id=sample&sabr=1";
+        let direct = AVC.replace("{", r#"{"url":"https://","#);
+        for input in [
+            player(&[VP9, &direct]).replace("serverAbrStreamingUrl", "missing"),
+            player(&[VP9, AVC]).replace(url, "https://"),
+            player(&[VP9, AVC]).replace(url, "https://.googlevideo.com/videoplayback?sabr=1"),
+            player(&[VP9, AVC]).replace(url, "https://example.invalid/"),
+            player(&[AV1, AVC]).replace("av01.0.08M.08", "av01.0.bad.08"),
+            player(&[VP9, AVC]).replace("vp9", "vp09.00.bad.08"),
+        ] {
+            assert!(
+                plan(input.as_bytes(), Codec::Avc, |_| true).is_none(),
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn uncertain_player_data_is_untouched() {
+        let body = player(&[AV1, VP9, AVC]);
+        for input in [
+            body.replace("false", "true"),
+            body.replace("OK", "LOGIN_REQUIRED"),
+            body.replace("serverAbrStreamingUrl", "missing"),
+            body.replace("serverAbrStreamingUrl", "hlsManifestUrl"),
+            body.replace("serverAbrStreamingUrl", "licenseInfos"),
+            body.replace("serverAbrStreamingUrl", "drmParams"),
+            body.replace("\"itag\":137", "\"itag\":137,\"drmFamilies\":[1]"),
+            body.replace("\"itag\":137", "\"itag\":137,\"signatureCipher\":\"x\""),
+            body.replace("\"itag\":137", "\"itag\":137,\"itag\":5"),
+            body.replace("adaptiveFormats", "unknown"),
+            player(&[VP9; MAX_FORMATS + 1]),
+            format!("{body}!"),
+        ] {
+            assert!(plan(input.as_bytes(), Codec::Avc, |_| true).is_none());
+        }
+    }
+}

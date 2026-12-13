@@ -637,17 +637,19 @@ index 0000000..6a86c51
 +  }
 +}
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-index 9e4cefe..7a5c203 100644
+index 9e4cefe..cd9b2ec 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-@@ -31,6 +31,22 @@ public class CobaltContentBrowserClient {
+@@ -31,6 +31,24 @@ public class CobaltContentBrowserClient {
      boolean isFreezeOnBackgroundEnabled();
- 
+
      int getFreezeOnBackgroundDelayMs();
 +
 +    boolean isContentEngineEnabled();
 +
 +    void setContentEngineEnabled(boolean enabled);
++
++    void setVideoCodecPreference(String preference);
 +
 +    void setContentEngineResponseOptions(String options);
 +
@@ -661,9 +663,9 @@ index 9e4cefe..7a5c203 100644
 +
 +    long applySignedRules(byte[] manifest, byte[] signature, byte[] rules);
    }
- 
+
    public static void flushCookiesAndLocalStorage() {
-@@ -60,4 +76,42 @@ public class CobaltContentBrowserClient {
+@@ -60,4 +78,46 @@ public class CobaltContentBrowserClient {
    public static int getFreezeOnBackgroundDelayMs() {
      return CobaltContentBrowserClientJni.get().getFreezeOnBackgroundDelayMs();
    }
@@ -674,6 +676,10 @@ index 9e4cefe..7a5c203 100644
 +   */
 +  public static void setContentEngineResponseOptions(String options) {
 +    CobaltContentBrowserClientJni.get().setContentEngineResponseOptions(options);
++  }
++
++  public static void setVideoCodecPreference(String preference) {
++    CobaltContentBrowserClientJni.get().setVideoCodecPreference(preference);
 +  }
 +
 +  public static boolean isContentEngineEnabled() {
@@ -739,15 +745,15 @@ index 6781748..4a5cf92 100644
    LogStabilityMetricsCapacity("PreMainMessageLoopRun");
  
 diff --git a/cobalt/browser/cobalt_content_browser_client.cc b/cobalt/browser/cobalt_content_browser_client.cc
-index 6c6ec99..bfea7d7 100644
+index 7326022..ad06f77 100644
 --- a/cobalt/browser/cobalt_content_browser_client.cc
 +++ b/cobalt/browser/cobalt_content_browser_client.cc
 @@ -16,6 +16,7 @@
- 
+
  #include <algorithm>
  #include <string>
 +#include <vector>
- 
+
  #include "base/base_switches.h"
  #include "base/command_line.h"
 @@ -55,6 +56,10 @@
@@ -761,7 +767,7 @@ index 6c6ec99..bfea7d7 100644
  #include "cobalt/build/configs/buildflags.h"
  #include "cobalt/common/features/starboard_features_initialization.h"
  #include "cobalt/media/service/platform_window_provider_service.h"
-@@ -238,6 +243,82 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
+@@ -238,6 +243,89 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
      JNIEnv*) {
    return std::max(0, features::kCobaltFreezeOnBackgroundDelayMs.Get());
  }
@@ -775,6 +781,13 @@ index 6c6ec99..bfea7d7 100644
 +    jboolean enabled) {
 +  vireoflux::ContentEngineService::GetInstance()->SetEnabled(
 +      static_cast<bool>(enabled));
++}
++
++static void JNI_CobaltContentBrowserClient_SetVideoCodecPreference(
++    JNIEnv* env,
++    const jni_zero::JavaParamRef<jstring>& j_preference) {
++  vireoflux::ContentEngineService::GetInstance()->SetVideoCodecPreference(
++      base::android::ConvertJavaStringToUTF8(env, j_preference));
 +}
 +
 +static void JNI_CobaltContentBrowserClient_SetContentEngineResponseOptions(
@@ -842,9 +855,9 @@ index 6c6ec99..bfea7d7 100644
 +          manifest, signature, rules));
 +}
  #endif  // BUILDFLAG(IS_ANDROID)
- 
+
  std::string GetCobaltUserAgent() {
-@@ -763,6 +844,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
+@@ -800,6 +888,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
      bool* disable_secure_dns,
      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner) {
@@ -856,10 +869,10 @@ index 6c6ec99..bfea7d7 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..2f0fa21
+index 0000000..2ceaab2
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,204 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -899,6 +912,7 @@ index 0000000..2f0fa21
 +  "vireoflux_content_filter_rewrite_request",
 +  "vireoflux_content_filter_stream_applies",
 +  "vireoflux_content_filter_stream_rewrite",
++  "vireoflux_prefer_video_codec",
 +  "vireoflux_request_max_bytes",
 +  "vireoflux_request_max_growth",
 +  "vireoflux_response_max_bytes",
@@ -1032,6 +1046,9 @@ index 0000000..2f0fa21
 +    ":content_filter_ffi",
 +    ":stage_default_rules",
 +  ]
++  if (is_android) {
++    deps += [ "//starboard:starboard_group" ]
++  }
 +}
 +
 +if (is_android) {
@@ -1062,10 +1079,10 @@ index 0000000..2f0fa21
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..8ac4074
+index 0000000..3d01403
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,479 @@
+@@ -0,0 +1,522 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1093,6 +1110,7 @@ index 0000000..8ac4074
 +#include "base/android/apk_assets.h"
 +#include "base/android/locale_utils.h"
 +#include "base/files/scoped_file.h"
++#include "starboard/media.h"
 +#endif
 +
 +namespace cobalt::vireoflux {
@@ -1102,6 +1120,20 @@ index 0000000..8ac4074
 +#if BUILDFLAG(IS_ANDROID)
 +constexpr char kBundledApkAssetPath[] = "assets/vireoflux/default-rules.txt";
 +#endif
++
++bool IsPlayerResponse(std::string_view url) {
++  constexpr std::string_view endpoint = "https://www.youtube.com/youtubei/v1/player";
++  return url == endpoint ||
++         (url.starts_with(endpoint) && url[endpoint.size()] == '?');
++}
++
++bool SupportsClearVideo(const char* mime) {
++#if BUILDFLAG(IS_ANDROID)
++  return SbMediaCanPlayMimeAndKeySystem(mime, "") == kSbMediaSupportTypeProbably;
++#else
++  return false;
++#endif
++}
 +
 +// The system locale. The VireoFlux TV panel follows the same system language,
 +// so the Settings entry and the panel it opens always match.
@@ -1354,16 +1386,30 @@ index 0000000..8ac4074
 +  response_options_ = std::move(shared_options);
 +}
 +
++void ContentEngineService::SetVideoCodecPreference(const std::string& preference) {
++  const uint8_t codec = preference == "vp9" ? 1 : preference == "avc" ? 2 : 0;
++  video_codec_.store(codec, std::memory_order_relaxed);
++}
++
 +bool ContentEngineService::IsSettingsEntryRequest(const GURL& url) {
 +  return url.is_valid() && vireoflux_settings_entry_applies(url.spec().c_str());
 +}
 +
-+bool ContentEngineService::ShouldPruneResponse(const GURL& url) const {
-+  if (IsSettingsEntryRequest(url)) {
-+    return true;
++size_t ContentEngineService::JsonBufferLimit(const GURL& url) const {
++  if (!url.is_valid()) {
++    return 0;
 +  }
-+  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid()) {
-+    return false;
++  if (IsSettingsEntryRequest(url)) {
++    return vireoflux_response_max_bytes();
++  }
++  // Keep codec-only buffering within the Rust selector's own budget.
++  constexpr size_t kCodecMaxBytes = 512 * 1024;
++  const size_t codec_limit =
++      video_codec_.load(std::memory_order_relaxed) && IsPlayerResponse(url.spec())
++          ? kCodecMaxBytes
++          : 0;
++  if (!enabled_.load(std::memory_order_acquire)) {
++    return codec_limit;
 +  }
 +  scoped_refptr<RefCountedFilterHandle> handle;
 +  scoped_refptr<const base::RefCountedData<std::string>> options;
@@ -1372,9 +1418,12 @@ index 0000000..8ac4074
 +    handle = active_handle_;
 +    options = response_options_;
 +  }
-+  return handle && vireoflux_content_filter_response_applies(
-+                       handle->get(), url.spec().c_str(),
-+                       options ? options->data.c_str() : nullptr);
++  if (handle && vireoflux_content_filter_response_applies(
++                    handle->get(), url.spec().c_str(),
++                    options ? options->data.c_str() : nullptr)) {
++    return vireoflux_response_max_bytes();
++  }
++  return codec_limit;
 +}
 +
 +bool ContentEngineService::ShouldRewriteStreamResponse(const GURL& url) const {
@@ -1457,6 +1506,16 @@ index 0000000..8ac4074
 +               << " bytes from a TV response";
 +      body.resize(rewritten_length);
 +    }
++  }
++  const uint8_t codec = video_codec_.load(std::memory_order_relaxed);
++  if (codec && IsPlayerResponse(url)) {
++    const size_t length = vireoflux_prefer_video_codec(
++        reinterpret_cast<uint8_t*>(body.data()), body.size(), codec,
++        &SupportsClearVideo);
++    if (length > 0 && length < body.size()) {
++      body.resize(length);
++    }
++    return body;
 +  }
 +  return AddSettingsEntry(url, /*locale=*/{}, std::move(body));
 +}
@@ -1541,16 +1600,17 @@ index 0000000..8ac4074
 +    response_options_.reset();
 +  }
 +  enabled_.store(true, std::memory_order_release);
++  video_codec_.store(0, std::memory_order_relaxed);
 +  async_init_scheduled_.store(false, std::memory_order_release);
 +}
 +
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..a41fc2b
+index 0000000..1adac4d
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,147 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1634,11 +1694,11 @@ index 0000000..a41fc2b
 +  // again by the Rust parser, which enables no option on malformed input.
 +  void SetResponseOptions(std::string options);
 +
-+  // Returns true when `url` is the TV Settings page response, which always
-+  // receives the VireoFlux TV category, or when enabled and the active snapshot
-+  // has a prune rule for `url` under the current options. Only those bodies are
-+  // buffered.
-+  bool ShouldPruneResponse(const GURL& url) const;
++  void SetVideoCodecPreference(const std::string& preference);
++
++  // Settings and manual codec selection work independently of the ad switch.
++  // Other responses require an enabled snapshot with an applicable rule.
++  size_t JsonBufferLimit(const GURL& url) const;
 +
 +  // Returns true for the TV Settings page request, which is rewritten even
 +  // while the FluxShield switch is off so the VireoFlux TV category stays
@@ -1684,6 +1744,7 @@ index 0000000..a41fc2b
 +  ContentEngineService();
 +  ~ContentEngineService();
 +
++  std::atomic<uint8_t> video_codec_{0};
 +  std::atomic<bool> enabled_{true};
 +  std::atomic<bool> async_init_scheduled_{false};
 +
@@ -1699,10 +1760,10 @@ index 0000000..a41fc2b
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..ec4edef
+index 0000000..c5b8c14
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,861 @@
+@@ -0,0 +1,881 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -2114,6 +2175,26 @@ index 0000000..ec4edef
 +            expected);
 +  EXPECT_EQ(error, net::OK);
 +  EXPECT_EQ(content_length, static_cast<int64_t>(expected.size()));
++}
++
++TEST_F(ContentEngineEndToEndTest, RoutesManualCodecOnlyForPlayerWithoutAdRules) {
++  auto* service = ContentEngineService::GetInstance();
++  service->SetEnabled(false);
++  const GURL player("https://www.youtube.com/youtubei/v1/player?prettyPrint=false");
++  EXPECT_FALSE(service->JsonBufferLimit(player));
++  for (const char* preference : {"vp9", "avc"}) {
++    service->SetVideoCodecPreference(preference);
++    EXPECT_EQ(service->JsonBufferLimit(player), 512u * 1024u);
++    EXPECT_FALSE(service->JsonBufferLimit(
++        GURL("https://www.youtube.com/youtubei/v1/player/ad_break")));
++    EXPECT_FALSE(service->JsonBufferLimit(
++        GURL("https://other.invalid/youtubei/v1/player")));
++  }
++  for (const char* preference : {"av1", "auto", "unknown"}) {
++    service->SetVideoCodecPreference(preference);
++    EXPECT_FALSE(service->JsonBufferLimit(player));
++    service->SetVideoCodecPreference("avc");
++  }
 +}
 +
 +TEST_F(ContentEngineEndToEndTest, MarksThePlayerRequestAsPlaybackWithoutAds) {
@@ -2566,10 +2647,10 @@ index 0000000..ec4edef
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000..e2b29d5
+index 0000000..656ead1
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,743 @@
+@@ -0,0 +1,737 @@
 +#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -2922,15 +3003,12 @@ index 0000000..e2b29d5
 +                 ? limit
 +                 : 0;
 +    }
-+    const size_t limit = vireoflux_response_max_bytes();
-+    if (head.mime_type != "application/json" ||
-+        head.content_length > static_cast<int64_t>(limit)) {
++    if (head.mime_type != "application/json") {
 +      return 0;
 +    }
-+    return ContentEngineService::GetInstance()->ShouldPruneResponse(
-+               current_url_)
-+               ? limit
-+               : 0;
++    const size_t limit =
++        ContentEngineService::GetInstance()->JsonBufferLimit(current_url_);
++    return head.content_length > static_cast<int64_t>(limit) ? 0 : limit;
 +  }
 +
 +  void MaybeFinishBody() {
@@ -3143,14 +3221,11 @@ index 0000000..e2b29d5
 +      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation)
 +      override {
 +    auto* service = ContentEngineService::GetInstance();
-+    // The Settings page request still goes through the filtering loader while
-+    // the FluxShield switch is off, only to receive the VireoFlux TV category;
-+    // with the switch off nothing is blocked or pruned.
++    // Keep Settings and manual video preference available with ad rules off.
 +    std::string source_url = ResolveSourceUrl(request, factory_initiator_url_);
 +    if (!request.url.is_valid() || !request.url.SchemeIsHTTPOrHTTPS() ||
 +        !IsAuthorizedTvInitiator(source_url) ||
-+        (!service->IsEnabled() &&
-+         !ContentEngineService::IsSettingsEntryRequest(request.url))) {
++        (!service->IsEnabled() && !service->JsonBufferLimit(request.url))) {
 +      target_factory_->CreateLoaderAndStart(std::move(loader), request_id,
 +                                            options, request, std::move(client),
 +                                            traffic_annotation);
@@ -3352,7 +3427,7 @@ index 0000000..528efb0
 +#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
 diff --git a/cobalt/browser/vireoflux_content_engine/stage_default_rules.py b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
 new file mode 100644
-index 0000000..a2dd4e9
+index 0000000..6d8dead
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
 @@ -0,0 +1,93 @@

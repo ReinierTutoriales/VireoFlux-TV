@@ -5,9 +5,10 @@
 #          requests and HTTP redirects, stage SHA-256-verified bundled rules, expose Android TV Settings toggle,
 #          prune authorized YouTube API responses with data-driven, option-gated rules from the verified
 #          rule list (bounded, fail-open), cap the next-request wait of small streaming responses, mark the
-#          player request as playback without ads (ADR 0005), and activate signed rule channel updates verified natively (ADR 0004).
+#          player request as playback without ads (ADR 0005), activate signed rule channel updates verified
+#          natively (ADR 0004), and apply manual codec preferences per player response (ADR 0007).
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md, docs/adr/0004-fluxshield-signed-rule-channel.md,
-#      docs/adr/0005-fluxshield-document-start-injection-and-prune-rules.md
+#      docs/adr/0005-fluxshield-document-start-injection-and-prune-rules.md, docs/adr/0007-native-services.md
 # Removal condition: Retire when upstream Cobalt exposes an embedder URLLoaderThrottle/network filter hook
 #                    and stable Rust ships BTI-annotated aarch64-linux-android libstd.
 0001-vireoflux-content-engine.patch
@@ -46,12 +47,11 @@
 # Purpose: Native services for the local modules: cookie-free GET of community data and the
 #          VireoFlux TV latest release to allowlisted hosts and paths only (the page CSP refuses
 #          them), returned to the injected bundle as an event; installed version and hardware video
-#          codecs in the capabilities; a preferred codec that hides the codecs YouTube's player
-#          takes before it, applied on top of Starboard's cached video support; a settings snapshot kept for Android
-#          backup, whose rules include only that file.
+#          codecs in the capabilities, a saved preference sent to the browser for per-video
+#          selection, and a settings snapshot kept for Android backup.
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md, docs/adr/0007-native-services.md
 # Removal condition: Upstream offers an embedder network service for allowlisted page data, a codec
-#                    preference hook in Starboard, and embedder backup rules in cobalt_apk.
+#                    preference hook per video, and embedder backup rules in cobalt_apk.
 0006-vireoflux-native-services.patch
 
 
