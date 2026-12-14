@@ -994,3 +994,11 @@ Owner-supplied ADB summaries and screenshots, recorded on 2026-12-14. CPU uses 1
 - Repeat on each device with the same build type, content, output, network and account state. Separate live and on-demand trials. After warm-up, sample app and codec CPU, PSS, dropped frames and stalls for ten minutes in three runs per condition. Vary only one setting at a time. Test Home, Back, sustained arrows, last-row focus, settings retention and signed-in playback separately.
 - Development lint uses [oxlint 1.98.0](https://github.com/oxc-project/oxc/releases/tag/oxlint_v1.98.0) from `0c45df6`. The lint command does not use the changed bare `--no-ignore` flag.
 - `npm run check` passed 274 tests, type checking, lint, documentation checks and bundling (176,344 bytes, up 887 bytes). No post-release APK or device verification yet.
+
+### 0.1.11 release candidate
+
+The [published ARMv7 gold APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.10) uses code 110. The version calculation in `tooling/build-cobalt.sh` gives 111 for 0.1.11, satisfying [Android version ordering](https://developer.android.com/studio/publish/versioning). This candidate includes the settings navigation, playback size readout and `SmartSkip` fixes from [PR #182](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/182) and the full-bleed opaque Android TV launcher banner (`M0,0h320v180h-320Z` in `drawable/app_banner.xml` and patch `0002`) from [PR #183](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/183).
+
+Host checks passed on the candidate branch: `npm run check` passed 274 tests, type checking, lint, documentation checks and deterministic bundling.
+
+Build one `android-arm` gold `full-apk` from the merged revision. Follow [release verification](BUILD.md#release-signing-and-publication) and install over 0.1.10 without clearing data. Check the full-bleed launcher banner on the TV home screen (no grey margin), FluxUI row density and edge fades, FluxVideo output vs. video resolution readout, settings retention and playback. APK verification, installation and TV checks remain pending.
