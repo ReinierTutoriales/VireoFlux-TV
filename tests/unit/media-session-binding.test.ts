@@ -262,6 +262,14 @@ it('reads the output mode again when the app returns, so Auto follows a resoluti
     const calls = player.setPlaybackQualityRange.mock.calls.length;
     doc.dispatchEvent(new Event('visibilitychange'));
     expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(calls);
+
+    // A 1080p UI on a UHD output must drop the old ceiling on resume.
+    Object.assign(view, { innerWidth: 1920, innerHeight: 1080 });
+    mode = { width: 3840, height: 2160 };
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['auto', 'auto']);
+    doc.dispatchEvent(new Event('playing'));
+    expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(calls + 1);
   } finally {
     view.dispatchEvent(new Event('pagehide'));
   }

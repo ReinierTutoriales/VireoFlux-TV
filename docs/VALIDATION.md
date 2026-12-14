@@ -969,3 +969,28 @@ The [published ARMv7 gold APK](https://github.com/ReinierTutoriales/VireoFlux-TV
 Host checks passed on the candidate branch. `npm run check` passed 273 tests and built the module bundle. `tooling/test-native-java-logic.py` passed, including 24 installer states, and both `tooling/test-verify-cobalt-apk.py` tests passed.
 
 Build one `android-arm` gold `full-apk` from the merged revision. Follow [release verification](BUILD.md#release-signing-and-publication) and install over 0.1.9 without clearing data. Check the launcher artwork, settings after rapid changes and restart, focus during held D-pad navigation in FluxSkip, Back, playback and FluxShield with and without a session. APK verification, installation and TV performance remain pending.
+
+### 0.1.10 device audits
+
+On 2026-12-14 the [ARMv7 gold build](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49267092614) from `acbb04a` passed [signing and publication](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49294056216). The [release](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.10) and update mirror both identified version 0.1.10. Signed APK SHA-256 `9d109f987c97bc1c05a5916629b422ec5027163a6b3a71c14b311824a10c9696`.
+
+Owner-supplied ADB summaries and screenshots, recorded on 2026-12-14. CPU uses 100% per core. Process memory is in MiB. The samples used different content and hardware. No prior-version control, raw trace or long-term stability run was supplied.
+
+| Output and workload | Video and audio reported | App CPU | Codec HAL CPU | PSS | RSS | Graphics |
+|---|---|---:|---:|---:|---:|---:|
+| Realtek 1080p, on demand | Hardware VP9 | 40.0% | 11.4% | 219.3 | 279.4 | 6.4 |
+| Realtek 1080p, live music | Hardware VP9 Profile 2, AAC to float PCM | 75.0% | 13.8% | 204.9 | 236.0 | 5.2 |
+| Amlogic S905X5M, Android 14, UHD 60 Hz output, 1080p UI | Hardware AV1, E-AC3 passthrough | 48.4% | 18.1% | 221.8 | 301.6 | 14.6 |
+
+- No crashes or ANRs reported during these samples. Realtek live had another app resident, one surface change on open and three discarded frames during synchronization. Amlogic had one cold-start surface warning and two initial drops. Its reported 1,280 frames over roughly 21 seconds and mean decoder latency of 138.5 ms do not establish sustained frame presentation or remote latency. Check repeated surface changes, media buttons and resume before changing native receivers. The isolated certificate metadata warning did not establish a failed connection.
+- The Amlogic report described a 1080p stream. A frame-size hint and decoder maximum alone cannot establish the selected format. Patch 0007 uses the [active physical mode](https://developer.android.com/reference/android/view/Display.Mode), independent of the UI. [Auto](#auto-quality-bounded-by-the-display-mode-patch-0007) leaves adaptive selection to the player at 2160 lines. No forced resolution, decoder or display changes.
+- Screenshots show partial trailing rows and repeated inactive category guidance. They show the in-app emblem, not the launcher. Keep the rounded vector at 160 × 90 dp (320 × 180 px at xhdpi) pending actual launcher captures. See [Android TV banner guidance](https://developer.android.com/training/tv/get-started/create).
+
+#### Changes after the release
+
+- Show the inactive reminder on the master switch and retain the prerequisite in each category's spoken label. Tighten spacing without reducing font sizes. Fade only scrolling edges with more content. In desktop Chromium 156 at 1920 × 1080, Spanish, reduced motion, default settings, the count of fully visible rows on opening rose from 7 to 8 in the main menu and 5 to 7 in FluxSkip. English counts went from 8 to 8 and 6 to 8. Traversing ten pages both ways in both languages at 720p, 1080p and 2160p gave 720 focus checks without clipping or horizontal overflow. Verify [D-pad navigation](https://developer.android.com/training/tv/get-started/navigation) with normal motion on TV.
+- With a segment lookup pending, 20 playback updates previously caused 20 settings reads in SmartSkip. Checking for segments first reduced this to zero in the host test. This does not explain the CPU difference between live and on-demand playback. The reported menu showed FluxSkip off.
+- FluxVideo playback info now shows the last reported output line count and the active video's [intrinsic dimensions](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/videoWidth) when available. Compare them with current and optimal resolution, codec and dropped frames in the player panel on the same known UHD title at 30 and 120 seconds. Repeat in Auto and fixed 2160p, then return to Auto. Record available formats, buffer and throughput. Verify returning from 1080p to UHD clears the earlier limit. Avoid inferring decoder failure from a black screenshot alone.
+- Repeat on each device with the same build type, content, output, network and account state. Separate live and on-demand trials. After warm-up, sample app and codec CPU, PSS, dropped frames and stalls for ten minutes in three runs per condition. Vary only one setting at a time. Test Home, Back, sustained arrows, last-row focus, settings retention and signed-in playback separately.
+- Development lint uses [oxlint 1.98.0](https://github.com/oxc-project/oxc/releases/tag/oxlint_v1.98.0) from `0c45df6`. The lint command does not use the changed bare `--no-ignore` flag.
+- `npm run check` passed 274 tests, type checking, lint, documentation checks and bundling (176,344 bytes, up 887 bytes). No post-release APK or device verification yet.

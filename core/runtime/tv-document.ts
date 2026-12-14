@@ -249,7 +249,8 @@ function startTvRuntime(view: Window, doc: Document): void {
   const startup = readStartupCapabilities(nativeBridge);
   // The output mode can change while the app is stopped (a resolution change in system settings,
   // another TV). The native side recomputes it after onStop, so it is read again on return.
-  let autoCeiling = autoQualityCeiling(startup.displayModeLines);
+  let outputLines = startup.displayModeLines;
+  let autoCeiling = autoQualityCeiling(outputLines);
   const communityFetch =
     nativeBridge && typeof nativeBridge.requestCommunityData === 'function'
       ? createNativeCommunityFetch(view, nativeBridge, signal)
@@ -266,6 +267,7 @@ function startTvRuntime(view: Window, doc: Document): void {
     ...(startup.appVersion !== undefined ? { appVersion: startup.appVersion } : {}),
     ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
+    getOutputLines: () => outputLines,
     ...(nativeBridge?.resumePendingUpdate
       ? { resumePendingUpdate: () => nativeBridge.resumePendingUpdate?.() === true }
       : {}),
@@ -759,7 +761,8 @@ function startTvRuntime(view: Window, doc: Document): void {
         runtime.ui.syncClock();
         if (doc.visibilityState === 'hidden') flushSettingsCopy();
         if (doc.visibilityState === 'visible') {
-          const ceiling = autoQualityCeiling(readStartupCapabilities(nativeBridge).displayModeLines);
+          outputLines = readStartupCapabilities(nativeBridge).displayModeLines;
+          const ceiling = autoQualityCeiling(outputLines);
           if (ceiling !== autoCeiling) {
             autoCeiling = ceiling;
             sync();
