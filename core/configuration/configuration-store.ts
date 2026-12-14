@@ -191,16 +191,43 @@ export interface SettingsSnapshotMirror {
   write(json: string): boolean;
 }
 
+/** Quiet time after the last settings change before the native backup copy is written. */
+export const SETTINGS_MIRROR_DELAY_MS = 1000;
+
 /**
  * Keeps the native backup copy of the current settings in step with the primary storage.
  * The copy seeds settings only when the primary storage has none, which is the restored-TV case;
  * the store's normal migration and validation then apply to it.
+ *
+ * Writing the copy is a synchronous native call on the page's main thread, and only a restore
+ * reads it, so a burst of changes (a held remote key on a stepper) writes it once: after
+ * `delayMs` without changes, or at `flush()` when the page is hidden or unloaded.
  */
 export class MirroredSettingsStorage implements StorageAdapter {
+  private pending: string | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
   public constructor(
     private readonly primary: StorageAdapter,
     private readonly mirror: SettingsSnapshotMirror,
+    private readonly delayMs = SETTINGS_MIRROR_DELAY_MS,
   ) {}
+
+  /** Writes a pending copy now. */
+  public flush(): void {
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    const value = this.pending;
+    if (value === null) return;
+    this.pending = null;
+    try {
+      this.mirror.write(value);
+    } catch {
+      // The backup copy is best effort; the primary write already succeeded.
+    }
+  }
 
   public async read(key: string): Promise<string | null> {
     const value = await this.primary.read(key);
@@ -216,11 +243,9 @@ export class MirroredSettingsStorage implements StorageAdapter {
   public async writeAtomic(key: string, value: string): Promise<void> {
     await this.primary.writeAtomic(key, value);
     if (key !== SETTINGS_STORAGE_KEY) return;
-    try {
-      this.mirror.write(value);
-    } catch {
-      // The backup copy is best effort; the primary write already succeeded.
-    }
+    this.pending = value;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), this.delayMs);
   }
 }
 
