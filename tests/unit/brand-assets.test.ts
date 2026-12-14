@@ -63,16 +63,16 @@ describe('VireoFlux TV brand assets', () => {
     expect(adaptive).toMatch(/<background[^>]*ic_app_background[\s\S]*<foreground[^>]*ic_app_foreground[\s\S]*<monochrome/);
   });
 
-  it('keeps the rounded plate intact and leaves masking to adaptive launchers', () => {
+  it('keeps the TV banner full-bleed opaque and preserves the rounded README artwork', () => {
     const banner = readFileSync(join(ANDROID, 'drawable/app_banner.xml'), 'utf8');
     const svg = readFileSync(join(ROOT, 'assets/brand/vireoflux-banner.svg'), 'utf8');
     const readme = readFileSync(join(ROOT, 'assets/brand/vireoflux-readme.svg'), 'utf8');
     const paths = [...banner.matchAll(/android:pathData="([^"]+)"/g)].map((match) => match[1]);
     expect(paths.length).toBe(6);
     for (const path of paths) expect(svg).toContain(`d="${path}"`);
-    expect(paths[0]).toMatch(/^M[0-9.]+,29.48H[0-9.]+a42.75,42.75/);
-    expect(banner).not.toContain('M0,0h320v180');
+    expect(paths[0]).toBe('M0,0h320v180h-320Z');
     expect(readme).toContain('viewBox="0 0 1280 548"');
+    expect(readme).toMatch(/d="M194,5H1086a190,190/);
     expect(readme).not.toContain('<rect');
     const legacy = readFileSync(join(ANDROID, 'mipmap/ic_app.xml'), 'utf8');
     expect(legacy).not.toContain('@drawable/ic_app_background');
