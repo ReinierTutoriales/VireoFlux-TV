@@ -961,3 +961,11 @@ The panel now shares the HUD safe insets (at least 4.5% on each axis) and keeps 
 - Chromium 156.0.8078.79 on Linux, Spanish, 1920 × 1080, animations enabled. Toggle the first FluxSkip switch's data-state four times at 260 ms intervals after the panel settles. The DevTools LayoutCount delta was 39 on the base and 4 with the new CSS in one run each. This isolates the animation from settings persistence.
 - With reduced motion and default settings, traverse the menu and ten runtime categories with Down in English and Spanish at 720p, 1080p, 1440p and 2160p. All 560 focused rows fit the list without horizontal text overflow. Keep live row measurements for changing descriptions.
 - Pending on Cobalt 27.lts.30 (`bfcce9d`) ARMv7 hardware: repeat with held D-pad, animations enabled and overscan, then return from Home after several minutes with the clock enabled. Host layout counts do not establish TV frame time.
+
+### 0.1.10 release candidate
+
+The [published ARMv7 gold APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.9) uses code 109. The version calculation in `tooling/build-cobalt.sh` gives 110 for 0.1.10, satisfying [Android version ordering](https://developer.android.com/studio/publish/versioning). On 2026-12-14, a host check of `FluxUpdateModule.checkForUpdate` with simulated stable ARMv7 release metadata offered 0.1.10 over 0.1.9 and skipped equal and older versions.
+
+Host checks passed on the candidate branch. `npm run check` passed 273 tests and built the module bundle. `tooling/test-native-java-logic.py` passed, including 24 installer states, and both `tooling/test-verify-cobalt-apk.py` tests passed.
+
+Build one `android-arm` gold `full-apk` from the merged revision. Follow [release verification](BUILD.md#release-signing-and-publication) and install over 0.1.9 without clearing data. Check the launcher artwork, settings after rapid changes and restart, focus during held D-pad navigation in FluxSkip, Back, playback and FluxShield with and without a session. APK verification, installation and TV performance remain pending.

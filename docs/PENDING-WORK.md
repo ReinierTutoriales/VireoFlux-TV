@@ -1,13 +1,14 @@
 # Pending work and implementation plan
 
-Updated 2026-12-13. Source version: `0.1.9`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
+Updated 2026-12-14. Source version: `0.1.10`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
 
 ## 1. Open gates on delivered work
 
 | Item | State | Next action | Owner |
 |---|---|---|---|
-| 0.1.9 preparation | [Host checks and device gates](VALIDATION.md#019-release-candidate) for code 109. | Check rule refresh and installer recovery before distribution. | Maintainer |
-| 0.1.8 candidate | [ARMv7 gold run](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49048950017) from `4ff6516`, code 108. | Keep signing and publication tied to that revision. | Owner |
+| 0.1.10 preparation | [Candidate checks](VALIDATION.md#0110-release-candidate) for code 110. | Build ARMv7 gold from merged main and verify the signed upgrade over [0.1.9](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.9). | Maintainer |
+| Installer and rule refresh | [0.1.9 device gates](VALIDATION.md#019-release-candidate) remain open. | Check settings retention, installer recovery and rule refresh on TV. | Owner with maintainer |
+| Release 0.1.8 | [ARMv7 gold run](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49048950017) from `4ff6516`, code 108. | Check upgrade and settings retention on TV. | Owner |
 | Release 0.1.7 | [Published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.7) from `1556075`, code 107. | Check upgrade and settings retention on TV. | Owner with maintainer |
 | Branch protection | The branch API reported `protected: false` and no effective rules on 2026-12-13. | Apply [main protection](BUILD.md#ci-routing) in repository settings and verify effective rules. | Owner |
 | Release 0.1.6 | [Published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.6) from `2a572f3` (code 106, ARMv7 gold). [Build and signature checks](VALIDATION.md#016-release) passed. | Verify upgrade from 0.1.5, remote focus, settings and session retention on TV. | Owner with maintainer |
