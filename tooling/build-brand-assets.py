@@ -9,8 +9,9 @@ checked by SHA-256) at weight 700 and converted to outlines; no font ships in th
 
 Outputs:
   assets/brand/vireoflux-emblem.svg          emblem on transparent background, 512 x 512
-  assets/brand/vireoflux-icon.svg            launcher icon preview (adaptive layers composed)
+  assets/brand/vireoflux-icon.svg            legacy launcher preview
   assets/brand/vireoflux-banner.svg          TV banner, 320 x 180
+  assets/brand/vireoflux-readme.svg          rounded reference artwork
   assets/brand/android/...                   Android vector resources (copied into patch 0002)
   modules/interface/flux-brand.ts            emblem path for the settings panel mark
   engine/content-filter/src/settings-brand.png.base64   240 px Settings thumbnail (Pillow)
@@ -20,7 +21,7 @@ Android sizes follow the official guidance:
     diameter safe zone. The emblem's outer ring fills that safe zone (diameter 65 dp), so it is
     as large as it can be without being cut by any mask shape.
     https://developer.android.com/develop/ui/views/launch/icon_design_adaptive
-  - TV banner: 160 x 90 dp (320 x 180 px at xhdpi) with an opaque background and app name.
+  - TV banner: 160 x 90 dp (320 x 180 px at xhdpi) with a rounded plate on a transparent canvas.
     https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines
 
 Usage: python3 tooling/build-brand-assets.py --font GoogleSansFlex[ROND,opsz,slnt,wdth,wght].ttf [--check]
@@ -33,13 +34,14 @@ import base64
 import hashlib
 import io
 import pathlib
+import re
 import sys
 
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FONT_COMMIT = "1179807583d55291a13604e30b6affd988d08bb4"
@@ -59,15 +61,9 @@ V_POINTS = [
 
 # Brand colours, sampled from the reference artwork.
 NIGHT = "#000000"
-RING_LIGHT = "#05F1F5"
-RING_DEEP = "#006672"
-V_LIGHT = "#04EFF4"
-V_DEEP = "#006370"
+CYAN = "#05F1F5"
 WORD = "#FFFFFF"
-BADGE = "#006B73"          # TV badge
-BADGE_TEXT = "#FFFFFF"
-
-ICON_DP = 108.0
+BADGE = "#008083"
 SAFE_RADIUS_DP = 32.5      # inside the 66 dp safe zone
 
 
@@ -76,15 +72,15 @@ def fmt(value: float) -> str:
     return "0" if text in ("-0", "") else text
 
 
-def circle(cx: float, cy: float, r: float) -> str:
-    return (f"M{fmt(cx - r)},{fmt(cy)}a{fmt(r)},{fmt(r)} 0 1,0 {fmt(2 * r)},0"
-            f"a{fmt(r)},{fmt(r)} 0 1,0 {fmt(-2 * r)},0Z")
+def circle(cx: float, cy: float, r: float, sweep: int = 0) -> str:
+    return (f"M{fmt(cx - r)},{fmt(cy)}a{fmt(r)},{fmt(r)} 0 1,{sweep} {fmt(2 * r)},0"
+            f"a{fmt(r)},{fmt(r)} 0 1,{sweep} {fmt(-2 * r)},0Z")
 
 
 def emblem_paths(cx: float, cy: float, outer: float) -> tuple[str, str]:
-    """Ring (even-odd) and V path data for an emblem centred at (cx, cy) with ring radius `outer`."""
+    """Ring (opposite winding) and V path data for an emblem centred at (cx, cy) with ring radius `outer`."""
     s = outer / RING_OUTER
-    ring = circle(cx, cy, outer) + circle(cx, cy, RING_INNER * s)
+    ring = circle(cx, cy, outer) + circle(cx, cy, RING_INNER * s, sweep=1)
     pts = [(cx + x * s, cy + y * s) for x, y in V_POINTS]
     v = "M" + "L".join(f"{fmt(x)},{fmt(y)}" for x, y in pts) + "Z"
     return ring, v
@@ -98,7 +94,7 @@ def load_font(path: pathlib.Path) -> TTFont:
     return instancer.instantiateVariableFont(TTFont(io.BytesIO(data)), FONT_AXES)
 
 
-def text_path(font: TTFont, text: str, x: float, baseline: float, size: float) -> tuple[str, float]:
+def text_path(font: TTFont, text: str, x: float, baseline: float, size: float, stretch: float = 1) -> tuple[str, float]:
     """Outline path of `text` at `size` px from (x, baseline), and its advance width."""
     glyphs = font.getGlyphSet()
     cmap = font.getBestCmap()
@@ -108,201 +104,136 @@ def text_path(font: TTFont, text: str, x: float, baseline: float, size: float) -
     for char in text:
         name = cmap[ord(char)]
         pen = SVGPathPen(glyphs, ntos=fmt)
-        glyphs[name].draw(TransformPen(pen, (scale, 0, 0, -scale, x + pen_x * scale, baseline)))
+        glyphs[name].draw(TransformPen(pen, (scale, 0, 0, -scale * stretch, x + pen_x * scale, baseline)))
         parts.append(pen.getCommands())
         pen_x += glyphs[name].width
     return "".join(parts), pen_x * scale
 
 
-def cap_height(font: TTFont, size: float) -> float:
-    return font["OS/2"].sCapHeight * size / font["head"].unitsPerEm
+def plate(x: float, y: float, w: float, h: float, r: float) -> str:
+    """Absolute endpoints keep opposite corners symmetric after rounding."""
+    arc = f"a{fmt(r)},{fmt(r)} 0 0,1 "
+    return (f"M{fmt(x+r)},{fmt(y)}H{fmt(x+w-r)}{arc}{fmt(r)},{fmt(r)}"
+            f"V{fmt(y+h-r)}{arc}{fmt(-r)},{fmt(r)}H{fmt(x+r)}{arc}{fmt(-r)},{fmt(-r)}"
+            f"V{fmt(y+r)}{arc}{fmt(r)},{fmt(-r)}Z")
 
 
-# --- SVG -------------------------------------------------------------------------------------
-
-def svg_gradients(prefix: str, x0: float, y0: float, x1: float, y1: float) -> str:
-    return (
-        f'<linearGradient id="{prefix}ring" gradientUnits="userSpaceOnUse" x1="{fmt(x0)}" y1="{fmt(y0)}" '
-        f'x2="{fmt(x1)}" y2="{fmt(y1)}"><stop offset="0" stop-color="{RING_LIGHT}"/>'
-        f'<stop offset="1" stop-color="{RING_DEEP}"/></linearGradient>'
-        f'<linearGradient id="{prefix}v" gradientUnits="userSpaceOnUse" x1="{fmt(x0)}" y1="{fmt(y0)}" '
-        f'x2="{fmt(x1)}" y2="{fmt(y1)}"><stop offset="0" stop-color="{V_LIGHT}"/>'
-        f'<stop offset="1" stop-color="{V_DEEP}"/></linearGradient>'
-    )
+def svg(view: str, layers: list[tuple[str, str]]) -> str:
+    paths = "".join(f'<path fill="{color}" d="{path}"/>' for color, path in layers)
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}">{paths}</svg>\n'
 
 
-def svg_emblem(prefix: str, cx: float, cy: float, outer: float) -> str:
-    ring, v = emblem_paths(cx, cy, outer)
-    return (f'<path fill="url(#{prefix}ring)" fill-rule="evenodd" d="{ring}"/>'
-            f'<path fill="url(#{prefix}v)" d="{v}"/>')
+def symbol(cx: float, cy: float, radius: float) -> list[tuple[str, str]]:
+    return [(CYAN, path) for path in emblem_paths(cx, cy, radius)]
 
 
-def emblem_svg() -> str:
-    c, r = 256.0, 250.0
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
-            f'<defs>{svg_gradients("e", c - r, c - r, c + r, c + r)}</defs>'
-            f'{svg_emblem("e", c, c, r)}</svg>\n')
+def artwork(font: TTFont, *, launcher: bool) -> list[tuple[str, str]]:
+    # The 1272 x 538 silhouette is centred on (640,360) in the reference.
+    # Use one scale for both axes. The TV slot has a 5% horizontal inset.
+    scale = 0.225 if launcher else 1.0
+    cx, cy = (160, 90) if launcher else (640, 274)
+    x = cx - 636 * scale
+    y = cy - 269 * scale
+    layers = [(NIGHT, plate(x, y, 1272 * scale, 538 * scale, 190 * scale))]
+    layers += symbol(cx - 372 * scale, cy, 195 * scale)
+    _, advance = text_path(font, "ireoFlux", 0, 0, 1)
+    word, _ = text_path(font, "ireoFlux", cx - 161 * scale, cy + 30 * scale, 741 * scale / advance, stretch=1.1)
+    layers.append((WORD, word))
+    # Keep the independent TV identifier in the app. The README shows the supplied caption.
+    label, width = ("TV", 244) if launcher else ("android tv", 564)
+    center = cx + 187 * scale
+    layers.append((BADGE, plate(center - width * scale / 2, cy + 62 * scale,
+                                width * scale, 111 * scale, 55.5 * scale)))
+    size = 64 * scale * font["head"].unitsPerEm / font["OS/2"].sCapHeight
+    _, advance = text_path(font, label, 0, 0, size)
+    caption, _ = text_path(font, label, center - advance / 2, cy + 143 * scale, size)
+    layers.append((WORD, caption))
+    return layers
 
 
-def icon_svg() -> str:
-    c, r = ICON_DP / 2, SAFE_RADIUS_DP
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">'
-            f'<defs>{svg_gradients("i", c - r, c - r, c + r, c + r)}</defs>'
-            f'<rect x="0" y="0" width="108" height="108" fill="{NIGHT}"/>'
-            f'{svg_emblem("i", c, c, r)}</svg>\n')
-
-
-class Banner:
-    """Banner viewport (320 x 180): emblem on the left, wordmark and TV badge on the right."""
-
-    def __init__(self, font: TTFont) -> None:
-        self.cx, self.cy, self.r = 59.0, 90.0, 43.0
-        x = self.cx + self.r + 5
-        # The wordmark fills the space to the right margin (16 dp), at most 56 dp tall.
-        _, unit_width = text_path(font, "ireoFlux", 0, 0, 1.0)
-        size = min(56.0, (320 - 16 - x) / unit_width)
-        cap = cap_height(font, size)
-        badge_size = 20.0
-        badge_cap = cap_height(font, badge_size)
-        badge_h = badge_cap + 12
-        gap = 10.0
-        top = self.cy - (cap + gap + badge_h) / 2
-        baseline = top + cap
-        self.word, width = text_path(font, "ireoFlux", x, baseline, size)
-        _, tv_width = text_path(font, "TV", 0, 0, badge_size)
-        badge_w = tv_width + 22
-        self.badge = (x + (width - badge_w) / 2, baseline + gap, badge_w, badge_h)
-        self.tv, _ = text_path(font, "TV", self.badge[0] + 11, self.badge[1] + 6 + badge_cap, badge_size)
-        if x + width > 304:
-            sys.exit(f"banner wordmark too wide: ends at {x + width:.1f} dp")
-
-
-def banner_svg(b: Banner) -> str:
-    bx, by, bw, bh = b.badge
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180">'
-            f'<defs>{svg_gradients("b", b.cx - b.r, b.cy - b.r, b.cx + b.r, b.cy + b.r)}</defs>'
-            f'<rect width="320" height="180" fill="{NIGHT}"/>'
-            f'{svg_emblem("b", b.cx, b.cy, b.r)}'
-            f'<path fill="{WORD}" d="{b.word}"/>'
-            f'<rect x="{fmt(bx)}" y="{fmt(by)}" width="{fmt(bw)}" height="{fmt(bh)}" rx="{fmt(bh / 2)}" fill="{BADGE}"/>'
-            f'<path fill="{BADGE_TEXT}" d="{b.tv}"/></svg>\n')
-
-
-# --- Android vector drawables ----------------------------------------------------------------
-
-AAPT = 'xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"'
 HEADER = ("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
           "<!-- Generated by tooling/build-brand-assets.py. Do not edit. VireoFlux TV brand asset. -->\n")
 
 
-def vd_linear(x0: float, y0: float, x1: float, y1: float, light: str, deep: str) -> str:
-    return (f'        <aapt:attr name="android:fillColor">\n'
-            f'            <gradient android:type="linear" android:startX="{fmt(x0)}" android:startY="{fmt(y0)}"\n'
-            f'                android:endX="{fmt(x1)}" android:endY="{fmt(y1)}"\n'
-            f'                android:startColor="{light}" android:endColor="{deep}" />\n'
-            f'        </aapt:attr>\n')
+def vector(width: int, height: int, layers: list[tuple[str, str]], density: int = 1) -> str:
+    paths = "".join(f'    <path android:fillColor="{color}" '
+                    f'android:pathData="{path}" />\n' for color, path in layers)
+    return (HEADER + '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+            f'    android:width="{width // density}dp" android:height="{height // density}dp"\n'
+            f'    android:viewportWidth="{width}" android:viewportHeight="{height}">\n'
+            + paths + "</vector>\n")
 
 
-def vd_emblem(cx: float, cy: float, r: float) -> str:
-    ring, v = emblem_paths(cx, cy, r)
-    x0, y0, x1, y1 = cx - r, cy - r, cx + r, cy + r
-    return (f'    <path android:fillType="evenOdd" android:pathData="{ring}">\n'
-            f'{vd_linear(x0, y0, x1, y1, RING_LIGHT, RING_DEEP)}    </path>\n'
-            f'    <path android:pathData="{v}">\n'
-            f'{vd_linear(x0, y0, x1, y1, V_LIGHT, V_DEEP)}    </path>\n')
-
-
-def vd_open(width: float, height: float, density_scale: float = 1) -> str:
-    return (f'<vector {AAPT}\n    android:width="{fmt(width / density_scale)}dp" android:height="{fmt(height / density_scale)}dp"\n'
-            f'    android:viewportWidth="{fmt(width)}" android:viewportHeight="{fmt(height)}">\n')
-
-
-def android_files(b: Banner) -> dict[str, str]:
-    c, r = ICON_DP / 2, SAFE_RADIUS_DP
-    full = f"M0,0h{fmt(ICON_DP)}v{fmt(ICON_DP)}h{fmt(-ICON_DP)}Z"
-    background = (HEADER + vd_open(ICON_DP, ICON_DP)
-                  + f'    <path android:fillColor="{NIGHT}" android:pathData="{full}" />\n</vector>\n')
-    foreground = HEADER + vd_open(ICON_DP, ICON_DP) + vd_emblem(c, c, r) + "</vector>\n"
-    ring, v = emblem_paths(c, c, r)
-    monochrome = (HEADER + vd_open(ICON_DP, ICON_DP)
-                  + f'    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="{ring}" />\n'
-                  + f'    <path android:fillColor="#FFFFFFFF" android:pathData="{v}" />\n</vector>\n')
+def android_files(banner: list[tuple[str, str]]) -> dict[str, str]:
+    foreground = symbol(54, 54, SAFE_RADIUS_DP)
     adaptive = (HEADER + '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
                 '    <background android:drawable="@drawable/ic_app_background" />\n'
                 '    <foreground android:drawable="@drawable/ic_app_foreground" />\n'
                 '    <monochrome android:drawable="@drawable/ic_app_monochrome" />\n'
                 '</adaptive-icon>\n')
-    # Launchers before Android 8.0 show the layers as drawn, full bleed.
-    legacy = (HEADER + '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n'
-              '    <item android:drawable="@drawable/ic_app_background" />\n'
-              '    <item android:drawable="@drawable/ic_app_foreground" />\n'
-              '</layer-list>\n')
-    bx, by, bw, bh = b.badge
-    pill = (f"M{fmt(bx + bh / 2)},{fmt(by)}h{fmt(bw - bh)}a{fmt(bh / 2)},{fmt(bh / 2)} 0 0,1 0,{fmt(bh)}"
-            f"h{fmt(bh - bw)}a{fmt(bh / 2)},{fmt(bh / 2)} 0 0,1 0,{fmt(-bh)}Z")
-    banner = (HEADER + vd_open(320, 180, density_scale=2)
-              + f'    <path android:fillColor="{NIGHT}" android:pathData="M0,0h320v180h-320Z" />\n'
-              + vd_emblem(b.cx, b.cy, b.r)
-              + f'    <path android:fillColor="{WORD}" android:pathData="{b.word}" />\n'
-              + f'    <path android:fillColor="{BADGE}" android:pathData="{pill}" />\n'
-              + f'    <path android:fillColor="{BADGE_TEXT}" android:pathData="{b.tv}" />\n</vector>\n')
     return {
         "mipmap-anydpi-v26/ic_app.xml": adaptive,
-        "mipmap/ic_app.xml": legacy,
-        "drawable/ic_app_background.xml": background,
-        "drawable/ic_app_foreground.xml": foreground,
-        "drawable/ic_app_monochrome.xml": monochrome,
-        "drawable/app_banner.xml": banner,
+        "mipmap/ic_app.xml": vector(48, 48, [(NIGHT, circle(24, 24, 22)), *symbol(24, 24, 18)]),
+        "drawable/ic_app_background.xml": vector(108, 108, [(NIGHT, "M0,0h108v108h-108Z")]),
+        "drawable/ic_app_foreground.xml": vector(108, 108, foreground),
+        "drawable/ic_app_monochrome.xml": vector(108, 108, [(WORD, path) for _, path in foreground]),
+        "drawable/app_banner.xml": vector(320, 180, banner, density=2),
     }
 
 
 def brand_ts() -> str:
     ring, v = emblem_paths(12, 12, 11.5)
     return ("// Generated by tooling/build-brand-assets.py. Do not edit.\n"
-            "// VireoFlux TV emblem on a 24 x 24 viewBox: the ring (even-odd) and the V.\n"
+            "// VireoFlux TV emblem on a 24 x 24 viewBox: the ring (opposite winding) and the V.\n"
             f"export const FLUX_EMBLEM_RING = '{ring}';\n"
             f"export const FLUX_EMBLEM_V = '{v}';\n")
 
 
 def settings_thumbnail() -> str:
-    size, centre, radius = 480, 240, 216
-    image = Image.new("RGBA", (size, size))
-    ring = Image.new("L", image.size)
+    # Average 8 x 8 samples per pixel. Only coverage varies along the contour.
+    size, centre, radius = 1920, 960, 864
+    ring = Image.new("L", (size, size))
     draw = ImageDraw.Draw(ring)
     inner = round(radius * RING_INNER / RING_OUTER)
-    draw.ellipse((centre - radius, centre - radius, centre + radius, centre + radius), fill=255)
-    draw.ellipse((centre - inner, centre - inner, centre + inner, centre + inner), fill=0)
-    play = Image.new("L", image.size)
+    draw.ellipse((centre - radius, centre - radius, centre + radius - 1, centre + radius - 1), fill=255)
+    draw.ellipse((centre - inner, centre - inner, centre + inner - 1, centre + inner - 1), fill=0)
     scale = radius / RING_OUTER
-    ImageDraw.Draw(play).polygon(
+    draw.polygon(
         [(round(centre + x * scale), round(centre + y * scale)) for x, y in V_POINTS],
         fill=255,
     )
-    gradient = Image.frombytes(
-        "L", image.size, bytes((x + y) * 255 // (2 * (size - 1)) for y in range(size) for x in range(size)),
-    )
-    for mask, light, deep in ((ring, RING_LIGHT, RING_DEEP), (play, V_LIGHT, V_DEEP)):
-        layer = ImageOps.colorize(gradient, light, deep).convert("RGBA")
-        layer.putalpha(mask)
-        image.alpha_composite(layer)
     png = io.BytesIO()
-    thumbnail = image.resize((240, 240), Image.Resampling.LANCZOS)
-    thumbnail.quantize(colors=64, method=Image.Quantize.FASTOCTREE).save(png, format="PNG", optimize=True)
+    thumbnail = ring.resize((240, 240), Image.Resampling.BOX)
+    thumbnail.putpalette(bytes.fromhex(CYAN[1:]) * 256)
+    thumbnail.save(png, format="PNG", transparency=bytes(range(256)), optimize=True)
     return base64.b64encode(png.getvalue()).decode()
 
 
 def outputs(font_path: pathlib.Path) -> dict[pathlib.Path, str]:
     font = load_font(font_path)
-    banner = Banner(font)
+    banner = artwork(font, launcher=True)
     files = {
-        ROOT / "assets/brand/vireoflux-emblem.svg": emblem_svg(),
-        ROOT / "assets/brand/vireoflux-icon.svg": icon_svg(),
-        ROOT / "assets/brand/vireoflux-banner.svg": banner_svg(banner),
+        ROOT / "assets/brand/vireoflux-emblem.svg": svg("0 0 512 512", symbol(256, 256, 245)),
+        ROOT / "assets/brand/vireoflux-icon.svg": svg("0 0 48 48", [(NIGHT, circle(24, 24, 22)), *symbol(24, 24, 18)]),
+        ROOT / "assets/brand/vireoflux-banner.svg": svg("0 0 320 180", banner),
+        ROOT / "assets/brand/vireoflux-readme.svg": svg("0 0 1280 548", artwork(font, launcher=False)),
         ROOT / "modules/interface/flux-brand.ts": brand_ts(),
         ROOT / "engine/content-filter/src/settings-brand.png.base64": settings_thumbnail(),
     }
+    patch = ROOT / "engine/cobalt/patches/0002-tv-launcher-identity.patch"
+    body = patch.read_text(encoding="utf-8")
     for name, text in android_files(banner).items():
         files[ROOT / "assets/brand/android" / name] = text
+        # Update only generated new-file hunks. Leave manifest and build edits untouched.
+        marker = f"+++ b/cobalt/shell/android/java/res/{name}\n"
+        start = body.index(marker) + len(marker)
+        end = body.index("diff --git ", start)
+        lines = text.splitlines(keepends=True)
+        digest = hashlib.sha1(f"blob {len(text.encode())}\0{text}".encode()).hexdigest()
+        prefix = re.sub(r"(index 0+\.\.)[a-f0-9]+(?=\n--- /dev/null\n" + re.escape(marker) + r"$)",
+                        r"\g<1>" + digest, body[:start])
+        body = prefix + f"@@ -0,0 +1,{len(lines)} @@\n" + "".join("+" + line for line in lines) + body[end:]
+    files[patch] = body
     return files
 
 

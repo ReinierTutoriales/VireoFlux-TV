@@ -13,3 +13,5 @@ Sources: https://developer.android.com/training/tv/get-started/navigation ; http
 Test the focused row and scroll indicator when changing settings expands or shortens descriptions without a resize event. Check both ends of the list before sending another key. Repeat after a font substitution, a click without prior focus and reuse of the same popup for another video.
 
 Exercise overlapping inputs with the runtime wired up. While a QR is visible, send a held OK, a settings event and a manual skip prompt. Check which surface receives the next fresh key. Leave and reopen a settings page before a delayed reply arrives.
+
+Inspect the launcher banner and Settings thumbnail on contrasting backgrounds. Check letter overlaps, ring winding, transparent corners and the legacy icon independently of the adaptive mask.

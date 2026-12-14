@@ -231,6 +231,14 @@ The pinned engine implements the standard HTMLVideoElement Picture-in-Picture AP
 
 Host evidence: `tests/regression/picture-in-picture.test.ts` covers enter and exit, unsupported engines and videos, missing or unloaded videos, contained rejections, deduplicated presses, the overlay closing before the action runs, contiguous menu grouping and the runtime command. Device gates: PiP entry from the menu during playback, return to full screen, Home while in PiP, and behavior on devices without PiP support.
 
+## Rounded launcher artwork (2026-12-14)
+
+The previous opaque rectangle and full-bleed legacy icon hid the outline. The [README artwork](../assets/brand/vireoflux-readme.svg) is a vector reconstruction of the supplied reference. Its 1272 × 538 black plate has transparent corners. The [TV banner](../assets/brand/vireoflux-banner.svg) scales the same geometry uniformly to 286.2 × 121.05 within a 320 × 180 viewport (160 × 90 dp). It retains the independent TV badge. The 48 dp legacy icon uses a circular backing. Adaptive launchers control their own mask. The 65 dp ring remains within the 66 dp safe area on 108 dp layers. See [TV launcher guidance](https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines) and [adaptive icon layers](https://developer.android.com/develop/ui/views/launch/icon_design_adaptive).
+
+The ring uses opposite contour directions so the centre stays open with normal winding. Even-odd fill across the wordmark cut holes at overlapping strokes. FluxUI and Settings use the standalone cyan mark. The thumbnail averages 8 × 8 coverage samples with constant RGB at its edges. Its encoded size fell from 7,692 to 6,080 bytes. [Regeneration](BUILD.md#reproduce-brand-assets) includes patch 0002.
+
+Host checks: generated outputs match, six resources compile with Build Tools 36 AAPT2, eight patches apply at Cobalt 27.lts.30, and Chromium previews cover 160 × 90 and 320 × 180. The launcher may add its own tile background. Verify the launcher, system startup icon and Settings on an installed APK.
+
 ## FluxUI settings panel
 
 ### Remote ownership (2026-12-13)
