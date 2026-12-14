@@ -1,11 +1,12 @@
 # Pending work and implementation plan
 
-Updated 2026-12-14. Source version: `0.1.10`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
+Updated 2026-12-14. Source version: `0.1.11`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
 
 ## 1. Open gates on delivered work
 
 | Item | State | Next action | Owner |
 |---|---|---|---|
+| 0.1.11 preparation | [Candidate checks](VALIDATION.md#0111-release-candidate) for code 111. | Build ARMv7 gold from merged main and verify the signed upgrade over [0.1.10](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.10), including the full-bleed TV launcher banner. | Maintainer |
 | Release 0.1.10 | [ARMv7 gold, code 110](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.10) and [two TV reports](VALIDATION.md#0110-device-audits). | Verify upgrade retention, UHD Auto selection, held D-pad and sustained live playback with the next candidate. | Owner with maintainer |
 | Installer and rule refresh | [0.1.9 device gates](VALIDATION.md#019-release-candidate) remain open. | Check settings retention, installer recovery and rule refresh on TV. | Owner with maintainer |
 | Release 0.1.8 | [ARMv7 gold run](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49048950017) from `4ff6516`, code 108. | Check upgrade and settings retention on TV. | Owner |
