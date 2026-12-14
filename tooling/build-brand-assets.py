@@ -21,7 +21,8 @@ Android sizes follow the official guidance:
     diameter safe zone. The emblem's outer ring fills that safe zone (diameter 65 dp), so it is
     as large as it can be without being cut by any mask shape.
     https://developer.android.com/develop/ui/views/launch/icon_design_adaptive
-  - TV banner: 160 x 90 dp (320 x 180 px at xhdpi) with a rounded plate on a transparent canvas.
+  - TV banner: 160 x 90 dp (320 x 180 px at xhdpi) with a full-bleed opaque background so launchers
+    apply their own rounded corner mask without grey margins.
     https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines
 
 Usage: python3 tooling/build-brand-assets.py --font GoogleSansFlex[ROND,opsz,slnt,wdth,wght].ttf [--check]
@@ -129,12 +130,16 @@ def symbol(cx: float, cy: float, radius: float) -> list[tuple[str, str]]:
 
 def artwork(font: TTFont, *, launcher: bool) -> list[tuple[str, str]]:
     # The 1272 x 538 silhouette is centred on (640,360) in the reference.
-    # Use one scale for both axes. The TV slot has a 5% horizontal inset.
+    # Use one scale for both axes. The TV banner must be full-bleed opaque so launchers
+    # apply their own corner mask without showing a grey frame around transparent margins.
     scale = 0.225 if launcher else 1.0
     cx, cy = (160, 90) if launcher else (640, 274)
-    x = cx - 636 * scale
-    y = cy - 269 * scale
-    layers = [(NIGHT, plate(x, y, 1272 * scale, 538 * scale, 190 * scale))]
+    if launcher:
+        layers = [(NIGHT, "M0,0h320v180h-320Z")]
+    else:
+        x = cx - 636 * scale
+        y = cy - 269 * scale
+        layers = [(NIGHT, plate(x, y, 1272 * scale, 538 * scale, 190 * scale))]
     layers += symbol(cx - 372 * scale, cy, 195 * scale)
     _, advance = text_path(font, "ireoFlux", 0, 0, 1)
     word, _ = text_path(font, "ireoFlux", cx - 161 * scale, cy + 30 * scale, 741 * scale / advance, stretch=1.1)
