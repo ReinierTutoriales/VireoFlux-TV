@@ -63,6 +63,26 @@ describe('VireoFlux TV brand assets', () => {
     expect(adaptive).toMatch(/<background[^>]*ic_app_background[\s\S]*<foreground[^>]*ic_app_foreground[\s\S]*<monochrome/);
   });
 
+  it('keeps the rounded plate intact and leaves masking to adaptive launchers', () => {
+    const banner = readFileSync(join(ANDROID, 'drawable/app_banner.xml'), 'utf8');
+    const svg = readFileSync(join(ROOT, 'assets/brand/vireoflux-banner.svg'), 'utf8');
+    const readme = readFileSync(join(ROOT, 'assets/brand/vireoflux-readme.svg'), 'utf8');
+    const paths = [...banner.matchAll(/android:pathData="([^"]+)"/g)].map((match) => match[1]);
+    expect(paths.length).toBe(6);
+    for (const path of paths) expect(svg).toContain(`d="${path}"`);
+    expect(paths[0]).toMatch(/^M[0-9.]+,29.48H[0-9.]+a42.75,42.75/);
+    expect(banner).not.toContain('M0,0h320v180');
+    expect(readme).toContain('viewBox="0 0 1280 548"');
+    expect(readme).not.toContain('<rect');
+    const legacy = readFileSync(join(ANDROID, 'mipmap/ic_app.xml'), 'utf8');
+    expect(legacy).not.toContain('@drawable/ic_app_background');
+    expect(legacy).toContain('M2,24a22,22');
+    // Overlapping font contours need nonzero fill. Only the inner ring reverses winding.
+    expect(banner).not.toContain('evenOdd');
+    expect(svg + readme).not.toContain('evenodd');
+    expect(paths[1]).toMatch(/ 0 1,0 .* 0 1,1 /);
+  });
+
   it('uses the emblem as the settings panel mark', () => {
     expect(FLUX_UI_CSS).toContain(FLUX_EMBLEM_RING);
     expect(FLUX_UI_CSS).toContain(FLUX_EMBLEM_V);

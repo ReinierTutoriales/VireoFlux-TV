@@ -1689,7 +1689,7 @@ function iconMask(path: string): string {
 
 function brandMask(): string {
   return svgUrl(
-    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill-rule='evenodd' d='${FLUX_EMBLEM_RING}'/><path d='${FLUX_EMBLEM_V}'/></svg>`,
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='${FLUX_EMBLEM_RING}'/><path d='${FLUX_EMBLEM_V}'/></svg>`,
   );
 }
 
@@ -1727,8 +1727,8 @@ export const FLUX_UI_CSS = [
   `${O} .vf-header{display:flex;align-items:center;padding:1.2em 1.3em .9em}`,
   `${O} .vf-brand{display:flex;align-items:center;gap:.6em;min-width:0}`,
   `${O} .vf-back{width:1.2em;height:1.2em;color:var(--vf-muted)}`,
-  // The VireoFlux TV emblem (tooling/build-brand-assets.py) in the logo's own cyan gradient.
-  `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:linear-gradient(135deg,#04eff4,#006370);mask:${brandMask()} center/contain no-repeat}`,
+  // The VireoFlux TV emblem (tooling/build-brand-assets.py) in the logo's cyan.
+  `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:#05f1f5;mask:${brandMask()} center/contain no-repeat}`,
   `${O} .vf-title{font-size:1.375em;line-height:1.27;white-space:nowrap}`,
   // The list clips; the track moves with focus (keepRowVisible). Only transform changes.
   `${O} .vf-list{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}`,
