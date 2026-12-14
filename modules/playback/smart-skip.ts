@@ -354,11 +354,11 @@ export class SmartSkipModule implements FeatureModule {
   private recomputeSchedule(snapshot: PlaybackSessionSnapshot): void {
     this.clearPendingTimer();
     if (
-      !this.isEffectiveEnabled(snapshot) ||
+      this.activeSegments.length === 0 ||
+      snapshot.phase !== 'playing' ||
       snapshot.sessionId === 0 ||
       snapshot.sessionId !== this.activeSessionId ||
-      this.activeSegments.length === 0 ||
-      snapshot.phase !== 'playing'
+      !this.isEffectiveEnabled(snapshot)
     ) {
       return;
     }

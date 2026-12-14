@@ -188,12 +188,21 @@ describe('FluxUI list scrolling', () => {
 
     // Open FluxSkip (10 rows at 720p) and move to the last row.
     expect(ui.openPage('Skip')).toBe(true);
+    const descriptions = () => getChildren(trackNode)?.map((row) =>
+      getChildren(getChildren(row)?.[0])?.[1]?.textContent);
+    const edges = () => listNode?.attrs;
+    expect(edges()).toMatchObject({ 'data-more-above': 'false', 'data-more-below': 'true' });
+    expect(descriptions()?.[0]).toContain('Activa');
+    expect(descriptions()?.slice(1).join(' ')).not.toContain('Requiere Saltar segmentos');
+    const categoryLabel = () => (getChildren(trackNode)?.[1]?.attrs as Record<string, string> | undefined)?.['aria-label'];
+    expect(categoryLabel()).toContain('Requiere Saltar segmentos');
     for (let i = 0; i < 12; i += 1) {
       for (const fn of keyDownListeners) {
         fn({ key: 'ArrowDown', repeat: false, preventDefault: () => undefined, stopImmediatePropagation: () => undefined });
       }
     }
     expect(getStyle(trackNode)?.transform).toBe('translateY(-280px)');
+    expect(edges()).toMatchObject({ 'data-more-above': 'true', 'data-more-below': 'false' });
 
     // Resize from 720p to 1080p (1.5x): scroll offset must recalculate so the last row stays inside the list.
     scale = 1.5;
@@ -212,6 +221,8 @@ describe('FluxUI list scrolling', () => {
     expect(getStyle(thumb)?.height).toBe('378px');
     rowPitch = 90;
     await store.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }));
+    expect(descriptions()?.[0]).not.toContain('Activa');
+    expect(categoryLabel()).not.toContain('Requiere Saltar segmentos');
     expect(getStyle(thumb)?.height).toBe('294px');
     expect(getStyle(trackNode)?.transform).toBe('translateY(-701px)');
     rowPitch = 70;
@@ -229,6 +240,7 @@ describe('FluxUI list scrolling', () => {
     // The short Captions page fits, even after a long page was scrolled.
     rowReads = 0;
     expect(ui.openPage('Captions')).toBe(true);
+    expect(edges()).toMatchObject({ 'data-more-above': 'false', 'data-more-below': 'false' });
     ui.routeKey('ArrowDown');
     expect(rowReads).toBe(0);
     ui.dispose();

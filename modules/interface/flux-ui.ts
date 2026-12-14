@@ -409,7 +409,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Preferred quality',
-    'Auto follows the TV resolution; a fixed choice stays until you change it',
+    'Auto adapts to the stream and TV output',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
     (s) => s.smartSpeed.preferredQuality ?? 'auto',
     (s, dir) => ({
@@ -1225,6 +1225,8 @@ export class FluxUIModule implements FeatureModule {
       this.scrollOffset = next;
       track.style.transform = next > 0 ? `translateY(${-next}px)` : '';
     }
+    setAttr(list, 'data-more-above', String(next > 0));
+    setAttr(list, 'data-more-below', String(next + view < content));
     this.updateScrollIndicator(view, content, next);
   }
 
@@ -1513,10 +1515,13 @@ export class FluxUIModule implements FeatureModule {
       if (!item) continue;
       const copy = localizeItemText(locale, item.id, item);
       const dependency = disabledDependency(item.id, settings);
-      const description = dependency ? `${copy.description} · ${formatMessage(locale, dependency)}` : copy.description;
+      // Show the shared prerequisite once, but keep it in each category's spoken label.
+      const summary = item.id === 'smartSkip.enabled' && !settings.smartSkip.enabled
+        ? formatMessage(locale, 'skip.inactive') : copy.description;
+      const description = dependency ? `${summary} · ${formatMessage(locale, dependency)}` : summary;
       const textBox = view.row.children[0];
       const desc = textBox?.children[1] as HTMLElement | undefined;
-      if (desc && setText(desc, description)) textChanged = true;
+      if (desc && setText(desc, dependency === 'dependency.skip' ? summary : description)) textChanged = true;
       setAttr(view.row, 'aria-label', `${copy.label}. ${description}`);
       const checked = item.getValue(settings);
       setAttr(view.row, 'data-state', checked ? 'on' : 'off');
@@ -1732,12 +1737,16 @@ export const FLUX_UI_CSS = [
   `${O} .vf-title{font-size:1.375em;line-height:1.27;white-space:nowrap}`,
   // Track and thumb move together on the focus frame. A transition trails repeated D-pad input.
   `${O} .vf-list{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}`,
-  `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.45em;padding:.35em 1em 1em}`,
+  // Fade only the edge with more rows. Keep the scrollbar clear and the fade inside the focus margin.
+  `${O} .vf-list[data-more-above="true"]::before,${O} .vf-list[data-more-below="true"]::after{content:"";position:absolute;inset-inline:0 .65em;height:.65em;z-index:1;pointer-events:none;background:linear-gradient(var(--vf-panel),transparent)}`,
+  `${O} .vf-list::before{top:0}`,
+  `${O} .vf-list::after{bottom:0;transform:rotate(180deg)}`,
+  `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.35em;padding:.35em 1em .5em}`,
   `${O} .vf-scroll{position:absolute;inset-block:0;inset-inline-end:.3em;width:.22em;border-radius:.11em;background:var(--vf-line);pointer-events:none;opacity:0;transition:opacity .15s var(--vf-ease)}`,
   `${O} .vf-scroll[data-visible="true"]{opacity:1}`,
   `${O} .vf-scroll-thumb{width:100%;border-radius:.11em;background:var(--vf-accent)}`,
   // Rows: focus scales and inverts like the TV client's own lists; only transform and colors change.
-  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.8em;width:100%;min-height:3.4em;flex-shrink:0;margin:0;padding:.625em 1em .625em .8em;border:0;border-radius:1em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
+  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.8em;width:100%;min-height:3.4em;flex-shrink:0;margin:0;padding:.45em .8em;border:0;border-radius:1em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
   `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.03)}`,
   `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.2em;height:1.2em;background:currentColor;mask:var(--vf-icon) center/contain no-repeat}`,
   // Outline at rest, filled on focus and in the header (Material 3); one rule when both are equal.

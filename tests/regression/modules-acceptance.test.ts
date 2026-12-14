@@ -156,6 +156,12 @@ describe('SmartSkipModule acceptance', () => {
       const { snapshot } = playback.startSession({ videoId, durationSec: 120 });
       await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
       playback.updateSession({ sessionId: snapshot.sessionId, durationSec: 20, phase: 'playing' });
+      const reads = vi.spyOn(config, 'get');
+      for (let i = 1; i <= 20; i++) {
+        playback.updateSession({ sessionId: snapshot.sessionId, currentTimeSec: i / 10 });
+      }
+      expect(reads).not.toHaveBeenCalled();
+      reads.mockRestore();
       response.resolve(Response.json([{
         videoID: videoId,
         segments: [{ UUID: 'sponsor', category: 'sponsor', actionType: 'skip', segment: [10, 25] }],

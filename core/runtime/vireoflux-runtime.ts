@@ -63,6 +63,7 @@ export interface VireoFluxRuntimeOptions {
   readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
+  readonly getOutputLines?: () => number | undefined;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   /** Opens a queued video; returns false when it could not be opened. */
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
@@ -205,9 +206,15 @@ export class VireoFluxRuntime {
           'Playback info',
           "Shows or hides the player's panel: codec, resolution and frames",
           async () => {
-            const visible = togglePlaybackInfo(findPlayerApi(this.player.getActiveVideo()));
+            const video = this.player.getActiveVideo();
+            const visible = togglePlaybackInfo(findPlayerApi(video));
             if (visible === null) return this.ui.text('playback.infoUnavailable');
-            return this.ui.text(visible ? 'playback.infoShown' : 'playback.infoHidden');
+            if (!visible) return this.ui.text('playback.infoHidden');
+            const lines = options?.getOutputLines?.();
+            if (lines && video && video.videoWidth > 0 && video.videoHeight > 0) {
+              return this.ui.text('playback.sizes', { lines, size: `${video.videoWidth}×${video.videoHeight}` });
+            }
+            return this.ui.text('playback.infoShown');
           },
         ),
         actionItem(

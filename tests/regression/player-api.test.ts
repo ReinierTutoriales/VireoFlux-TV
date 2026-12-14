@@ -110,6 +110,30 @@ describe('original audio in the runtime', () => {
     }) as unknown as HTMLVideoElement;
   }
 
+  it('reports the output and video separately only on demand', async () => {
+    let visible = false;
+    const runtime = new VireoFluxRuntime({ getOutputLines: () => 2160 });
+    await runtime.start();
+    try {
+      runtime.ui.enable();
+      const video = boundVideo({
+        showVideoInfo: () => { visible = true; },
+        hideVideoInfo: () => { visible = false; },
+        isVideoInfoVisible: () => visible,
+      });
+      Object.assign(video, { videoWidth: 1920, videoHeight: 1080 });
+      runtime.player.bind(video, { videoId: 'abcDEF12345' });
+      const toast = vi.spyOn(runtime.ui, 'showActionToast');
+      const index = runtime.ui.getItemIndex('playback.info');
+      await runtime.ui.activateRow(index);
+      expect(toast.mock.calls[0]?.[0]).toMatch(/2160.*1920×1080/);
+      await runtime.ui.activateRow(index);
+      expect(toast.mock.calls[1]?.[0]).toBe(runtime.ui.text('playback.infoHidden'));
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it('acts once per session, retries while pending, and follows the setting', async () => {
     const runtime = new VireoFluxRuntime();
     await runtime.start();
