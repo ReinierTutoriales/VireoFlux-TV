@@ -4,6 +4,7 @@ import {
   CURRENT_SETTINGS_SCHEMA_VERSION,
   InMemoryStorageAdapter,
   MirroredSettingsStorage,
+  SETTINGS_MIRROR_DELAY_MS,
   SETTINGS_STORAGE_KEY,
 } from '../../core/configuration/configuration-store.js';
 import {
@@ -231,6 +232,7 @@ describe('settings carried by Android backup', () => {
     expect((await store.load()).ui.theme).toBe('standard');
 
     await store.update((s) => ({ ...s, ui: { ...s.ui, showClock: true } }));
+    storage.flush();
     expect(JSON.parse(writes.at(-1) ?? '{}')).toMatchObject({ ui: { showClock: true } });
     // Once the primary storage holds settings, it wins over the native copy.
     nativeCopy = JSON.stringify({ schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION, ui: { theme: 'standard', showClock: false } });
@@ -239,6 +241,42 @@ describe('settings carried by Android backup', () => {
     await storage.writeAtomic('vireoflux.settings.backup', '{}');
     expect(writes.every((json) => json !== '{}')).toBe(true);
     expect(primary.read(SETTINGS_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it('writes the native copy once after a burst of changes, or at flush', async () => {
+    vi.useFakeTimers();
+    try {
+      const writes: string[] = [];
+      const storage = new MirroredSettingsStorage(new InMemoryStorageAdapter(), {
+        read: () => '',
+        write: (json) => {
+          writes.push(json);
+          return true;
+        },
+      });
+      const store = new ConfigurationStore(storage);
+      await store.load();
+      vi.advanceTimersByTime(SETTINGS_MIRROR_DELAY_MS);
+      writes.length = 0;
+      // A held stepper key: five changes inside the quiet time.
+      for (let step = 1; step <= 5; step += 1) {
+        await store.update((s) => ({ ...s, display: { ...s.display, dimAfterMinutes: step } }));
+        vi.advanceTimersByTime(SETTINGS_MIRROR_DELAY_MS / 2);
+      }
+      expect(writes).toEqual([]);
+      vi.advanceTimersByTime(SETTINGS_MIRROR_DELAY_MS);
+      expect(writes).toHaveLength(1);
+      expect(JSON.parse(writes[0] ?? '{}')).toMatchObject({ display: { dimAfterMinutes: 5 } });
+      // A hidden page writes a pending copy at once, and a later timer writes nothing more.
+      await store.update((s) => ({ ...s, ui: { ...s.ui, showClock: true } }));
+      storage.flush();
+      expect(writes).toHaveLength(2);
+      vi.advanceTimersByTime(SETTINGS_MIRROR_DELAY_MS);
+      storage.flush();
+      expect(writes).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps working when the native copy fails', async () => {

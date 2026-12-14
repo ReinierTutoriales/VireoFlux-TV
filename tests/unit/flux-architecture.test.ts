@@ -1362,6 +1362,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
 
   it('caches cosmetic selectors by (url, generation) and invalidates when rule generation changes without navigation', async () => {
     let cosmeticCalls = 0;
+    const snapshotWrites: string[] = [];
     let liveGeneration = 1;
     let activeSelectors = ['ytlr-ad-slot-renderer'];
     const listeners = new Map<string, Array<() => void>>();
@@ -1452,6 +1453,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
         isContentEngineEnabled: () => true,
         setContentEngineEnabled: () => true,
         getContentEngineGeneration: () => liveGeneration,
+        readSettingsSnapshot: () => '',
+        storeSettingsSnapshot: (json: string) => {
+          snapshotWrites.push(json);
+          return true;
+        },
         getCosmeticSelectors: () => {
           cosmeticCalls += 1;
           return JSON.stringify({
@@ -1485,6 +1491,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     for (const fn of cosmeticRow?.listeners['click'] ?? []) fn();
     await new Promise((r) => setTimeout(r, 25));
     expect(cosmeticCalls).toBe(1);
+    // The native backup copy waits for the changes to settle instead of a call per change.
+    expect(snapshotWrites).toEqual([]);
 
     // Repeating hashchange on the exact same URL and same generation (1) must hit cache.
     for (const fn of listeners.get('hashchange') ?? []) fn();
@@ -1510,6 +1518,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     for (const fn of listeners.get('pagehide') ?? []) {
       (fn as (ev: { persisted: boolean }) => void)({ persisted: false });
     }
+    // Leaving the page writes the pending copy once.
+    expect(snapshotWrites).toHaveLength(1);
+    expect(JSON.parse(snapshotWrites[0] ?? '{}')).toMatchObject({
+      contentFilter: { cosmeticFiltering: true },
+    });
   });
 });
 
