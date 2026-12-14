@@ -4,6 +4,7 @@ import { brandingSourceChanged } from '../../modules/interface/clear-view.js';
 import { ClearViewDomObserver } from '../../modules/interface/clear-view-observer.js';
 import {
   createSettingsStorage,
+  MirroredSettingsStorage,
   type SettingsSnapshotMirror,
   type VideoCodecPreference,
 } from '../configuration/configuration-store.js';
@@ -254,9 +255,14 @@ function startTvRuntime(view: Window, doc: Document): void {
       ? createNativeCommunityFetch(view, nativeBridge, signal)
       : undefined;
 
+  const settingsStorage = createSettingsStorage(view, snapshotMirror(nativeBridge));
+  // The native backup copy is written after changes settle; a hidden or unloaded page writes it now.
+  const flushSettingsCopy = (): void => {
+    if (settingsStorage instanceof MirroredSettingsStorage) settingsStorage.flush();
+  };
   const runtime = new VireoFluxRuntime({
     document: doc,
-    storage: createSettingsStorage(view, snapshotMirror(nativeBridge)),
+    storage: settingsStorage,
     ...(startup.appVersion !== undefined ? { appVersion: startup.appVersion } : {}),
     ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
@@ -642,6 +648,7 @@ function startTvRuntime(view: Window, doc: Document): void {
   };
 
   view.addEventListener('pagehide', (event) => {
+    flushSettingsCopy();
     releaseDocument(doc);
     if (event.persisted) {
       view.addEventListener('pageshow', () => activateTvDocument(view), { once: true });
@@ -750,6 +757,7 @@ function startTvRuntime(view: Window, doc: Document): void {
       'visibilitychange',
       () => {
         runtime.ui.syncClock();
+        if (doc.visibilityState === 'hidden') flushSettingsCopy();
         if (doc.visibilityState === 'visible') {
           const ceiling = autoQualityCeiling(readStartupCapabilities(nativeBridge).displayModeLines);
           if (ceiling !== autoCeiling) {

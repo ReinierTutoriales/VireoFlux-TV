@@ -49,6 +49,11 @@ describe('FluxUI stylesheet', () => {
     expect(FLUX_UI_CSS).toContain('--vf-font:Roboto,"Noto Sans",sans-serif');
   });
 
+  it('sets the TV label and footer line heights independently of the host page', () => {
+    expect(FLUX_UI_CSS).toMatch(/\.vf-row-label\{[^}]*line-height:1\.5;/);
+    expect(FLUX_UI_CSS).toMatch(/\.vf-hint\{[^}]*line-height:1\.455;/);
+  });
+
   it('draws every icon, with a focus rule only when the filled form differs', () => {
     const focusRules = (name: string): number =>
       FLUX_UI_CSS.split(`.vireoflux-setting-row:focus .vf-icon[data-icon="${name}"]`).length - 1;

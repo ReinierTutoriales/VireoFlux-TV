@@ -1211,14 +1211,16 @@ export class FluxUIModule implements FeatureModule {
     if (!list || !track) return;
     const view = list.clientHeight;
     const content = track.offsetHeight;
-    const top = row.offsetTop;
-    const height = row.offsetHeight;
-    if (![view, content, top, height].every((n) => typeof n === 'number' && Number.isFinite(n)) || view <= 0) {
-      return;
+    if (!Number.isFinite(view) || !Number.isFinite(content) || view <= 0) return;
+    let next = 0;
+    if (content > view) {
+      const top = row.offsetTop;
+      const height = row.offsetHeight;
+      if (!Number.isFinite(top) || !Number.isFinite(height)) return;
+      next = listScrollOffset(this.scrollOffset, top, height, view, content, Math.round(height / 4));
     }
     // Focus may still scroll a clipped container on some engines; the track transform is the only scroll.
     if (list.scrollTop !== 0) list.scrollTop = 0;
-    const next = listScrollOffset(this.scrollOffset, top, height, view, content, Math.round(height / 4));
     if (next !== this.scrollOffset) {
       this.scrollOffset = next;
       track.style.transform = next > 0 ? `translateY(${-next}px)` : '';
@@ -1706,10 +1708,8 @@ const O = `#${OVERLAY_ID}`;
  * 16sp: title large, title medium labels, body small descriptions, label large values, label
  * medium chips and label small hints, with the weights (400 and 500, which every Android Roboto
  * has) and tracking of androidx tv-material TypeScaleTokens; chips keep no tracking so row text wraps
- * as before. Line heights and row height stay at
- * the TV client's
- * own 81px settings rows at 1920x1080. No shadows, blur, clipping or full-screen layer; the entry
- * animation and focus change only transform and colors.
+ * as before. A 24sp line for the label replaces 20sp, with 2sp less padding on each side
+ * vertically to retain the same single-line row height. Entry and focus animate separately.
  */
 export const FLUX_UI_CSS = [
   `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-card:#252b2c;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
@@ -1730,14 +1730,14 @@ export const FLUX_UI_CSS = [
   // The VireoFlux TV emblem (tooling/build-brand-assets.py) in the logo's cyan.
   `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:#05f1f5;mask:${brandMask()} center/contain no-repeat}`,
   `${O} .vf-title{font-size:1.375em;line-height:1.27;white-space:nowrap}`,
-  // The list clips; the track moves with focus (keepRowVisible). Only transform changes.
+  // Track and thumb move together on the focus frame. A transition trails repeated D-pad input.
   `${O} .vf-list{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}`,
-  `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.45em;padding:.35em 1em 1em;transition:transform .2s var(--vf-ease)}`,
+  `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.45em;padding:.35em 1em 1em}`,
   `${O} .vf-scroll{position:absolute;inset-block:0;inset-inline-end:.3em;width:.22em;border-radius:.11em;background:var(--vf-line);pointer-events:none;opacity:0;transition:opacity .15s var(--vf-ease)}`,
   `${O} .vf-scroll[data-visible="true"]{opacity:1}`,
-  `${O} .vf-scroll-thumb{width:100%;border-radius:.11em;background:var(--vf-accent);transition:transform .2s var(--vf-ease)}`,
+  `${O} .vf-scroll-thumb{width:100%;border-radius:.11em;background:var(--vf-accent)}`,
   // Rows: focus scales and inverts like the TV client's own lists; only transform and colors change.
-  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.8em;width:100%;min-height:3.4em;flex-shrink:0;margin:0;padding:.75em 1em .75em .8em;border:0;border-radius:1em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
+  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.8em;width:100%;min-height:3.4em;flex-shrink:0;margin:0;padding:.625em 1em .625em .8em;border:0;border-radius:1em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
   `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.03)}`,
   `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.2em;height:1.2em;background:currentColor;mask:var(--vf-icon) center/contain no-repeat}`,
   // Outline at rest, filled on focus and in the header (Material 3); one rule when both are equal.
@@ -1754,13 +1754,13 @@ export const FLUX_UI_CSS = [
   `${O} .vf-header .vf-icon{width:1.35em;height:1.35em;color:var(--vf-accent)}`,
   `${O} .vf-header .vf-back{color:var(--vf-muted)}`,
   `${O} .vf-row-text{display:flex;flex-direction:column;gap:.15em;flex:1;min-width:0}`,
-  `${O} .vf-row-label{font-size:1em;font-weight:500;line-height:1.25;letter-spacing:.0125em}`,
+  `${O} .vf-row-label{font-size:1em;font-weight:500;line-height:1.5;letter-spacing:.0125em}`,
   `${O} .vf-row-desc{font-size:.75em;line-height:1.33;letter-spacing:.0167em;color:var(--vf-muted)}`,
   `${O} .vireoflux-setting-row:focus .vf-row-desc{color:var(--vf-focus-muted)}`,
   `${O} .vf-control{display:inline-flex;align-items:center;gap:.3em;flex-shrink:0;color:var(--vf-muted)}`,
   `${O} .vireoflux-setting-row:focus .vf-control{color:var(--vf-focus-text)}`,
-  `${O} .vf-value{font-size:.875em;font-weight:500;letter-spacing:.007em;min-width:2.6em;text-align:center;font-variant-numeric:tabular-nums}`,
-  `${O} .vf-state{font-size:.75em;font-weight:500;min-width:0;padding:.3em .6em;border-radius:1em;background:var(--vf-track)}`,
+  `${O} .vf-value{font-size:.875em;font-weight:500;line-height:1.429;letter-spacing:.007em;min-width:2.6em;text-align:center;font-variant-numeric:tabular-nums}`,
+  `${O} .vf-state{font-size:.75em;font-weight:500;line-height:1.333;min-width:0;padding:.3em .6em;border-radius:1em;background:var(--vf-track)}`,
   `${O} .vireoflux-setting-row:focus .vf-state{background:rgba(43,50,50,.1)}`,
   `${O} .vf-page-row[data-state="on"] .vf-state{background:var(--vf-accent-soft);color:var(--vf-accent)}`,
   `${O} .vf-page-row:focus[data-state="on"] .vf-state{background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
@@ -1776,7 +1776,7 @@ export const FLUX_UI_CSS = [
   `${O} .vireoflux-setting-row:focus[data-state="on"] .vf-knob{background:var(--vf-on-focus-accent)}`,
   `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-switch{border-color:var(--vf-focus-muted);background:transparent}`,
   `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-knob{background:var(--vf-focus-muted)}`,
-  `${O} .vf-hint{font-size:.6875em;font-weight:500;letter-spacing:.045em;color:var(--vf-faint);padding:.85em 1.9em 1.1em;border-top:1px solid var(--vf-line)}`,
+  `${O} .vf-hint{font-size:.6875em;font-weight:500;line-height:1.455;letter-spacing:.045em;color:var(--vf-faint);padding:.85em 1.9em 1.1em;border-top:1px solid var(--vf-line)}`,
   // Ambient surfaces
   `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.85);letter-spacing:.02em;pointer-events:none}`,
   `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;contain:layout paint style;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border-radius:2em;padding:.65em 1.3em}`,

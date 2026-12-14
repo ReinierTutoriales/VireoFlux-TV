@@ -45,7 +45,12 @@ describe('FluxUI list scrolling', () => {
   it('clips the list, moves the track with a transform, and styles the scroll indicator', () => {
     expect(FLUX_UI_CSS).toMatch(/\.vf-list\{[^}]*overflow:hidden/);
     expect(FLUX_UI_CSS).not.toMatch(/\.vf-list\{[^}]*overflow-y:auto/);
-    expect(FLUX_UI_CSS).toMatch(/\.vf-track\{[^}]*position:relative[^}]*transition:transform/);
+    // Repeated D-pad movement must not restart a transition behind the focus.
+    for (const selector of ['.vf-track', '.vf-scroll-thumb']) {
+      const rule = FLUX_UI_CSS.split(selector + '{')[1]?.split('}')[0];
+      expect(rule).toBeDefined();
+      expect(rule).not.toContain('transition');
+    }
     expect(FLUX_UI_CSS).toMatch(/\.vf-scroll\[data-visible="true"\]\{opacity:1\}/);
   });
 
@@ -53,6 +58,7 @@ describe('FluxUI list scrolling', () => {
     let scale = 1;
     let rowPitch = 70;
     let layoutReads = 0;
+    let rowReads = 0;
     const listeners = new Map<string, Array<(event: unknown) => void>>();
 
     const makeEl = () => {
@@ -150,11 +156,11 @@ describe('FluxUI list scrolling', () => {
             if (prop === 'className' && typeof value === 'string' && value.includes('vireoflux-setting-row')) {
               const rowIndex = getChildren(trackNode)?.length ?? 0;
               Object.defineProperty(target, 'offsetTop', {
-                get: () => rowIndex * Math.round(rowPitch * scale),
+                get: () => { rowReads++; return rowIndex * Math.round(rowPitch * scale); },
                 configurable: true,
               });
               Object.defineProperty(target, 'offsetHeight', {
-                get: () => Math.round(62 * scale),
+                get: () => { rowReads++; return Math.round(62 * scale); },
                 configurable: true,
               });
             }
@@ -220,6 +226,11 @@ describe('FluxUI list scrolling', () => {
       reflow();
       expect(getStyle(trackNode)?.transform).toBe('translateY(-701px)');
     }
+    // The short Captions page fits, even after a long page was scrolled.
+    rowReads = 0;
+    expect(ui.openPage('Captions')).toBe(true);
+    ui.routeKey('ArrowDown');
+    expect(rowReads).toBe(0);
     ui.dispose();
     expect(observed.size).toBe(0);
   });

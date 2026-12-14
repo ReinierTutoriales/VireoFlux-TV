@@ -10,7 +10,7 @@ During migration inventory callers and remove obsolete adapters/resources after 
 Cobalt 27.lts exposes no page accessibility tree to TalkBack (`CobaltA11yHelper` is nine empty d-pad cells): ARIA alone is not spoken. Overlay UI speaks through Web Speech only while `h5vcc.accessibility.textToSpeech` is true; verify with TalkBack on the device, not with `uiautomator dump`. Refresh rate: a non-seamless switch needs `CHANGE_FRAME_RATE_ALWAYS` and the TV's match-content-frame-rate setting at Always; record that setting with every AFR result.
 Sources: https://developer.android.com/training/tv/get-started/navigation ; https://developer.android.com/media/optimize/performance/frame-rate ; https://developer.android.com/design/ui/tv ; https://developer.android.com/develop/ui/compose/side-effects
 
-Test the focused row and scroll indicator when changing settings expands or shortens descriptions without a resize event. Check both ends of the list before sending another key. Repeat after a font substitution, a click without prior focus and reuse of the same popup for another video.
+Test the focused row and scroll indicator when changing settings expands or shortens descriptions without a resize event. Check both ends of the list before sending another key. With normal motion enabled, sample focus bounds between repeated D-pad events before transitions settle. Repeat after a font substitution, a click without prior focus and reuse of the same popup for another video.
 
 Exercise overlapping inputs with the runtime wired up. While a QR is visible, send a held OK, a settings event and a manual skip prompt. Check which surface receives the next fresh key. Leave and reopen a settings page before a delayed reply arrives.
 
