@@ -241,6 +241,15 @@ Host checks: generated outputs match, six resources compile with Build Tools 36 
 
 ## FluxUI settings panel
 
+### Repeated remote navigation (2026-12-14)
+
+With motion enabled, the 200 ms list transition restarted before the previous move finished. The focused row temporarily left the visible list during held D-pad input. Earlier reduced-motion checks missed this. The list and thumb now follow focus immediately on both single and repeated presses. Panel entry, focus and switch animations remain. Short lists skip row position and height reads when all items fit.
+
+Compared against `2dc58f5` in desktop Chromium with Roboto, Spanish, 1920 × 1080 and normal motion. Open FluxShield, send 13 Down then 13 Up events twice, marking each direction's subsequent events as repeats. Sample the focused row against the list bounds 50 ms after each event. More than 2 px clipped in 32 of 52 samples before (104 px maximum) and zero after (0 px maximum). Across the ten pages, 720 focus checks in English and Spanish at 720p, 1080p and 2160p found no clipping or horizontal overflow. Holding Right into FluxVideo kept Auto and Back restored focus.
+
+[TV Material type scale](https://github.com/androidx/androidx/blob/androidx-main/tv/tv-material/src/main/java/androidx/tv/material3/tokens/TypeScaleTokens.kt) line heights are expressed relative to the system font. At 1080p the row label line increased from 30 to 36 CSS px, balanced by reducing vertical padding by 3 px per edge. The footer uses a 24 px line at that resolution. See `flux-ui-scroll.test.ts` and `flux-ui-css.test.ts`. Check [D-pad navigation](https://developer.android.com/training/tv/get-started/navigation) and input-to-display latency on the physical TV with Cobalt 27.lts.30 gold.
+
+
 ### Remote ownership (2026-12-13)
 
 - Against `f7c6173`, holding Right to open FluxVideo changed Auto to 2160p. Repeated Right is consumed until a fresh Right adjusts the value. Vertical repeats still scroll. Back belongs to the focused surface. Removed the redundant document-level Back command and duplicate panel cleanup.
