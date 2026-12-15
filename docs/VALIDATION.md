@@ -1019,3 +1019,17 @@ The [published ARMv7 gold APK](https://github.com/ReinierTutoriales/VireoFlux-TV
 Host checks passed on the candidate branch: `npm run check` passed 274 tests, type checking, lint, documentation checks and deterministic bundling.
 
 Build one `android-arm` gold `full-apk` from the merged revision. Follow [release verification](BUILD.md#release-signing-and-publication) and install over 0.1.10 without clearing data. Check the full-bleed launcher banner on the TV home screen (no grey margin), FluxUI row density and edge fades, FluxVideo output vs. video resolution readout, settings retention and playback. APK verification, installation and TV checks remain pending.
+
+### 0.1.12 release candidate
+
+The [published ARMv7 APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.11) uses code 111. The version calculation in `tooling/build-cobalt.sh` gives 112 for 0.1.12, satisfying [Android version ordering](https://developer.android.com/studio/publish/versioning). This candidate answers the 0.1.11 reports with the changes merged in [ReinierTutoriales/VireoFlux-TV#185](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/185):
+
+- Hide Shorts also removes the side menu entry by its Shorts icon and the startup behaviour that reopened the app in Shorts. Rules generation `1797305912` is already on the signed rules channel, so 0.1.11 receives it without an update. See [Shorts after the 0.1.11 reports](#fluxguide-and-per-channel-actions).
+- Closing the panel after a FluxShield change reloads the current page once, except on the watch page.
+- A single D-pad press glides the panel list; a held key snaps. See [Repeated remote navigation](#repeated-remote-navigation-2026-12-14).
+
+The dependency check found one compatible lock update: [psl 2.1.279](https://github.com/addr-rs/psl/commit/c2ad8514ab759f275670bee5715ca2f1f9cf0219) replaces 2.1.278 in the native domain resolver, with Rust 1.100.1. npm reported no outdated package after `npm ci`, and no automated update pull request was open. Cobalt 27.lts.30 remains the latest 27.lts tag.
+
+Host checks passed on the candidate branch: `npm run check` (type checking, lint, tests, documentation checks and bundling); `cargo fmt --check`, `cargo clippy --locked --release --all-targets -- -D warnings` and `cargo test --locked --release` (64 tests); and the x86_64 shared module check (22 exported C ABI functions).
+
+Build one `android-arm` gold `full-apk` from the merged revision. Follow [release verification](BUILD.md#release-signing-and-publication) and install over 0.1.11 without clearing data. Check the side menu without Shorts while signed in, the reload after closing the panel, single and held D-pad movement in FluxUI, settings retention and playback. APK verification, installation and TV checks remain pending.
