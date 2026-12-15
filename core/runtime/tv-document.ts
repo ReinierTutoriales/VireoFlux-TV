@@ -17,6 +17,7 @@ import { encodeResponseOptions } from '../../modules/content/response-options.js
 import { effectiveVideoCodec, VireoFluxRuntime } from './vireoflux-runtime.js';
 import { findPlayerWith } from './player-api.js';
 import { latestValueSync } from './latest-value-sync.js';
+import { disablePlayerResizeAnimation } from './client-environment.js';
 
 function watchId(url: URL): string | null {
   const route = url.hash.startsWith('#/')
@@ -195,6 +196,7 @@ export function activateTvDocument(view: Window): void {
   if (!claimDocument(doc)) return;
   // At document start the tree has no head or body yet; build the runtime once it is parsed.
   if (doc.readyState === 'loading') {
+    disablePlayerResizeAnimation(view);
     doc.addEventListener('DOMContentLoaded', () => startTvRuntime(view, doc), { once: true });
     return;
   }
