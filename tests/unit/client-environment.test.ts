@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   disablePlayerResizeAnimation,
   PLAYER_RESIZE_CSS,
+  readResizeAnimationFlag,
   stopPlayerResizeTransition,
 } from '../../core/runtime/client-environment.js';
 
@@ -46,9 +47,20 @@ describe('disablePlayerResizeAnimation', () => {
   it('does nothing when the environment is already set', () => {
     const environment = { flags: { supports_player_resize_animation: true } };
     const view: View = { environment };
-    disablePlayerResizeAnimation(view);
+    expect(disablePlayerResizeAnimation(view)).toBe(false);
     expect(view.environment).toBe(environment);
     expect(environment.flags.supports_player_resize_animation).toBe(true);
+  });
+
+  it('reports the flag the server sent, before turning it off', () => {
+    const seen: Array<boolean | 'absent'> = [];
+    for (const value of [{ flags: { supports_player_resize_animation: true } }, { flags: { supports_player_resize_animation: false } }, { flags: {} }, null]) {
+      const view: View = {};
+      expect(disablePlayerResizeAnimation(view, (flag) => seen.push(flag))).toBe(true);
+      view.environment = value;
+      expect(readResizeAnimationFlag(view)).toBe(value?.flags && 'supports_player_resize_animation' in value.flags ? false : 'absent');
+    }
+    expect(seen).toEqual([true, false, 'absent', 'absent']);
   });
 });
 

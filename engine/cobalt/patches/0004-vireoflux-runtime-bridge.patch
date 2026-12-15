@@ -76,7 +76,7 @@ index 5f04631..6e89013 100644
  
  /* Abstract activity used by AndroidTV. Extends the base with the Chromium content-shell wiring. */
  public abstract class CobaltActivity extends BaseCobaltActivity {
-@@ -83,6 +103,65 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -83,6 +103,70 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
    private static final String YOUTUBE_URL = "https://www.youtube.com/tv";
    private static final String COBALT_USING_ANDROID_OVERLAY = "cobalt-using-android-overlay";
  
@@ -138,11 +138,16 @@ index 5f04631..6e89013 100644
 +  private boolean mVireoFluxBundleLoadStarted;
 +  @Nullable private Shell mVireoFluxDocumentStartShell;
 +  @Nullable private String mCachedCapabilitiesJson;
++  // Diagnostic lines for ADB, read with: adb logcat -s VireoFlux
++  private static final String VIREOFLUX_LOG_TAG = "VireoFlux";
++  private static final int VIREOFLUX_MAX_DIAGNOSTIC_CHARS = 300;
++  private static final int VIREOFLUX_MAX_DIAGNOSTIC_LINES = 2000;
++  private static final AtomicInteger sVireoFluxDiagnosticLines = new AtomicInteger();
 +
    // How many seconds before the app exits if it fails to land YouTube home page.
    private static final int DEFAULT_HANG_APP_CRASH_TIMEOUT_SECONDS = 120;
  
-@@ -502,6 +581,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -502,6 +586,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      super.onCreate(savedInstanceState);
  
      setupStartupGuard();
@@ -152,7 +157,7 @@ index 5f04631..6e89013 100644
      createContent(savedInstanceState);
  
      NetworkChangeNotifier.init();
-@@ -550,7 +632,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -550,7 +637,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      //    This makes the annotated methods in these objects accessible from JavaScript.
      JavascriptInjector javascriptInjector = JavascriptInjector.fromWebContents(webContents);
  
@@ -162,7 +167,7 @@ index 5f04631..6e89013 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +642,522 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +647,557 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -242,8 +247,23 @@ index 5f04631..6e89013 100644
 +    if (shell == null || bundle == null || shell == mVireoFluxDocumentStartShell) {
 +      return;
 +    }
-+    if (shell.addDocumentStartJavaScript(bundle, VIREOFLUX_ALLOWED_ORIGIN)) {
++    boolean registered = shell.addDocumentStartJavaScript(bundle, VIREOFLUX_ALLOWED_ORIGIN);
++    if (registered) {
 +      mVireoFluxDocumentStartShell = shell;
++    }
++    logVireoFlux("bundle document-start registered=" + registered);
++  }
++
++  /**
++   * Writes one bounded line under the VireoFlux tag. Lines carry no page data except what the
++   * bundle sends through logDiagnostic, which is redacted and bounded there and here.
++   */
++  static void logVireoFlux(String message) {
++    int line = sVireoFluxDiagnosticLines.incrementAndGet();
++    if (line < VIREOFLUX_MAX_DIAGNOSTIC_LINES) {
++      android.util.Log.i(VIREOFLUX_LOG_TAG, message);
++    } else if (line == VIREOFLUX_MAX_DIAGNOSTIC_LINES) {
++      android.util.Log.i(VIREOFLUX_LOG_TAG, "diagnostics limit reached");
 +    }
 +  }
 +
@@ -311,6 +331,7 @@ index 5f04631..6e89013 100644
 +      return;
 +    }
 +    mVireoFluxLastInjectedPage = page;
++    logVireoFlux("bundle injected at load (fallback)");
 +    webContents.evaluateJavaScript(bundle, null);
 +  }
 +
@@ -365,7 +386,13 @@ index 5f04631..6e89013 100644
 +    Thread loader =
 +        new Thread(
 +            () -> {
++              long startedMs = SystemClock.elapsedRealtime();
 +              String verified = loadVerifiedVireoFluxBundle();
++              logVireoFlux(
++                  "bundle "
++                      + (verified != null ? "verified" : "unavailable")
++                      + " ms="
++                      + (SystemClock.elapsedRealtime() - startedMs));
 +              runOnUiThread(
 +                  () -> {
 +                    if (isFinishing() || isDestroyed()) {
@@ -604,6 +631,19 @@ index 5f04631..6e89013 100644
 +      return wc != null && isAuthorizedTvUrl(wc.getLastCommittedUrl());
 +    }
 +
++    /** One diagnostic line from the bundle; control characters become spaces. */
++    @CobaltJavaScriptInterface
++    public boolean logDiagnostic(String line) {
++      if (!isCallerAuthorized()
++          || line == null
++          || line.isEmpty()
++          || line.length() > VIREOFLUX_MAX_DIAGNOSTIC_CHARS) {
++        return false;
++      }
++      logVireoFlux("page " + line.replaceAll("\\p{Cntrl}", " "));
++      return true;
++    }
++
 +    @Override
 +    public String getJavaScriptInterfaceName() {
 +      return "VireoFluxNativeBridge";
@@ -689,7 +729,7 @@ index 5f04631..6e89013 100644
    }
  
    /**
-@@ -641,6 +1234,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1274,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -699,7 +739,7 @@ index 5f04631..6e89013 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1293,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1333,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Read-only ADB diagnostic capture for VireoFlux TV. Clears logcat, waits while the tester does
+# one action on the TV (for example: play a video, open Description, press Back), then writes one
+# report with the app's own VireoFlux lines, video surface resizes, crashes and memory.
+# Does not install APKs, inject key events, or change TV settings.
+#
+#   ADB_DEVICE=192.168.1.197:5555 tooling/collect-tv-diagnostics.sh resize-test
+
+device="${ADB_DEVICE:-192.168.1.197:5555}"
+pkg="com.reiniertutoriales.vireofluxtv"
+label="${1:-capture}"
+[[ "$label" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Label must be 1-40 letters, digits, - or _" >&2; exit 2; }
+out_dir="${OUT_DIR:-.}"
+mkdir -p "$out_dir"
+stamp="$(date +%Y%m%d-%H%M%S)"
+report="$out_dir/tv-diagnostics-${label}-${stamp}.txt"
+logfile="$out_dir/tv-diagnostics-${label}-${stamp}.log"
+
+adb connect "$device" >/dev/null
+run() { adb -s "$device" "$@"; }
+
+redact() {
+  sed -E \
+    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/[REDACTED_EMAIL]/g' \
+    -e 's/(Bearer|access_token|refresh_token|id_token|SAPISID|HSID|SSID|SID|LOGIN_INFO|user_code|device_code)([=:\s]+)[^[:space:]"&;]+/\1\2[REDACTED]/Ig'
+}
+
+run logcat -c
+run logcat -b crash -c || true
+printf 'Logcat cleared on %s. Do the action on the TV now, then press ENTER here...\n' "$device"
+read -r _
+
+run logcat -d | tr -d '\r' | redact > "$logfile"
+crashes="$(run logcat -b crash -d | tr -d '\r' | redact || true)"
+memory="$(run shell dumpsys meminfo "$pkg" | tr -d '\r' || true)"
+
+count() { grep -c -F -- "$1" "$logfile" || true; }
+count_re() { grep -c -E -- "$1" "$logfile" || true; }
+{
+  printf 'VireoFlux TV diagnostics (%s) - %s\n' "$label" "$(date -Iseconds)"
+  printf 'Device: %s | model %s | Android %s\n' "$device" \
+    "$(run shell getprop ro.product.model | tr -d '\r')" \
+    "$(run shell getprop ro.build.version.release | tr -d '\r')"
+  run shell dumpsys package "$pkg" | tr -d '\r' | grep -m2 -E "versionName|versionCode" || true
+
+  printf '\n== Summary ==\n'
+  printf 'Video bounds changes ("Set bounds to"): %s\n' "$(count 'Set bounds to')"
+  printf 'Video surface resizes ("Video surface changed"): %s\n' "$(count 'Video surface changed')"
+  printf 'VireoFlux lines: %s\n' "$(count_re ' [VDIWEF] VireoFlux *:')"
+  printf 'Crash buffer lines: %s\n' "$(printf '%s' "$crashes" | grep -c . || true)"
+  grep -m1 -E 'TOTAL PSS:' <<<"$memory" || true
+
+  printf '\n== VireoFlux (app and page) ==\n'
+  grep -E ' [VDIWEF] VireoFlux *:' "$logfile" || echo '(none: build without diagnostics, or app not started)'
+
+  printf '\n== Video bounds and surface ==\n'
+  grep -E 'Set bounds to|Video surface changed' "$logfile" || echo '(none)'
+
+  printf '\n== Crash buffer ==\n'
+  printf '%s\n' "${crashes:-(empty)}"
+
+  printf '\n== Memory ==\n'
+  grep -E 'TOTAL PSS:|TOTAL RSS:|Native Heap|Dalvik Heap|Graphics|GL mtrack' <<<"$memory" || true
+} > "$report"
+
+cat "$report"
+printf '\nSaved report: %s\nSaved sanitized logcat: %s\n' "$report" "$logfile"

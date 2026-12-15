@@ -24,31 +24,46 @@ import { createDocumentStylesheet, type DocumentStylesheet } from './document-st
 
 const RESIZE_ANIMATION_FLAG = 'supports_player_resize_animation';
 
-function withoutResizeAnimation(environment: unknown): unknown {
-  if (typeof environment !== 'object' || environment === null) return environment;
+function resizeAnimationFlags(environment: unknown): object | null {
+  if (typeof environment !== 'object' || environment === null) return null;
   const flags: unknown = Reflect.get(environment, 'flags');
-  if (typeof flags === 'object' && flags !== null && Reflect.get(flags, RESIZE_ANIMATION_FLAG) === true) {
-    Reflect.set(flags, RESIZE_ANIMATION_FLAG, false);
-  }
-  return environment;
+  return typeof flags === 'object' && flags !== null ? flags : null;
 }
 
-/** Installs the one-shot hook; does nothing when the environment is already set. */
-export function disablePlayerResizeAnimation(view: object): void {
-  if (Object.prototype.hasOwnProperty.call(view, 'environment')) return;
+/** The flag as the client sees it now: true, false, or absent (no environment or no flag). */
+export function readResizeAnimationFlag(view: object): boolean | 'absent' {
+  const flags = resizeAnimationFlags(Reflect.get(view, 'environment'));
+  const value: unknown = flags ? Reflect.get(flags, RESIZE_ANIMATION_FLAG) : undefined;
+  return typeof value === 'boolean' ? value : 'absent';
+}
+
+/**
+ * Installs the one-shot hook and returns true, or returns false when the environment is already
+ * set. `onAssigned` receives the flag the server sent, before the hook turns it off.
+ */
+export function disablePlayerResizeAnimation(
+  view: object,
+  onAssigned?: (serverFlag: boolean | 'absent') => void,
+): boolean {
+  if (Object.prototype.hasOwnProperty.call(view, 'environment')) return false;
   Object.defineProperty(view, 'environment', {
     configurable: true,
     enumerable: true,
     get: () => undefined,
     set(value: unknown) {
+      const flags = resizeAnimationFlags(value);
+      const serverFlag: unknown = flags ? Reflect.get(flags, RESIZE_ANIMATION_FLAG) : undefined;
+      if (flags && serverFlag === true) Reflect.set(flags, RESIZE_ANIMATION_FLAG, false);
       Object.defineProperty(view, 'environment', {
         configurable: true,
         enumerable: true,
         writable: true,
-        value: withoutResizeAnimation(value),
+        value,
       });
+      onAssigned?.(typeof serverFlag === 'boolean' ? serverFlag : 'absent');
     },
   });
+  return true;
 }
 
 const PLAYER_STYLE_ID = 'vireoflux-tv-player-resize';
@@ -60,4 +75,19 @@ export function stopPlayerResizeTransition(doc: Document): DocumentStylesheet | 
   const sheet = createDocumentStylesheet(doc, PLAYER_STYLE_ID);
   sheet?.replace(PLAYER_RESIZE_CSS);
   return sheet;
+}
+
+/**
+ * Computed transition durations of the player host and its first child, for diagnostics; "0s"
+ * on both means the rule above applies. Null when the player is not in the document.
+ */
+export function readPlayerTransition(doc: Document): { readonly host: string; readonly child: string } | null {
+  const host = doc.querySelector('ytlr-player');
+  const view = doc.defaultView;
+  if (!host || !view) return null;
+  const child = host.firstElementChild;
+  return {
+    host: view.getComputedStyle(host).transitionDuration,
+    child: child ? view.getComputedStyle(child).transitionDuration : 'none',
+  };
 }
