@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { disablePlayerResizeAnimation } from '../../core/runtime/client-environment.js';
+import {
+  disablePlayerResizeAnimation,
+  PLAYER_RESIZE_CSS,
+  stopPlayerResizeTransition,
+} from '../../core/runtime/client-environment.js';
 
 type View = { environment?: unknown };
 
@@ -45,5 +49,23 @@ describe('disablePlayerResizeAnimation', () => {
     disablePlayerResizeAnimation(view);
     expect(view.environment).toBe(environment);
     expect(environment.flags.supports_player_resize_animation).toBe(true);
+  });
+});
+
+describe('stopPlayerResizeTransition', () => {
+  // Regression: the flag hook alone left 37 resizes per transition on the device, where the
+  // bundle can arrive after the client has read the flag.
+  it('removes the transition from the player host and its direct children only', () => {
+    const appended: Array<{ id: string; textContent: string }> = [];
+    const doc = {
+      defaultView: null,
+      head: { appendChild: (el: { id: string; textContent: string }) => appended.push(el) },
+      getElementById: () => null,
+      createElement: () => ({ id: '', textContent: '', tagName: 'STYLE' }),
+    } as unknown as Document;
+    expect(stopPlayerResizeTransition(doc)).not.toBeNull();
+    expect(appended).toHaveLength(1);
+    expect(appended[0]?.textContent).toBe(PLAYER_RESIZE_CSS);
+    expect(PLAYER_RESIZE_CSS).toBe('ytlr-player,ytlr-player>div{transition:none!important}');
   });
 });
