@@ -27,6 +27,14 @@ function watchId(url: URL): string | null {
   return id && VIDEO_ID.test(id) ? id : null;
 }
 
+/** True on the watch page and in the Shorts player, where a page refresh would stop playback. */
+function showsPlaybackRoute(href: string): boolean {
+  const url = new URL(href);
+  if (watchId(url) !== null) return true;
+  const route = url.hash.startsWith('#/') ? url.hash.slice(1) : url.pathname;
+  return /^\/(?:tv\/)?(?:watch|shorts|reel)\b/.test(route);
+}
+
 /** Element id of the TV client's player; it exposes the client's own player API. */
 const TV_PLAYER_ELEMENT_ID = 'ytlr-player__player-container-player';
 
@@ -684,7 +692,7 @@ function startTvRuntime(view: Window, doc: Document): void {
     );
     syncClearViewObserver();
     // Each sends only changed values, and the latest one even if it changes while native answers.
-    const noSync = (): void => undefined;
+    const noSync = (): Promise<void> => Promise.resolve();
     const syncResponseOptions = nativeBridge
       ? latestValueSync(
           () => encodeResponseOptions(runtime.config.get().contentFilter),
@@ -696,6 +704,19 @@ function startTvRuntime(view: Window, doc: Document): void {
         )
       : noSync;
     syncResponseOptions();
+    // FluxShield edits apply to responses fetched afterwards. When they changed while the panel was
+    // open, closing it refreshes the page and side menu, unless a video or Short is on screen.
+    let pageContentChanged = false;
+    const refreshOnClose = runtime.ui.onClose(() => {
+      if (!pageContentChanged) return;
+      pageContentChanged = false;
+      if (!showsPlaybackRoute(view.location.href)) {
+        void runtime.ui.settled().then(syncResponseOptions).then(() => {
+          if (!signal.aborted && !runtime.ui.isOpen()) tvAdapter?.refreshPage();
+        });
+      }
+    });
+    signal.addEventListener('abort', refreshOnClose, { once: true });
     const syncVideoCodec = nativeBridge?.setVideoCodecPreference
       ? latestValueSync(
           () => effectiveVideoCodec(runtime.config.get().smartSpeed.preferredCodec, startup.hardwareVideoCodecs),
@@ -731,6 +752,13 @@ function startTvRuntime(view: Window, doc: Document): void {
         void runtime.whenModulesSettled().then(() => {
           if (!signal.aborted) sync();
         });
+      }
+      if (
+        runtime.ui.isOpen() &&
+        (previous.contentFilter.enabled !== current.contentFilter.enabled ||
+          encodeResponseOptions(previous.contentFilter) !== encodeResponseOptions(current.contentFilter))
+      ) {
+        pageContentChanged = true;
       }
       // Deduplicated by value; unrelated changes send nothing.
       syncResponseOptions();

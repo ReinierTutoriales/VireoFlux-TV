@@ -249,6 +249,16 @@ Compared against `2dc58f5` in desktop Chromium with Roboto, Spanish, 1920 × 108
 
 [TV Material type scale](https://github.com/androidx/androidx/blob/androidx-main/tv/tv-material/src/main/java/androidx/tv/material3/tokens/TypeScaleTokens.kt) line heights are expressed relative to the system font. At 1080p the row label line increased from 30 to 36 CSS px, balanced by reducing vertical padding by 3 px per edge. The footer uses a 24 px line at that resolution. See `flux-ui-scroll.test.ts` and `flux-ui-css.test.ts`. Check [D-pad navigation](https://developer.android.com/training/tv/get-started/navigation) and input-to-display latency on the physical TV with Cobalt 27.lts.30 gold.
 
+**Single-press glide (2026-12-15).** After 0.1.11 a report said the remote felt jerky in the panel. Frame times had not changed. The cause was the immediate follow: every move jumped the list about 123 px in one frame. A single press now glides the list and thumb for 150 ms (`--vf-ease`); a held key (repeat), resize and content changes still snap, so a held key never trails the focus. Reduce motion still turns the glide off. Measured in desktop Chromium on the FluxSkip page, 1920 × 1080, Spanish, CPU 6× slower, 14 Down then 14 Up twice. The table lists the largest per-frame list move and the frames where the focused row was more than 2 px outside the list.
+
+| Build | Single presses 250 ms apart | Single presses 90 ms apart | Held key (repeat) |
+|---|---|---|---|
+| 0.1.9 (`42d65a9`, 200 ms transition) | 49 px; 128 frames, 123 px max | 57 px; 106 frames, 134 px max | 68 px; 107 frames, 166 px max |
+| `d4c9da9` (immediate follow) | 123 px; 0 frames | 123 px; 0 frames | 123 px; 0 frames |
+| This change | 43 px; 75 frames, 96 px max | 44 px; 58 frames, 73 px max | 123 px; 0 frames |
+
+Frame p95 stayed at 17 ms with no frame over 50 ms in every run. On a single press the next row slides in, so it is partly outside the list for about 150 ms; it never trails after a held key. `flux-ui-scroll.test.ts` checks that a repeat snaps and a single press glides. Confirm on the TV that single presses feel smooth and held D-pad input stays on the focused row.
+
 
 ### Remote ownership (2026-12-13)
 
@@ -318,6 +328,13 @@ Evidence comes from the signed-out live TV client capture of 2026-12-05 (`TVHTML
     - with no option, nothing changes;
     - each option removes only its own entry;
     - with all options, the six fixed entries remain.
+- **Shorts after the 0.1.11 reports (2026-12-15).** Users with Hide Shorts on still saw the Shorts side-menu entry, and edits seemed to have no effect.
+  - Host check, guest session, client `7.20261213.19.00`. The packaged filter removed all 107 `LOCKUP_CONTENT_TYPE_SHORT` lockups from a live `search` response (1,291,012 to 129,649 bytes, valid JSON, also in place as the engine calls it). It also removed the `reelWatchEndpoint` Shorts entry from the live `guide`. In Chromium, the 0.1.9 and 0.1.11 bundles both sent `feed.shorts` to the native bridge when the row was toggled with the remote. The signed-in guide was not captured.
+  - The Shorts rule matched only an entry that opens `reelWatchEndpoint`. The guide now also drops the entry by its own icon, `icon.iconType="YOUTUBE_SHORTS_FILL_24"` (present in the live guide and in the fixture), whatever command it opens. The live guide also carries `startupBehaviours[].launchToShorts.resumeToShorts`, which can reopen the app in the Shorts player; that behaviour is dropped too. Both follow `feed.shorts`. That the signed-in entry uses another command is a **hypothesis**, which the icon rule covers either way.
+  - Pruning applies only to responses fetched after a change, so the page and menu already on screen kept their Shorts. When a FluxShield option or FluxShield itself changes while the panel is open, closing the panel now sends the client's own refresh, the command its side menu dispatches: `signalServiceEndpoint` `CLIENT_SIGNAL` with `signalAction` `SOFT_RELOAD_PAGE`, target `left_nav` (kabuki modules of 2026-12-15; the network-error Refresh button uses the same signal). It waits until the panel's native writes and the option sync have settled. It is skipped on the watch page and in the Shorts player, where it would stop playback.
+  - Rule list generation `1797305912`; the rules workflow signs and publishes it from `main`, so installed apps receive it without a new APK.
+  - Checks: Rust `shorts_option_removes_the_guide_entry_by_icon_and_the_shorts_startup` and the existing guide fixture test (64 Rust tests, clippy clean); the live guide pruned to valid JSON without Shorts entry or startup behaviour; the end-to-end document test in `tests/unit/flux-architecture.test.ts` (no refresh on the watch page or without a change, one refresh with the client signal on a browse page), which fails without the change; `tests/unit/latest-value-sync.test.ts`. Device gate: signed-in side menu without Shorts, and the refresh after closing the panel.
+- **Music header after 0.1.9 (2026-12-15).** Reported: the Music page lost its top video header. The TV client renders `tvMastheadRenderer` only as the content of an `adSlotRenderer` (`adSlotRenderer.fulfillmentContent.fulfilledLayout…renderingContent.tvMastheadRenderer`, with `tvMastheadCreativeInfoRenderer` and a watch button). FluxShield removes `adSlotRenderer` since 2026-12-08. The header that disappeared is therefore most likely the paid masthead. Non-ad page headers (`heroCarouselHeaderRenderer`) match no rule. Device gate: with FluxShield off, the header shows an ad badge.
 - **Channel of the playing video.** The TV player element `#ytlr-player__player-container-player` exposes `getPlayerResponse()`, whose `videoDetails` carries `videoId` and `channelId`. `readPlayerChannelId` (`core/runtime/tv-document.ts`) accepts the channel only when `videoId` matches the bound video and the id has the `UC` + 22 character form; any error returns no channel.
   - In headless Chromium playback did not start and the method returned null. Whether it is populated during playback on a TV is a device gate.
 - **Actions that use the channel.**

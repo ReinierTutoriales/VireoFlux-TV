@@ -17,7 +17,7 @@ Updated 2026-12-14. Source version: `0.1.11`. See the [latest published APK](htt
 | Release 0.1.4 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.4) from `7374c6d` (version code 104). | Keep as the baseline for upgrade validation. | Owner with maintainer |
 | Release 0.1.3 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.3) from `2b9ea10`. The owner confirmed installation over 0.1.2. The [signed release job](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48670295500) verified the signing certificate. | Check playback, the remote and manual update checks on the installed APK. | Owner with maintainer |
 | Release 0.1.2 | [Previous published version](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.2). The owner verified upgrade to 0.1.3. | Retire legacy artifacts after TV migration and owner authorization. | Owner with maintainer |
-| Signed FluxShield rules | [rules-channel](https://github.com/ReinierTutoriales/VireoFlux-TV/tree/rules-channel) serves generation `1797003079` with `/pagead/` and image coverage for `/api/stats/ads`. | Verify activation, restart restoration and rollback rejection on TV. | Owner with maintainer |
+| Signed FluxShield rules | [rules-channel](https://github.com/ReinierTutoriales/VireoFlux-TV/tree/rules-channel) serves generation `1797003079` with `/pagead/` and image coverage for `/api/stats/ads`. Generation `1797305912` (Shorts side-menu icon and Shorts startup rules) is published from `main` after merge. | Verify activation, restart restoration and rollback rejection on TV. | Owner with maintainer |
 | Device regression | The [earlier Android 14 audit](VALIDATION.md#device-audit-on-onn-4k-and-onn-4k-pro-2026-12-09) passed FluxShield, Shorts hiding, D-pad, HOME/resume and low-memory checks. The 24 Hz switch and TalkBack fixes still need confirmation. | Check the default frame-rate notice, a 24 Hz switch with the TV set to Always, and FluxUI with TalkBack on and off. | Owner with maintainer |
 | Backup scope | Patch 0006 restricts backup to `vireoflux_backup.xml`. | Verify with `adb shell bmgr` on the TV. | Maintainer |
 | Maintenance branch verification | [Local validation](VALIDATION.md#maintenance-branch-follow-up-2026-12-10) passed. | The [native CI checks](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/48891476095) passed for ARM64 and ARMv7. Native cancellation of already-dispatched requests remains open. | Maintainer |
@@ -71,6 +71,11 @@ Device gates, in this order:
 - **Device gates.**
   - Confirm on the device that the signed-in guide uses the same `browseId` values.
   - Confirm that D-pad focus stays valid with entries removed.
+
+### Shorts and FluxShield edits (2026-12-15)
+- **Device gate.** Signed in, with Hide Shorts on: the side menu has no Shorts entry and the app does not reopen in Shorts. Change an option on Home, close the panel, and check that Home and the side menu reload once and keep focus. On the watch page nothing reloads. See [VALIDATION.md](VALIDATION.md#fluxguide-and-per-channel-actions).
+- **Music header.** With FluxShield off, confirm that the Music page header carries an ad badge.
+- **Remote in the panel.** Single presses glide the list; a held key snaps. Confirm on the TV that both feel smooth and the focused row stays visible. See [VALIDATION.md](VALIDATION.md#repeated-remote-navigation-2026-12-14).
 
 ### FluxActions: long-press menu
 - **Already present.**

@@ -99,6 +99,24 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     }
   }
 
+  /**
+   * Reloads the current page and the side menu with the client's own refresh signal, the one its
+   * side menu sends (`SOFT_RELOAD_PAGE` with target `left_nav`), so responses are fetched again.
+   */
+  public refreshPage(): boolean {
+    if (!this.originalResolve || !this.target) return false;
+    try {
+      return this.originalResolve.call(this.target, {
+        signalServiceEndpoint: {
+          signal: 'CLIENT_SIGNAL',
+          actions: [{ signalAction: { signal: 'SOFT_RELOAD_PAGE', targetId: 'left_nav' } }],
+        },
+      }) !== false;
+    } catch {
+      return false;
+    }
+  }
+
   public dispose(): void {
     this.disposed = true;
     this.stopAttaching();

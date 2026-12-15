@@ -2024,4 +2024,29 @@ mod tests {
         // SAFETY: The handle is live and owned by this test.
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
+
+    #[test]
+    fn shorts_option_removes_the_guide_entry_by_icon_and_the_shorts_startup() {
+        // Shapes from the guest guide of 2026-12-15 (client 7.20261213.19.00): the Shorts entry
+        // carries the YOUTUBE_SHORTS_FILL_24 icon, and startupBehaviours can resume into Shorts.
+        // The browseEndpoint form of the entry is a hypothesis for other account states.
+        let handle = default_handle();
+        let url = "https://www.youtube.com/youtubei/v1/guide?prettyPrint=false";
+        let raw = br#"{"items":[{"guideSectionRenderer":{"items":[{"guideEntryRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"FEtopics"}},"icon":{"iconType":"WHAT_TO_WATCH"}}},{"guideEntryRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"FEshorts"}},"icon":{"iconType":"YOUTUBE_SHORTS_FILL_24"}}},{"guideEntryRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"FEtopics_music"}},"icon":{"iconType":"YOUTUBE_MUSIC"}}}]}}],"startupBehaviours":[{"launchToShorts":{"resumeToShorts":{"reelWatchEndpoint":{"playerParams":"x"}}}},{"otherBehaviour":{}}]}"#;
+
+        let (status, _) = prune(handle, url, "", raw);
+        assert_ne!(status, VireofluxResponseStatus::Pruned);
+
+        let (status, out) = prune(handle, url, "feed.shorts", raw);
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(
+            out,
+            r#"{"items":[{"guideSectionRenderer":{"items":[{"guideEntryRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"FEtopics"}},"icon":{"iconType":"WHAT_TO_WATCH"}}},{"guideEntryRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"FEtopics_music"}},"icon":{"iconType":"YOUTUBE_MUSIC"}}}]}}],"startupBehaviours":[{"otherBehaviour":{}}]}"#
+        );
+        assert!(is_balanced_json(&out), "{out}");
+
+        // SAFETY: The handle is live and owned by this test.
+        unsafe { vireoflux_content_filter_destroy(handle) };
+    }
 }
