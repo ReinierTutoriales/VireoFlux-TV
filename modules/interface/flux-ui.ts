@@ -976,7 +976,7 @@ export class FluxUIModule implements FeatureModule {
       return true;
     }
     if (key === 'Tab' || key === 'ArrowDown' || key === 'ArrowUp') {
-      this.moveCursor(key === 'ArrowUp' || (key === 'Tab' && options?.shiftKey) ? -1 : 1, key === 'Tab');
+      this.moveCursor(key === 'ArrowUp' || (key === 'Tab' && options?.shiftKey) ? -1 : 1, key === 'Tab', !options?.repeat);
       return true;
     }
     if (!page) {
@@ -1157,7 +1157,7 @@ export class FluxUIModule implements FeatureModule {
     return this.pages[this.pageIndex]?.itemIndexes.length ?? 0;
   }
 
-  private moveCursor(delta: 1 | -1, wrap: boolean): void {
+  private moveCursor(delta: 1 | -1, wrap: boolean, glide = false): void {
     const length = this.viewLength();
     if (length === 0) return;
     const next = wrap
@@ -1169,14 +1169,14 @@ export class FluxUIModule implements FeatureModule {
       return;
     }
     this.cursor = next;
-    this.focusCursor();
+    this.focusCursor(glide);
   }
 
-  private focusCursor(): void {
+  private focusCursor(glide = false): void {
     const row = this.rows[this.cursor]?.row;
     if (!row) return;
     row.focus({ preventScroll: true });
-    this.keepRowVisible(row);
+    this.keepRowVisible(row, glide);
     this.announceFocused();
   }
 
@@ -1216,9 +1216,10 @@ export class FluxUIModule implements FeatureModule {
   /**
    * Moves the list track so the focused row stays inside the panel. The page engine does not
    * scroll the panel's list when focus moves to a row below it (seen on the device), so FluxUI
-   * scrolls the list itself with a transform; layout is read once per key press.
+   * scrolls the list itself with a transform; layout is read once per key press. A single press
+   * glides the list; a held key (repeat) and every other move snap, so the list never trails input.
    */
-  private keepRowVisible(row: HTMLElement): void {
+  private keepRowVisible(row: HTMLElement, glide = false): void {
     const list = this.listEl;
     const track = this.trackEl;
     if (!list || !track) return;
@@ -1235,6 +1236,8 @@ export class FluxUIModule implements FeatureModule {
     // Focus may still scroll a clipped container on some engines; the track transform is the only scroll.
     if (list.scrollTop !== 0) list.scrollTop = 0;
     if (next !== this.scrollOffset) {
+      // Set before the transform so this move takes (or drops) the transition.
+      setAttr(list, 'data-glide', String(glide));
       this.scrollOffset = next;
       track.style.transform = next > 0 ? `translateY(${-next}px)` : '';
     }
@@ -1748,13 +1751,14 @@ export const FLUX_UI_CSS = [
   // The VireoFlux TV emblem (tooling/build-brand-assets.py) in the logo's cyan.
   `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:#05f1f5;mask:${brandMask()} center/contain no-repeat}`,
   `${O} .vf-title{font-size:1.375em;line-height:1.27;white-space:nowrap}`,
-  // Track and thumb move together on the focus frame. A transition trails repeated D-pad input.
+  // Track and thumb move together. A single press glides; a held key snaps so the list never trails input.
   `${O} .vf-list{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}`,
   // Fade only the edge with more rows. Keep the scrollbar clear and the fade inside the focus margin.
   `${O} .vf-list[data-more-above="true"]::before,${O} .vf-list[data-more-below="true"]::after{content:"";position:absolute;inset-inline:0 .65em;height:.65em;z-index:1;pointer-events:none;background:linear-gradient(var(--vf-panel),transparent)}`,
   `${O} .vf-list::before{top:0}`,
   `${O} .vf-list::after{bottom:0;transform:rotate(180deg)}`,
   `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.35em;padding:.35em 1em .5em}`,
+  `${O} .vf-list[data-glide="true"] .vf-track,${O} .vf-list[data-glide="true"] .vf-scroll-thumb{transition:transform .15s var(--vf-ease)}`,
   `${O} .vf-scroll{position:absolute;inset-block:0;inset-inline-end:.3em;width:.22em;border-radius:.11em;background:var(--vf-line);pointer-events:none;opacity:0;transition:opacity .15s var(--vf-ease)}`,
   `${O} .vf-scroll[data-visible="true"]{opacity:1}`,
   `${O} .vf-scroll-thumb{width:100%;border-radius:.11em;background:var(--vf-accent)}`,

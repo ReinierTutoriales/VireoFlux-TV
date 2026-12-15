@@ -47,10 +47,14 @@ describe('FluxUI list scrolling', () => {
     expect(FLUX_UI_CSS).not.toMatch(/\.vf-list\{[^}]*overflow-y:auto/);
     // Repeated D-pad movement must not restart a transition behind the focus.
     for (const selector of ['.vf-track', '.vf-scroll-thumb']) {
-      const rule = FLUX_UI_CSS.split(selector + '{')[1]?.split('}')[0];
+      const rule = FLUX_UI_CSS.split(`#vireoflux-tv-settings-overlay ${selector}{`)[1]?.split('}')[0];
       expect(rule).toBeDefined();
       expect(rule).not.toContain('transition');
     }
+    // Only a single press glides the track and thumb, so a held key never trails the focus.
+    expect(FLUX_UI_CSS).toContain(
+      '.vf-list[data-glide="true"] .vf-track,#vireoflux-tv-settings-overlay .vf-list[data-glide="true"] .vf-scroll-thumb{transition:transform .15s var(--vf-ease)}',
+    );
     expect(FLUX_UI_CSS).toMatch(/\.vf-scroll\[data-visible="true"\]\{opacity:1\}/);
   });
 
@@ -202,13 +206,29 @@ describe('FluxUI list scrolling', () => {
       }
     }
     expect(getStyle(trackNode)?.transform).toBe('translateY(-280px)');
-    expect(edges()).toMatchObject({ 'data-more-above': 'true', 'data-more-below': 'false' });
+    expect(edges()).toMatchObject({ 'data-more-above': 'true', 'data-more-below': 'false', 'data-glide': 'true' });
+
+    // A held key (repeat) snaps the list instead of gliding behind the focus.
+    const press = (key: string, repeat: boolean, times: number) => {
+      for (let i = 0; i < times; i += 1) {
+        for (const fn of keyDownListeners) {
+          fn({ key, repeat, preventDefault: () => undefined, stopImmediatePropagation: () => undefined });
+        }
+      }
+    };
+    press('ArrowUp', true, 12);
+    expect(getStyle(trackNode)?.transform).toBe('');
+    expect(edges()).toMatchObject({ 'data-more-above': 'false', 'data-glide': 'false' });
+    press('ArrowDown', false, 12);
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-280px)');
+    expect(edges()).toMatchObject({ 'data-glide': 'true' });
 
     // Resize from 720p to 1080p (1.5x): scroll offset must recalculate so the last row stays inside the list.
     scale = 1.5;
     if (supported) reflow();
     else for (const fn of listeners.get('resize') ?? []) fn({});
     expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
+    expect(edges()).toMatchObject({ 'data-glide': 'false' });
     const scrollEl = getChildren(listNode)?.[1];
     expect((scrollEl?.attrs as Record<string, string> | undefined)?.['data-visible']).toBe('true');
 

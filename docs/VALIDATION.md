@@ -249,6 +249,16 @@ Compared against `2dc58f5` in desktop Chromium with Roboto, Spanish, 1920 × 108
 
 [TV Material type scale](https://github.com/androidx/androidx/blob/androidx-main/tv/tv-material/src/main/java/androidx/tv/material3/tokens/TypeScaleTokens.kt) line heights are expressed relative to the system font. At 1080p the row label line increased from 30 to 36 CSS px, balanced by reducing vertical padding by 3 px per edge. The footer uses a 24 px line at that resolution. See `flux-ui-scroll.test.ts` and `flux-ui-css.test.ts`. Check [D-pad navigation](https://developer.android.com/training/tv/get-started/navigation) and input-to-display latency on the physical TV with Cobalt 27.lts.30 gold.
 
+**Single-press glide (2026-12-15).** After 0.1.11 a report said the remote felt jerky in the panel. Frame times had not changed. The cause was the immediate follow: every move jumped the list about 123 px in one frame. A single press now glides the list and thumb for 150 ms (`--vf-ease`); a held key (repeat), resize and content changes still snap, so a held key never trails the focus. Reduce motion still turns the glide off. Measured in desktop Chromium on the FluxSkip page, 1920 × 1080, Spanish, CPU 6× slower, 14 Down then 14 Up twice. The table lists the largest per-frame list move and the frames where the focused row was more than 2 px outside the list.
+
+| Build | Single presses 250 ms apart | Single presses 90 ms apart | Held key (repeat) |
+|---|---|---|---|
+| 0.1.9 (`42d65a9`, 200 ms transition) | 49 px; 128 frames, 123 px max | 57 px; 106 frames, 134 px max | 68 px; 107 frames, 166 px max |
+| `d4c9da9` (immediate follow) | 123 px; 0 frames | 123 px; 0 frames | 123 px; 0 frames |
+| This change | 43 px; 75 frames, 96 px max | 44 px; 58 frames, 73 px max | 123 px; 0 frames |
+
+Frame p95 stayed at 17 ms with no frame over 50 ms in every run. On a single press the next row slides in, so it is partly outside the list for about 150 ms; it never trails after a held key. `flux-ui-scroll.test.ts` checks that a repeat snaps and a single press glides. Confirm on the TV that single presses feel smooth and held D-pad input stays on the focused row.
+
 
 ### Remote ownership (2026-12-13)
 
