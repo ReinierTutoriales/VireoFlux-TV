@@ -255,9 +255,13 @@ Compared against `2dc58f5` in desktop Chromium with Roboto, Spanish, 1920 × 108
 |---|---|---|---|
 | 0.1.9 (`42d65a9`, 200 ms transition) | 49 px; 128 frames, 123 px max | 57 px; 106 frames, 134 px max | 68 px; 107 frames, 166 px max |
 | `d4c9da9` (immediate follow) | 123 px; 0 frames | 123 px; 0 frames | 123 px; 0 frames |
-| This change | 43 px; 75 frames, 96 px max | 44 px; 58 frames, 73 px max | 123 px; 0 frames |
+| `d6be55a` (glide) | 43 px; 75 frames, 96 px max | 44 px; 58 frames, 73 px max | 123 px; 0 frames |
+| `d6be55a`, TV input (no repeat flag) | 43 px; 83 frames, 96 px max | not run | 53 px; 58 frames, 94 px max |
+| Held-key tracker, TV input | 43 px; 87 frames, 96 px max | not run | 123 px; 0 frames |
 
 Frame p95 stayed at 17 ms with no frame over 50 ms in every run. On a single press the next row slides in, so it is partly outside the list for about 150 ms; it never trails after a held key. `flux-ui-scroll.test.ts` checks that a repeat snaps and a single press glides. Confirm on the TV that single presses feel smooth and held D-pad input stays on the focused row.
+
+**Held keys on the TV (2026-12-15).** The pinned engine never sets `KeyboardEvent.repeat`. [`CobaltActivity.onKeyDown`](https://github.com/youtube/cobalt/blob/bfcce9d91fc7c9da5083a071314d27be49874031/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java#L377-L399) forwards every key-down, auto-repeats included, as a new `KeyEvent` with repeat count 0, and [`ImeAdapterImpl.getModifiers`](https://github.com/youtube/cobalt/blob/bfcce9d91fc7c9da5083a071314d27be49874031/content/public/android/java/src/org/chromium/content/browser/input/ImeAdapterImpl.java#L533-L551) maps only the meta state, never `kIsAutoRepeat`. So on the TV a held D-pad key would have glided and trailed like 0.1.9 (the `d6be55a` TV-input row), and the existing guards for held Right into a page, held OK on a row or the skip prompt, and the key still held when Share opens never saw a repeat. These guards were proven only in desktop Chromium, which sets the flag. `core/runtime/key-repeat.ts` now marks a key-down as a repeat while the same key has had no key-up, up to 1.6 s after its last key-down; window blur, `pagehide` and `visibilitychange` clear it. Element blur does not: the first browser run cleared it on every row focus change, and a regression test now covers that. FluxUI and FluxShare share one tracker per window, attached at runtime start. TV input in the table above is synthetic `KeyboardEvent`s without the repeat flag, one key-up after each held run. `key-repeat.test.ts`, the TV-input part of `flux-ui-scroll.test.ts` and the FluxShare focus test in `playback-efficiency.test.ts` fail without the tracker. Confirm on the TV: hold Down and Up in a long page, hold Right into FluxVideo, hold OK on a switch, and hold OK on Share.
 
 
 ### Remote ownership (2026-12-13)
@@ -1026,10 +1030,10 @@ The [published ARMv7 APK](https://github.com/ReinierTutoriales/VireoFlux-TV/rele
 
 - Hide Shorts also removes the side menu entry by its Shorts icon and the startup behaviour that reopened the app in Shorts. Rules generation `1797305912` is already on the signed rules channel, so 0.1.11 receives it without an update. See [Shorts after the 0.1.11 reports](#fluxguide-and-per-channel-actions).
 - Closing the panel after a FluxShield change reloads the current page once, except on the watch page.
-- A single D-pad press glides the panel list; a held key snaps. See [Repeated remote navigation](#repeated-remote-navigation-2026-12-14).
+- A single D-pad press glides the panel list; a held key snaps. The engine never marks held keys, so a shared tracker now tells a held key from a fresh press for the panel, the skip prompt and Share. See [Repeated remote navigation](#repeated-remote-navigation-2026-12-14).
 
 The dependency check found one compatible lock update: [psl 2.1.279](https://github.com/addr-rs/psl/commit/c2ad8514ab759f275670bee5715ca2f1f9cf0219) replaces 2.1.278 in the native domain resolver, with Rust 1.100.1. npm reported no outdated package after `npm ci`, and no automated update pull request was open. Cobalt 27.lts.30 remains the latest 27.lts tag.
 
 Host checks passed on the candidate branch: `npm run check` (type checking, lint, tests, documentation checks and bundling); `cargo fmt --check`, `cargo clippy --locked --release --all-targets -- -D warnings` and `cargo test --locked --release` (64 tests); and the x86_64 shared module check (22 exported C ABI functions).
 
-Build one `android-arm` gold `full-apk` from the merged revision. Follow [release verification](BUILD.md#release-signing-and-publication) and install over 0.1.11 without clearing data. Check the side menu without Shorts while signed in, the reload after closing the panel, single and held D-pad movement in FluxUI, settings retention and playback. APK verification, installation and TV checks remain pending.
+Build one `android-arm` gold `full-apk` from the merged revision. Follow [release verification](BUILD.md#release-signing-and-publication) and install over 0.1.11 without clearing data. Check the side menu without Shorts while signed in, the reload after closing the panel, single and held D-pad movement in FluxUI, held Right and OK, settings retention and playback. APK verification, installation and TV checks remain pending.

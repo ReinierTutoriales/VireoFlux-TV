@@ -15,6 +15,7 @@ import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { BridgeCallContext } from '../../core/security/bridge-guard.js';
 import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/runtime/document-stylesheet.js';
+import { keyRepeatTracker, type KeyRepeatTracker } from '../../core/runtime/key-repeat.js';
 import type { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { FLUX_EMBLEM_RING, FLUX_EMBLEM_V } from './flux-brand.js';
 import { FLUX_ICONS, type FluxIcon } from './flux-icons.js';
@@ -743,6 +744,7 @@ export class FluxUIModule implements FeatureModule {
   private sheet: DocumentStylesheet | null = null;
   private toastEl: HTMLButtonElement | null = null;
   private keyController: AbortController | null = null;
+  private keyRepeat: KeyRepeatTracker | null = null;
   private skipPromptPreviousFocus: HTMLElement | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private actionToastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -790,6 +792,8 @@ export class FluxUIModule implements FeatureModule {
       // Keep one capture position across panel and skip prompt transitions.
       this.keyController = new AbortController();
       const target: EventTarget = this.doc.defaultView ?? this.doc;
+      // The engine never marks held keys as repeats; the tracker does, ahead of this listener.
+      this.keyRepeat = keyRepeatTracker(target);
       target.addEventListener('keydown', this.handleRemoteKey, {
         capture: true,
         signal: this.keyController.signal,
@@ -1589,8 +1593,9 @@ export class FluxUIModule implements FeatureModule {
 
   private readonly handleRemoteKey = (event: Event): void => {
     const input = event as KeyboardEvent;
+    const repeat = this.keyRepeat ? this.keyRepeat.isRepeat(input) : input.repeat;
     if (this.isOpenState) {
-      if (this.routeKey(input.key, input)) {
+      if (this.routeKey(input.key, { repeat, shiftKey: input.shiftKey })) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
@@ -1598,7 +1603,7 @@ export class FluxUIModule implements FeatureModule {
     }
     const toast = this.toastEl;
     if (!toast || this.doc?.activeElement !== toast) return;
-    const { key, repeat } = input;
+    const { key } = input;
     if (!ACTIVATE_KEYS.has(key) && !CLOSE_KEYS.has(key)) return;
     event.preventDefault();
     event.stopImmediatePropagation();

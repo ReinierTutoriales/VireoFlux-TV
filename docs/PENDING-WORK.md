@@ -76,7 +76,7 @@ Device gates, in this order:
 ### Shorts and FluxShield edits (2026-12-15)
 - **Device gate.** Signed in, with Hide Shorts on: the side menu has no Shorts entry and the app does not reopen in Shorts. Change an option on Home, close the panel, and check that Home and the side menu reload once and keep focus. On the watch page nothing reloads. See [VALIDATION.md](VALIDATION.md#fluxguide-and-per-channel-actions).
 - **Music header.** With FluxShield off, confirm that the Music page header carries an ad badge.
-- **Remote in the panel.** Single presses glide the list; a held key snaps. Confirm on the TV that both feel smooth and the focused row stays visible. See [VALIDATION.md](VALIDATION.md#repeated-remote-navigation-2026-12-14).
+- **Remote in the panel.** Single presses glide the list; a held key snaps. The engine never sets the repeat flag, so the held-key tracker decides. Confirm on the TV that both feel smooth and the focused row stays visible, that held Right into FluxVideo keeps Auto, that held OK toggles a switch once, and that held OK on Share keeps the code open. See [VALIDATION.md](VALIDATION.md#repeated-remote-navigation-2026-12-14).
 
 ### FluxActions: long-press menu
 - **Already present.**

@@ -123,10 +123,11 @@ describe('FluxUI speech with the system screen reader', () => {
     const { doc, keyListeners, press } = harness(false);
     const ui = new FluxUIModule({ config: store, document: doc });
     ui.enable();
-    expect(keyListeners).toHaveLength(1);
+    // The panel's listener plus the shared held-key tracker, which only observes.
+    expect(keyListeners).toHaveLength(2);
     expect(press('ArrowDown').defaultPrevented).toBe(false);
     ui.open();
-    expect(keyListeners).toHaveLength(1);
+    expect(keyListeners).toHaveLength(2);
     const target = new EventTarget();
     const later: string[] = [];
     for (const listener of keyListeners) target.addEventListener('keydown', listener);

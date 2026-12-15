@@ -309,6 +309,10 @@ describe('FluxShare focus', () => {
     view.dispatchEvent(held);
     expect(held.defaultPrevented).toBe(true);
     expect(doc.activeElement).toBe(dialog);
+    // On the TV the engine never sets repeat: the key that chose Share is held while no key-up came.
+    view.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' }));
+    expect(doc.activeElement).toBe(dialog);
+    view.dispatchEvent(Object.assign(new Event('keyup'), { key: 'Enter' }));
 
     view.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' }));
     expect(doc.activeElement).toBe(previous);
