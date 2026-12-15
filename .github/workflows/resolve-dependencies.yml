@@ -30,7 +30,9 @@ jobs:
           import {execFileSync} from 'node:child_process';
           const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
           for (const name of Object.keys(pkg.devDependencies)) {
-            const version = JSON.parse(execFileSync('npm', ['view', name + '@latest', 'version', '--json'], {encoding:'utf8'}));
+            // npm 12 prints a one-field `view --json` as a one-element array; npm 10 printed the string.
+            const viewed = JSON.parse(execFileSync('npm', ['view', name + '@latest', 'version', '--json'], {encoding:'utf8'}));
+            const version = Array.isArray(viewed) && viewed.length === 1 ? viewed[0] : viewed;
             if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Not a stable version: ' + name);
             pkg.devDependencies[name] = version;
           }
