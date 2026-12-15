@@ -3,6 +3,7 @@ import {
   createDocumentStylesheet,
   type DocumentStylesheet,
 } from '../../core/runtime/document-stylesheet.js';
+import { keyRepeatTracker, type KeyRepeatTracker } from '../../core/runtime/key-repeat.js';
 import { encodeQr } from './flux-qr.js';
 
 const OVERLAY_ID = 'vireoflux-share-overlay';
@@ -40,7 +41,13 @@ export class FluxShareOverlay {
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
   private returnFocus: HTMLElement | null = null;
 
-  public constructor(private readonly doc: Document | null) {}
+  private readonly keyRepeat: KeyRepeatTracker | null;
+
+  public constructor(private readonly doc: Document | null) {
+    // Attached with the runtime, so it has seen the key-down that chose Share.
+    const view = doc?.defaultView;
+    this.keyRepeat = typeof view?.addEventListener === 'function' ? keyRepeatTracker(view) : null;
+  }
 
   public isOpen(): boolean {
     return this.overlay !== null;
@@ -108,12 +115,14 @@ export class FluxShareOverlay {
     overlay.focus?.({ preventScroll: true });
 
     this.keyController = new AbortController();
+    // The key that chose Share may still be held; the engine never marks its repeats.
+    const keyRepeat = this.keyRepeat;
     doc.defaultView?.addEventListener(
       'keydown',
       (event: KeyboardEvent) => {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (!event.repeat) this.close();
+        if (!(keyRepeat ? keyRepeat.isRepeat(event) : event.repeat)) this.close();
       },
       { capture: true, signal: this.keyController.signal },
     );

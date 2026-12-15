@@ -223,6 +223,23 @@ describe('FluxUI list scrolling', () => {
     expect(getStyle(trackNode)?.transform).toBe('translateY(-280px)');
     expect(edges()).toMatchObject({ 'data-glide': 'true' });
 
+    // On the TV the engine never sets repeat: key-downs with no key-up in between are a held key.
+    let now = 1000;
+    const tvKey = (type: string, key: string) => {
+      const event = { key, repeat: false, timeStamp: (now += 50), preventDefault: () => undefined, stopImmediatePropagation: () => undefined };
+      for (const fn of listeners.get(type) ?? []) fn(event);
+    };
+    for (let i = 0; i < 12; i += 1) tvKey('keydown', 'ArrowUp');
+    tvKey('keyup', 'ArrowUp');
+    expect(getStyle(trackNode)?.transform).toBe('');
+    expect(edges()).toMatchObject({ 'data-glide': 'false' });
+    for (let i = 0; i < 12; i += 1) {
+      tvKey('keydown', 'ArrowDown');
+      tvKey('keyup', 'ArrowDown');
+    }
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-280px)');
+    expect(edges()).toMatchObject({ 'data-glide': 'true' });
+
     // Resize from 720p to 1080p (1.5x): scroll offset must recalculate so the last row stays inside the list.
     scale = 1.5;
     if (supported) reflow();
