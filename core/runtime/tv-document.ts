@@ -17,7 +17,7 @@ import { encodeResponseOptions } from '../../modules/content/response-options.js
 import { effectiveVideoCodec, VireoFluxRuntime } from './vireoflux-runtime.js';
 import { findPlayerWith } from './player-api.js';
 import { latestValueSync } from './latest-value-sync.js';
-import { disablePlayerResizeAnimation } from './client-environment.js';
+import { disablePlayerResizeAnimation, stopPlayerResizeTransition } from './client-environment.js';
 
 function watchId(url: URL): string | null {
   const route = url.hash.startsWith('#/')
@@ -218,6 +218,7 @@ function startTvRuntime(view: Window, doc: Document): void {
 
   let tvAdapter: TvCommandAdapter | null = null;
   let clearViewObserver: ClearViewDomObserver | null = null;
+  stopPlayerResizeTransition(doc);
   const cosmeticShield = new CosmeticShield(doc);
   let cosmeticGeneration = 0;
   let lastCosmeticUrl: string | null = null;
