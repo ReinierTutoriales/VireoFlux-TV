@@ -752,6 +752,7 @@ export class FluxUIModule implements FeatureModule {
   private panelController: AbortController | null = null;
   private overlayConfigSub: DisposeFn | null = null;
   private surfaceConfigSub: DisposeFn | null = null;
+  private readonly closeListeners = new Set<() => void>();
 
   public constructor(deps: {
     readonly config: ConfigurationStore;
@@ -909,6 +910,18 @@ export class FluxUIModule implements FeatureModule {
     if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') {
       previousFocus.focus();
     }
+    for (const listener of [...this.closeListeners]) listener();
+  }
+
+  /** Settles once the settings writes started from the panel, native writes included, are done. */
+  public settled(): Promise<void> {
+    return this.settleTrackedWork();
+  }
+
+  /** Runs `listener` each time the panel closes, after focus has returned to the page. */
+  public onClose(listener: () => void): DisposeFn {
+    this.closeListeners.add(listener);
+    return () => this.closeListeners.delete(listener);
   }
 
   public toggle(): void {

@@ -19,6 +19,31 @@ function controlledSend(): { sent: string[]; send: (value: string) => Promise<bo
 }
 
 describe('latestValueSync', () => {
+  it('settles each call once the latest value was sent, and keeps sending after a skipped value', async () => {
+    let value = 'a';
+    const native = controlledSend();
+    const sync = latestValueSync(() => value, native.send, new AbortController().signal);
+    let settled = false;
+    void sync().then(() => {
+      settled = true;
+    });
+    value = 'b';
+    const latest = sync();
+    await native.answer();
+    expect(settled).toBe(false);
+    await native.answer();
+    await latest;
+    expect(settled).toBe(true);
+    expect(native.sent).toEqual(['a', 'b']);
+    // An unchanged value settles at once without a send, and later values are still sent.
+    await sync();
+    value = 'c';
+    const next = sync();
+    await native.answer();
+    await next;
+    expect(native.sent).toEqual(['a', 'b', 'c']);
+  });
+
   it('regression: sends Auto again when the user returns to it before native answered AV1', async () => {
     let value = 'auto';
     const native = controlledSend();

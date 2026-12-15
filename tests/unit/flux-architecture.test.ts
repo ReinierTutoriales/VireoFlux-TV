@@ -1446,9 +1446,20 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       hash: '#/watch?v=dQw4w9WgXcQ',
     };
 
+    const clientCommands: Array<Record<string, unknown>> = [];
     const fakeWindow = {
       location,
       document: fakeDoc,
+      _yttv: {
+        Ex: {
+          instance: {
+            resolveCommand: (cmd: Record<string, unknown>) => {
+              clientCommands.push(cmd);
+              return true;
+            },
+          },
+        },
+      },
       VireoFluxNativeBridge: {
         isContentEngineEnabled: () => true,
         setContentEngineEnabled: () => true,
@@ -1515,13 +1526,54 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await new Promise((r) => setTimeout(r, 25));
     expect(cosmeticCalls).toBe(3);
 
+    // FluxShield edits apply to later responses: closing the panel refreshes the page with the
+    // client's own signal, except on the watch page, where it would stop playback.
+    const softReloads = (): number =>
+      clientCommands.filter((cmd) => JSON.stringify(cmd).includes('"SOFT_RELOAD_PAGE"')).length;
+    const panelOpen = (): boolean =>
+      bodyChildren.some((el) => el.id === 'vireoflux-tv-settings-overlay' && !el.removed);
+    const toggleShortsAndClose = async (): Promise<void> => {
+      if (!panelOpen()) for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(panelOpen()).toBe(true);
+      const page = created.filter((el) => el.dataset['page'] === 'Protection' && !el.removed).pop();
+      for (const fn of page?.listeners['click'] ?? []) fn();
+      const shorts = created.filter((el) => el.dataset['id'] === 'contentFilter.hideShorts').pop();
+      expect(shorts).toBeDefined();
+      for (const fn of shorts?.listeners['click'] ?? []) fn();
+      await new Promise((r) => setTimeout(r, 25));
+      for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
+      await new Promise((r) => setTimeout(r, 25));
+      expect(panelOpen()).toBe(false);
+    };
+    expect(softReloads()).toBe(0);
+    await toggleShortsAndClose();
+    expect(softReloads()).toBe(0);
+    location.href = 'https://www.youtube.com/tv#/browse?c=FEtopics';
+    location.hash = '#/browse?c=FEtopics';
+    await toggleShortsAndClose();
+    expect(softReloads()).toBe(1);
+    expect(clientCommands.at(-1)).toEqual({
+      signalServiceEndpoint: {
+        signal: 'CLIENT_SIGNAL',
+        actions: [{ signalAction: { signal: 'SOFT_RELOAD_PAGE', targetId: 'left_nav' } }],
+      },
+    });
+    // Opening and closing without a change refreshes nothing.
+    for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(panelOpen()).toBe(true);
+    for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(softReloads()).toBe(1);
+
     for (const fn of listeners.get('pagehide') ?? []) {
       (fn as (ev: { persisted: boolean }) => void)({ persisted: false });
     }
     // Leaving the page writes the pending copy once.
     expect(snapshotWrites).toHaveLength(1);
     expect(JSON.parse(snapshotWrites[0] ?? '{}')).toMatchObject({
-      contentFilter: { cosmeticFiltering: true },
+      contentFilter: { cosmeticFiltering: true, hideShorts: false },
     });
   });
 });
