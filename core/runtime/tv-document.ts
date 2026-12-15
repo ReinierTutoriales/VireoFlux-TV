@@ -17,7 +17,13 @@ import { encodeResponseOptions } from '../../modules/content/response-options.js
 import { effectiveVideoCodec, VireoFluxRuntime } from './vireoflux-runtime.js';
 import { findPlayerWith } from './player-api.js';
 import { latestValueSync } from './latest-value-sync.js';
-import { disablePlayerResizeAnimation, stopPlayerResizeTransition } from './client-environment.js';
+import {
+  disablePlayerResizeAnimation,
+  readPlayerTransition,
+  readResizeAnimationFlag,
+  stopPlayerResizeTransition,
+} from './client-environment.js';
+import { createDiagnosticLog, type DiagnosticLog } from './diagnostics.js';
 
 function watchId(url: URL): string | null {
   const route = url.hash.startsWith('#/')
@@ -92,6 +98,7 @@ interface WindowWithNativeBridge extends Window {
     setVideoCodecPreference?: (preference: string) => boolean;
     storeSettingsSnapshot?: (json: string) => boolean;
     readSettingsSnapshot?: () => string;
+    logDiagnostic?: (line: string) => boolean;
   };
 }
 
@@ -196,16 +203,35 @@ export function activateTvDocument(view: Window): void {
   if (!claimDocument(doc)) return;
   // At document start the tree has no head or body yet; build the runtime once it is parsed.
   if (doc.readyState === 'loading') {
-    disablePlayerResizeAnimation(view);
-    doc.addEventListener('DOMContentLoaded', () => startTvRuntime(view, doc), { once: true });
+    let serverFlag: boolean | 'absent' | 'not-assigned' = 'not-assigned';
+    const hooked = disablePlayerResizeAnimation(view, (flag) => {
+      serverFlag = flag;
+    });
+    doc.addEventListener('DOMContentLoaded', () => startTvRuntime(view, doc, {
+      injection: 'document-start',
+      resizeFlagFromServer: () => (hooked ? serverFlag : 'set-before-hook'),
+    }), { once: true });
     return;
   }
-  startTvRuntime(view, doc);
+  startTvRuntime(view, doc, { injection: 'late', resizeFlagFromServer: () => 'not-hooked' });
 }
 
-function startTvRuntime(view: Window, doc: Document): void {
+/** How the bundle reached this document, for the start diagnostic line. */
+interface DocumentArrival {
+  readonly injection: 'document-start' | 'late';
+  readonly resizeFlagFromServer: () => string | boolean;
+}
+
+/** Diagnostic lines through the native bridge; nothing when the bridge has no log method. */
+function nativeDiagnosticLog(bridge: NativeBridgeObject | undefined): DiagnosticLog {
+  const write = bridge?.logDiagnostic;
+  return createDiagnosticLog(typeof write === 'function' ? (line) => write.call(bridge, line) : undefined);
+}
+
+function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): void {
 
   const nativeBridge = (view as WindowWithNativeBridge).VireoFluxNativeBridge;
+  const log = nativeDiagnosticLog(nativeBridge);
   const bridgeContext = (): {
     readonly origin: string;
     readonly isTopFrame: boolean;
@@ -218,13 +244,21 @@ function startTvRuntime(view: Window, doc: Document): void {
 
   let tvAdapter: TvCommandAdapter | null = null;
   let clearViewObserver: ClearViewDomObserver | null = null;
-  stopPlayerResizeTransition(doc);
+  const playerCss = stopPlayerResizeTransition(doc);
+  log('runtime.start', {
+    injection: arrival.injection,
+    readyState: doc.readyState,
+    resizeFlagFromServer: arrival.resizeFlagFromServer(),
+    resizeFlagNow: readResizeAnimationFlag(view),
+    playerCss: playerCss ? 'applied' : 'unavailable',
+  });
   const cosmeticShield = new CosmeticShield(doc);
   let cosmeticGeneration = 0;
   let lastCosmeticUrl: string | null = null;
   let lastCosmeticGeneration: number | null = null;
   let fpsProbeController: AbortController | null = null;
   let lastFpsSessionId = 0;
+  let lastLoggedSession = 0;
 
   const lifetime = new AbortController();
   const { signal } = lifetime;
@@ -293,6 +327,7 @@ function startTvRuntime(view: Window, doc: Document): void {
         }
       : {}),
     getBridgeContext: bridgeContext,
+    onDiagnosticError: (message) => log('module.error', { message }),
     onOpenQueuedVideo: (item) => tvAdapter?.dispatchWatchVideo(item.videoId) ?? false,
     onManualSkipPrompt: (prompt) => {
       const category = localizeSkipCategory(runtime.ui.getLocale(), prompt.segment.category);
@@ -337,12 +372,18 @@ function startTvRuntime(view: Window, doc: Document): void {
                   const fps = parsed.fps;
                   return requestFrameRate((token) => nativeBridge.setFrameRateHint?.(
                     fps, parsed.seamlessOnly !== false, token,
-                  ));
+                  )).then((result) => {
+                    log('display.frame-rate', { fps, result });
+                    return result;
+                  });
                 }
                 return false;
               }
               if (operation === 'display.restoreFrameRate') {
-                return requestFrameRate((token) => nativeBridge.restoreFrameRate?.(token));
+                return requestFrameRate((token) => nativeBridge.restoreFrameRate?.(token)).then((result) => {
+                  log('display.frame-rate-restore', { result });
+                  return result;
+                });
               }
               if (operation === 'content.getCosmeticSelectors') {
                 const raw = nativeBridge.getCosmeticSelectors?.() ?? '';
@@ -593,6 +634,15 @@ function startTvRuntime(view: Window, doc: Document): void {
     if (id && video && (video.readyState > 0 || video.error !== null)) {
       runtime.player.bind(video, { videoId: id, channelId: readPlayerChannelId(doc, id) });
       const nextSession = runtime.playback.getSnapshot().sessionId;
+      if (nextSession !== lastLoggedSession) {
+        lastLoggedSession = nextSession;
+        const transition = readPlayerTransition(doc);
+        log('playback.session', {
+          session: nextSession,
+          playerTransition: transition?.host ?? 'no-player',
+          playerChildTransition: transition?.child,
+        });
+      }
       applyPreferredVideoQuality(video, nextSession);
       // Retried on later loadedmetadata and playing events until the tracks are known.
       runtime.applyOriginalAudio();
@@ -661,6 +711,7 @@ function startTvRuntime(view: Window, doc: Document): void {
   };
 
   view.addEventListener('pagehide', (event) => {
+    log('runtime.stop', { persisted: event.persisted });
     flushSettingsCopy();
     releaseDocument(doc);
     if (event.persisted) {
@@ -676,6 +727,7 @@ function startTvRuntime(view: Window, doc: Document): void {
 
   void runtime.start().then(async () => {
     if (signal.aborted) return;
+    log('runtime.ready', { version: startup.appVersion, abi: startup.abi, reduceMotion: runtime.config.get().ui.reduceMotion });
     if (nativeBridge) {
       const nativeSettings = await runtime.bridge.readSettings(bridgeContext());
       if (!signal.aborted && nativeSettings.ok && typeof nativeSettings.data['contentEngineEnabled'] === 'boolean') {
