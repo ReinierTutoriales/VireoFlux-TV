@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { disablePlayerResizeAnimation } from '../../core/runtime/client-environment.js';
+
+type View = { environment?: unknown };
+
+describe('disablePlayerResizeAnimation', () => {
+  it('turns the flag off when the document assigns the environment, and keeps the rest', () => {
+    const view: View = {};
+    disablePlayerResizeAnimation(view);
+    const environment = {
+      client_version: '7.20261214.16.00',
+      feature_switches: { enable_animation: true },
+      flags: { supports_player_resize_animation: true, enable_cobalt_transition_fix: true },
+    };
+    view.environment = environment;
+    expect(view.environment).toBe(environment);
+    expect(environment.flags).toEqual({ supports_player_resize_animation: false, enable_cobalt_transition_fix: true });
+    expect(environment.feature_switches).toEqual({ enable_animation: true });
+  });
+
+  it('removes itself after the first assignment', () => {
+    const view: View = {};
+    disablePlayerResizeAnimation(view);
+    view.environment = { flags: {} };
+    expect(Object.getOwnPropertyDescriptor(view, 'environment')).toMatchObject({ writable: true });
+    const later = { flags: { supports_player_resize_animation: true } };
+    view.environment = later;
+    expect(later.flags.supports_player_resize_animation).toBe(true);
+  });
+
+  it('leaves environments without the flag, or of another shape, as they are', () => {
+    for (const value of [{ flags: {} }, { country: 'US' }, { flags: null }, null, 'x']) {
+      const view: View = {};
+      disablePlayerResizeAnimation(view);
+      const copy = JSON.stringify(value);
+      view.environment = value;
+      expect(view.environment).toBe(value);
+      expect(JSON.stringify(view.environment)).toBe(copy);
+    }
+  });
+
+  it('does nothing when the environment is already set', () => {
+    const environment = { flags: { supports_player_resize_animation: true } };
+    const view: View = { environment };
+    disablePlayerResizeAnimation(view);
+    expect(view.environment).toBe(environment);
+    expect(environment.flags.supports_player_resize_animation).toBe(true);
+  });
+});
