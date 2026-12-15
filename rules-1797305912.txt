@@ -13,8 +13,8 @@
 ||s0.2mdn.net^$third-party
 ||imasdk.googleapis.com^$third-party
 ||googletagservices.com^$third-party
-||youtube.com/api/stats/ads^$xmlhttprequest,ping
-||youtube.com/pagead/^$script,xmlhttprequest,image,subdocument
+||youtube.com/api/stats/ads^$xmlhttprequest,ping,image
+||youtube.com/pagead/$script,xmlhttprequest,image,subdocument
 ||youtube.com/ptracking^$xmlhttprequest,ping,image
 
 ! Adapted from uBlock Origin uAssets (GPL-3.0, https://github.com/uBlockOrigin/uAssets), checked 2026-12-05:
@@ -84,6 +84,10 @@ www.youtube.com##ytlr-tv-masthead-renderer
 ! FluxGuide options: side menu entries, matched by the destination each entry opens.
 ! The Shorts entry opens the Shorts player instead of a browse page, so it follows the Shorts option.
 !vf-prune guide element guideEntryRenderer.navigationEndpoint.reelWatchEndpoint if feed.shorts
+! The same entry by its own Shorts icon, whatever command it opens.
+!vf-prune guide element guideEntryRenderer.icon.iconType="YOUTUBE_SHORTS_FILL_24" if feed.shorts
+! The startup behaviour that reopens the app in the Shorts player.
+!vf-prune guide element launchToShorts if feed.shorts
 !vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_music" if guide.hide-music
 !vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_live" if guide.hide-live
 !vf-prune guide element guideEntryRenderer.navigationEndpoint.browseEndpoint.browseId="FEtopics_gaming" if guide.hide-gaming
