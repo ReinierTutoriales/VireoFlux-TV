@@ -1,5 +1,5 @@
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index e2c2bab..34d17b3 100644
+index f3824a5..695bf44 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -21,6 +21,7 @@ import android.content.Intent;
@@ -10,8 +10,8 @@ index e2c2bab..34d17b3 100644
  import android.media.MediaCodecInfo;
  import android.media.MediaCodecList;
  import android.net.Uri;
-@@ -1093,6 +1094,19 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
-       caps.put("supportsSeamlessFrameRate", supportsSeamlessFrameRate);
+@@ -1122,6 +1123,19 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       caps.put("supportsFrameRateHint", supportsFrameRateHint);
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
 +      // VireoFlux TV: the mode the TV outputs now, for example 1920x1080 on a 4K-capable device set
@@ -30,7 +30,7 @@ index e2c2bab..34d17b3 100644
        caps.put("contentEngineAvailable", contentEngineAvailable);
        caps.put("hardwareVideoCodecs", queryHardwareVideoCodecs());
        try {
-@@ -1108,6 +1122,26 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1137,6 +1151,26 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      return mCachedCapabilitiesJson;
    }
  
@@ -55,5 +55,5 @@ index e2c2bab..34d17b3 100644
 +  }
 +
    @Nullable private JSONArray mHardwareVideoCodecs;
-
+ 
    /** Codecs with a hardware decoder, in the order FluxUI offers them. */

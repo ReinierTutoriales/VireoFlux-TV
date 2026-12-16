@@ -100,7 +100,7 @@ describe('Frame rate request', () => {
       } else {
         playback.resetToIdle();
       }
-      answerCapabilities({ platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true });
+      answerCapabilities({ platform: 'android-tv', supportsFrameRateHint: true });
 
       expect(await request).toBe(false);
       expect(hints).toEqual([]);
@@ -145,7 +145,7 @@ describe('Refresh rate switch hold', () => {
         transport: {
           invoke: (op) =>
             op === 'capabilities.query'
-              ? { platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true, supportedRefreshRates: rates }
+              ? { platform: 'android-tv', supportsFrameRateHint: true, supportedRefreshRates: rates }
               : true,
         },
       }),
@@ -364,7 +364,7 @@ describe('Frame rate request in flight', () => {
           invoke: (op) => {
             ops.push(op);
             if (op === 'capabilities.query') {
-              return { platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true, supportedRefreshRates: [60, 24] };
+              return { platform: 'android-tv', supportsFrameRateHint: true, supportedRefreshRates: [60, 24] };
             }
             if (op === 'display.setFrameRateHint') {
               return new Promise((resolve) => answers.push(resolve));

@@ -95,6 +95,7 @@ interface WindowWithNativeBridge extends Window {
     resumePendingUpdate?: () => boolean;
     showUpdateDialog?: () => boolean;
     requestCommunityData?: (token: string, url: string, etag: string) => boolean;
+    cancelCommunityData?: (token: string) => boolean;
     setVideoCodecPreference?: (preference: string) => boolean;
     storeSettingsSnapshot?: (json: string) => boolean;
     readSettingsSnapshot?: () => string;
@@ -364,7 +365,6 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
                 return {
                   platform: 'android-tv',
                   supportsFrameRateHint: false,
-                  supportsSeamlessFrameRate: false,
                   supportsHdr: false,
                   contentEngineAvailable: typeof nativeBridge.isContentEngineEnabled === 'function',
                 };

@@ -33,7 +33,7 @@ async function setup(
       transport: {
         invoke: (op, payloadJson) => {
           if (op === 'capabilities.query') {
-            return { platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true, ...caps };
+            return { platform: 'android-tv', supportsFrameRateHint: true, ...caps };
           }
           if (op === 'display.setFrameRateHint') {
             hints.push(JSON.parse(payloadJson) as { fps: number; seamlessOnly: boolean });

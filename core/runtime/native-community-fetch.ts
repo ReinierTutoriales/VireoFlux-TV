@@ -12,6 +12,8 @@ const DATA_IMAGE_RE = /^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/;
 
 export interface CommunityDataBridge {
   requestCommunityData?: (token: string, url: string, etag: string) => boolean;
+  /** Frees the native slot of a request the page no longer waits for (queued or in flight). */
+  cancelCommunityData?: (token: string) => boolean;
 }
 
 interface Pending {
@@ -48,6 +50,18 @@ export function createNativeCommunityFetch(
     return entry;
   };
 
+  /** Ends a request the page gave up on, here and in native, which then delivers nothing. */
+  const abandon = (token: string, error: Error): void => {
+    const entry = settle(token);
+    if (!entry) return;
+    try {
+      bridge.cancelCommunityData?.(token);
+    } catch {
+      // Native ends the request at its own timeouts.
+    }
+    entry.reject(error);
+  };
+
   const onResult = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== 'object' || detail === null) return;
@@ -74,7 +88,7 @@ export function createNativeCommunityFetch(
   signal.addEventListener(
     'abort',
     () => {
-      for (const token of [...pending.keys()]) settle(token)?.reject(abortError());
+      for (const token of [...pending.keys()]) abandon(token, abortError());
     },
     { once: true },
   );
@@ -93,8 +107,8 @@ export function createNativeCommunityFetch(
       counter += 1;
       const token = `${prefix}-${counter}`;
       const ifNoneMatch = new Headers(init?.headers).get('if-none-match') ?? '';
-      const onAbort = (): void => settle(token)?.reject(abortError());
-      const timer = setTimeout(() => settle(token)?.reject(new TypeError('Request timed out')), REQUEST_TIMEOUT_MS);
+      const onAbort = (): void => abandon(token, abortError());
+      const timer = setTimeout(() => abandon(token, new TypeError('Request timed out')), REQUEST_TIMEOUT_MS);
       pending.set(token, {
         resolve,
         reject,

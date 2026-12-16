@@ -317,7 +317,6 @@ export class FluxDisplayModule implements FeatureModule {
     return {
       platform: 'portable',
       supportsFrameRateHint: false,
-      supportsSeamlessFrameRate: false,
       supportsHdr: false,
       contentEngineAvailable: false,
     };
