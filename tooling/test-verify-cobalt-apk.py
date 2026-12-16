@@ -173,5 +173,61 @@ class SignatureTest(unittest.TestCase):
                                 os.environ[key] = value
 
 
+# Lines as aapt2 9.5.3 prints them for the published 0.1.12 APK, with the fields each case changes.
+FAKE_AAPT2 = """#!/bin/sh
+[ "$FAKE_AAPT2_EXIT" = 0 ] || { echo "ERROR: dump failed" >&2; exit 1; }
+cat <<OUT
+package: name='$FAKE_PACKAGE' versionCode='$FAKE_CODE' versionName='$FAKE_NAME' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+targetSdkVersion:'36'
+$FAKE_LAUNCHER
+$FAKE_DEBUGGABLE
+native-code: $FAKE_NATIVE
+OUT
+"""
+
+
+class IdentityTest(unittest.TestCase):
+    def test_manifest_identity(self):
+        sys.path.insert(0, str(TOOLING))
+        verifier = __import__("verify-cobalt-apk")
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            aapt2 = temp / "aapt2"
+            aapt2.write_text(FAKE_AAPT2)
+            aapt2.chmod(0o755)
+            for label, env, error in (
+                ("release candidate", {}, None),
+                ("other application ID", {"FAKE_PACKAGE": "dev.cobalt.coat"}, "application ID"),
+                ("versionName differs from the file name", {"FAKE_NAME": "0.1.12"}, "versionName"),
+                ("versionCode not from the version", {"FAKE_CODE": "112"}, "versionCode 112 is not 113"),
+                ("second ABI", {"FAKE_NATIVE": "'arm64-v8a' 'armeabi-v7a'"}, "only armeabi-v7a"),
+                ("other ABI", {"FAKE_NATIVE": "'x86'"}, "only armeabi-v7a"),
+                ("no TV launcher", {"FAKE_LAUNCHER": ""}, "leanback"),
+                ("debuggable", {"FAKE_DEBUGGABLE": "application-debuggable"}, "debuggable"),
+                ("unreadable APK", {"FAKE_AAPT2_EXIT": "1"}, "cannot read"),
+            ):
+                with self.subTest(label=label):
+                    values = {"FAKE_AAPT2_EXIT": "0", "FAKE_PACKAGE": "com.reiniertutoriales.vireofluxtv",
+                              "FAKE_CODE": "113", "FAKE_NAME": "0.1.13", "FAKE_NATIVE": "'armeabi-v7a'",
+                              "FAKE_LAUNCHER": "leanback-launchable-activity: name='dev.cobalt.app.MainActivity'"
+                                               "  label='' icon='' banner=''",
+                              "FAKE_DEBUGGABLE": "", **env}
+                    old = {key: os.environ.get(key) for key in values}
+                    os.environ.update(values)
+                    try:
+                        if error:
+                            with self.assertRaisesRegex(ValueError, error):
+                                verifier.check_identity(temp / "app.apk", aapt2, "armeabi-v7a", "0.1.13")
+                        else:
+                            self.assertEqual(
+                                verifier.check_identity(temp / "app.apk", aapt2, "armeabi-v7a", "0.1.13"), 113)
+                    finally:
+                        for key, value in old.items():
+                            if value is None:
+                                os.environ.pop(key, None)
+                            else:
+                                os.environ[key] = value
+
+
 if __name__ == "__main__":
     unittest.main()
