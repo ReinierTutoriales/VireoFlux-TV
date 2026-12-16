@@ -1092,3 +1092,25 @@ Build one `android-arm` gold `full-apk` from the merged revision. Follow [releas
     - With S3, short videos also blank the screen while the TV switches. "Pause while switching" (`switchHoldMs`) is 0 by default, so the first seconds play during the blank; measure the switch time in P1/P3 before choosing a default.
     - Run 14: holding Right inside the FluxVideo quality row repeats the step (Automatic → 1440p on a 1080p TV). Expected for a held key; fixed choices above the output mode are allowed by design.
   - Checks: all 9 patches applied with `git apply --index` on the pinned tree; the patched Java compiled with `javac -Xlint:all` against API stubs; `python3 tooling/test-native-java-logic.py` and `tooling/test-check-upstream-fixes.py` passed; `npm run check`, 33 files, 289 tests passed (`tests/regression/frame-rate-strategy.test.ts` first case fails on the previous code). Device acceptance pending: P1 and P3 again on the Realtek TV with "Adjust frame rate" on.
+
+### Technical audit follow-up (2026-12-16)
+
+An external read-only audit of `main` `b9730bd` reported eleven findings (H01–H11). Each was checked against the code before any change.
+
+| Finding | Verdict | Change in this batch | Check |
+|---|---|---|---|
+| H01 `main` has no effective protection | Confirmed: `rules/branches/main` returns `[]`, `protected: false` (2026-12-16). | None: repository settings are the owner's. | Owner applies [main-ruleset.json](main-ruleset.json) and verifies the effective rules. |
+| H02 patch 0009 not proven on the Realtek TV | Agreed. | None. | P1/P3 on TV A with [cobalt-engine run 49704822726](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49704822726) (build 90, `b9730bd`, success). |
+| H03 a change of "Seamless only" kept the active request; a change during the capability read sent the old type | Confirmed. | FluxDisplay sends the active request again when the switch type changes, and reads the type after the capability wait. | `tests/regression/frame-rate-strategy.test.ts`: two new cases, both fail on the previous code. |
+| H04 one failed frame-rate measurement ended the video's measurement | Confirmed: the session was marked before a value existed. | One more try per video, on its next `loadedmetadata` or `playing` event, when the stats had no value or the 16 frame callbacks ended without one. | `tests/unit/media-session-binding.test.ts` "measures the frame rate once more…", fails on the previous code; also checks that there is no third try. |
+| H05 aborting a community request in the page does not cancel the Java task | Confirmed; bounded by 8 admitted requests, 2 workers and the connect/read timeouts. No device symptom. | Deferred to the next engine batch (patch 0006). | — |
+| H06 the settings backup copy ignores a refused write | Code path confirmed, impact not: `storeSettingsSnapshot` refuses only an unauthorized caller, a copy over the size limit or invalid JSON, which a retry of the same text would refuse again. | None. | — |
+| H07 publishing deleted the reviewed draft and recreated it; a resumed run compared size and notes, not the stored bytes | Confirmed. | `release-apk` promotes the draft in place (`gh release edit --draft=false --latest`) after checking its target, asset size and GitHub's asset `digest`; a published release is accepted only with the same digest; the tag must resolve to the verified commit before the mirror. | `actionlint` passed. The digest field was checked on v0.1.12 (`sha256:443039f5…`, tag at `dfc713c`). Not run end to end: it needs the next release. |
+| H08 the dependency resolver linked the content filter for ARM64 only | Confirmed; the published APK is ARMv7. | The resolver links both ABIs, as CI does. | `actionlint` passed. |
+| H09 `supportsSeamlessFrameRate` has no reader | Confirmed; `alternativeRefreshRates` is what decides a seamless switch. | Deferred to the next engine batch (patches 0004 and 0007 emit it). | — |
+| H10 the diagnostics collector cleared logcat | Confirmed. | It now reads the TV clock and captures with `logcat -d -t <time>`, without clearing any buffer; the header says what the saved log holds. | `bash -n` passed; `shellcheck` is not installed here; not yet run against a TV. |
+| H11 work records out of date | Confirmed. | [PENDING-WORK.md](PENDING-WORK.md) rows for 0.1.12, the frame-rate fixes and Cobalt updated. | `npm run verify:docs` |
+
+Dependency locks (section 09 of the audit): `vite` 8.4.2 → 8.4.4 with its `rolldown` 1.5.0 and `@oxc-project/types` 0.162.0, `magic-string` 1.4.5 → 1.5.0 (test tooling only; the bundle is built with esbuild), and `rustc-hash` 2.1.4 → 2.1.5 in the content filter (`npm view`, crates.io `max_stable_version`, 2026-12-16).
+
+Checks run: `npm run check` (33 files, 292 tests), `cargo test --locked --release` (64 passed) and `cargo clippy --all-targets -D warnings` in `engine/content-filter`, `actionlint` on both workflows. `rustc-hash` is an engine input: it goes into the next engine build together with H05 and H09, after the device gates of patch 0009, not a build of its own.

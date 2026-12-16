@@ -79,10 +79,16 @@ export class FluxDisplayModule implements FeatureModule {
       }),
     );
     this.cleanups.push(
-      this.config.onChange(({ current }) => {
+      this.config.onChange(({ previous, current }) => {
         if (!current.display.enabled || !current.display.autoFrameRate) {
           this.endHold(true);
           void this.restoreIfNeeded();
+        } else if (
+          previous.display.seamlessOnly !== current.display.seamlessOnly &&
+          this.lastRequestedFps !== null
+        ) {
+          // The active request was sent with the other switch type: send it again with this one.
+          void this.requestFrameRate(this.lastRequestedFps, undefined, true);
         }
       }),
     );
@@ -137,7 +143,7 @@ export class FluxDisplayModule implements FeatureModule {
     const normalizedFps = normalizeFrameRate(rawFps);
     // The viewer's choice decides for every video length: a short blank at the switch is better
     // than judder for the whole video when the TV has no seamless mode for this rate.
-    const seamlessOnly = this.config.get().display.seamlessOnly;
+    let seamlessOnly = this.config.get().display.seamlessOnly;
     if (
       !force && this.lastRequestedFps !== null &&
       Math.abs(this.lastRequestedFps - normalizedFps) < 0.001 &&
@@ -160,6 +166,8 @@ export class FluxDisplayModule implements FeatureModule {
     ) {
       return false;
     }
+    // The viewer can change the switch type while the capabilities are read: send the current one.
+    seamlessOnly = this.config.get().display.seamlessOnly;
 
     const attempt = { sessionId, fps: normalizedFps };
     this.lastAttempt = attempt;

@@ -172,21 +172,29 @@ jobs:
           # Check existing release state to support safe retries if mirroring was interrupted.
           existing_json=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
             jq -c --arg tag "$tag" '.[] | select(.tag_name == $tag)')
+          # GitHub records a SHA-256 digest for each uploaded asset: compare the stored bytes, not
+          # only their size, before promoting a draft or resuming after an interrupted mirror.
+          asset_matches() {
+            local release_json="$1" digest size
+            digest=$(jq -r --arg name "$apk_file" '[.assets[] | select(.name == $name) | .digest] | .[0] // ""' <<< "$release_json")
+            size=$(jq -r --arg name "$apk_file" '[.assets[] | select(.name == $name) | .size] | .[0] // 0' <<< "$release_json")
+            [[ "$(jq -r '.target_commitish' <<< "$release_json")" == "$SHA" ]] &&
+              [[ "$digest" == "sha256:$sha256" ]] && [[ "$size" == "$apk_size" ]]
+          }
           if [[ -n "$existing_json" ]]; then
             is_draft=$(jq -r '.draft' <<< "$existing_json")
             if [[ "$is_draft" == "true" ]]; then
-              draft_id=$(jq -r '.id' <<< "$existing_json")
-              gh api -X DELETE "repos/$GH_REPO/releases/$draft_id"
-              gh release create "$tag" --latest --target "$SHA" --title "VireoFlux TV $version" \
-                --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
+              # Promote the reviewed draft in place: a failure here leaves the draft and its asset.
+              if ! asset_matches "$existing_json"; then
+                echo "Draft $tag does not hold this verified build ($SHA, $apk_file, sha256 $sha256); delete it to start again" >&2
+                exit 1
+              fi
+              gh release edit "$tag" --draft=false --latest --notes-file "$RUNNER_TEMP/notes.md"
               echo "Published $tag as Latest with $apk_file" >> "$GITHUB_STEP_SUMMARY"
             else
               # Verify the existing public release matches this exact verified APK before updating the mirror.
-              existing_target=$(jq -r '.target_commitish' <<< "$existing_json")
-              existing_body=$(jq -r '.body // ""' <<< "$existing_json")
-              existing_asset_size=$(jq -r --arg name "$apk_file" '[.assets[] | select(.name == $name) | .size] | .[0] // 0' <<< "$existing_json")
-              if [[ "$existing_target" != "$SHA" ]] || [[ "$existing_asset_size" != "$apk_size" ]] || ! grep -Fq "$sha256  $apk_file" <<< "$existing_body"; then
-                echo "Published release $tag does not match this verified build ($SHA, $apk_file, $apk_size bytes)" >&2
+              if ! asset_matches "$existing_json"; then
+                echo "Published release $tag does not match this verified build ($SHA, $apk_file, sha256 $sha256)" >&2
                 exit 1
               fi
               echo "Verified existing published release $tag; completing rules-channel mirror" >> "$GITHUB_STEP_SUMMARY"
@@ -195,6 +203,13 @@ jobs:
             gh release create "$tag" --latest --target "$SHA" --title "VireoFlux TV $version" \
               --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
             echo "Published $tag as Latest with $apk_file" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          # The tag must name the verified commit (a tag that existed before the release keeps its own target).
+          tag_sha=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
+          if [[ "$tag_sha" != "$SHA" ]]; then
+            echo "Tag $tag resolves to $tag_sha, not the verified build $SHA" >&2
+            exit 1
           fi
 
           # Mirror release metadata to rules-channel so FluxUpdate succeeds even under CGNAT api.github.com quotas.

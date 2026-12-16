@@ -723,3 +723,41 @@ it.each([
     await runtime.dispose();
   }
 });
+
+it('measures the frame rate once more when the first try found no value', async () => {
+  // Audit 2026-12-16 (H04): a session was marked measured before any value, so stats that were not
+  // ready at loadedmetadata left the video without a frame rate request.
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { FluxDisplayModule } = await import('../../modules/display/flux-display.js');
+  const wants = vi.spyOn(FluxDisplayModule.prototype, 'wantsVideoFrameRate').mockReturnValue(true);
+  const apply = vi.spyOn(FluxDisplayModule.prototype, 'applyVideoFrameRate').mockResolvedValue(true);
+  const video = videoFixture();
+  let resolution = '';
+  const stats = vi.fn(() => ({ resolution }));
+  Object.assign(video, { closest: () => ({ getStatsForNerds: stats }) });
+  const { doc, view } = watchDocument(video, 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
+  Object.assign(doc, { querySelector: () => null });
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(stats).toHaveBeenCalledTimes(1));
+    resolution = '1920x1080@24';
+    doc.dispatchEvent(new Event('playing'));
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(apply.mock.calls[0]?.[0]).toBe(24);
+    doc.dispatchEvent(new Event('playing'));
+    expect(stats).toHaveBeenCalledTimes(2);
+
+    // Still no value on the second try: no third read for the same video.
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=bbbbbbbbbbb';
+    resolution = '';
+    view.dispatchEvent(new Event('hashchange'));
+    doc.dispatchEvent(new Event('playing'));
+    doc.dispatchEvent(new Event('playing'));
+    doc.dispatchEvent(new Event('playing'));
+    expect(stats).toHaveBeenCalledTimes(4);
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    wants.mockRestore();
+    apply.mockRestore();
+  }
+});
