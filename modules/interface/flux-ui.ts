@@ -1812,8 +1812,11 @@ export const FLUX_UI_CSS = [
   `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.85);letter-spacing:.02em;pointer-events:none}`,
   `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;contain:layout paint style;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border-radius:2em;padding:.65em 1.3em}`,
   `#${HUD_ID}{inset-block-end:var(--vf-safe-y);inset-inline-start:var(--vf-safe-x);color:var(--vf-muted);pointer-events:none}`,
-  `${O} #${ACTION_TOAST_ID}{inset:auto auto var(--vf-safe-y) var(--vf-safe-x);max-width:45vw}`,
-  `#${ACTION_TOAST_ID}{inset-block-start:calc(var(--vf-safe-y) + 2.2em);inset-inline-end:var(--vf-safe-x);pointer-events:none}`,
+  // Action messages are Material 3 snackbars: inverse surface, centered. Over the page they sit at
+  // the top, clear of the clock and the player controls; with the panel open they sit at the bottom
+  // and stay clear of it: the panel is 24em (30vw on TV widths) wide from the right safe margin.
+  `#${ACTION_TOAST_ID}{inset:calc(var(--vf-safe-y) + 2.2em) auto auto 50%;box-sizing:border-box;transform:translateX(-50%);max-width:45vw;font-size:var(--vf-base);text-align:center;background:var(--vf-focus-bg);color:var(--vf-focus-text);pointer-events:none}`,
+  `${O} #${ACTION_TOAST_ID}{inset:auto auto var(--vf-safe-y) 50%;max-width:28vw}`,
   `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;outline:none;transition:transform .15s var(--vf-ease)}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}`,
   // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoFlux surfaces.
