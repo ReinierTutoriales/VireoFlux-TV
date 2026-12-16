@@ -686,6 +686,7 @@ def main() -> None:
     )
 
     run_community_cancel_test()
+    run_seamless_fit_test()
 
 
 def extract_block(source: str, header: str) -> str:
@@ -799,6 +800,34 @@ def run_community_cancel_test() -> None:
         "  void deliverCommunityResult(String detail) { delivered.add(detail); }\n"
         + task + "\n" + release + "\n" + start + "\n" + cancel + COMMUNITY_CANCEL_MAIN + "}\n",
     )
+
+SEAMLESS_FIT_MAIN = r"""
+  static int failures;
+  static void check(boolean ok, String label) {
+    if (!ok) { failures++; System.err.println("FAIL " + label); }
+  }
+  public static void main(String[] args) {
+    // Owner audit of 0.1.13 (TV B): 60 Hz mode, no seamless alternatives, 25 fps content kept 60 Hz.
+    check(!fitsSeamlessly(60f, new float[0], 25f), "25 fps on 60 Hz without alternatives");
+    check(!fitsSeamlessly(60f, new float[0], 23.976f), "23.976 fps on 60 Hz without alternatives");
+    check(fitsSeamlessly(60f, new float[0], 60f), "60 fps on 60 Hz");
+    check(fitsSeamlessly(60f, new float[0], 30f), "30 fps on 60 Hz");
+    check(fitsSeamlessly(59.94f, new float[0], 29.97f), "29.97 fps on 59.94 Hz");
+    check(fitsSeamlessly(60f, new float[] {50f}, 25f), "25 fps with a seamless 50 Hz alternative");
+    check(fitsSeamlessly(60f, new float[] {24f}, 23.976f), "23.976 fps with a seamless 24 Hz alternative");
+    check(!fitsSeamlessly(60f, new float[] {48f, 90f}, 25f), "25 fps with unrelated alternatives");
+    check(!fitsSeamlessly(30f, new float[0], 60f), "60 fps on 30 Hz");
+    if (failures > 0) System.exit(1);
+    System.out.println("seamless fit: all checks passed");
+  }
+"""
+
+
+def run_seamless_fit_test() -> None:
+    source = added_source((PATCHES[0],), TARGET)
+    body = extract_method(source, "fitsSeamlessly") + "\n" + extract_method(source, "refreshFits")
+    run_java_class("SeamlessFitTest", "public class SeamlessFitTest {\n" + body + SEAMLESS_FIT_MAIN + "}\n")
+
 
 if __name__ == "__main__":
     main()

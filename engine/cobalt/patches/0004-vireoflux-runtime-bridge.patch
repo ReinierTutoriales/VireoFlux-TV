@@ -12,7 +12,7 @@ index 111dc2d..7f8b306 100644
        }
        return true;
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 5f04631..d61af4a 100644
+index 5f04631..1145ba1 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -16,7 +16,10 @@ package dev.cobalt.coat;
@@ -167,7 +167,7 @@ index 5f04631..d61af4a 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +647,554 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +647,578 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -517,8 +517,9 @@ index 5f04631..d61af4a 100644
 +  private String applySurfaceFrameRate(Surface surface, float fps, boolean seamlessOnly, long deadline) {
 +    if (SystemClock.elapsedRealtime() >= deadline) return "rejected";
 +    try {
-+      Display display = fps == 0f || seamlessOnly ? null : DisplayUtil.getDefaultDisplay();
-+      boolean matching = display != null && Math.abs(display.getMode().getRefreshRate() - fps) < 0.01f;
++      Display display = fps == 0f ? null : DisplayUtil.getDefaultDisplay();
++      boolean matching = !seamlessOnly && display != null
++          && Math.abs(display.getMode().getRefreshRate() - fps) < 0.01f;
 +      int compatibility = fps == 0f
 +          ? Surface.FRAME_RATE_COMPATIBILITY_DEFAULT : Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE;
 +      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -528,11 +529,34 @@ index 5f04631..d61af4a 100644
 +      } else {
 +        surface.setFrameRate(fps, compatibility);
 +      }
-+      return matching ? "accepted-matching-mode" : "accepted";
++      if (matching) return "accepted-matching-mode";
++      // A seamless-only hint changes nothing when no seamless rate of the current mode fits the
++      // content; report it so the viewer learns why the video still judders.
++      if (seamlessOnly && display != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
++        Display.Mode mode = display.getMode();
++        if (!fitsSeamlessly(mode.getRefreshRate(), mode.getAlternativeRefreshRates(), fps)) {
++          return "accepted-not-seamless";
++        }
++      }
++      return "accepted";
 +    } catch (RuntimeException error) {
 +      Log.w(TAG, "VireoFlux display frame-rate request failed", error);
 +      return "rejected";
 +    }
++  }
++
++  /** Whether the mode's rate or one of its seamless alternatives shows each frame of fps content evenly. */
++  static boolean fitsSeamlessly(float current, float[] alternatives, float fps) {
++    if (refreshFits(current, fps)) return true;
++    for (float rate : alternatives) {
++      if (refreshFits(rate, fps)) return true;
++    }
++    return false;
++  }
++
++  private static boolean refreshFits(float rate, float fps) {
++    float repeats = rate / fps;
++    return repeats > 0.99f && Math.abs(repeats - Math.round(repeats)) < 0.01f;
 +  }
 +
 +  private void deliverFrameRateResult(Page page, WebContents contents, int token, String result) {
@@ -726,7 +750,7 @@ index 5f04631..d61af4a 100644
    }
  
    /**
-@@ -641,6 +1271,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1295,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -736,7 +760,7 @@ index 5f04631..d61af4a 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1330,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1354,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }

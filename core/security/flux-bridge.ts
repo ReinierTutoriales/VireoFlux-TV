@@ -42,6 +42,12 @@ const DEFAULT_CAPABILITIES: NativeCapabilities = {
   contentEngineAvailable: false,
 };
 
+/**
+ * A frame-rate hint answer: false when not applied, 'already-matched' when the display already shows
+ * the rate, 'not-seamless' when a seamless-only hint has no seamless mode to switch to.
+ */
+export type FrameRateHintResult = boolean | 'already-matched' | 'not-seamless';
+
 export type BridgeInvokeResult<T = unknown> =
   | { readonly ok: true; readonly data: T }
   | {
@@ -132,8 +138,8 @@ export class FluxBridgeClient {
     fps: number,
     seamlessOnly: boolean,
     sessionId?: number,
-  ): Promise<BridgeInvokeResult<boolean | 'already-matched'>> {
-    return this.invoke<boolean | 'already-matched'>(context, {
+  ): Promise<BridgeInvokeResult<FrameRateHintResult>> {
+    return this.invoke<FrameRateHintResult>(context, {
       operation: 'display.setFrameRateHint',
       ...(sessionId !== undefined ? { sessionId } : {}),
       payload: { fps, seamlessOnly },

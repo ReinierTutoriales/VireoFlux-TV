@@ -18,7 +18,7 @@ const TRUSTED_CTX = { origin: 'https://www.youtube.com', isTopFrame: true, docum
 async function setup(
   caps: Partial<NativeCapabilities> = {},
   seamlessOnly = false,
-  hintResult: true | 'already-matched' = true,
+  hintResult: true | 'already-matched' | 'not-seamless' = true,
   /** When given, native answers each hint only when the test calls the stored answer. */
   answers?: Array<() => void>,
 ) {
@@ -28,6 +28,7 @@ async function setup(
   playback.startSession({ videoId: 'video_fps_strategy', durationSec: 734 });
   const hints: Array<{ fps: number; seamlessOnly: boolean }> = [];
   const blocked: number[] = [];
+  const notSeamless: number[] = [];
   const display = new FluxDisplayModule({
     config: store,
     playback,
@@ -48,9 +49,10 @@ async function setup(
     }),
     getContext: () => TRUSTED_CTX,
     onSwitchBlocked: (fps) => blocked.push(fps),
+    onSeamlessUnavailable: (fps) => notSeamless.push(fps),
   });
   display.enable();
-  return { display, hints, blocked, store, playback };
+  return { display, hints, blocked, notSeamless, store, playback };
 }
 
 const media = (duration: number) => ({
@@ -88,6 +90,25 @@ describe('FluxDisplay switch strategy', () => {
     expect(await display.applyVideoFrameRate(60, playing)).toBe(true);
     expect(playing.pause).not.toHaveBeenCalled();
     expect(hints).toEqual([{ fps: 60, seamlessOnly: false }]);
+    display.dispose();
+  });
+
+  it('tells the viewer once when a seamless-only request cannot change the display', async () => {
+    // Owner audit of 0.1.13 (TV B, 2026-12-16): with "Seamless switches only" on, 25 fps videos were
+    // accepted by Android but stayed at 60 Hz (82 % and 70 % judder) and nothing said why.
+    const { display, notSeamless, playback } = await setup({ matchContentFrameRate: 'always' }, true, 'not-seamless');
+    expect(await display.applyVideoFrameRate(25, media(7200))).toBe(true);
+    playback.startSession({ videoId: 'video_fps_second', durationSec: 600 });
+    expect(await display.applyVideoFrameRate(25, media(600))).toBe(true);
+    expect(notSeamless).toEqual([25]);
+    display.dispose();
+  });
+
+  it('stays quiet when the seamless-only request fits the display', async () => {
+    const { display, notSeamless, blocked } = await setup({ matchContentFrameRate: 'always' }, true, true);
+    expect(await display.applyVideoFrameRate(30, media(7200))).toBe(true);
+    expect(notSeamless).toEqual([]);
+    expect(blocked).toEqual([]);
     display.dispose();
   });
 
