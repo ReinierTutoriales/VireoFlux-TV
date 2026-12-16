@@ -47,8 +47,8 @@
 # Purpose: Native services for the local modules: cookie-free GET of community data and the
 #          VireoFlux TV latest release to allowlisted hosts and paths only (the page CSP refuses
 #          them), returned to the injected bundle as an event and cancellable by the page while queued
-#          (its slot is freed at once) or running (its socket is closed), with no result delivered
-#          after a cancel; installed version and hardware video codecs in the capabilities, a saved preference sent to the browser for per-video
+#          (its slot is freed at once), running (its socket is closed) or while its result waits for
+#          the UI thread (dropped, slot freed), with no result delivered after a cancel; installed version and hardware video codecs in the capabilities, a saved preference sent to the browser for per-video
 #          selection, and a settings snapshot kept for Android backup.
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md, docs/adr/0007-native-services.md
 # Removal condition: Upstream offers an embedder network service for allowlisted page data, a codec

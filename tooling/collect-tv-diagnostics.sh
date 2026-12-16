@@ -8,7 +8,8 @@ set -euo pipefail
 # change TV settings. The .log file holds every process's lines of that window (codec and display
 # lines are needed), so it is written readable by the owner only and stays private: e-mails and
 # tokens are redacted, but other apps' lines remain. Share the .txt report instead: it keeps this
-# app's lines, video surface lines, the crash buffer and memory. Review it before sharing.
+# app's lines, video surface lines, the crash buffer of every process and memory, without the TV
+# address. Review it before sharing: it is not fully anonymized.
 #
 #   ADB_DEVICE=<tv-ip>:5555 tooling/collect-tv-diagnostics.sh resize-test
 
@@ -44,7 +45,7 @@ count() { grep -c -F -- "$1" "$logfile" || true; }
 count_re() { grep -c -E -- "$1" "$logfile" || true; }
 {
   printf 'VireoFlux TV diagnostics (%s) - %s\n' "$label" "$(date -Iseconds)"
-  printf 'Device: %s | model %s | Android %s\n' "$device" \
+  printf 'Device: model %s | Android %s\n' \
     "$(run shell getprop ro.product.model | tr -d '\r')" \
     "$(run shell getprop ro.build.version.release | tr -d '\r')"
   grep -m2 -E "versionName|versionCode" <<<"$(run shell dumpsys package "$pkg" | tr -d '\r')" || true

@@ -88,7 +88,7 @@ jobs:
                 ;;
             esac
             case "$file" in
-              package.json|package-lock.json|tsconfig.json|.oxlintrc.json|vitest.config.ts|core/*|modules/*|tests/*|assets/*|tooling/*.py|tooling/*.mjs|.github/workflows/ci.yml)
+              package.json|package-lock.json|tsconfig.json|.oxlintrc.json|vitest.config.ts|core/*|modules/*|tests/*|assets/*|tooling/*.py|tooling/*.mjs|.github/workflows/ci.yml|.github/workflows/release-apk.yml)
                 ts_or_modules=true
                 routed=true
                 ;;

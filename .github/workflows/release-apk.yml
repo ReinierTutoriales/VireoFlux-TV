@@ -158,17 +158,30 @@ jobs:
           Compilado desde $SHA por cobalt-engine run $RUN_ID · Built from $SHA by cobalt-engine run $RUN_ID.
           NOTES
 
-          # A tag that already exists keeps its own commit whatever the release target says, so it is
-          # checked before anything is created or made public. A missing tag is created at $SHA.
-          tag_target() {
-            gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2>/dev/null || true
-          }
-          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
-            existing_tag_sha=$(tag_target)
-            if [[ "$existing_tag_sha" != "$SHA" ]]; then
-              echo "Tag $tag already points to ${existing_tag_sha:-an unreadable commit}, not the verified build $SHA; nothing was published" >&2
-              exit 1
+          # Commit the tag names, or nothing when GitHub answers 404. Any other failure (network,
+          # credentials, quota, service) stops the step before anything is created or made public.
+          tag_commit() {
+            local ref kind target
+            if ! ref=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" 2>"$RUNNER_TEMP/tag-error"); then
+              grep -q 'HTTP 404' "$RUNNER_TEMP/tag-error" && return 0
+              echo "Could not read tag $tag: $(cat "$RUNNER_TEMP/tag-error"); nothing was changed" >&2
+              return 1
             fi
+            kind=$(jq -r '.object.type // ""' <<< "$ref" 2>/dev/null || true)
+            target=$(jq -r '.object.sha // ""' <<< "$ref" 2>/dev/null || true)
+            if [[ "$kind" == "tag" ]]; then
+              target=$(gh api "repos/$GH_REPO/git/tags/$target" --jq '.object.sha' || true)
+            fi
+            if [[ ! "$target" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Tag $tag has no readable commit; nothing was changed" >&2
+              return 1
+            fi
+            printf '%s\n' "$target"
+          }
+          existing_tag_sha=$(tag_commit)
+          if [[ -n "$existing_tag_sha" && "$existing_tag_sha" != "$SHA" ]]; then
+            echo "Tag $tag already points to $existing_tag_sha, not the verified build $SHA; nothing was changed" >&2
+            exit 1
           fi
 
           if [[ "$PUBLISH" != "true" ]]; then
@@ -185,54 +198,70 @@ jobs:
           # Check existing release state to support safe retries if mirroring was interrupted.
           existing_json=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
             jq -c --arg tag "$tag" '.[] | select(.tag_name == $tag)')
-          # GitHub records a SHA-256 digest for each uploaded asset: compare the stored bytes, not
-          # only their size, before promoting a draft or resuming after an interrupted mirror.
-          asset_matches() {
-            local release_json="$1" digest size
-            digest=$(jq -r --arg name "$apk_file" '[.assets[] | select(.name == $name) | .digest] | .[0] // ""' <<< "$release_json")
-            size=$(jq -r --arg name "$apk_file" '[.assets[] | select(.name == $name) | .size] | .[0] // 0' <<< "$release_json")
-            [[ "$(jq -r '.target_commitish' <<< "$release_json")" == "$SHA" ]] &&
-              [[ "$digest" == "sha256:$sha256" ]] && [[ "$size" == "$apk_size" ]]
-          }
-          # FluxUpdate takes the expected digest from the notes, and the mirror copies them.
-          notes_match() {
-            jq -r '.body // ""' <<< "$1" | grep -Fq "$sha256  $apk_file"
-          }
-          if [[ -n "$existing_json" ]]; then
-            is_draft=$(jq -r '.draft' <<< "$existing_json")
-            if [[ "$is_draft" == "true" ]]; then
-              # Promote the reviewed draft in place: a failure here leaves the draft and its asset.
-              if ! asset_matches "$existing_json"; then
+          if [[ -n "$existing_json" && "$(jq -r '.draft' <<< "$existing_json")" != "true" ]]; then
+            # Already public: nothing is changed; the checks below decide whether the mirror may copy it.
+            echo "Release $tag is already published; checking it before completing the rules-channel mirror" >> "$GITHUB_STEP_SUMMARY"
+          else
+            if [[ -n "$existing_json" ]]; then
+              # GitHub records a SHA-256 digest for each uploaded asset: compare the stored bytes,
+              # not only their size, before promoting the reviewed draft.
+              if ! jq -e --arg sha "$SHA" --arg name "$apk_file" --arg digest "sha256:$sha256" \
+                  --argjson size "$apk_size" \
+                  '.target_commitish == $sha and
+                   ([.assets[] | select(.name == $name)] | length == 1 and .[0].digest == $digest and .[0].size == $size)' \
+                  <<< "$existing_json" >/dev/null; then
                 echo "Draft $tag does not hold this verified build ($SHA, $apk_file, sha256 $sha256); delete it to start again" >&2
                 exit 1
               fi
-              gh release edit "$tag" --draft=false --latest --notes-file "$RUNNER_TEMP/notes.md"
-              echo "Published $tag as Latest with $apk_file" >> "$GITHUB_STEP_SUMMARY"
-            else
-              # Verify the existing public release matches this exact verified APK before updating the mirror.
-              if ! asset_matches "$existing_json" || ! notes_match "$existing_json"; then
-                echo "Published release $tag does not match this verified build ($SHA, $apk_file, sha256 $sha256)" >&2
-                exit 1
-              fi
-              echo "Verified existing published release $tag; completing rules-channel mirror" >> "$GITHUB_STEP_SUMMARY"
             fi
-          else
-            gh release create "$tag" --latest --target "$SHA" --title "VireoFlux TV $version" \
-              --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
+            # Pin the tag to the verified commit before anything is made public, then read it again.
+            # A tag moved by someone else after this read is caught below but not undone: protect
+            # v* tags with a repository ruleset to close that window.
+            if [[ -z "$existing_tag_sha" ]]; then
+              gh api -X POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$SHA" >/dev/null
+            fi
+            pinned_sha=$(tag_commit)
+            if [[ "$pinned_sha" != "$SHA" ]]; then
+              echo "Tag $tag resolves to ${pinned_sha:-nothing}, not the verified build $SHA; nothing was published" >&2
+              exit 1
+            fi
+            if [[ -n "$existing_json" ]]; then
+              # Promote the reviewed draft in place: a failure here leaves the draft and its asset.
+              gh release edit "$tag" --draft=false --latest --notes-file "$RUNNER_TEMP/notes.md"
+            else
+              gh release create "$tag" --verify-tag --latest --title "VireoFlux TV $version" \
+                --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
+            fi
             echo "Published $tag as Latest with $apk_file" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          # The tag must name the verified commit (a tag that existed before the release keeps its own target).
-          tag_sha=$(tag_target)
+          # The mirror copies exactly what the public API serves, so that answer is checked against
+          # the verified build first: tag, stable flags, one asset with the same size, URL and digest,
+          # and one notes line "<sha256>  <apk>" as FluxUpdate reads it (case-insensitive, whole line).
+          gh api "repos/$GH_REPO/releases/tags/$tag" > "$RUNNER_TEMP/public-release.json"
+          tag_sha=$(tag_commit)
           if [[ "$tag_sha" != "$SHA" ]]; then
-            echo "Tag $tag resolves to $tag_sha, not the verified build $SHA" >&2
+            echo "Tag $tag resolves to ${tag_sha:-nothing}, not the verified build $SHA; the mirror was not updated" >&2
+            exit 1
+          fi
+          if ! jq -e --arg tag "$tag" --arg name "$apk_file" --arg sha "$sha256" --argjson size "$apk_size" \
+              --arg url "https://github.com/$GH_REPO/releases/download/$tag/$apk_file" '
+              [(.body // "") | split("\n")[] | sub("\r$"; "")
+                | capture("^(?<h>[0-9A-Fa-f]{64})[ \t]+(?<n>[^ \t]+)[ \t]*$")
+                | select((.n | ascii_downcase) == ($name | ascii_downcase))] as $lines
+              | [.assets[] | select(.name == $name)] as $apk
+              | .tag_name == $tag and .draft == false and .prerelease == false
+                and ($apk | length == 1) and $apk[0].size == $size
+                and $apk[0].digest == ("sha256:" + $sha) and $apk[0].browser_download_url == $url
+                and ($lines | length == 1) and ($lines[0].h | ascii_downcase) == $sha' \
+              "$RUNNER_TEMP/public-release.json" >/dev/null; then
+            echo "Public release $tag does not match this verified build ($SHA, $apk_file, sha256 $sha256); the mirror was not updated" >&2
             exit 1
           fi
 
           # Mirror release metadata to rules-channel so FluxUpdate succeeds even under CGNAT api.github.com quotas.
-          gh api "repos/$GH_REPO/releases/tags/$tag" \
-            --jq '{tag_name, name, draft: false, prerelease: false, published_at, body, assets: [.assets[] | {name, size, browser_download_url}]}' \
-            > "$RUNNER_TEMP/latest-release.json"
+          jq '{tag_name, name, draft, prerelease, published_at, body, assets: [.assets[] | {name, size, browser_download_url}]}' \
+            "$RUNNER_TEMP/public-release.json" > "$RUNNER_TEMP/latest-release.json"
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           echo "::add-mask::$auth"
           for attempt in 1 2 3; do

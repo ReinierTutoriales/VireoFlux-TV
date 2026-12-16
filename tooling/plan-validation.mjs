@@ -59,7 +59,7 @@ const CHECKS = [
   {
     id: 'release',
     pattern: /^(\.github\/workflows\/release-apk\.yml|tooling\/test-release-promotion\.py)$/,
-    commands: ['python3 tooling/test-release-promotion.py'],
+    commands: ['python3 tooling/test-release-promotion.py', 'npx vitest run tests/regression/release-mirror-contract.test.ts'],
   },
   {
     id: 'adb-redaction',

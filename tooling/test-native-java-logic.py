@@ -714,7 +714,8 @@ COMMUNITY_CANCEL_MAIN = r"""
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
       }
-      return "ok";
+      return "ok-" + test.mVireoFluxCommunityTasks.entrySet().stream()
+          .filter(entry -> entry.getValue() == task).map(Map.Entry::getKey).findFirst().orElse("?");
     };
     for (int i = 1; i <= 8; i++) {
       check(test.startCommunityRequest("doc-" + i, "u", "", 1), "admits doc-" + i);
@@ -730,17 +731,26 @@ COMMUNITY_CANCEL_MAIN = r"""
     check(test.mVireoFluxCommunityInFlight.get() == 8, "a running request keeps its slot until it ends");
     check(!test.cancelCommunityRequest("other-1"), "ignores an unknown token");
     check(!test.cancelCommunityRequest("doc-8"), "a cancelled request is forgotten");
+    // The UI thread is held while every worker ends: results wait in its queue.
     test.holdUi = true;
     release.countDown();
     test.mVireoFluxCommunityExecutor.shutdown();
     check(test.mVireoFluxCommunityExecutor.awaitTermination(5, TimeUnit.SECONDS), "workers end");
-    check(test.mVireoFluxCommunityInFlight.get() == 0, "frees every slot");
-    check(test.mVireoFluxCommunityTasks.isEmpty(), "forgets every token");
     check(test.uiQueue.size() == 7, "queues a result for each request not cancelled: " + test.uiQueue.size());
-    // A result already posted to the UI thread is dropped when its request is cancelled first.
-    test.cancelPosted("doc-2");
-    test.uiQueue.forEach(Runnable::run);
+    check(test.mVireoFluxCommunityInFlight.get() == 7,
+        "a result waiting for the UI thread keeps its slot: " + test.mVireoFluxCommunityInFlight.get());
+    // The page cancels doc-2 after its worker ended and before the UI thread ran its result.
+    check(test.cancelCommunityRequest("doc-2"), "finds a request whose result waits for the UI thread");
+    check(test.mVireoFluxCommunityInFlight.get() == 6, "that cancel frees its slot at once");
+    check(!test.cancelCommunityRequest("doc-2"), "and forgets it");
+    test.holdUi = false;
+    new ArrayList<>(test.uiQueue).forEach(Runnable::run);
     check(test.delivered.size() == 6, "delivers only requests not cancelled: " + test.delivered.size());
+    check(!test.delivered.contains("ok-doc-2"), "drops the cancelled result");
+    check(test.mVireoFluxCommunityInFlight.get() == 0, "frees every slot once: " + test.mVireoFluxCommunityInFlight.get());
+    check(test.mVireoFluxCommunityTasks.isEmpty(), "forgets every token");
+    check(!test.cancelCommunityRequest("doc-3"), "a delivered request cannot be cancelled");
+    check(test.mVireoFluxCommunityInFlight.get() == 0, "and its slot is not freed twice");
     System.out.println("community request cancellation: all checks passed");
   }
 
@@ -753,11 +763,16 @@ COMMUNITY_CANCEL_MAIN = r"""
 
 
 def run_community_cancel_test() -> None:
-    """Audit 2026-12-16 (H05, F04): an abandoned request kept its native slot until a worker ran it."""
+    """Audits 2026-12-16 (H05, F04, A193-03): a cancel must find a request at every stage.
+
+    Only stand-ins for the Android calls (runOnUiThread, deliverCommunityResult) are added; the
+    task, start, release and cancel code is the patch's own.
+    """
     source = added_source((ROOT / "engine/cobalt/patches/0006-vireoflux-native-services.patch",), TARGET)
     task = extract_block(source, "private static final class CommunityTask")
     start = extract_block(source, "boolean startCommunityRequest(")
     cancel = extract_block(source, "boolean cancelCommunityRequest(")
+    release = extract_block(source, "private void releaseCommunityRequest(")
     needle = "performCommunityRequest(token, url, etag, kind, task)"
     if needle not in start:
         sys.exit(f"startCommunityRequest changed shape: {needle} not found")
@@ -778,16 +793,11 @@ def run_community_cancel_test() -> None:
         "  final List<Runnable> uiQueue = Collections.synchronizedList(new ArrayList<>());\n"
         "  volatile boolean holdUi;\n"
         "  Function<CommunityTask, String> perform;\n"
-        "  final Map<String, CommunityTask> byToken = new ConcurrentHashMap<>();\n"
         "  boolean isFinishing() { return false; }\n"
         "  boolean isDestroyed() { return false; }\n"
         "  void runOnUiThread(Runnable action) { if (holdUi) uiQueue.add(action); else action.run(); }\n"
         "  void deliverCommunityResult(String detail) { delivered.add(detail); }\n"
-        "  void cancelPosted(String token) { CommunityTask t = byToken.get(token); if (t != null) t.cancel(); }\n"
-        + task + "\n" + start.replace(
-            "    CommunityTask task = new CommunityTask();\n",
-            "    CommunityTask task = new CommunityTask();\n    byToken.put(token, task);\n", 1)
-        + "\n" + cancel + COMMUNITY_CANCEL_MAIN + "}\n",
+        + task + "\n" + release + "\n" + start + "\n" + cancel + COMMUNITY_CANCEL_MAIN + "}\n",
     )
 
 if __name__ == "__main__":
