@@ -2,7 +2,7 @@
 
 Follow the [engineering guide](ENGINEERING-GUIDE.md) for sequencing and boundaries. [Pending work](PENDING-WORK.md#1-open-gates-on-delivered-work) tracks the current release and its open gates. [Validation](VALIDATION.md) preserves the build and device evidence.
 
-Source version: `0.1.13`. Published [0.1.13](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.13) for ARMv7 ([release checks](VALIDATION.md#0113-release-2026-12-16)). [Earlier TV audits](VALIDATION.md#0110-device-audits) and the [0.1.13 owner audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) cover short playback samples. Upgrade retention, sustained performance and automatic UHD selection remain open.
+Source version: `0.1.14` ([candidate checks](VALIDATION.md#0114-release-candidate)). Published [0.1.13](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.13) for ARMv7 ([release checks](VALIDATION.md#0113-release-2026-12-16)). [Earlier TV audits](VALIDATION.md#0110-device-audits) and the [0.1.13 owner audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) cover short playback samples. Upgrade retention, sustained performance and automatic UHD selection remain open.
 
 ## P0 — foundation
 - [x] Identify latest published stable official Cobalt release and pin exact SHA and upstream toolchain references (see [upstream.lock](../engine/cobalt/upstream.lock)).

@@ -1230,3 +1230,16 @@ The owner reported that action messages, such as the result of an update check, 
 Change (`FLUX_UI_CSS`): action messages follow the Material 3 [snackbar](https://m3.material.io/components/snackbar/specs) colors (inverse surface: the light focus color with dark text), use the base text size and are centered horizontally. With the panel open they sit at the bottom center, at most 28vw wide; the panel's left edge is at 65.5vw (24em = 30vw at TV widths, plus the 4.5vw safe margin). Over the page they sit at the top center, below the clock row and away from the player controls. No timing, focus or text changed.
 
 Checks: `tests/unit/flux-ui-css.test.ts` "centers action messages and keeps them clear of the settings panel" fails on the previous stylesheet. Measured in Chromium with the longest Spanish message: the message ends at 819, 1229 and 2458 px with the panel starting at 838, 1258 and 2707 px (1280×720, 1920×1080, 3840×2160), centered on the screen. Bundle-only change; it ships with the next build.
+
+### 0.1.14 release candidate
+
+The [published 0.1.13](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.13) uses code 113; 0.1.14 gives 114 (`tooling/build-cobalt.sh`), satisfying [Android version ordering](https://developer.android.com/studio/publish/versioning). The candidate holds everything merged after 0.1.13 (`c6d3e55`):
+
+- [Seamless-only notice](#seamless-only-notice-2026-12-16): patch 0004 reports a seamless-only hint the display cannot follow, and the app tells the viewer once ([ReinierTutoriales/VireoFlux-TV#198](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/198)).
+- [Action message placement](#action-message-placement-2026-12-16): centered, readable action messages ([ReinierTutoriales/VireoFlux-TV#199](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/199)).
+- The 0.1.13 release record and owner audit ([ReinierTutoriales/VireoFlux-TV#197](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/197)).
+
+Dependency check (2026-12-16): the [upstream freshness run](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49867599746) of 18:06 UTC found Cobalt 27.lts.30, Rust 1.100.1, SDK 36, Node.js 26.15.0, npm 12.2.3, every direct npm and Cargo dependency and every pinned Action current; Build Tools 37.0.0 and NDK 30 stay coupled to the next Cobalt update, as recorded for [0.1.13](#0113-release-candidate). Locally, `npm outdated` reported nothing and `cargo update --dry-run` locked 0 packages (Rust 1.100.1). No update PR is open.
+
+Build one `android-arm` gold `full-apk` from the merged revision when the owner requests it, then `release-apk` with `publish: false`; publish with the owner's approval and confirm that the public asset and the mirror match. Device checks are deferred follow-ups per the owner's decision of 2026-12-16.
+
