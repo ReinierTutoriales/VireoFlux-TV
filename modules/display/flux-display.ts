@@ -7,18 +7,10 @@ import type { FluxBridgeClient, NativeCapabilities } from '../../core/security/f
 
 const MIN_VALID_FPS = 23.9;
 const MAX_VALID_FPS = 120;
-/**
- * Videos at least this long may switch even when the switch blanks the screen. Android's frame
- * rate guide recommends CHANGE_FRAME_RATE_ALWAYS for long videos such as movies and recommends
- * against it for playback of several minutes or less.
- */
-export const LONG_FORM_SECONDS = 10 * 60;
 
 /** The part of a media element the switch hold needs. */
 export interface SwitchHoldMedia {
   readonly paused: boolean;
-  /** Length in seconds; NaN or Infinity (live) while unknown. */
-  readonly duration?: number;
   pause(): void;
   play(): Promise<void> | void;
   addEventListener(type: 'play', listener: () => void): void;
@@ -50,8 +42,6 @@ export class FluxDisplayModule implements FeatureModule {
   private lastAttempt: { readonly sessionId: number; readonly fps: number } | null = null;
   private lastSeamlessOnly = true;
   private needsRestore = false;
-  /** Duration of the video of the last request, for a request sent again without the video. */
-  private lastDuration: number | undefined;
   /** Whether the viewer was told that the TV settings block a switch, once while enabled. */
   private toldBlocked = false;
   private readonly onSwitchBlocked: ((fps: number) => void) | undefined;
@@ -145,8 +135,9 @@ export class FluxDisplayModule implements FeatureModule {
     }
 
     const normalizedFps = normalizeFrameRate(rawFps);
-    // Seamless only unless the viewer allows blanking switches and the video is long enough.
-    const seamlessOnly = this.config.get().display.seamlessOnly || !isLongForm(media?.duration ?? this.lastDuration);
+    // The viewer's choice decides for every video length: a short blank at the switch is better
+    // than judder for the whole video when the TV has no seamless mode for this rate.
+    const seamlessOnly = this.config.get().display.seamlessOnly;
     if (
       !force && this.lastRequestedFps !== null &&
       Math.abs(this.lastRequestedFps - normalizedFps) < 0.001 &&
@@ -172,7 +163,6 @@ export class FluxDisplayModule implements FeatureModule {
 
     const attempt = { sessionId, fps: normalizedFps };
     this.lastAttempt = attempt;
-    if (media?.duration !== undefined) this.lastDuration = media.duration;
     const result = await this.bridge.setFrameRateHint(
       this.getContext(),
       normalizedFps,
@@ -327,7 +317,6 @@ export class FluxDisplayModule implements FeatureModule {
 
   private async restoreIfNeeded(): Promise<void> {
     this.lastAttempt = null;
-    this.lastDuration = undefined;
     if (!this.needsRestore) return;
     this.needsRestore = false;
     this.lastRequestedFps = null;
@@ -335,10 +324,6 @@ export class FluxDisplayModule implements FeatureModule {
       await this.bridge.restoreFrameRate(this.getContext());
     }
   }
-}
-
-function isLongForm(duration: number | undefined): boolean {
-  return typeof duration === 'number' && Number.isFinite(duration) && duration >= LONG_FORM_SECONDS;
 }
 
 function distinctRates(rates: readonly number[] | undefined): number {

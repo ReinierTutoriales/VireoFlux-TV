@@ -1,0 +1,67 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java
+index 8146f8c..6a48d4c 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java
+@@ -51,8 +51,10 @@ public final class VideoFrameReleaseTimeHelper {
+ 
+   private final VSyncSampler mVsyncSampler;
+   private final boolean mUseDefaultDisplayVsync;
+-  private final long mVsyncDurationNs;
+-  private final long mVsyncOffsetNs;
++  // Follows the display refresh rate: the TV can switch mode (for example 60 Hz to 24 Hz) after
++  // the decoder starts, and a stale vsync grid makes the release times miss most vsyncs.
++  private volatile long mVsyncDurationNs;
++  private final DisplayUtil.Listener mDisplayListener = displayId -> updateVsyncDuration();
+ 
+   private long mLastFramePresentationTimeUs;
+   private long mAdjustedLastFrameTimeNs;
+@@ -78,11 +80,16 @@ public final class VideoFrameReleaseTimeHelper {
+     if (mUseDefaultDisplayVsync) {
+       mVsyncSampler = VSyncSampler.getInstance();
+       mVsyncDurationNs = (long) (NANOS_PER_SECOND / defaultDisplayRefreshRate);
+-      mVsyncOffsetNs = (mVsyncDurationNs * VSYNC_OFFSET_PERCENTAGE) / 100;
+     } else {
+       mVsyncSampler = null;
+       mVsyncDurationNs = -1; // Value unused.
+-      mVsyncOffsetNs = -1; // Value unused.
++    }
++  }
++
++  private void updateVsyncDuration() {
++    double refreshRate = DisplayUtil.getDefaultDisplayRefreshRate();
++    if (refreshRate > 0) {
++      mVsyncDurationNs = (long) (NANOS_PER_SECOND / refreshRate);
+     }
+   }
+ 
+@@ -92,6 +99,8 @@ public final class VideoFrameReleaseTimeHelper {
+     mHaveSync = false;
+     mLastPlaybackRate = -1;
+     if (mUseDefaultDisplayVsync) {
++      updateVsyncDuration();
++      DisplayUtil.registerListener(mDisplayListener);
+       mVsyncSampler.addObserver();
+     }
+   }
+@@ -100,6 +109,7 @@ public final class VideoFrameReleaseTimeHelper {
+   @CalledByNative
+   public void disable() {
+     if (mUseDefaultDisplayVsync) {
++      DisplayUtil.unregisterListener(mDisplayListener);
+       mVsyncSampler.removeObserver();
+     }
+   }
+@@ -181,10 +191,11 @@ public final class VideoFrameReleaseTimeHelper {
+     }
+ 
+     // Find the timestamp of the closest vsync. This is the vsync that we're targeting.
++    long vsyncDurationNs = mVsyncDurationNs;
+     long snappedTimeNs =
+-        closestVsync(adjustedReleaseTimeNs, mVsyncSampler.mSampledVsyncTimeNs, mVsyncDurationNs);
++        closestVsync(adjustedReleaseTimeNs, mVsyncSampler.mSampledVsyncTimeNs, vsyncDurationNs);
+     // Apply an offset so that we release before the target vsync, but after the previous one.
+-    return snappedTimeNs - mVsyncOffsetNs;
++    return snappedTimeNs - (vsyncDurationNs * VSYNC_OFFSET_PERCENTAGE) / 100;
+   }
+ 
+   protected void onSynced() {

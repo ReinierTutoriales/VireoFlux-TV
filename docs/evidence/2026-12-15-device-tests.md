@@ -89,11 +89,11 @@ Run 14 (a) left the quality of TV A at 1440p; set it back to Automatic.
 
 | # | Change | Basis | Build | Status |
 |---|---|---|---|---|
-| S1 | Engine patch: `VideoFrameReleaseTimeHelper` follows display changes (DisplayListener, vsync duration recomputed), as Media3 does. Removal: when Cobalt ships the same. | Finding 2; Media3 reference above | engine | proposed |
-| S2 | Until S1 is on the device: on TV A keep FluxDisplay "Adjust frame rate" off, or the TV setting at its default. | Run 9 | none | owner action |
-| S3 | Honor "Seamless only" off for all video lengths (switch with a short blank also under 10 minutes). Only together with S1, or TV A would trade judder for drops. | Findings 2, 3; [Android frame rate guide](https://developer.android.com/media/optimize/performance/frame-rate) (seamless by default, non-seamless when the user chose it) | bundle | needs owner decision |
+| S1 | Engine patch: `VideoFrameReleaseTimeHelper` follows display changes (DisplayListener, vsync duration recomputed), as Media3 does. Removal: when Cobalt ships the same. | Finding 2; Media3 reference above | engine | patch 0009 on the branch, device run pending |
+| S2 | Until S1 is on the device: on TV A keep FluxDisplay "Adjust frame rate" off, or the TV setting at its default. | Run 9 | none | done by the owner (FluxDisplay "Adjust frame rate" off on TV A, quality back to Automatic) |
+| S3 | Honor "Seamless only" off for all video lengths (switch with a short blank also under 10 minutes). Only together with S1, or TV A would trade judder for drops. | Findings 2, 3; [Android frame rate guide](https://developer.android.com/media/optimize/performance/frame-rate) (seamless by default, non-seamless when the user chose it) | bundle | approved by the owner, on the branch with S1 |
 | S4 | Diagnostics with exact native answers, TV setting and quality | Finding 6 | bundle | done on the branch |
 
 ## Not tested yet
 - Held Right while entering FluxVideo (must keep Automatic) and held OK on Share during playback (code stays open), with the physical remote.
-- Runs 9 and 11 again after S1 (and S3 if approved).
+- Runs 9 and 11 (P1, P3) again after the S1 and S3 build, on TV A with "Adjust frame rate" on again: expect the 24 and 25 Hz switch and frames dropped near zero.

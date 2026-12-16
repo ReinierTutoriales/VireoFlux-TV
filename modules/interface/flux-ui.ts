@@ -525,7 +525,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'display.seamlessOnly',
     'Display',
     'Seamless switches only',
-    'Avoids switches that blank the screen. Videos under 10 minutes always use seamless switching',
+    'Avoids switches that blank the screen. When off, the TV may blank briefly to switch for any video',
     (s) => s.display.seamlessOnly,
     (s) => ({ ...s, display: { ...s.display, seamlessOnly: !s.display.seamlessOnly } }),
   ),

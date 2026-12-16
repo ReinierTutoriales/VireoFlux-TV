@@ -6,7 +6,7 @@ import {
 } from '../../core/configuration/configuration-store.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import { FluxBridgeClient, type NativeCapabilities } from '../../core/security/flux-bridge.js';
-import { FluxDisplayModule, LONG_FORM_SECONDS } from '../../modules/display/flux-display.js';
+import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 
 // Regression (device audit, onn 4K and onn 4K Pro, Android 14, 2026-12-09): with a 24 fps video the
 // HUD showed 24 fps but the HDMI mode stayed at 60 Hz. The request was always seamless-only (the
@@ -60,17 +60,18 @@ const media = (duration: number) => ({
 });
 
 describe('FluxDisplay switch strategy', () => {
-  it('lets long videos switch even when the switch blanks the screen, and keeps short ones seamless', async () => {
+  it('lets videos of any length switch when the viewer allows switches that blank the screen', async () => {
+    // Device run P3 (2026-12-15): a 4:38 25 fps video kept the 60 Hz mode and juddered on
+    // 2,440 of 2,980 frames because short videos were forced to seamless-only switches.
     const long = await setup({ matchContentFrameRate: 'always' });
-    expect(await long.display.applyVideoFrameRate(24, media(LONG_FORM_SECONDS))).toBe(true);
-    expect(long.hints.map((h) => h.seamlessOnly)).toEqual([false]);
+    expect(await long.display.applyVideoFrameRate(24, media(7200))).toBe(true);
     expect(long.blocked).toEqual([]);
 
     const short = await setup({ matchContentFrameRate: 'always' });
-    expect(await short.display.applyVideoFrameRate(24, media(313))).toBe(true);
-    // Unknown or live duration stays seamless too.
-    expect(await short.display.applyVideoFrameRate(25, media(Number.NaN))).toBe(true);
-    expect(short.hints.map((h) => h.seamlessOnly)).toEqual([true, true]);
+    expect(await short.display.applyVideoFrameRate(25, media(278))).toBe(true);
+    // Unknown or live duration follows the same choice.
+    expect(await short.display.applyVideoFrameRate(24, media(Number.NaN))).toBe(true);
+    expect([...long.hints, ...short.hints].map((h) => h.seamlessOnly)).toEqual([false, false, false]);
   });
 
   it('sends the hint and omits the hold when native reports the current mode matches', async () => {
@@ -80,7 +81,7 @@ describe('FluxDisplay switch strategy', () => {
       'already-matched',
     );
     await store.update((s) => ({ ...s, display: { ...s.display, switchHoldMs: 1000 } }));
-    const playing = { ...media(LONG_FORM_SECONDS), paused: false, pause: vi.fn() };
+    const playing = { ...media(7200), paused: false, pause: vi.fn() };
     expect(await display.applyVideoFrameRate(60, playing)).toBe(true);
     expect(playing.pause).not.toHaveBeenCalled();
     expect(hints).toEqual([{ fps: 60, seamlessOnly: false }]);
