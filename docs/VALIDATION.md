@@ -1222,3 +1222,11 @@ Checks, each failing on the previous code first:
 - All nine patches apply in order on `596654e` with `git apply --index`; hunk headers of 0006–0008 and the `CobaltActivity.java` blob ids of 0004–0008 were refreshed.
 
 The notice needs a new engine build; it is not in 0.1.13. Device check deferred (owner decision of 2026-12-16): with the setting on, a 25 fps video on TV B should show the notice once.
+
+### Action message placement (2026-12-16)
+
+The owner reported that action messages, such as the result of an update check, appeared small in the bottom-left corner and were hard to see. Rendering the panel stylesheet in Chromium at 1920×1080 confirmed it: 0.8× text on the dark panel color, at the opposite corner from the panel.
+
+Change (`FLUX_UI_CSS`): action messages follow the Material 3 [snackbar](https://m3.material.io/components/snackbar/specs) colors (inverse surface: the light focus color with dark text), use the base text size and are centered horizontally. With the panel open they sit at the bottom center, at most 28vw wide; the panel's left edge is at 65.5vw (24em = 30vw at TV widths, plus the 4.5vw safe margin). Over the page they sit at the top center, below the clock row and away from the player controls. No timing, focus or text changed.
+
+Checks: `tests/unit/flux-ui-css.test.ts` "centers action messages and keeps them clear of the settings panel" fails on the previous stylesheet. Measured in Chromium with the longest Spanish message: the message ends at 819, 1229 and 2458 px with the panel starting at 838, 1258 and 2707 px (1280×720, 1920×1080, 3840×2160), centered on the screen. Bundle-only change; it ships with the next build.

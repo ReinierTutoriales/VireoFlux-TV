@@ -82,4 +82,22 @@ describe('FluxUI stylesheet', () => {
     }
     expect(FLUX_UI_CSS).not.toContain('-webkit-mask');
   });
+
+  it('centers action messages and keeps them clear of the settings panel', () => {
+    // Owner report (0.1.13): "You're up to date" and similar messages appeared small and dark in the
+    // bottom-left corner, far from the panel, and were hard to see.
+    const rule = (prefix: string): string =>
+      FLUX_UI_CSS.split(`${prefix}#vireoflux-action-toast{`)[1]?.split('}')[0] ?? '';
+    const page = rule('');
+    const panel = rule('#vireoflux-tv-settings-overlay ');
+    expect(page).toMatch(/inset:[^;]* auto auto 50%/);
+    expect(page).toContain('transform:translateX(-50%)');
+    expect(page).toContain('box-sizing:border-box');
+    expect(page).toContain('text-align:center');
+    expect(page).toContain('background:var(--vf-focus-bg)');
+    expect(panel).toMatch(/inset:auto auto var\(--vf-safe-y\) 50%/);
+    // Panel: 24em wide (30vw at TV widths) from the 4.5vw safe margin, so its left edge is at 65.5vw.
+    const maxWidth = Number(/max-width:(\d+)vw/.exec(panel)?.[1]);
+    expect(50 + maxWidth / 2).toBeLessThan(65.5);
+  });
 });
