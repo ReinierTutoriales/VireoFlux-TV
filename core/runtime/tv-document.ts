@@ -463,7 +463,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       return;
     }
     qualityByPlayer.set(player, { setter, sessionId, quality, hasFixedQuality: quality !== 'auto..auto' });
-    log('playback.quality', { session: sessionId, preference: pref, range: quality, outputLines });
+    // The decoded height when the range is sent shows whether the player had already started
+    // above the output mode (device run 6: 2160p decodes on a 1080p TV).
+    const decodedLines = typeof video.videoHeight === 'number' ? video.videoHeight : undefined;
+    log('playback.quality', { session: sessionId, preference: pref, range: quality, outputLines, decodedLines });
   };
 
   /**

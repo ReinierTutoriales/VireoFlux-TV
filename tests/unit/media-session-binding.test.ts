@@ -242,15 +242,24 @@ it('reads the output mode again when the app returns, so Auto follows a resoluti
   });
   Object.defineProperty(doc, 'visibilityState', { get: () => visibilityState });
   let mode = { width: 1920, height: 1080 };
+  const lines: string[] = [];
+  Object.assign(video, { videoHeight: 2160 });
   const view = Object.assign(new EventTarget(), {
     location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
-    VireoFluxNativeBridge: { getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: mode }) },
+    VireoFluxNativeBridge: {
+      getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: mode }),
+      logDiagnostic: (line: string) => lines.push(line) > 0,
+    },
   });
   Object.assign(view, { top: view });
   try {
     activateTvDocument(view as unknown as Window);
     await vi.waitFor(() => expect(player.setPlaybackQualityRange).toHaveBeenCalled());
     expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'hd1080']);
+    // ADB shows the decoded height when the bound is sent, to tell a late bound from a fixed choice.
+    expect(lines.find((line) => line.startsWith('playback.quality'))).toMatch(
+      /range=tiny\.\.hd1080 outputLines=1080 decodedLines=2160$/,
+    );
 
     visibilityState = 'hidden';
     doc.dispatchEvent(new Event('visibilitychange'));

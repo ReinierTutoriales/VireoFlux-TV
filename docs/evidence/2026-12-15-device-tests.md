@@ -97,3 +97,4 @@ Run 14 (a) left the quality of TV A at 1440p; set it back to Automatic.
 ## Not tested yet
 - Held Right while entering FluxVideo (must keep Automatic) and held OK on Share during playback (code stays open), with the physical remote.
 - Runs 9 and 11 (P1, P3) again after the S1 and S3 build, on TV A with "Adjust frame rate" on again: expect the 24 and 25 Hz switch and frames dropped near zero.
+- On TV A with Automatic quality, start several 4K videos and read `playback.quality … decodedLines=`: 2160 there means the Auto bound arrives after the player starts (run 6). Also time the HDMI blank of each switch to choose a "Pause while switching" default.
