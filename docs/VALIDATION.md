@@ -1099,7 +1099,7 @@ An external read-only audit of `main` `b9730bd` reported eleven findings (H01–
 
 | Finding | Verdict | Change in this batch | Check |
 |---|---|---|---|
-| H01 `main` has no effective protection | Confirmed: `rules/branches/main` returns `[]`, `protected: false` (2026-12-16). | None: repository settings are the owner's. | Owner applies [main-ruleset.json](main-ruleset.json) and verifies the effective rules. |
+| H01 `main` has no effective protection | Confirmed: `rules/branches/main` returns `[]`, `protected: false` (2026-12-16). | None: repository settings are the owner's. | Closed 2026-12-16: see [repository rules](#repository-rules-2026-12-16). |
 | H02 patch 0009 not proven on the Realtek TV | Agreed. | None. | P1/P3 on TV A with [cobalt-engine run 49704822726](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49704822726) (build 90, `b9730bd`, success). |
 | H03 a change of "Seamless only" kept the active request; a change during the capability read sent the old type | Confirmed. | FluxDisplay sends the active request again when the switch type changes, and reads the type after the capability wait. | `tests/regression/frame-rate-strategy.test.ts`: two new cases, both fail on the previous code. |
 | H04 one failed frame-rate measurement ended the video's measurement | Confirmed: the session was marked before a value existed. | One more try per video, on its next `loadedmetadata` or `playing` event, when the stats had no value or the 16 frame callbacks ended without one. | `tests/unit/media-session-binding.test.ts` "measures the frame rate once more…", fails on the previous code; also checks that there is no third try. |
@@ -1129,7 +1129,7 @@ A second read-only audit of `main` `8df4b52` (after PR 192) reported F01–F05 a
 | F05 (H10) the collector's full log of every process was presented as ready to share; `Bearer <token>`, quoted JSON tokens and Basic credentials were not redacted (`\s` inside `[...]` is a literal `s`); a fixed TV address was the default | Confirmed. | One rule file, `tooling/adb-log-redact.sed`, for both ADB scripts; both need `ADB_DEVICE`; saved files are owner-only (`umask 077`) and the full log is labelled private. Two `shellcheck` SC2337 warnings in the same scripts fixed. | New `tooling/test-adb-log-redaction.sh` (12 cases; 7 fail with the previous rules). Collector run against a stub `adb`: token redacted, files `0600`. `shellcheck` 0.12.0 passes on every script. |
 | H06 a refused or failed backup copy was dropped | Confirmed. | The copy stays pending, without a timer, and is written at the next change or when the page is hidden or unloaded. | `tests/regression/native-services.test.ts` "keeps a refused native copy pending…", fails on the previous code. |
 
-Still open: H01 (owner settings), H02 and the frame-rate gates (P1/P3 on TV A; do not uninstall the public APK to install a build signed with another key), H08 (one run of the dependency resolver workflow), and the end-to-end release flow (next release).
+Still open: H01 (owner settings; closed later the same day, see [repository rules](#repository-rules-2026-12-16)), H02 and the frame-rate gates (P1/P3 on TV A; do not uninstall the public APK to install a build signed with another key), H08 (one run of the dependency resolver workflow), and the end-to-end release flow (next release).
 
 Checks run (Node 26.15.0, npm 12.2.3): `npm ci`; `npm run check` (33 files, 297 tests); `python3` `test-verify-cobalt-apk.py`, `test-native-java-logic.py`, `test-codec-preference.py`, `test-check-upstream-fixes.py`, `test-release-promotion.py`; `bash tooling/test-adb-log-redaction.sh`; `bash tooling/test-cobalt-node-scope.sh`; `actionlint`; `bash -n` and `shellcheck` on `tooling/*.sh`. Patches 0006, 0007 and 0008 changed (0007 and 0008 only in blob ids): all nine applied in order with `git apply --index` on the pinned tree. Not run: an engine build, a TV.
 
@@ -1146,3 +1146,12 @@ A read-only audit of PR 193 at `8335546` kept its fixes and reported three gaps.
 Also: the diagnostics report no longer prints the TV address (F05 limit noted by the audit; the report still holds the crash buffer of every process). `release-apk.yml` now also runs the TypeScript tests in CI (`tests/unit/ci-routing.test.ts`). The PR description footer added by the publishing tool is not part of the repository; it is removed in the PR text.
 
 Checks run (Node 26.15.0, npm 12.2.3): `npm ci` (lock unchanged); `npm run check` (34 files, 299 tests; bundle unchanged, sha256 `665d8294…`); `python3` `test-verify-cobalt-apk.py`, `test-native-java-logic.py`, `test-codec-preference.py`, `test-check-upstream-fixes.py`, `test-release-promotion.py`; `bash tooling/test-adb-log-redaction.sh`; `bash tooling/test-cobalt-node-scope.sh`; `actionlint`; `bash -n` and `shellcheck` 0.12.0 on `tooling/*.sh`. Patches 0006, 0007 and 0008 changed (0007 and 0008 only in hunk positions and blob ids): all nine applied in order with `git apply --index` on the pinned tree. Not run: an engine build, a TV, a real release.
+
+### Repository rules (2026-12-16)
+
+The owner applied two rulesets in Settings → Rules. Checked through the GitHub API after saving:
+
+- `rules/branches/main`: `deletion`, `non_fast_forward`, `pull_request` (0 approvals), `required_status_checks` with `ci-gate` bound to GitHub Actions (`integration_id` 15368) and `strict_required_status_checks_policy: true`; `branches/main` reports `protected: true`. The first save had an empty check list; it was corrected and checked again.
+- Ruleset "Protect release tags": target `refs/tags/v*`, rules `deletion`, `non_fast_forward`, `update`, no creation rule (the release workflow creates the tag of a new version), no bypass actors.
+
+This closes audit H01 and the window, noted in A193-01, in which a tag could move between the release check and publication. `main` at `079733d` has the same tree as the validated `acad448`; CI on `main` passed and the Dependabot runs of the same day opened no update.
