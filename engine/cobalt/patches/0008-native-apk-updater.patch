@@ -5,7 +5,7 @@ index 9b70ba6..5a24897 100644
 @@ -28,6 +28,9 @@ jinja_template("cobalt_manifest") {
      "build_type=$build_type",
    ]
-
+ 
 +  if (is_androidtv) {
 +    variables += [ "enable_apk_updater=true" ]
 +  }
@@ -21,10 +21,10 @@ index 9b70ba6..5a24897 100644
        "apk/app/src/main/java/dev/cobalt/coat/NetworkStatus.java",
        "apk/app/src/main/java/dev/cobalt/coat/PlatformError.java",
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 7235002..5d7e509 100644
+index 695bf44..dfdb0d3 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-@@ -176,6 +176,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -175,6 +175,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        "/repos/ReinierTutoriales/VireoFlux-TV/releases/latest";
    private static final String VIREOFLUX_CHANNEL_RELEASE_PATH =
        "/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json";
@@ -32,10 +32,10 @@ index 7235002..5d7e509 100644
    private final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();
    private final ExecutorService mVireoFluxCommunityExecutor =
        Executors.newFixedThreadPool(
-@@ -1230,6 +1231,20 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1309,6 +1310,20 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      }
    }
-
+ 
 +  private static JSONObject fetchVireoFluxUpdateMetadata() throws JSONException, IOException {
 +    JSONObject detail = new JSONObject(performCommunityRequest(
 +        "update", "https://api.github.com" + VIREOFLUX_RELEASES_PATH, "",
@@ -53,10 +53,10 @@ index 7235002..5d7e509 100644
    boolean startCommunityRequest(String token, String url, String etag, int kind) {
      if (isFinishing() || isDestroyed()) {
        return false;
-@@ -1462,6 +1477,25 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1581,6 +1596,25 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
      }
-
+ 
 +    // Web content can only request the native consent dialog, with no URL or APK arguments.
 +    @CobaltJavaScriptInterface
 +    public boolean resumePendingUpdate() {
@@ -79,7 +79,7 @@ index 7235002..5d7e509 100644
      @CobaltJavaScriptInterface
      public boolean requestCommunityData(String token, String url, String etag) {
        if (!isCallerAuthorized()
-@@ -1658,7 +1692,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1782,7 +1816,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        unregisterDisplayListener();
      }
      mVireoFluxDisplayGeneration.incrementAndGet();
@@ -734,7 +734,7 @@ index cdd70e8..de73ff3 100644
 --- a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
 +++ b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
 @@ -28,6 +28,9 @@
-
+ 
      <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
      <uses-permission android:name="android.permission.INTERNET"/>
 +    {% if enable_apk_updater %}

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Read-only ADB diagnostic capture for VireoFlux TV. Clears logcat, waits while the tester does
-# one action on the TV (for example: play a video, open Description, press Back), then writes one
-# report with the app's own VireoFlux lines, video surface resizes, crashes and memory.
-# Does not install APKs, inject key events, or change TV settings.
+# ADB diagnostic capture for VireoFlux TV. Notes the TV clock, waits while the tester does one
+# action on the TV (for example: play a video, open Description, press Back), then writes one
+# report with the app's own VireoFlux lines, video surface resizes, crashes and memory, from the
+# lines logged after that moment. Does not clear log buffers, install APKs, inject key events, or
+# change TV settings. The saved log holds every process's lines of that window (codec and display
+# lines are needed); emails and tokens are redacted, but review it before sharing.
 #
 #   ADB_DEVICE=192.168.1.197:5555 tooling/collect-tv-diagnostics.sh resize-test
 
@@ -27,13 +29,15 @@ redact() {
     -e 's/(Bearer|access_token|refresh_token|id_token|SAPISID|HSID|SSID|SID|LOGIN_INFO|user_code|device_code)([=:\s]+)[^[:space:]"&;]+/\1\2[REDACTED]/Ig'
 }
 
-run logcat -c
-run logcat -b crash -c || true
-printf 'Logcat cleared on %s. Do the action on the TV now, then press ENTER here...\n' "$device"
+# logcat -t with a time prints the lines logged since then and exits, so no buffer is cleared.
+# adb shell joins its arguments into one remote command line: quote the format for the TV shell.
+since="$(run shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')"
+[[ "$since" =~ ^[0-9]{2}-[0-9]{2}\ [0-9:.]{12}$ ]] || { echo "Could not read the TV clock: $since" >&2; exit 1; }
+printf 'Capturing from %s (TV time %s). Do the action on the TV now, then press ENTER here...\n' "$device" "$since"
 read -r _
 
-run logcat -d | tr -d '\r' | redact > "$logfile"
-crashes="$(run logcat -b crash -d | tr -d '\r' | redact || true)"
+run logcat -d -t "$since" | tr -d '\r' | redact > "$logfile"
+crashes="$(run logcat -b crash -d -t "$since" | tr -d '\r' | redact || true)"
 memory="$(run shell dumpsys meminfo "$pkg" | tr -d '\r' || true)"
 
 count() { grep -c -F -- "$1" "$logfile" || true; }

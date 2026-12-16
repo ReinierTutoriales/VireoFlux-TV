@@ -685,6 +685,91 @@ def main() -> None:
         + body + APK_MAIN + "}\n",
     )
 
+    run_community_cancel_test()
+
+
+def extract_block(source: str, header: str) -> str:
+    """The member that starts with `header` at class indentation, through its closing brace."""
+    start = source.index("\n  " + header) + 1
+    depth = 0
+    for index in range(source.index("{", start), len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start : index + 1]
+    sys.exit(f"unbalanced braces in {header}")
+
+
+COMMUNITY_CANCEL_MAIN = r"""
+  public static void main(String[] args) throws Exception {
+    CommunityCancelTest test = new CommunityCancelTest();
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch running = new CountDownLatch(2);
+    test.perform = task -> {
+      running.countDown();
+      try {
+        release.await();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      return "ok";
+    };
+    for (int i = 1; i <= 4; i++) {
+      check(test.startCommunityRequest("doc-" + i, "u", "", 1), "admits doc-" + i);
+    }
+    check(!test.startCommunityRequest("doc-1", "u", "", 1), "refuses a token already admitted");
+    check(running.await(5, TimeUnit.SECONDS), "two workers start");
+    // doc-1 runs on a worker, doc-4 waits in the queue.
+    check(test.cancelCommunityRequest("doc-1"), "cancels a running request");
+    check(test.cancelCommunityRequest("doc-4"), "cancels a queued request");
+    check(!test.cancelCommunityRequest("other-1"), "ignores an unknown token");
+    release.countDown();
+    test.mVireoFluxCommunityExecutor.shutdown();
+    check(test.mVireoFluxCommunityExecutor.awaitTermination(5, TimeUnit.SECONDS), "workers end");
+    check(test.mVireoFluxCommunityInFlight.get() == 0, "frees every slot");
+    check(test.mVireoFluxCommunityTasks.isEmpty(), "forgets every token");
+    check(test.delivered.size() == 2, "delivers only the two requests not cancelled: " + test.delivered);
+    System.out.println("community request cancellation: all checks passed");
+  }
+
+  private static void check(boolean ok, String what) {
+    if (!ok) {
+      throw new AssertionError(what);
+    }
+  }
+"""
+
+
+def run_community_cancel_test() -> None:
+    """Audit 2026-12-16 (H05): a request the page abandoned kept its native slot until it ended."""
+    source = added_source((ROOT / "engine/cobalt/patches/0006-vireoflux-native-services.patch",), TARGET)
+    task = extract_block(source, "private static final class CommunityTask")
+    start = extract_block(source, "boolean startCommunityRequest(")
+    cancel = extract_block(source, "boolean cancelCommunityRequest(")
+    start = start.replace("performCommunityRequest(token, url, etag, kind, task)", "perform.apply(task)")
+    start = start.replace("runOnUiThread(() -> deliverCommunityResult(detail));", "delivered.add(detail);")
+    for needle in ("perform.apply(task)", "delivered.add(detail);"):
+        if needle not in start:
+            sys.exit(f"startCommunityRequest changed shape: {needle} not substituted")
+    run_java_class(
+        "CommunityCancelTest",
+        "import java.net.HttpURLConnection;\nimport java.util.*;\nimport java.util.concurrent.*;\n"
+        "import java.util.concurrent.atomic.AtomicInteger;\nimport java.util.function.Function;\n"
+        "public class CommunityCancelTest {\n"
+        "  @interface Nullable {}\n"
+        "  static final int VIREOFLUX_MAX_COMMUNITY_REQUESTS = 8;\n"
+        "  final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();\n"
+        "  final ExecutorService mVireoFluxCommunityExecutor = Executors.newFixedThreadPool(2);\n"
+        "  final ConcurrentHashMap<String, CommunityTask> mVireoFluxCommunityTasks = new ConcurrentHashMap<>();\n"
+        "  final List<String> delivered = Collections.synchronizedList(new ArrayList<>());\n"
+        "  Function<CommunityTask, String> perform;\n"
+        "  boolean isFinishing() { return false; }\n"
+        "  boolean isDestroyed() { return false; }\n"
+        + task + "\n" + start + "\n" + cancel + COMMUNITY_CANCEL_MAIN + "}\n",
+    )
+
 
 if __name__ == "__main__":
     main()

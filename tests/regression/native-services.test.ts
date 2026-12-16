@@ -30,6 +30,7 @@ function nativeHarness() {
       requests.push({ token, url, etag });
       return accept;
     }),
+    cancelCommunityData: vi.fn((_token: string) => true),
   };
   const lifetime = new AbortController();
   const fetchFn = createNativeCommunityFetch(view, bridge, lifetime.signal, () => 'doc');
@@ -41,6 +42,7 @@ function nativeHarness() {
     requests,
     answer,
     lifetime,
+    cancelled: bridge.cancelCommunityData,
     refuse: () => {
       accept = false;
     },
@@ -73,15 +75,19 @@ describe('community data through the native bridge', () => {
   });
 
   it('fails when native refuses, reports no response, or the caller aborts', async () => {
-    const { fetchFn, answer, lifetime } = nativeHarness();
+    const { fetchFn, answer, lifetime, cancelled } = nativeHarness();
     const noResponse = fetchFn(SEGMENTS);
     answer({ token: 'doc-1', status: 0 });
     await expect(noResponse).rejects.toThrow('Network request failed');
+    // An answered request has nothing left to cancel in native.
+    expect(cancelled).not.toHaveBeenCalled();
 
     const caller = new AbortController();
     const aborted = fetchFn(SEGMENTS, { signal: caller.signal });
     caller.abort();
     await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+    // Audit 2026-12-16 (H05): the native slot is freed too, not only the page promise.
+    expect(cancelled.mock.calls).toEqual([['doc-2']]);
     // A late answer for the aborted request changes nothing.
     answer({ token: 'doc-2', status: 200, body: '[]' });
 
@@ -90,6 +96,7 @@ describe('community data through the native bridge', () => {
     const pendingAtTeardown = fetchFn(SEGMENTS);
     lifetime.abort();
     await expect(pendingAtTeardown).rejects.toMatchObject({ name: 'AbortError' });
+    expect(cancelled.mock.calls.at(-1)).toEqual(['doc-3']);
 
     const second = nativeHarness();
     second.refuse();
@@ -98,12 +105,13 @@ describe('community data through the native bridge', () => {
 
   it('bounds pending requests and times out a request native never answers', async () => {
     vi.useFakeTimers();
-    const { fetchFn } = nativeHarness();
+    const { fetchFn, cancelled } = nativeHarness();
     const pending = Array.from({ length: 8 }, () => fetchFn(SEGMENTS));
     await expect(fetchFn(SEGMENTS)).rejects.toThrow('Request not allowed');
     const settled = Promise.allSettled(pending);
     await vi.advanceTimersByTimeAsync(30_000);
     expect((await settled).every((result) => result.status === 'rejected')).toBe(true);
+    expect(cancelled).toHaveBeenCalledTimes(8);
   });
 
   it('accepts only image data URLs as thumbnails', async () => {

@@ -93,10 +93,10 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/network_smoke.cc \
             target/release/libvireoflux_content_filter.a -ldl -pthread -lm -o target/network_smoke
           target/network_smoke
-      - name: Link the Content Engine smoke test for Android ARM64
+      - name: Link the Content Engine smoke test for Android ARM64 and ARMv7
         run: |
           set -euo pipefail
-          rustup target add aarch64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi
           ndk_workspace="$(mktemp -d "$RUNNER_TEMP/vireoflux-ndk.XXXXXXXX")"
           trap 'rm -rf -- "$ndk_workspace"' EXIT
           archive="$ndk_workspace/android-ndk-r28-linux.zip"
@@ -106,7 +106,8 @@ jobs:
           # SHA-256 of the r28 archive checked against the Android SDK repository SHA-1.
           printf '%s  %s\n' a186b67e8810cb949514925e4f7a2255548fb55f5e9b0824a6430d012c1b695b "$archive" | sha256sum --check
           unzip -q "$archive" -d "$ndk_workspace"
-          bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28"
+          bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28" arm64-v8a
+          bash ../../tooling/check-content-filter-android.sh "$ndk_workspace/android-ndk-r28" armeabi-v7a
       - name: Save host and Android-link-validated native candidate patch
         working-directory: .
         run: git diff -- engine/content-filter/Cargo.toml engine/content-filter/Cargo.lock > cargo-update.patch

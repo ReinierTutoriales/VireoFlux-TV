@@ -33,7 +33,7 @@ async function setup(
       transport: {
         invoke: (op, payloadJson) => {
           if (op === 'capabilities.query') {
-            return { platform: 'android-tv', supportsFrameRateHint: true, supportsSeamlessFrameRate: true, ...caps };
+            return { platform: 'android-tv', supportsFrameRateHint: true, ...caps };
           }
           if (op === 'display.setFrameRateHint') {
             hints.push(JSON.parse(payloadJson) as { fps: number; seamlessOnly: boolean });
@@ -85,6 +85,28 @@ describe('FluxDisplay switch strategy', () => {
     expect(await display.applyVideoFrameRate(60, playing)).toBe(true);
     expect(playing.pause).not.toHaveBeenCalled();
     expect(hints).toEqual([{ fps: 60, seamlessOnly: false }]);
+    display.dispose();
+  });
+
+  it('sends the active request again when the viewer changes the switch type', async () => {
+    // Audit 2026-12-16 (H03): the request kept the switch type it was sent with until the next video.
+    const { display, hints, store } = await setup({ matchContentFrameRate: 'always' });
+    await display.applyVideoFrameRate(24, media(7200));
+    await store.update((s) => ({ ...s, display: { ...s.display, seamlessOnly: true } }));
+    await vi.waitFor(() => expect(hints).toEqual([
+      { fps: 24, seamlessOnly: false },
+      { fps: 24, seamlessOnly: true },
+    ]));
+    display.dispose();
+  });
+
+  it('sends the switch type chosen while the capabilities were read', async () => {
+    const { display, hints, store } = await setup({ matchContentFrameRate: 'always' });
+    const pending = display.applyVideoFrameRate(24, media(7200));
+    await store.update((s) => ({ ...s, display: { ...s.display, seamlessOnly: true } }));
+    await pending;
+    await vi.waitFor(() => expect(hints.at(-1)).toEqual({ fps: 24, seamlessOnly: true }));
+    expect(hints.every((h) => h.seamlessOnly)).toBe(true);
     display.dispose();
   });
 

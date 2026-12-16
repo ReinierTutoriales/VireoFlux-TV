@@ -20,7 +20,6 @@ export interface NativeBridgeTransport {
 export interface NativeCapabilities {
   readonly platform: string;
   readonly supportsFrameRateHint: boolean;
-  readonly supportsSeamlessFrameRate: boolean;
   readonly supportsHdr: boolean;
   readonly contentEngineAvailable: boolean;
   /** Installed package version, when native reports it. */
@@ -39,7 +38,6 @@ export interface NativeCapabilities {
 const DEFAULT_CAPABILITIES: NativeCapabilities = {
   platform: 'portable',
   supportsFrameRateHint: false,
-  supportsSeamlessFrameRate: false,
   supportsHdr: false,
   contentEngineAvailable: false,
 };

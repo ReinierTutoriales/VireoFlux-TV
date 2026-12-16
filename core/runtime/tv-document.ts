@@ -95,6 +95,7 @@ interface WindowWithNativeBridge extends Window {
     resumePendingUpdate?: () => boolean;
     showUpdateDialog?: () => boolean;
     requestCommunityData?: (token: string, url: string, etag: string) => boolean;
+    cancelCommunityData?: (token: string) => boolean;
     setVideoCodecPreference?: (preference: string) => boolean;
     storeSettingsSnapshot?: (json: string) => boolean;
     readSettingsSnapshot?: () => string;
@@ -262,6 +263,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   let lastCosmeticGeneration: number | null = null;
   let fpsProbeController: AbortController | null = null;
   let lastFpsSessionId = 0;
+  /** Session whose failed measurement was already allowed one more try. */
+  let fpsRetriedSessionId = 0;
   let lastLoggedSession = 0;
 
   const lifetime = new AbortController();
@@ -362,7 +365,6 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
                 return {
                   platform: 'android-tv',
                   supportsFrameRateHint: false,
-                  supportsSeamlessFrameRate: false,
                   supportsHdr: false,
                   contentEngineAvailable: typeof nativeBridge.isContentEngineEnabled === 'function',
                 };
@@ -503,6 +505,13 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (sessionId <= 0 || sessionId === lastFpsSessionId || !runtime.display.wantsVideoFrameRate()) return;
     lastFpsSessionId = sessionId;
     fpsProbeController?.abort();
+    // A measurement that ends without a value may run once more, on the next loadedmetadata or
+    // playing event of the same video (stats not ready yet, or a start spent buffering).
+    const allowRetry = (): void => {
+      if (fpsRetriedSessionId === sessionId || lastFpsSessionId !== sessionId) return;
+      fpsRetriedSessionId = sessionId;
+      lastFpsSessionId = 0;
+    };
 
     const statsFps = readPlayerStatsFps(video);
     if (statsFps !== null) {
@@ -511,6 +520,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     }
 
     if (typeof video.requestVideoFrameCallback !== 'function') {
+      allowRetry();
       return;
     }
     const probe = new AbortController();
@@ -540,6 +550,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       }
       totalCallbacks += 1;
       if (totalCallbacks > 16) {
+        allowRetry();
         return;
       }
       if (video.seeking || video.paused || video.readyState < 3) {

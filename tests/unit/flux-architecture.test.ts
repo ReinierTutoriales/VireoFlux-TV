@@ -176,7 +176,6 @@ describe('FluxDisplayModule', () => {
             return {
               platform: 'android-tv',
               supportsFrameRateHint: true,
-              supportsSeamlessFrameRate: true,
               supportsHdr: true,
               contentEngineAvailable: true,
             };
