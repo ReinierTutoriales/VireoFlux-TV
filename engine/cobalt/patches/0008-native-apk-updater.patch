@@ -21,7 +21,7 @@ index 9b70ba6..5a24897 100644
        "apk/app/src/main/java/dev/cobalt/coat/NetworkStatus.java",
        "apk/app/src/main/java/dev/cobalt/coat/PlatformError.java",
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index e5f1775..f2c12bd 100644
+index b795cbf..be94e55 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -176,6 +176,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
@@ -32,7 +32,7 @@ index e5f1775..f2c12bd 100644
    private final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();
    private final ExecutorService mVireoFluxCommunityExecutor =
        Executors.newFixedThreadPool(
-@@ -1348,6 +1349,20 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1372,6 +1373,20 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      }
    }
  
@@ -53,7 +53,7 @@ index e5f1775..f2c12bd 100644
    boolean startCommunityRequest(String token, String url, String etag, int kind) {
      if (isFinishing() || isDestroyed()) {
        return false;
-@@ -1640,6 +1655,25 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1664,6 +1679,25 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
      }
  
@@ -79,7 +79,7 @@ index e5f1775..f2c12bd 100644
      @CobaltJavaScriptInterface
      public boolean requestCommunityData(String token, String url, String etag) {
        if (!isCallerAuthorized()
-@@ -1841,7 +1875,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1865,7 +1899,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        unregisterDisplayListener();
      }
      mVireoFluxDisplayGeneration.incrementAndGet();

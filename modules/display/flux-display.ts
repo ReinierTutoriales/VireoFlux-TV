@@ -45,6 +45,9 @@ export class FluxDisplayModule implements FeatureModule {
   /** Whether the viewer was told that the TV settings block a switch, once while enabled. */
   private toldBlocked = false;
   private readonly onSwitchBlocked: ((fps: number) => void) | undefined;
+  /** Whether the viewer was told that a seamless-only switch cannot happen, once while enabled. */
+  private toldNotSeamless = false;
+  private readonly onSeamlessUnavailable: ((fps: number) => void) | undefined;
   /** The pending pause around a refresh rate switch; null when none is pending. */
   private hold: SwitchHold | null = null;
 
@@ -55,8 +58,11 @@ export class FluxDisplayModule implements FeatureModule {
     readonly getContext: () => BridgeCallContext;
     /** Called once when the TV's frame rate setting keeps a requested switch from happening. */
     readonly onSwitchBlocked?: (fps: number) => void;
+    /** Called once when the display has no seamless mode for the rate and the viewer allows only seamless switches. */
+    readonly onSeamlessUnavailable?: (fps: number) => void;
   }) {
     this.onSwitchBlocked = deps.onSwitchBlocked;
+    this.onSeamlessUnavailable = deps.onSeamlessUnavailable;
     this.config = deps.config;
     this.playback = deps.playback;
     this.bridge = deps.bridge;
@@ -108,6 +114,7 @@ export class FluxDisplayModule implements FeatureModule {
     void this.restoreIfNeeded();
     this.capabilities = null;
     this.toldBlocked = false;
+    this.toldNotSeamless = false;
   }
 
   public dispose(): void {
@@ -204,6 +211,11 @@ export class FluxDisplayModule implements FeatureModule {
     this.needsRestore = true;
     this.lastRequestedFps = normalizedFps;
     this.lastSeamlessOnly = seamlessOnly;
+    if (seamlessOnly && result.data === 'not-seamless' && !this.toldNotSeamless) {
+      // Android keeps the current mode: without a switch that blanks the screen the video judders.
+      this.toldNotSeamless = true;
+      this.onSeamlessUnavailable?.(normalizedFps);
+    }
     if (!seamlessOnly && result.data !== 'already-matched') {
       const pref = caps.matchContentFrameRate;
       if ((pref === 'seamless' || pref === 'never') && !this.toldBlocked) {

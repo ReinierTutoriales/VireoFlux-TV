@@ -9,6 +9,7 @@ import {
   type VideoCodecPreference,
 } from '../configuration/configuration-store.js';
 import type { SupportedAbi } from '../../modules/update/flux-update.js';
+import type { FrameRateHintResult } from '../security/flux-bridge.js';
 import { createNativeCommunityFetch, loadThumbnailDataUrl } from './native-community-fetch.js';
 import { DocumentCommandAdapter } from '../commands/document-command-adapter.js';
 import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
@@ -278,7 +279,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     event: string,
     fields: Readonly<Record<string, DiagnosticValue>>,
     send: (token: number) => boolean | undefined,
-  ): Promise<boolean | 'already-matched'> =>
+  ): Promise<FrameRateHintResult> =>
     new Promise((resolve) => {
       if (signal.aborted) {
         resolve(false);
@@ -286,7 +287,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       }
       const token = ++frameRateToken;
       const timer = setTimeout(() => finish(false, 'timeout'), 2500);
-      function finish(result: boolean | 'already-matched', answer: string): void {
+      function finish(result: FrameRateHintResult, answer: string): void {
         clearTimeout(timer);
         view.removeEventListener('vireoflux:frame-rate-result', onResult);
         signal.removeEventListener('abort', onAbort);
@@ -298,7 +299,14 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         const detail = (event as CustomEvent<{ token?: unknown; result?: unknown }>).detail;
         if (detail?.token !== token) return;
         const answer = typeof detail.result === 'string' ? detail.result : 'invalid';
-        finish(answer === 'accepted-matching-mode' ? 'already-matched' : answer === 'accepted', answer);
+        finish(
+          answer === 'accepted-matching-mode'
+            ? 'already-matched'
+            : answer === 'accepted-not-seamless'
+              ? 'not-seamless'
+              : answer === 'accepted',
+          answer,
+        );
       }
       view.addEventListener('vireoflux:frame-rate-result', onResult);
       signal.addEventListener('abort', onAbort, { once: true });

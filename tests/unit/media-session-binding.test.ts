@@ -398,6 +398,12 @@ it('reports only the matching native frame-rate completion', async () => {
     if (!restoreToken) throw new Error('Missing native restore token');
     send(restoreToken, 'accepted');
     await expect(restore).resolves.toMatchObject({ ok: true, data: true });
+    // A seamless-only hint the display cannot follow without blanking is reported as such.
+    const unseamless = runtime.bridge.setFrameRateHint(ctx, 25, true);
+    const unseamlessToken = setFrameRateHint.mock.calls[1]?.[2];
+    if (!unseamlessToken) throw new Error('Missing second native hint token');
+    send(unseamlessToken, 'accepted-not-seamless');
+    await expect(unseamless).resolves.toMatchObject({ ok: true, data: 'not-seamless' });
   } finally {
     view.dispatchEvent(new Event('pagehide'));
     start.mockRestore();

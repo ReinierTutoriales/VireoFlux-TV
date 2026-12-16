@@ -32,7 +32,8 @@
 #          verify SHA-256 and register the local module bundle as origin-scoped document-start script
 #          (components/js_injection via Shell), expose least-privilege VireoFluxNativeBridge settings methods
 #          including validated FluxShield response options, and hand the remote Menu key to the injected
-#          settings panel with a fixed, data-free script (native dialog as fallback).
+#          settings panel with a fixed, data-free script (native dialog as fallback). Apply frame-rate hints to
+#          the video surface and report a seamless-only hint that no seamless rate of the current mode fits.
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md,
 #      docs/adr/0005-fluxshield-document-start-injection-and-prune-rules.md
 # Removal condition: Upstream removes wildcard "*" originAllowlist and provides embedder bundle injection.

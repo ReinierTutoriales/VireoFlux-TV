@@ -1203,3 +1203,22 @@ Results:
 - Warnings are engine or device messages without user-visible effect: `VideoFrameTracker capacity exceeded`, `Video surface changed`, `Context lost` at exit, missing passthrough DRM factories and unsupported Dolby Vision (the panel offers HDR10 and HLG).
 
 No refresh switch happened in this capture, so the frame release fix of patch 0009 after a switch is still not exercised on a TV. Per the owner's decision of 2026-12-16 this is a deferred follow-up, not a gate.
+
+### Seamless-only notice (2026-12-16)
+
+The owner audit above showed a silent gap: with "Seamless switches only" on, Android accepted the 25 fps hint but kept 60 Hz, and the viewer saw judder with no explanation. The app already told the viewer when the TV setting blocks a switch, not when the seamless-only choice does.
+
+Change:
+
+- Patch 0004 (`applySurfaceFrameRate`): a seamless-only hint on API 31+ checks the current [`Display.Mode`](https://developer.android.com/reference/android/view/Display.Mode#getAlternativeRefreshRates()) rate and its alternative refresh rates, the modes Android can switch to without blanking. When none is a whole multiple of the content rate (1 % tolerance), the answer is `accepted-not-seamless`; the hint is still applied with [`CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS`](https://developer.android.com/reference/android/view/Surface#CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS), so nothing changes on the display.
+- The page maps that answer to `not-seamless`; `FluxDisplayModule` shows one notice per enable: the TV cannot switch to the rate without a brief blank, and turning off "Seamless switches only" allows it.
+- Requests with switches allowed, the `accepted-matching-mode` answer and the hold before a switch are unchanged.
+
+Checks, each failing on the previous code first:
+
+- `tests/regression/frame-rate-strategy.test.ts`: a `not-seamless` answer notifies once across two videos; a fitting seamless request stays quiet.
+- `tests/unit/media-session-binding.test.ts`: the native answer `accepted-not-seamless` resolves to `not-seamless`.
+- `tooling/test-native-java-logic.py`: `fitsSeamlessly` from the patch with the TV B case (60 Hz, no alternatives, 25 and 23.976 fps rejected), exact and multiple rates, a 50 Hz or 24 Hz alternative accepted, unrelated alternatives rejected. The previous patch fails with `method fitsSeamlessly not found`.
+- All nine patches apply in order on `596654e` with `git apply --index`; hunk headers of 0006–0008 and the `CobaltActivity.java` blob ids of 0004–0008 were refreshed.
+
+The notice needs a new engine build; it is not in 0.1.13. Device check deferred (owner decision of 2026-12-16): with the setting on, a 25 fps video on TV B should show the notice once.
