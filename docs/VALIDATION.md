@@ -1184,3 +1184,22 @@ A read-only re-audit of `main` `7b22654` (PR 195) found no defect that needs ano
 | P3 PENDING-WORK held two incompatible instructions for P1/P3 and a historical rules generation | Confirmed. | One instruction per row, the owner's decision on physical tests recorded at the top of the open gates, and the active rules generation only. |
 
 The owner cancelled [build 91](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49792263551) and asked for every change to be merged before one final gold build of 0.1.13.
+
+### 0.1.13 release (2026-12-16)
+
+[Published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.13) from `main` `c6d3e55` (PR 196): one ARMv7 gold [build](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49802268516), then `release-apk` as a draft and, with the owner's approval, [published](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49888584130). Asset `VireoFlux-TV-0.1.13-armeabi-v7a-gold.apk`, 84,099,122 bytes, SHA-256 `f37d683b01b1ef2b904a564a1b776eedbdd339652c49e6ab021cf87f28b29834`. The tag points to `c6d3e55`; `latest-release.json` in the mirror matches the asset and the hash line; the signing certificate matches `engine/cobalt/release-certificate.sha256`. `aapt2` 9.5.3 on the downloaded asset: `com.reiniertutoriales.vireofluxtv`, 0.1.13 / 113, `armeabi-v7a` only, leanback launcher, not debuggable.
+
+### 0.1.13 owner device audit (2026-12-16)
+
+The owner installed the published 0.1.13 on TV B (`192.168.1.209`, 3840×2160 60 Hz) and used the remote for about nine minutes: entering and leaving videos, changing the frame-rate setting, and playing 1080p, 1440p, 2160p and HDR videos. Logcat, `meminfo`, `dumpsys media.metrics` and display state were captured; the logs stay with the owner and the figures were counted from them ([ledger](evidence/2026-12-15-device-tests.md#0113-owner-audit-2026-12-16)).
+
+Results:
+
+- No crash, ANR or low-memory kill (0 `FATAL EXCEPTION`, 0 `ANR in`). Native heap stayed between 21 and 30 MB; total PSS rose to 508 MB and returned to 441 MB. Thermal status 0, SoC 40–49 °C.
+- The signed bundle was verified in 9 ms and injected at document start; `runtime.ready` reported version 0.1.13 and `armeabi-v7a`.
+- All eight playback sessions logged `playerTransition=0s`: the resize animation fix holds in the release build.
+- 60 fps content (VP9 1080p, 1440p and 2160p, AV1 2160p HDR) dropped at most 0.4 % of frames with 0 % judder.
+- 25 fps AV1 2160p showed 70–88 % judder. In the first sample frame-rate matching was off. In the last two the owner had enabled matching with "Seamless only"; the app requested 25 fps and the system accepted, but the panel offers no seamless 25 Hz alternative, so the mode stayed at 60 Hz. This is the documented behavior of that setting, not a defect. With "Seamless only" off the request switches the refresh rate.
+- Warnings are engine or device messages without user-visible effect: `VideoFrameTracker capacity exceeded`, `Video surface changed`, `Context lost` at exit, missing passthrough DRM factories and unsupported Dolby Vision (the panel offers HDR10 and HLG).
+
+No refresh switch happened in this capture, so the frame release fix of patch 0009 after a switch is still not exercised on a TV. Per the owner's decision of 2026-12-16 this is a deferred follow-up, not a gate.
