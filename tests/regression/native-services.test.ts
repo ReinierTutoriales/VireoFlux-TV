@@ -187,6 +187,14 @@ describe('startup capabilities', () => {
     expect(readStartupCapabilities(undefined)).toEqual({ hardwareVideoCodecs: [] });
   });
 
+  it('reads the TV frame-rate setting for diagnostics and ignores unknown values', () => {
+    const read = (matchContentFrameRate: unknown) =>
+      readStartupCapabilities({ getDeviceCapabilitiesJson: () => JSON.stringify({ matchContentFrameRate }) })
+        .matchContentFrameRate;
+    for (const value of ['never', 'seamless', 'always', 'unknown']) expect(read(value)).toBe(value);
+    for (const bad of ['Always', 'x', 2, null]) expect(read(bad)).toBeUndefined();
+  });
+
   it('reads the short edge of the current display mode and rejects malformed modes', () => {
     const read = (displayMode: unknown) =>
       readStartupCapabilities({ getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode }) }).displayModeLines;

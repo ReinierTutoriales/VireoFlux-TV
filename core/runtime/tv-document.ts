@@ -23,7 +23,7 @@ import {
   readResizeAnimationFlag,
   stopPlayerResizeTransition,
 } from './client-environment.js';
-import { createDiagnosticLog, type DiagnosticLog } from './diagnostics.js';
+import { createDiagnosticLog, type DiagnosticLog, type DiagnosticValue } from './diagnostics.js';
 
 function watchId(url: URL): string | null {
   const route = url.hash.startsWith('#/')
@@ -116,6 +116,8 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
   readonly hardwareVideoCodecs: readonly VideoCodecPreference[];
   /** Short edge of the display mode the TV outputs now, in pixels (patch 0007). */
   readonly displayModeLines?: number;
+  /** The TV's "match content frame rate" setting, as patch 0007 reports it. */
+  readonly matchContentFrameRate?: string;
 } {
   try {
     const raw: unknown = JSON.parse(bridge?.getDeviceCapabilitiesJson?.() ?? '{}');
@@ -124,7 +126,9 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
     const abi = SUPPORTED_ABIS.find((value) => value === raw['abi']);
     const codecs = Array.isArray(raw['hardwareVideoCodecs']) ? raw['hardwareVideoCodecs'] : [];
     const lines = displayModeLines(raw['displayMode']);
+    const match = raw['matchContentFrameRate'];
     return {
+      ...(typeof match === 'string' && /^(never|seamless|always|unknown)$/.test(match) ? { matchContentFrameRate: match } : {}),
       ...(typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? { appVersion: version } : {}),
       ...(abi ? { abi } : {}),
       hardwareVideoCodecs: HARDWARE_CODECS.filter((codec) => codecs.includes(codec)),
@@ -263,32 +267,42 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   const lifetime = new AbortController();
   const { signal } = lifetime;
   let frameRateToken = 0;
-  const requestFrameRate = (send: (token: number) => boolean | undefined): Promise<boolean | 'already-matched'> =>
+  /**
+   * Sends one frame-rate request and waits for the native answer. The diagnostic line carries the
+   * native answer as is: "accepted" means Android took the hint, not that the display mode changed.
+   */
+  const requestFrameRate = (
+    event: string,
+    fields: Readonly<Record<string, DiagnosticValue>>,
+    send: (token: number) => boolean | undefined,
+  ): Promise<boolean | 'already-matched'> =>
     new Promise((resolve) => {
       if (signal.aborted) {
         resolve(false);
         return;
       }
       const token = ++frameRateToken;
-      const timer = setTimeout(() => finish(false), 2500);
-      function finish(result: boolean | 'already-matched'): void {
+      const timer = setTimeout(() => finish(false, 'timeout'), 2500);
+      function finish(result: boolean | 'already-matched', answer: string): void {
         clearTimeout(timer);
         view.removeEventListener('vireoflux:frame-rate-result', onResult);
         signal.removeEventListener('abort', onAbort);
+        log(event, { ...fields, answer });
         resolve(result);
       }
-      function onAbort(): void { finish(false); }
+      function onAbort(): void { finish(false, 'aborted'); }
       function onResult(event: Event): void {
         const detail = (event as CustomEvent<{ token?: unknown; result?: unknown }>).detail;
         if (detail?.token !== token) return;
-        finish(detail.result === 'accepted-matching-mode' ? 'already-matched' : detail.result === 'accepted');
+        const answer = typeof detail.result === 'string' ? detail.result : 'invalid';
+        finish(answer === 'accepted-matching-mode' ? 'already-matched' : answer === 'accepted', answer);
       }
       view.addEventListener('vireoflux:frame-rate-result', onResult);
       signal.addEventListener('abort', onAbort, { once: true });
       try {
-        if (!send(token)) finish(false);
+        if (!send(token)) finish(false, 'not-sent');
       } catch {
-        finish(false);
+        finish(false, 'not-sent');
       }
     });
   const startup = readStartupCapabilities(nativeBridge);
@@ -370,20 +384,15 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
                 const parsed = JSON.parse(payloadJson) as { fps?: unknown; seamlessOnly?: unknown };
                 if (typeof parsed.fps === 'number') {
                   const fps = parsed.fps;
-                  return requestFrameRate((token) => nativeBridge.setFrameRateHint?.(
-                    fps, parsed.seamlessOnly !== false, token,
-                  )).then((result) => {
-                    log('display.frame-rate', { fps, result });
-                    return result;
-                  });
+                  const seamlessOnly = parsed.seamlessOnly !== false;
+                  return requestFrameRate('display.frame-rate', { fps, seamlessOnly }, (token) =>
+                    nativeBridge.setFrameRateHint?.(fps, seamlessOnly, token));
                 }
                 return false;
               }
               if (operation === 'display.restoreFrameRate') {
-                return requestFrameRate((token) => nativeBridge.restoreFrameRate?.(token)).then((result) => {
-                  log('display.frame-rate-restore', { result });
-                  return result;
-                });
+                return requestFrameRate('display.frame-rate-restore', {}, (token) =>
+                  nativeBridge.restoreFrameRate?.(token));
               }
               if (operation === 'content.getCosmeticSelectors') {
                 const raw = nativeBridge.getCosmeticSelectors?.() ?? '';
@@ -454,6 +463,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       return;
     }
     qualityByPlayer.set(player, { setter, sessionId, quality, hasFixedQuality: quality !== 'auto..auto' });
+    log('playback.quality', { session: sessionId, preference: pref, range: quality, outputLines });
   };
 
   /**
@@ -727,7 +737,17 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
 
   void runtime.start().then(async () => {
     if (signal.aborted) return;
-    log('runtime.ready', { version: startup.appVersion, abi: startup.abi, reduceMotion: runtime.config.get().ui.reduceMotion });
+    const settings = runtime.config.get();
+    log('runtime.ready', {
+      version: startup.appVersion,
+      abi: startup.abi,
+      outputLines,
+      tvFrameRateSetting: startup.matchContentFrameRate,
+      reduceMotion: settings.ui.reduceMotion,
+      frameRateMatching: settings.display.enabled && settings.display.autoFrameRate,
+      seamlessOnly: settings.display.seamlessOnly,
+      quality: settings.smartSpeed.preferredQuality ?? 'auto',
+    });
     if (nativeBridge) {
       const nativeSettings = await runtime.bridge.readSettings(bridgeContext());
       if (!signal.aborted && nativeSettings.ok && typeof nativeSettings.data['contentEngineEnabled'] === 'boolean') {
