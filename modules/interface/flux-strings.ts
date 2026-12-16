@@ -301,7 +301,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'display.seamlessOnly': {
     label: 'Solo cambios sin corte',
-    description: 'Evita cortes de imagen. Los videos de menos de 10 minutos siempre usan cambios sin corte',
+    description: 'Evita cortes de imagen. Si está apagado, la TV puede cambiar con un corte breve en cualquier video',
   },
   'display.switchHoldMs': {
     label: 'Pausa al cambiar',

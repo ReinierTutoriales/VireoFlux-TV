@@ -70,3 +70,12 @@
 # ADR: docs/adr/0007-native-services.md
 # Removal condition: The distribution platform installs official updates for this package.
 0008-native-apk-updater.patch
+
+# Purpose: Recompute the vsync period of VideoFrameReleaseTimeHelper when the display changes mode.
+#          Upstream reads the refresh rate once when the decoder starts; after a frame rate switch
+#          (60 Hz to 24 Hz) release times stay on the old grid and most frames are dropped
+#          (docs/evidence/2026-12-15-device-tests.md, run P1). Same approach as Jetpack Media3
+#          VideoFrameReleaseHelper (androidx/media 8c6678b657ede1e7883fc164ef73ed483c7796c3).
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Upstream Cobalt VideoFrameReleaseTimeHelper follows display refresh changes.
+0009-video-frame-release-display-refresh.patch
