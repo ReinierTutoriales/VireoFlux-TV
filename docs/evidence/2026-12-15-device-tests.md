@@ -61,7 +61,39 @@ No crash. PSS 272,716 KB at video start and 242,200 KB after 10 minutes; Native 
 - Why: videos under 10 minutes request `CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS` (`LONG_FORM_SECONDS` in `modules/display/flux-display.ts`), and this panel has no seamless 25 Hz alternative. Earlier ADB reads also found `match_content_frame_rate` unset on both TVs, so Android applies its seamless-only default to any request ([`DisplayManager.getMatchContentFrameRateUserPreference`](https://developer.android.com/reference/android/hardware/display/DisplayManager#getMatchContentFrameRateUserPreference())).
 - `result=true` only meant Android accepted the hint. The codec session had not ended, so judder for this run is not in the capture.
 
+## Final runs (Test 2 build, 2026-12-15, 21:00–21:05)
+
+Setup on both TVs: TV setting "Match content frame rate" = Always (`settings get secure match_content_frame_rate` = `2`); FluxDisplay "Adjust frame rate" on, "Seamless only" off; FluxVideo quality and codec Automatic. Each video was left with Back before `dumpsys media.metrics`, so every codec session below is complete.
+
+| # | TV | Video | Display mode before → during → after | Page lines | Codec session (`media.metrics`) | Result |
+|---|---|---|---|---|---|---|
+| 9 (P1) | A | 24 fps film, 2048×872 AV1, 22 s | 1 → 535 (24 Hz) → 1 | `fps=24 result=true`, restore `true` | 295 rendered, **269 dropped**, freeze count 251 (score 23,300) | **failed**: about 13 frames per second shown after the switch |
+| 10 (P2) | B | same film, 23 s | 5824 (60 Hz) → 5830 (24 Hz) → 5824 | `fps=24 result=true`, restore `true` | 568 rendered, 4 dropped, freeze 2, no judder | **passed** |
+| 11 (P3) | A | 25 fps music video 1080p AV1, 4:38, 2 min | 1 → 1 → 1 (under 10 min: seamless only) | `fps=25 result=true` | 2,980 rendered, 0 dropped, **judder 2,440** | 25 fps on 60 Hz: judder on most frames |
+| 12 (P4) | A | 60 fps 4K source, 1 min | 1 → 1 → 1 | `fps=60 result=already-matched` | decoded **1920×1080** (Auto bounded to the 1080p output), 3,539 rendered, 1 dropped | **passed** |
+| 13 (P5) | B | 4K 60 fps HDR, 1 min | 5824 → 5824 → 5824 | `fps=60 result=true` | AV1 10-bit 3840×2160, HDR10 (PQ, SMPTE ST 2084, 1000 nits), `hdr-format=2`, 3,532 rendered, 1 dropped, judder 4 | **passed** |
+| 14 (P6) | A | panel, `adb shell input keyevent --longpress` | — | — | — | (b) held OK on a switch toggled once: **passed**. (a) held Right inside the FluxVideo quality row stepped twice (Automatic → 1440p); the contract case, held Right while entering FluxVideo, was not run. (c) Share was opened with no video playing, so it showed nothing: not a valid run. |
+
+Run 14 (a) left the quality of TV A at 1440p; set it back to Automatic.
+
+## Findings
+
+1. **Player resize: fixed on both TVs** (runs 6, 7).
+2. **Frame drops after a refresh switch on TV A** (run 9). Static cause in Cobalt `27.lts.30`: [`VideoFrameReleaseTimeHelper`](https://github.com/youtube/cobalt/blob/bfcce9d91fc7c9da5083a071314d27be49874031/cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java#L72-L87) reads the display refresh rate once, when the video decoder is created, into a `final` vsync duration ([line 54](https://github.com/youtube/cobalt/blob/bfcce9d91fc7c9da5083a071314d27be49874031/cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java#L54)), and snaps every release time to that grid; [`VideoRenderAlgorithmAndroid`](https://github.com/youtube/cobalt/blob/bfcce9d91fc7c9da5083a071314d27be49874031/starboard/android/shared/video_render_algorithm_android.cc#L136) then releases frames against it. In run 9 the decoder started at 21:00:27.235 and the 24 Hz request followed at 21:00:27.292, so the helper kept a 60 Hz (16.7 ms) grid on a 24 Hz (41.7 ms) display, and drops ran at 11 per second for the whole playback. Cobalt `main` still has the `final` field. The Jetpack Media3 equivalent, [`VideoFrameReleaseHelper`](https://github.com/androidx/media/blob/8c6678b657ede1e7883fc164ef73ed483c7796c3/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/VideoFrameReleaseHelper.java#L405-L510), registers a `DisplayManager.DisplayListener` and recomputes the vsync duration on every display change. TV B did not drop frames in the same case (run 10); why the Amlogic pipeline is not affected is not known. This is a hypothesis with a matching static path and timing, not yet proven by a fixed build.
+3. **Short videos keep judder** (runs 8, 11): under 10 minutes FluxDisplay asks for a seamless switch only, and neither panel has one (`alternativeRefreshRates` empty), so 24/25/30 fps videos play on 60 Hz. Run 11: judder on 2,440 of 2,980 frames.
+4. **Quality ceiling works** (run 12): with Automatic, a 4K source on the 1080p TV decoded at 1080p. The 2160p decodes on TV A in run 6 therefore most likely came from a fixed quality choice; the new `runtime.ready` and `playback.quality` lines will show it.
+5. **HDR works on TV B** (run 13). TV A has no HDR panel, so SDR there is correct.
+6. **`result=true` is not a mode change** (runs 8, 11): fixed in the diagnostics on `maintenance/vireoflux-tv`, which log the native answer and `seamlessOnly`.
+
+## Solutions
+
+| # | Change | Basis | Build | Status |
+|---|---|---|---|---|
+| S1 | Engine patch: `VideoFrameReleaseTimeHelper` follows display changes (DisplayListener, vsync duration recomputed), as Media3 does. Removal: when Cobalt ships the same. | Finding 2; Media3 reference above | engine | proposed |
+| S2 | Until S1 is on the device: on TV A keep FluxDisplay "Adjust frame rate" off, or the TV setting at its default. | Run 9 | none | owner action |
+| S3 | Honor "Seamless only" off for all video lengths (switch with a short blank also under 10 minutes). Only together with S1, or TV A would trade judder for drops. | Findings 2, 3; [Android frame rate guide](https://developer.android.com/media/optimize/performance/frame-rate) (seamless by default, non-seamless when the user chose it) | bundle | needs owner decision |
+| S4 | Diagnostics with exact native answers, TV setting and quality | Finding 6 | bundle | done on the branch |
+
 ## Not tested yet
-- HDR playback on TV B.
-- The held-key panel checks (FluxVideo Right, held OK on a switch, held OK on Share).
-- A switch with the TV setting at "Always" and a video of at least 10 minutes.
+- Held Right while entering FluxVideo (must keep Automatic) and held OK on Share during playback (code stays open), with the physical remote.
+- Runs 9 and 11 again after S1 (and S3 if approved).
