@@ -213,7 +213,10 @@ export class MirroredSettingsStorage implements StorageAdapter {
     private readonly delayMs = SETTINGS_MIRROR_DELAY_MS,
   ) {}
 
-  /** Writes a pending copy now. */
+  /**
+   * Writes a pending copy now. A copy native refuses or fails to store stays pending, without a
+   * timer, so the next change or the next hidden or unloaded page tries again.
+   */
   public flush(): void {
     if (this.timer !== null) {
       clearTimeout(this.timer);
@@ -222,11 +225,13 @@ export class MirroredSettingsStorage implements StorageAdapter {
     const value = this.pending;
     if (value === null) return;
     this.pending = null;
+    let stored = false;
     try {
-      this.mirror.write(value);
+      stored = this.mirror.write(value);
     } catch {
       // The backup copy is best effort; the primary write already succeeded.
     }
+    if (!stored) this.pending = value;
   }
 
   public async read(key: string): Promise<string | null> {

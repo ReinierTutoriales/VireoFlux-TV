@@ -56,6 +56,16 @@ const CHECKS = [
     commands: ['python3 tooling/test-verify-cobalt-apk.py', 'python3 tooling/test-native-java-logic.py'],
   },
   { id: 'workflows', pattern: /^\.github\/workflows\//, commands: ['actionlint'] },
+  {
+    id: 'release',
+    pattern: /^(\.github\/workflows\/release-apk\.yml|tooling\/test-release-promotion\.py)$/,
+    commands: ['python3 tooling/test-release-promotion.py', 'npx vitest run tests/regression/release-mirror-contract.test.ts'],
+  },
+  {
+    id: 'adb-redaction',
+    pattern: /^tooling\/(adb-log-redact\.sed|collect-tv-diagnostics\.sh|measure-tv-baseline\.sh|test-adb-log-redaction\.sh)$/,
+    commands: ['bash tooling/test-adb-log-redaction.sh'],
+  },
 ];
 
 /**

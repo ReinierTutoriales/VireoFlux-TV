@@ -27,6 +27,12 @@ describe('CI path routing', () => {
     }
   });
 
+  it('regression: the release workflow and its harness run the release step tests and the FluxUpdate mirror test', () => {
+    for (const file of ['.github/workflows/release-apk.yml', 'tooling/test-release-promotion.py']) {
+      expect(route(file), file).toMatchObject({ ts: 'true', cobalt: 'true' });
+    }
+  });
+
   it('runs the codec preference and upstream fix watch checks when their inputs change', () => {
     expect(route('tooling/test-codec-preference.py').cobalt).toBe('true');
     expect(route('tooling/check-upstream-fixes.py').cobalt).toBe('true');
