@@ -1155,3 +1155,20 @@ The owner applied two rulesets in Settings → Rules. Checked through the GitHub
 - Ruleset "Protect release tags": target `refs/tags/v*`, rules `deletion`, `non_fast_forward`, `update`, no creation rule (the release workflow creates the tag of a new version), no bypass actors.
 
 This closes audit H01 and the window, noted in A193-01, in which a tag could move between the release check and publication. `main` at `079733d` has the same tree as the validated `acad448`; CI on `main` passed and the Dependabot runs of the same day opened no update.
+
+### 0.1.13 release candidate
+
+The [published ARMv7 APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.12) uses code 112. The version calculation in `tooling/build-cobalt.sh` gives 113 for 0.1.13, satisfying [Android version ordering](https://developer.android.com/studio/publish/versioning). The candidate holds everything merged after 0.1.12 (`dfc713c`):
+
+- Player resize animation removed, also when the bundle arrives late ([ReinierTutoriales/VireoFlux-TV#188](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/188), [ReinierTutoriales/VireoFlux-TV#189](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/189)); passed on both TVs ([ledger](evidence/2026-12-15-device-tests.md)).
+- ADB diagnostics under the `VireoFlux` tag ([ReinierTutoriales/VireoFlux-TV#190](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/190)).
+- Frame pacing after a refresh switch (patch 0009, S1) and the short-video frame-rate rule (S3) ([ReinierTutoriales/VireoFlux-TV#191](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/191)), compiled in build 90 but not yet run on a TV.
+- The fixes of the two technical audits and native cancellation of community requests ([ReinierTutoriales/VireoFlux-TV#192](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/192), [ReinierTutoriales/VireoFlux-TV#193](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/193)), and the release workflow checks of [PR 193](#audit-of-pr-193-2026-12-16).
+
+The owner decided on 2026-12-16 to release without the P1/P3 device runs. Known risk: patch 0009 changes frame release timing after a refresh switch and has only host and build evidence; if P1/P3 fail on the signed APK, the fix goes into the next version.
+
+Dependency check (2026-12-16): one compatible lock update, `psl` 2.1.279 → 2.1.280 in the native domain resolver (Rust 1.100.1, `cargo update --dry-run`). npm reported no outdated package. The [upstream freshness run](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49706210691) of the same day found Cobalt 27.lts.30, Rust, SDK 36, Node.js 26.15.0, npm 12.2.3, every direct npm and Cargo dependency and every pinned Action current; Build Tools 37.0.0 and NDK 30 stay coupled to the next Cobalt update: NDK, Build Tools, SDK platform, clang, GN, Ninja and JDK come from the CIPD pins of the Cobalt 27.lts.30 `DEPS` that `gclient sync` fetches, so replacing one alone would build Chromium 138 with a toolchain upstream does not test. `depot_tools` `main` is at `be8aec3`; the pin `4a978d8` is the revision the upstream Cobalt CI uses ([ADR 0002](adr/0002-cobalt-androidtv-integration-and-security.md)) and moves with the next Cobalt update. A transitive `npm update --package-lock-only` changed nothing (18 `libc` selectors kept). Dependabot opened no update.
+
+Host checks on the candidate branch: `npm ci`; `npm run check`; `cargo fmt --check`, `cargo clippy --locked --release --all-targets -- -D warnings` and `cargo test --locked --release` (64 tests). The shared module ABI check runs in the CI `content-filter-native` job.
+
+Build one `android-arm` gold `full-apk` from the merged revision and dispatch `release-apk` with `publish: false`. Inspect the signed APK (package, versionName 0.1.13, versionCode 113, ABI, release certificate, digest), install it over 0.1.12 without clearing data, check playback, settings retention and the update check, then publish. Run P1/P3 on the Realtek TV with the signed APK.
