@@ -147,7 +147,44 @@ def check_signature(apk: Path, apksigner: Path, expected_cert: Path | None) -> s
     return digests[0]
 
 
-def verify(out: Path, apksigner: Path | None = None, expected_cert: Path | None = None) -> None:
+APPLICATION_ID = "com.reiniertutoriales.vireofluxtv"
+
+
+def check_identity(apk: Path, aapt2: Path, abi: str, version: str) -> int:
+    """Reads the binary manifest with aapt2 and returns the versionCode.
+
+    The release tag and FluxUpdate take the version from the APK file name, so the manifest must
+    hold the same application ID, versionName, the versionCode of tooling/build-cobalt.sh, only
+    the build ABI, a TV launcher entry and no debuggable flag.
+    """
+    result = subprocess.run([str(aapt2), "dump", "badging", str(apk)], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ValueError(f"aapt2 cannot read the APK manifest: {result.stderr.strip() or result.stdout.strip()}")
+    badging = result.stdout
+    package = re.search(r"^package: name='([^']*)' versionCode='([0-9]+)' versionName='([^']*)'", badging, re.M)
+    if not package:
+        raise ValueError("APK manifest package line not found")
+    name, code, version_name = package.group(1), int(package.group(2)), package.group(3)
+    if name != APPLICATION_ID:
+        raise ValueError(f"APK application ID {name} is not {APPLICATION_ID}")
+    if version_name != version:
+        raise ValueError(f"APK versionName {version_name} does not match the file name version {version}")
+    major, minor, patch = (int(part) for part in version.split("."))
+    expected_code = major * 10000 + minor * 100 + patch
+    if code != expected_code:
+        raise ValueError(f"APK versionCode {code} is not {expected_code} for {version}")
+    native = re.findall(r"^native-code:(.*)$", badging, re.M)
+    if len(native) != 1 or re.findall(r"'([^']+)'", native[0]) != [abi]:
+        raise ValueError(f"APK native code must be only {abi}")
+    if not re.search(r"^leanback-launchable-activity:", badging, re.M):
+        raise ValueError("APK has no TV launcher (leanback) activity")
+    if re.search(r"^application-debuggable$", badging, re.M):
+        raise ValueError("APK is debuggable")
+    return code
+
+
+def verify(out: Path, apksigner: Path | None = None, expected_cert: Path | None = None,
+           aapt2: Path | None = None) -> None:
     manifest = json.loads((out / "vireoflux-artifact-manifest.json").read_text())
     abi = {"android-arm64": "arm64-v8a", "android-arm": "armeabi-v7a", "android-x86": "x86"}[manifest["platform"]]
     name = manifest["apk_file"]
@@ -195,6 +232,11 @@ def verify(out: Path, apksigner: Path | None = None, expected_cert: Path | None 
         breakdown = size_breakdown(archive, abi)
     report_sizes(out, apk.stat().st_size, breakdown)
     print(f"Verified APK integrity, native ABI {abi} and content filter module")
+    if aapt2 is not None:
+        version = re.match(r"VireoFlux-TV-([0-9]+\.[0-9]+\.[0-9]+)-", name).group(1)
+        code = check_identity(apk, aapt2, abi, version)
+        print(f"Verified APK identity: {APPLICATION_ID} {version} (versionCode {code}), {abi} only, "
+              "TV launcher, not debuggable")
     if expected_cert is not None and apksigner is None:
         raise ValueError("Checking the release certificate needs --apksigner")
     if apksigner is not None:
@@ -213,8 +255,9 @@ if __name__ == "__main__":
         parser.add_argument("--apksigner", type=Path, help="apksigner used to verify the signature")
         parser.add_argument("--expected-cert", type=Path,
                             help="File with the SHA-256 of the only certificate allowed to sign the APK")
+        parser.add_argument("--aapt2", type=Path, help="aapt2 used to read the APK manifest identity")
         args = parser.parse_args()
         try:
-            verify(args.out, args.apksigner, args.expected_cert)
+            verify(args.out, args.apksigner, args.expected_cert, args.aapt2)
         except ValueError as error:
             sys.exit(str(error))

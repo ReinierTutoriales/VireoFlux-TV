@@ -81,23 +81,26 @@ jobs:
           unzip -q "$RUNNER_TEMP/apk.zip" -d "$out"
           echo "out=$out" >> "$GITHUB_OUTPUT"
 
-      - name: Locate apksigner
+      - name: Locate apksigner and aapt2
         id: tools
         run: |
           set -euo pipefail
           # The build-tools revision Cobalt pins, from the repository lock.
           version=$(jq -r .android_tv.public_build_tools engine/cobalt/upstream.lock)
           tools="$ANDROID_HOME/build-tools/$version"
-          if [[ ! -x "$tools/apksigner" ]]; then
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/aapt2" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;$version" >/dev/null
           fi
           "$tools/apksigner" --version
+          "$tools/aapt2" version
           echo "apksigner=$tools/apksigner" >> "$GITHUB_OUTPUT"
+          echo "aapt2=$tools/aapt2" >> "$GITHUB_OUTPUT"
 
       - name: Verify the built APK
         env:
           OUT: ${{ steps.apk.outputs.out }}
-        run: python3 tooling/verify-cobalt-apk.py "$OUT"
+          AAPT2: ${{ steps.tools.outputs.aapt2 }}
+        run: python3 tooling/verify-cobalt-apk.py "$OUT" --aapt2 "$AAPT2"
 
       - name: Sign with the release key
         env:
@@ -122,7 +125,8 @@ jobs:
         env:
           OUT: ${{ steps.apk.outputs.out }}
           APKSIGNER: ${{ steps.tools.outputs.apksigner }}
-        run: python3 tooling/verify-cobalt-apk.py "$OUT" --apksigner "$APKSIGNER" --expected-cert engine/cobalt/release-certificate.sha256
+          AAPT2: ${{ steps.tools.outputs.aapt2 }}
+        run: python3 tooling/verify-cobalt-apk.py "$OUT" --apksigner "$APKSIGNER" --expected-cert engine/cobalt/release-certificate.sha256 --aapt2 "$AAPT2"
 
       - name: Draft or publish the release
         env:
