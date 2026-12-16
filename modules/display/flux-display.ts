@@ -83,12 +83,14 @@ export class FluxDisplayModule implements FeatureModule {
         if (!current.display.enabled || !current.display.autoFrameRate) {
           this.endHold(true);
           void this.restoreIfNeeded();
-        } else if (
-          previous.display.seamlessOnly !== current.display.seamlessOnly &&
-          this.lastRequestedFps !== null
-        ) {
-          // The active request was sent with the other switch type: send it again with this one.
-          void this.requestFrameRate(this.lastRequestedFps, undefined, true);
+        } else if (previous.display.seamlessOnly !== current.display.seamlessOnly) {
+          // The request of this video, answered or still waiting for its answer, was sent with the
+          // other switch type: send it again with this one. The newer request then owns the
+          // surface, so a late answer to the earlier one is not taken as the current state.
+          const attempt = this.lastAttempt;
+          if (attempt && attempt.sessionId === this.playback.getSnapshot().sessionId) {
+            void this.requestFrameRate(attempt.fps, undefined, true);
+          }
         }
       }),
     );

@@ -1,5 +1,5 @@
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index d61af4a..f3824a5 100644
+index d61af4a..e9f20b1 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -20,6 +20,9 @@ import android.content.Context;
@@ -31,7 +31,7 @@ index d61af4a..f3824a5 100644
  import java.nio.charset.StandardCharsets;
  import java.security.MessageDigest;
  import java.security.NoSuchAlgorithmException;
-@@ -68,6 +76,10 @@ import java.util.List;
+@@ -68,6 +76,11 @@ import java.util.List;
  import java.util.Locale;
  import java.util.Map;
  import java.util.Set;
@@ -39,10 +39,11 @@ index d61af4a..f3824a5 100644
 +import java.util.concurrent.ExecutorService;
 +import java.util.concurrent.Executors;
 +import java.util.concurrent.RejectedExecutionException;
++import java.util.concurrent.ThreadPoolExecutor;
  import java.util.concurrent.atomic.AtomicInteger;
  import org.chromium.base.ActivityState;
  import org.chromium.base.ApplicationStatus;
-@@ -141,6 +153,39 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -141,6 +154,39 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
                    "guide.hide-gaming",
                    "guide.hide-news",
                    "guide.hide-sports")));
@@ -82,7 +83,7 @@ index d61af4a..f3824a5 100644
    private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
    @Nullable private android.view.SurfaceHolder mVireoFluxPendingHolder;
    @Nullable private android.view.SurfaceHolder.Callback mVireoFluxPendingCallback;
-@@ -658,6 +703,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -658,6 +704,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
          CobaltJavaScriptInterface.class,
          /* originAllowlist= */ List.of(VIREOFLUX_ALLOWED_ORIGIN));
  
@@ -90,7 +91,7 @@ index d61af4a..f3824a5 100644
      CobaltContentBrowserClient.setContentEngineResponseOptions(
          sanitizeResponseOptions(
              getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE)
-@@ -1077,12 +1123,317 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1077,12 +1124,351 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
        caps.put("contentEngineAvailable", contentEngineAvailable);
@@ -232,17 +233,35 @@ index d61af4a..f3824a5 100644
 +    }
 +  }
 +
-+  /** One admitted community request; cancelling it skips it in the queue or closes its socket. */
++  /**
++   * One admitted community request. Cancelling a queued request frees its slot at once and drops
++   * it from the queue; cancelling a running one closes its socket. Neither delivers a result.
++   */
 +  private static final class CommunityTask {
++    private static final int QUEUED = 0;
++    private static final int RUNNING = 1;
++    private static final int CANCELLED = 2;
++    private final AtomicInteger mState = new AtomicInteger(QUEUED);
 +    volatile boolean mCancelled;
 +    @Nullable volatile HttpURLConnection mConnection;
++    @Nullable volatile Runnable mWork;
 +
-+    void cancel() {
++    /** Moves a queued task to running; false when it was cancelled before a worker reached it. */
++    boolean start() {
++      return mState.compareAndSet(QUEUED, RUNNING);
++    }
++
++    /** Returns true when the task had not started, so its slot is the caller's to free. */
++    boolean cancel() {
 +      mCancelled = true;
++      if (mState.compareAndSet(QUEUED, CANCELLED)) {
++        return true;
++      }
 +      HttpURLConnection connection = mConnection;
 +      if (connection != null) {
 +        connection.disconnect();
 +      }
++      return false;
 +    }
 +  }
 +
@@ -259,22 +278,29 @@ index d61af4a..f3824a5 100644
 +      mVireoFluxCommunityInFlight.decrementAndGet();
 +      return false;
 +    }
-+    try {
-+      mVireoFluxCommunityExecutor.execute(
-+          () -> {
-+            try {
-+              if (task.mCancelled) {
-+                return;
-+              }
-+              String detail = performCommunityRequest(token, url, etag, kind, task);
-+              if (!task.mCancelled) {
-+                runOnUiThread(() -> deliverCommunityResult(detail));
-+              }
-+            } finally {
-+              mVireoFluxCommunityTasks.remove(token, task);
-+              mVireoFluxCommunityInFlight.decrementAndGet();
++    Runnable work =
++        () -> {
++          if (!task.start()) {
++            return; // Cancelled while queued: cancelCommunityRequest freed its slot.
++          }
++          try {
++            String detail = performCommunityRequest(token, url, etag, kind, task);
++            if (!task.mCancelled) {
++              runOnUiThread(
++                  () -> {
++                    if (!task.mCancelled) {
++                      deliverCommunityResult(detail);
++                    }
++                  });
 +            }
-+          });
++          } finally {
++            mVireoFluxCommunityTasks.remove(token, task);
++            mVireoFluxCommunityInFlight.decrementAndGet();
++          }
++        };
++    task.mWork = work;
++    try {
++      mVireoFluxCommunityExecutor.execute(work);
 +      return true;
 +    } catch (RejectedExecutionException e) {
 +      mVireoFluxCommunityTasks.remove(token, task);
@@ -289,7 +315,16 @@ index d61af4a..f3824a5 100644
 +    if (task == null) {
 +      return false;
 +    }
-+    task.cancel();
++    if (task.cancel()) {
++      // Not started: free the slot now instead of when a worker reaches the queued task.
++      if (mVireoFluxCommunityTasks.remove(token, task)) {
++        mVireoFluxCommunityInFlight.decrementAndGet();
++      }
++      Runnable work = task.mWork;
++      if (work != null && mVireoFluxCommunityExecutor instanceof ThreadPoolExecutor) {
++        ((ThreadPoolExecutor) mVireoFluxCommunityExecutor).remove(work);
++      }
++    }
 +    return true;
 +  }
 +
@@ -408,7 +443,7 @@ index d61af4a..f3824a5 100644
    private static final class VireoFluxBridgeObject implements CobaltJavaScriptAndroidObject {
      private final CobaltActivity mActivity;
      private final Context mContext;
-@@ -1195,6 +1546,72 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1195,6 +1581,72 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        }
        return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
      }
@@ -481,7 +516,7 @@ index d61af4a..f3824a5 100644
    }
  
    /**
-@@ -1332,6 +1749,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1332,6 +1784,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      }
      mVireoFluxDisplayGeneration.incrementAndGet();
      clearVireoFluxPendingFrameRate();

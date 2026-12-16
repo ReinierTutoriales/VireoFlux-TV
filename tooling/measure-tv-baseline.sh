@@ -4,7 +4,7 @@ set -euo pipefail
 # Read-only ADB baseline and codec measurement script for VireoFlux TV.
 # Does not install APKs, inject key events, or modify TV system settings.
 
-device="${ADB_DEVICE:-192.168.1.197:5555}"
+device="${ADB_DEVICE:?Set ADB_DEVICE to the TV address, for example ADB_DEVICE=<tv-ip>:5555}"
 pkg="com.reiniertutoriales.vireofluxtv"
 activity="dev.cobalt.app.MainActivity"
 label="${1:-baseline}"
@@ -58,7 +58,7 @@ for ((i = 1; i <= reps; i++)); do
   sleep 3
   # Non-gold builds log the native command line at startup. Record it, and refuse to report a
   # feature run whose feature did not reach it.
-  cmdline="$(adb -s "$device" logcat -d | tr -d '\r' | grep -m1 'Native CommandLine:' || true)"
+  cmdline="$(grep -m1 'Native CommandLine:' <<<"$(adb -s "$device" logcat -d | tr -d '\r')" || true)"
   printf 'Command line: %s\n' "${cmdline:-not logged (gold build?)}" | tee -a "$report"
   if [[ -n "$enable_feature" ]] && ! grep -Eq -- "--enable-features=([^ ]*[,;])?${enable_feature}([,; ]|\$)" <<<"$cmdline"; then
     echo "INVALID: $enable_feature is not on the native command line in rep $i; results not comparable." | tee -a "$report"
@@ -118,10 +118,7 @@ printf -- '--- dumpsys media.codec ---\n' | tee -a "$report"
 adb -s "$device" shell dumpsys media.codec | grep -iE "c2\.|OMX\.|video/|frame|color|width|height" | head -n 80 | tee -a "$report" || true
 
 printf -- '--- logcat (MediaCodec, c2., decoded_frames, preroll) ---\n' | tee -a "$report"
-adb -s "$device" logcat -d | sed -E \
-  -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/[REDACTED_EMAIL]/g' \
-  -e 's/(Bearer|access_token|refresh_token|id_token|SAPISID|HSID|SSID|SID|LOGIN_INFO|user_code|device_code)([=:\s]+)[^[:space:]"&;]+/\1\2[REDACTED]/Ig' \
-  > "$logfile"
+(umask 077; adb -s "$device" logcat -d | sed -E -f "$(dirname "$0")/adb-log-redact.sed" > "$logfile")
 
 grep -E "MediaCodec|c2\.|decoded_frames|preroll|VireoFlux|Chromium|Starboard" "$logfile" | head -n 150 | tee -a "$report" || true
-printf 'Saved report: %s\nSaved sanitized logcat: %s\n' "$report" "$logfile"
+printf 'Saved report: %s\nSaved sanitized logcat (private, all processes): %s\n' "$report" "$logfile"

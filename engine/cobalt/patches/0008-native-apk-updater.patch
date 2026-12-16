@@ -21,10 +21,10 @@ index 9b70ba6..5a24897 100644
        "apk/app/src/main/java/dev/cobalt/coat/NetworkStatus.java",
        "apk/app/src/main/java/dev/cobalt/coat/PlatformError.java",
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 695bf44..dfdb0d3 100644
+index 08b347a..8abc454 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-@@ -175,6 +175,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -176,6 +176,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        "/repos/ReinierTutoriales/VireoFlux-TV/releases/latest";
    private static final String VIREOFLUX_CHANNEL_RELEASE_PATH =
        "/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json";
@@ -32,7 +32,7 @@ index 695bf44..dfdb0d3 100644
    private final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();
    private final ExecutorService mVireoFluxCommunityExecutor =
        Executors.newFixedThreadPool(
-@@ -1309,6 +1310,20 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1328,6 +1329,20 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      }
    }
  
@@ -53,7 +53,7 @@ index 695bf44..dfdb0d3 100644
    boolean startCommunityRequest(String token, String url, String etag, int kind) {
      if (isFinishing() || isDestroyed()) {
        return false;
-@@ -1581,6 +1596,25 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1616,6 +1631,25 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
      }
  
@@ -79,7 +79,7 @@ index 695bf44..dfdb0d3 100644
      @CobaltJavaScriptInterface
      public boolean requestCommunityData(String token, String url, String etag) {
        if (!isCallerAuthorized()
-@@ -1782,7 +1816,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1817,7 +1851,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        unregisterDisplayListener();
      }
      mVireoFluxDisplayGeneration.incrementAndGet();

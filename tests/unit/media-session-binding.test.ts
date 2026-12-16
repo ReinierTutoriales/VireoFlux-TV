@@ -761,3 +761,65 @@ it('measures the frame rate once more when the first try found no value', async 
     apply.mockRestore();
   }
 });
+
+it('measures again at once when the frame callbacks ran out during a buffering start', async () => {
+  // Audit of PR 192 (H04): the retry waited for a loadedmetadata or playing event that a video
+  // already playing may never send.
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { FluxDisplayModule } = await import('../../modules/display/flux-display.js');
+  const wants = vi.spyOn(FluxDisplayModule.prototype, 'wantsVideoFrameRate').mockReturnValue(true);
+  const apply = vi.spyOn(FluxDisplayModule.prototype, 'applyVideoFrameRate').mockResolvedValue(true);
+  const video = videoFixture();
+  const callbacks: Array<(now: number, meta: { mediaTime: number; presentedFrames?: number }) => void> = [];
+  Object.assign(video, {
+    closest: () => ({ getStatsForNerds: () => ({ resolution: '' }) }),
+    requestVideoFrameCallback: (cb: (typeof callbacks)[number]) => {
+      registered += 1;
+      return callbacks.push(cb);
+    },
+    cancelVideoFrameCallback: () => undefined,
+    readyState: 2,
+  });
+  const { view } = watchDocument(video, 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
+  Object.assign(view.document, { querySelector: () => null });
+  let registered = 0;
+  // Each registered callback runs once, as with a real video frame.
+  const frame = (index: number) => {
+    const callback = callbacks.shift();
+    callback?.(0, { mediaTime: index / 25, presentedFrames: index });
+  };
+  try {
+    activateTvDocument(view as unknown as Window);
+    // readyState 2 does not bind; the video becomes ready and keeps buffering frames.
+    Object.assign(video, { readyState: 4 });
+    view.document.dispatchEvent(new Event('playing'));
+    await vi.waitFor(() => expect(callbacks.length).toBeGreaterThan(0));
+    Object.assign(video, { readyState: 2 });
+    for (let index = 0; index < 17; index += 1) frame(index);
+    // No event follows: the second measurement started by itself.
+    expect(callbacks).toHaveLength(1);
+    Object.assign(video, { readyState: 4 });
+    for (let index = 0; index < 8 && callbacks.length > 0; index += 1) frame(index);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(apply.mock.calls[0]?.[0]).toBeCloseTo(25);
+
+    expect(callbacks).toHaveLength(0);
+    expect(registered).toBeGreaterThan(17);
+
+    // Next video: both rounds run out while buffering, and no third round starts.
+    apply.mockClear();
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=bbbbbbbbbbb';
+    view.dispatchEvent(new Event('hashchange'));
+    await vi.waitFor(() => expect(callbacks).toHaveLength(1));
+    Object.assign(video, { readyState: 2 });
+    for (let round = 0; round < 3; round += 1) {
+      for (let index = 0; index < 17 && callbacks.length > 0; index += 1) frame(index);
+    }
+    expect(callbacks).toHaveLength(0);
+    expect(apply).not.toHaveBeenCalled();
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    wants.mockRestore();
+    apply.mockRestore();
+  }
+});

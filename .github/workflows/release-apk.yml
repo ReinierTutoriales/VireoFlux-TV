@@ -158,6 +158,19 @@ jobs:
           Compilado desde $SHA por cobalt-engine run $RUN_ID · Built from $SHA by cobalt-engine run $RUN_ID.
           NOTES
 
+          # A tag that already exists keeps its own commit whatever the release target says, so it is
+          # checked before anything is created or made public. A missing tag is created at $SHA.
+          tag_target() {
+            gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2>/dev/null || true
+          }
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            existing_tag_sha=$(tag_target)
+            if [[ "$existing_tag_sha" != "$SHA" ]]; then
+              echo "Tag $tag already points to ${existing_tag_sha:-an unreadable commit}, not the verified build $SHA; nothing was published" >&2
+              exit 1
+            fi
+          fi
+
           if [[ "$PUBLISH" != "true" ]]; then
             if gh release view "$tag" >/dev/null 2>&1; then
               echo "Release $tag already exists" >&2
@@ -181,6 +194,10 @@ jobs:
             [[ "$(jq -r '.target_commitish' <<< "$release_json")" == "$SHA" ]] &&
               [[ "$digest" == "sha256:$sha256" ]] && [[ "$size" == "$apk_size" ]]
           }
+          # FluxUpdate takes the expected digest from the notes, and the mirror copies them.
+          notes_match() {
+            jq -r '.body // ""' <<< "$1" | grep -Fq "$sha256  $apk_file"
+          }
           if [[ -n "$existing_json" ]]; then
             is_draft=$(jq -r '.draft' <<< "$existing_json")
             if [[ "$is_draft" == "true" ]]; then
@@ -193,7 +210,7 @@ jobs:
               echo "Published $tag as Latest with $apk_file" >> "$GITHUB_STEP_SUMMARY"
             else
               # Verify the existing public release matches this exact verified APK before updating the mirror.
-              if ! asset_matches "$existing_json"; then
+              if ! asset_matches "$existing_json" || ! notes_match "$existing_json"; then
                 echo "Published release $tag does not match this verified build ($SHA, $apk_file, sha256 $sha256)" >&2
                 exit 1
               fi
@@ -206,7 +223,7 @@ jobs:
           fi
 
           # The tag must name the verified commit (a tag that existed before the release keeps its own target).
-          tag_sha=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
+          tag_sha=$(tag_target)
           if [[ "$tag_sha" != "$SHA" ]]; then
             echo "Tag $tag resolves to $tag_sha, not the verified build $SHA" >&2
             exit 1

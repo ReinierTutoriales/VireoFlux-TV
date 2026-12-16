@@ -505,12 +505,14 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (sessionId <= 0 || sessionId === lastFpsSessionId || !runtime.display.wantsVideoFrameRate()) return;
     lastFpsSessionId = sessionId;
     fpsProbeController?.abort();
-    // A measurement that ends without a value may run once more, on the next loadedmetadata or
-    // playing event of the same video (stats not ready yet, or a start spent buffering).
-    const allowRetry = (): void => {
-      if (fpsRetriedSessionId === sessionId || lastFpsSessionId !== sessionId) return;
+    // A measurement that ends without a value may run once more for the same video: at once when
+    // its frame callbacks ran out (a start spent buffering), or on its next loadedmetadata or
+    // playing event when the stats had no value yet and frame callbacks are not available.
+    const allowRetry = (): boolean => {
+      if (fpsRetriedSessionId === sessionId || lastFpsSessionId !== sessionId) return false;
       fpsRetriedSessionId = sessionId;
       lastFpsSessionId = 0;
+      return true;
     };
 
     const statsFps = readPlayerStatsFps(video);
@@ -550,7 +552,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       }
       totalCallbacks += 1;
       if (totalCallbacks > 16) {
-        allowRetry();
+        // A playing video may send no further event: measure again now instead of waiting.
+        if (allowRetry()) probeVideoFps(video, sessionId);
         return;
       }
       if (video.seeking || video.paused || video.readyState < 3) {

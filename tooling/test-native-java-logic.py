@@ -482,7 +482,7 @@ def run_java_class(name: str, java: str) -> None:
         path = pathlib.Path(tmp) / f"{name}.java"
         path.write_text(java)
         subprocess.run(["javac", "-Xlint:all", "-Werror", "-d", tmp, str(path)], check=True)
-        subprocess.run(["java", "-cp", tmp, name], check=True)
+        subprocess.run(["java", "-cp", tmp, name], check=True, timeout=120)
 
 
 def main() -> None:
@@ -716,21 +716,31 @@ COMMUNITY_CANCEL_MAIN = r"""
       }
       return "ok";
     };
-    for (int i = 1; i <= 4; i++) {
+    for (int i = 1; i <= 8; i++) {
       check(test.startCommunityRequest("doc-" + i, "u", "", 1), "admits doc-" + i);
     }
+    check(!test.startCommunityRequest("doc-9", "u", "", 1), "refuses a ninth request");
     check(!test.startCommunityRequest("doc-1", "u", "", 1), "refuses a token already admitted");
     check(running.await(5, TimeUnit.SECONDS), "two workers start");
-    // doc-1 runs on a worker, doc-4 waits in the queue.
+    // doc-1 and doc-2 run on both workers; doc-3 to doc-8 wait in the queue.
+    check(test.cancelCommunityRequest("doc-8"), "cancels a queued request");
+    check(test.mVireoFluxCommunityInFlight.get() == 7, "a cancelled queued request frees its slot at once");
+    check(test.startCommunityRequest("doc-9", "u", "", 1), "admits the next request while both workers are busy");
     check(test.cancelCommunityRequest("doc-1"), "cancels a running request");
-    check(test.cancelCommunityRequest("doc-4"), "cancels a queued request");
+    check(test.mVireoFluxCommunityInFlight.get() == 8, "a running request keeps its slot until it ends");
     check(!test.cancelCommunityRequest("other-1"), "ignores an unknown token");
+    check(!test.cancelCommunityRequest("doc-8"), "a cancelled request is forgotten");
+    test.holdUi = true;
     release.countDown();
     test.mVireoFluxCommunityExecutor.shutdown();
     check(test.mVireoFluxCommunityExecutor.awaitTermination(5, TimeUnit.SECONDS), "workers end");
     check(test.mVireoFluxCommunityInFlight.get() == 0, "frees every slot");
     check(test.mVireoFluxCommunityTasks.isEmpty(), "forgets every token");
-    check(test.delivered.size() == 2, "delivers only the two requests not cancelled: " + test.delivered);
+    check(test.uiQueue.size() == 7, "queues a result for each request not cancelled: " + test.uiQueue.size());
+    // A result already posted to the UI thread is dropped when its request is cancelled first.
+    test.cancelPosted("doc-2");
+    test.uiQueue.forEach(Runnable::run);
+    check(test.delivered.size() == 6, "delivers only requests not cancelled: " + test.delivered.size());
     System.out.println("community request cancellation: all checks passed");
   }
 
@@ -743,16 +753,15 @@ COMMUNITY_CANCEL_MAIN = r"""
 
 
 def run_community_cancel_test() -> None:
-    """Audit 2026-12-16 (H05): a request the page abandoned kept its native slot until it ended."""
+    """Audit 2026-12-16 (H05, F04): an abandoned request kept its native slot until a worker ran it."""
     source = added_source((ROOT / "engine/cobalt/patches/0006-vireoflux-native-services.patch",), TARGET)
     task = extract_block(source, "private static final class CommunityTask")
     start = extract_block(source, "boolean startCommunityRequest(")
     cancel = extract_block(source, "boolean cancelCommunityRequest(")
-    start = start.replace("performCommunityRequest(token, url, etag, kind, task)", "perform.apply(task)")
-    start = start.replace("runOnUiThread(() -> deliverCommunityResult(detail));", "delivered.add(detail);")
-    for needle in ("perform.apply(task)", "delivered.add(detail);"):
-        if needle not in start:
-            sys.exit(f"startCommunityRequest changed shape: {needle} not substituted")
+    needle = "performCommunityRequest(token, url, etag, kind, task)"
+    if needle not in start:
+        sys.exit(f"startCommunityRequest changed shape: {needle} not found")
+    start = start.replace(needle, "perform.apply(task)")
     run_java_class(
         "CommunityCancelTest",
         "import java.net.HttpURLConnection;\nimport java.util.*;\nimport java.util.concurrent.*;\n"
@@ -761,15 +770,25 @@ def run_community_cancel_test() -> None:
         "  @interface Nullable {}\n"
         "  static final int VIREOFLUX_MAX_COMMUNITY_REQUESTS = 8;\n"
         "  final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();\n"
-        "  final ExecutorService mVireoFluxCommunityExecutor = Executors.newFixedThreadPool(2);\n"
+        "  // Daemon workers: a failed check ends the test instead of waiting on blocked workers.\n"
+        "  final ExecutorService mVireoFluxCommunityExecutor = Executors.newFixedThreadPool(2, r -> {\n"
+        "    Thread thread = new Thread(r);\n    thread.setDaemon(true);\n    return thread;\n  });\n"
         "  final ConcurrentHashMap<String, CommunityTask> mVireoFluxCommunityTasks = new ConcurrentHashMap<>();\n"
         "  final List<String> delivered = Collections.synchronizedList(new ArrayList<>());\n"
+        "  final List<Runnable> uiQueue = Collections.synchronizedList(new ArrayList<>());\n"
+        "  volatile boolean holdUi;\n"
         "  Function<CommunityTask, String> perform;\n"
+        "  final Map<String, CommunityTask> byToken = new ConcurrentHashMap<>();\n"
         "  boolean isFinishing() { return false; }\n"
         "  boolean isDestroyed() { return false; }\n"
-        + task + "\n" + start + "\n" + cancel + COMMUNITY_CANCEL_MAIN + "}\n",
+        "  void runOnUiThread(Runnable action) { if (holdUi) uiQueue.add(action); else action.run(); }\n"
+        "  void deliverCommunityResult(String detail) { delivered.add(detail); }\n"
+        "  void cancelPosted(String token) { CommunityTask t = byToken.get(token); if (t != null) t.cancel(); }\n"
+        + task + "\n" + start.replace(
+            "    CommunityTask task = new CommunityTask();\n",
+            "    CommunityTask task = new CommunityTask();\n    byToken.put(token, task);\n", 1)
+        + "\n" + cancel + COMMUNITY_CANCEL_MAIN + "}\n",
     )
-
 
 if __name__ == "__main__":
     main()

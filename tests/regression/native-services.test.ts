@@ -295,6 +295,42 @@ describe('settings carried by Android backup', () => {
     }
   });
 
+  it('keeps a refused native copy pending until the next flush, without retrying on a timer', async () => {
+    vi.useFakeTimers();
+    try {
+      const writes: string[] = [];
+      let accept = false;
+      const storage = new MirroredSettingsStorage(new InMemoryStorageAdapter(), {
+        read: () => '',
+        write: (json) => {
+          writes.push(json);
+          if (writes.length === 1) throw new Error('native busy');
+          return accept;
+        },
+      });
+      const store = new ConfigurationStore(storage);
+      await store.load();
+      await store.update((s) => ({ ...s, ui: { ...s.ui, showClock: true } }));
+      vi.advanceTimersByTime(SETTINGS_MIRROR_DELAY_MS);
+      expect(writes).toHaveLength(1);
+      // The failed copy is not retried by a timer.
+      vi.advanceTimersByTime(SETTINGS_MIRROR_DELAY_MS * 10);
+      expect(writes).toHaveLength(1);
+      // Native answers false the second time: still pending.
+      storage.flush();
+      expect(writes).toHaveLength(2);
+      // The page is hidden again once native can store it: the same settings are written.
+      accept = true;
+      storage.flush();
+      expect(writes).toHaveLength(3);
+      expect(JSON.parse(writes[2] ?? '{}')).toMatchObject({ ui: { showClock: true } });
+      storage.flush();
+      expect(writes).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps working when the native copy fails', async () => {
     const storage = new MirroredSettingsStorage(new InMemoryStorageAdapter(), {
       read: () => {

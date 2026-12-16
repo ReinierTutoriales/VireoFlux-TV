@@ -19,6 +19,8 @@ async function setup(
   caps: Partial<NativeCapabilities> = {},
   seamlessOnly = false,
   hintResult: true | 'already-matched' = true,
+  /** When given, native answers each hint only when the test calls the stored answer. */
+  answers?: Array<() => void>,
 ) {
   const store = new ConfigurationStore();
   await store.update((s) => ({ ...s, display: { ...s.display, enabled: true, autoFrameRate: true, seamlessOnly } }));
@@ -37,6 +39,7 @@ async function setup(
           }
           if (op === 'display.setFrameRateHint') {
             hints.push(JSON.parse(payloadJson) as { fps: number; seamlessOnly: boolean });
+            if (answers) return new Promise((resolve) => answers.push(() => resolve(hintResult)));
             return hintResult;
           }
           return true;
@@ -47,7 +50,7 @@ async function setup(
     onSwitchBlocked: (fps) => blocked.push(fps),
   });
   display.enable();
-  return { display, hints, blocked, store };
+  return { display, hints, blocked, store, playback };
 }
 
 const media = (duration: number) => ({
@@ -98,6 +101,60 @@ describe('FluxDisplay switch strategy', () => {
       { fps: 24, seamlessOnly: true },
     ]));
     display.dispose();
+  });
+
+  describe('switch type changed while native has not answered yet', () => {
+    // Audit of PR 192 (F02): the first request was waiting for its answer, so no answered request
+    // existed yet and the change was not sent; the late answer then kept the earlier type.
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const seamless = (store: ConfigurationStore, value: boolean) =>
+      store.update((s) => ({ ...s, display: { ...s.display, seamlessOnly: value } }));
+
+    it('sends the new type and keeps it when the earlier answer arrives', async () => {
+      const answers: Array<() => void> = [];
+      const { display, hints, store } = await setup({ matchContentFrameRate: 'always' }, false, true, answers);
+      const first = display.applyVideoFrameRate(24, media(7200));
+      await vi.waitFor(() => expect(hints).toHaveLength(1));
+      await seamless(store, true);
+      await vi.waitFor(() => expect(hints.map((h) => h.seamlessOnly)).toEqual([false, true]));
+      answers.forEach((answer) => answer());
+      expect(await first).toBe(false);
+      await settle();
+      // The answered request is the seamless one: the same video asks nothing new.
+      expect(await display.applyVideoFrameRate(24, media(7200))).toBe(true);
+      expect(hints).toHaveLength(2);
+      display.dispose();
+    });
+
+    it('follows two changes in a row and ignores answers that arrive out of order', async () => {
+      const answers: Array<() => void> = [];
+      const { display, hints, store } = await setup({ matchContentFrameRate: 'always' }, false, true, answers);
+      void display.applyVideoFrameRate(24, media(7200));
+      await vi.waitFor(() => expect(hints).toHaveLength(1));
+      await seamless(store, true);
+      await seamless(store, false);
+      await vi.waitFor(() => expect(hints.map((h) => h.seamlessOnly)).toEqual([false, true, false]));
+      [...answers].reverse().forEach((answer) => answer());
+      await settle();
+      await settle();
+      expect(display.getRequestedFps()).toBe(24);
+      expect(await display.applyVideoFrameRate(24, media(7200))).toBe(true);
+      expect(hints).toHaveLength(3);
+      display.dispose();
+    });
+
+    it('sends nothing for a video whose playback has ended', async () => {
+      const answers: Array<() => void> = [];
+      const { display, hints, store, playback } = await setup({ matchContentFrameRate: 'always' }, false, true, answers);
+      void display.applyVideoFrameRate(24, media(7200));
+      await vi.waitFor(() => expect(hints).toHaveLength(1));
+      playback.resetToIdle();
+      await seamless(store, true);
+      answers.forEach((answer) => answer());
+      await settle();
+      expect(hints).toHaveLength(1);
+      display.dispose();
+    });
   });
 
   it('sends the switch type chosen while the capabilities were read', async () => {
