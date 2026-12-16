@@ -98,3 +98,20 @@ Run 14 (a) left the quality of TV A at 1440p; set it back to Automatic.
 - Held Right while entering FluxVideo (must keep Automatic) and held OK on Share during playback (code stays open), with the physical remote.
 - Runs 9 and 11 (P1, P3) again after the S1 and S3 build, on TV A with "Adjust frame rate" on again: expect the 24 and 25 Hz switch and frames dropped near zero.
 - Time the HDMI blank of each refresh switch in P1 and P3 to choose a "Pause while switching" default.
+
+## 0.1.13 owner audit (2026-12-16)
+
+Build: published [0.1.13](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.13), release key, code 113. Device: TV B, active mode id 5884 (3840×2160 60 Hz; mode ids are assigned by the system and differ from the earlier run). Window 15:05:52–15:14:33, one app process. Steps: play videos of several resolutions, open and leave them with the remote, enable frame-rate matching with "Seamless only" during the run.
+
+| Session start | Codec | Size | Content fps | Rendered | Dropped | Judder | Matching |
+|---|---|---|---|---|---|---|---|
+| 15:07:35 | AV1 | 3840×2160 | 25 | 896 | 1 | 88 % | off |
+| 15:08:39 | VP9 | 3840×2160 | 59 | 1618 | 4 | 0 % | off |
+| 15:09:02 | VP9 | 1920×1080 | 60 | 804 | 2 | 0 % | off |
+| 15:09:16 | VP9 | 2560×1440 | 60 | 490 | 2 | — | off |
+| 15:09:47 | AV1 HDR | 3840×2160 | 60 | 1814 | 6 | 0 % | off |
+| 15:12:52 | VP9 | 3840×2160 | 59 | 4687 | 7 | 0 % | seamless only, 60 fps accepted |
+| 15:13:44 | AV1 | 3840×2160 | 25 | 555 | 0 | 82 % | seamless only, 25 fps accepted, mode kept |
+| 15:13:51 | AV1 | 3840×2160 | 25 | 78 | 0 | 70 % | seamless only, 25 fps accepted, mode kept |
+
+Figures come from `dumpsys media.metrics` (frames rendered, dropped, judder rate). Resize: 8 of 8 sessions `playerTransition=0s`. Crashes and ANRs: 0. Native heap 21–30 MB; PSS peak 508 MB. Thermal status 0.
