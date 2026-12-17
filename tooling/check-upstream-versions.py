@@ -137,12 +137,15 @@ def cobalt_release(pin):
     return release("youtube/cobalt", rf"{major}\.lts\.[1-9]\d*")
 
 
-def matcher_proposals():
-    """Open fixes may be absent from both tracked branches. Link only trusted numeric IDs."""
-    repo = "brave/adblock-rust"
-    pulls = json.loads(fetch(f"https://api.github.com/repos/{repo}/pulls?state=open&sort=updated&direction=desc&per_page=20"))
-    return " ".join(f"[#{n}](https://github.com/{repo}/pull/{n})"
-                    for pr in pulls if isinstance(n := pr.get("number"), int)) or "None"
+def open_proposals(repo):
+    """Include unmerged fixes without rendering contributor-controlled PR text."""
+    try:
+        pulls = json.loads(fetch(f"https://api.github.com/repos/{repo}/pulls?state=open&sort=updated&direction=desc&per_page=100"))
+        numbers = [pr["number"] for pr in pulls if type(pr.get("number")) is int
+                   and pr.get("user", {}).get("type") != "Bot"]
+        return " ".join(f"[#{n}](https://github.com/{repo}/pull/{n})" for n in numbers[:20]) or "None"
+    except Exception as error:
+        return f"Unavailable ({type(error).__name__})"
 
 
 def development_report(lock, npm, cargo):
@@ -158,6 +161,7 @@ def development_report(lock, npm, cargo):
         ("ajayyy/SponsorBlockServer", "master", None),
         ("ajayyy/SponsorBlock", "master", None),
         ("ajayyy/DeArrow", "master", None),
+        ("ajayyy/DeArrowThumbnailCache", "master", None),
         ("microsoft/TypeScript", "main", "v" + tools["typescript"]),
         ("evanw/esbuild", "main", "v" + tools["esbuild"]),
         ("vitest-dev/vitest", "main", "v" + tools["vitest"]),
@@ -193,11 +197,10 @@ def development_report(lock, npm, cargo):
              "", "| Upstream | Head | Review |", "|---|---|---|"]
     with ThreadPoolExecutor(max_workers=4) as pool:
         lines.extend(pool.map(inspect, branches))
-    try:
-        proposals = matcher_proposals()
-    except Exception as error:
-        proposals = f"Unavailable ({type(error).__name__})"
-    lines.extend(["", "Recently updated open matcher proposals (up to 20): " + proposals])
+        repos = ["brave/adblock-rust"] + [repo for repo, _, base in branches if base is None]
+        lines.extend(["", "Recent open proposals (up to 20 per project, excluding bots)", ""])
+        for repo, links in zip(repos, pool.map(open_proposals, repos)):
+            lines.append(f"- {repo}: {links}")
     return "\n".join(lines)
 
 

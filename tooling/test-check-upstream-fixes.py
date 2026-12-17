@@ -21,7 +21,12 @@ versions.fetch = lambda _: json.dumps([
 ])
 assert versions.cobalt_release("27.lts.20") == "27.lts.22"
 versions.fetch = lambda _: b'[{"number":780},{"number":"bad"}]'
-assert versions.matcher_proposals() == "[#780](https://github.com/brave/adblock-rust/pull/780)"
+assert versions.open_proposals("brave/adblock-rust") == "[#780](https://github.com/brave/adblock-rust/pull/780)"
+
+versions.fetch = lambda _: b'[{"number":1,"user":{"type":"Bot"}},{"number":2557,"title":"untrusted"}]'
+assert versions.open_proposals("ajayyy/SponsorBlock") == "[#2557](https://github.com/ajayyy/SponsorBlock/pull/2557)"
+versions.fetch = lambda _: b'invalid'
+assert versions.open_proposals("ajayyy/DeArrow").startswith("Unavailable")
 
 entries = watch.series()
 names = [name for name, _ in entries]

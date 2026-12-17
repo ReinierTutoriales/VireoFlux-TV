@@ -72,6 +72,13 @@ describe('community data through the native bridge', () => {
     expect(firstResponse.headers.get('etag')).toBe('W/"2"');
     expect(await firstResponse.json()).toEqual([{ videoID: 'x' }]);
     expect((await second).status).toBe(404);
+
+    const recheck = fetchFn(SEGMENTS, { headers: { 'If-None-Match': 'W/"2"' } });
+    expect(requests[2]?.etag).toBe('W/"2"');
+    answer({ token: 'doc-3', status: 304, body: 'ignored' });
+    const unchanged = await recheck;
+    expect(unchanged.status).toBe(304);
+    expect(unchanged.body).toBeNull();
   });
 
   it('fails when native refuses, reports no response, or the caller aborts', async () => {

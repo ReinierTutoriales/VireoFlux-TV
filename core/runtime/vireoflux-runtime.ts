@@ -156,6 +156,11 @@ export class VireoFluxRuntime {
       playback: this.playback,
       ...(options?.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
       ...(options?.scheduler !== undefined ? { scheduler: options.scheduler } : {}),
+      readMediaTime: () => {
+        const video = this.player.getActiveVideo();
+        if (!video || video.paused || video.seeking || video.ended || video.error) return undefined;
+        return video.currentTime;
+      },
       onSeekTo: options?.onSeekTo ?? ((time, sessionId) => this.player.seek(time, sessionId)),
       ...(options?.onManualSkipPrompt !== undefined
         ? { onManualPrompt: options.onManualSkipPrompt }
