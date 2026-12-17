@@ -1,0 +1,97 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecBridge.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecBridge.java
+index 4763c13..ae70145 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecBridge.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecBridge.java
+@@ -16,6 +16,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+
++// Modified for VireoFlux TV to restrict frame rate estimation to valid video samples.
+ package dev.cobalt.media;
+
+ import static dev.cobalt.media.Log.TAG;
+@@ -398,7 +399,6 @@ class MediaCodecBridge {
+     if (mIsTunnelingPlayback) {
+       setupTunnelingPlayback();
+     }
+-    mFrameRateEstimator = MediaCodecFrameRateEstimator.create(mIsTunnelingPlayback);
+   }
+
+   private boolean isDecodeOnlyFlagEnabled() {
+@@ -502,6 +502,7 @@ class MediaCodecBridge {
+             decoderName,
+             tunnelModeAudioSessionId,
+             enableFrameRendererListener);
++    bridge.mFrameRateEstimator = MediaCodecFrameRateEstimator.create(bridge.mIsTunnelingPlayback);
+     bridge.mSkipVideoFramesOver60Fps = skipVideoFramesOver60Fps;
+     MediaCodecOutputTracker.get().register(bridge);
+     MediaFormat mediaFormat =
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecFrameRateEstimator.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecFrameRateEstimator.java
+index 0cdd9ab..49fbd05 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecFrameRateEstimator.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecFrameRateEstimator.java
+@@ -12,6 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+
++// Modified for VireoFlux TV to restrict frame rate estimation to valid video samples.
+ package dev.cobalt.media;
+
+ import static dev.cobalt.media.Log.TAG;
+@@ -66,9 +67,8 @@ public final class MediaCodecFrameRateEstimator {
+
+     @Override
+     public void onNewOutput(long presentationTimeUs) {
+-      mNumberOfFrames++;
+-
+       if (mLastFrameTimestampUs == INVALID_FRAME_TIMESTAMP) {
++        mNumberOfFrames = 1;
+         mLastFrameTimestampUs = presentationTimeUs;
+         return;
+       }
+@@ -77,6 +77,7 @@ public final class MediaCodecFrameRateEstimator {
+         return;
+       }
+
++      mNumberOfFrames++;
+       mTotalDurationUs += presentationTimeUs - mLastFrameTimestampUs;
+       mLastFrameTimestampUs = presentationTimeUs;
+     }
+diff --git a/cobalt/android/apk/app/src/test/java/dev/cobalt/media/MediaCodecBridgeTest.java b/cobalt/android/apk/app/src/test/java/dev/cobalt/media/MediaCodecBridgeTest.java
+index dbeecda..7ec0c55 100644
+--- a/cobalt/android/apk/app/src/test/java/dev/cobalt/media/MediaCodecBridgeTest.java
++++ b/cobalt/android/apk/app/src/test/java/dev/cobalt/media/MediaCodecBridgeTest.java
+@@ -12,6 +12,7 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+
++// Modified for VireoFlux TV to restrict frame rate estimation to valid video samples.
+ package dev.cobalt.media;
+
+ import static org.junit.Assert.assertEquals;
+@@ -37,6 +38,25 @@ import org.robolectric.annotation.Config;
+ @Config(manifest = Config.NONE)
+ public class MediaCodecBridgeTest {
+
++  @Test
++  public void outputFrameRateCountsOnlyAdvancingTimestamps() {
++    MediaCodecFrameRateEstimator.FrameRateEstimator estimator =
++        MediaCodecFrameRateEstimator.create(false);
++    for (long timestamp : new long[] {0, 40000, 40000, 20000, 80000}) {
++      estimator.onNewOutput(timestamp);
++    }
++    assertEquals(
++        MediaCodecFrameRateEstimator.FrameRateEstimator.INVALID_FRAME_RATE,
++        estimator.getEstimatedFrameRate());
++    estimator.onNewOutput(120000);
++    assertEquals(25, estimator.getEstimatedFrameRate());
++    estimator.reset();
++    for (long timestamp : new long[] {0, 20000, 40000, 60000}) {
++      estimator.onNewOutput(timestamp);
++    }
++    assertEquals(50, estimator.getEstimatedFrameRate());
++  }
++
+   @Test
+   public void testGetDecoderFramework_c2Decoders() {
+     assertEquals(

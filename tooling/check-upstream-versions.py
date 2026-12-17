@@ -132,6 +132,19 @@ def segment_categories():
 COBALT_COUPLED = frozenset({"SDK", "Build Tools", "NDK", "sccache binary"})
 
 
+def cobalt_release(pin):
+    major = re.escape(pin.split(".", 1)[0])
+    return release("youtube/cobalt", rf"{major}\.lts\.[1-9]\d*")
+
+
+def matcher_proposals():
+    """Open fixes may be absent from both tracked branches. Link only trusted numeric IDs."""
+    repo = "brave/adblock-rust"
+    pulls = json.loads(fetch(f"https://api.github.com/repos/{repo}/pulls?state=open&sort=updated&direction=desc&per_page=20"))
+    return " ".join(f"[#{n}](https://github.com/{repo}/pull/{n})"
+                    for pr in pulls if isinstance(n := pr.get("number"), int)) or "None"
+
+
 def development_report(lock, npm, cargo):
     """Report upstream changes separately. Never use a development ref to resolve a pin."""
     lts = lock["release"].rsplit(".", 1)[0]
@@ -145,6 +158,7 @@ def development_report(lock, npm, cargo):
         ("ajayyy/SponsorBlockServer", "master", None),
         ("ajayyy/SponsorBlock", "master", None),
         ("ajayyy/DeArrow", "master", None),
+        ("microsoft/TypeScript", "main", "v" + tools["typescript"]),
         ("evanw/esbuild", "main", "v" + tools["esbuild"]),
         ("vitest-dev/vitest", "main", "v" + tools["vitest"]),
         ("oxc-project/oxc", "main", "oxlint_v" + tools["oxlint"]),
@@ -179,6 +193,11 @@ def development_report(lock, npm, cargo):
              "", "| Upstream | Head | Review |", "|---|---|---|"]
     with ThreadPoolExecutor(max_workers=4) as pool:
         lines.extend(pool.map(inspect, branches))
+    try:
+        proposals = matcher_proposals()
+    except Exception as error:
+        proposals = f"Unavailable ({type(error).__name__})"
+    lines.extend(["", "Recently updated open matcher proposals (up to 20): " + proposals])
     return "\n".join(lines)
 
 
@@ -204,8 +223,7 @@ def main():
             print(f"{name}: {error}")
             failures.append(name)
             rows.append((name, str(current), "Unavailable", type(error).__name__))
-    cobalt_major = re.escape(lock["release"].split(".", 1)[0])
-    check("Cobalt", lock["release"], lambda: release("youtube/cobalt", rf"{cobalt_major}\.lts\.[1-9]\d*0"))
+    check("Cobalt", lock["release"], lambda: cobalt_release(lock["release"]))
     check("Rust", rust["toolchain"]["channel"], lambda: tomllib.loads(fetch("https://static.rust-lang.org/dist/channel-rust-stable.toml").decode())["pkg"]["rust"]["version"].split()[0])
     try:
         packages = android()

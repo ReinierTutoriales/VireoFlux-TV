@@ -1,11 +1,27 @@
 """Host checks for tooling/check-upstream-fixes.py with recorded upstream data, offline."""
 import importlib.util
+import json
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
     "watch", Path(__file__).resolve().parent / "check-upstream-fixes.py")
 watch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(watch)
+
+spec = importlib.util.spec_from_file_location(
+    "versions", Path(__file__).resolve().parent / "check-upstream-versions.py")
+versions = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(versions)
+
+versions.fetch = lambda _: json.dumps([
+    {"tag_name": tag, "draft": draft, "prerelease": preview}
+    for tag, draft, preview in [
+        ("27.lts.20", False, False), ("27.lts.22", False, False),
+        ("27.lts.30", True, False), ("27.lts.31", False, True), ("28.lts.10", False, False)]
+])
+assert versions.cobalt_release("27.lts.20") == "27.lts.22"
+versions.fetch = lambda _: b'[{"number":780},{"number":"bad"}]'
+assert versions.matcher_proposals() == "[#780](https://github.com/brave/adblock-rust/pull/780)"
 
 entries = watch.series()
 names = [name for name, _ in entries]
