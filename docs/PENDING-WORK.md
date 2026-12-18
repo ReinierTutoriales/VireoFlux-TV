@@ -1,6 +1,6 @@
 # Pending work and implementation plan
 
-Updated 2026-12-17. Source version: `0.1.15`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
+Updated 2026-12-18. Source version: `0.1.15`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
 
 ## 1. Open gates on delivered work
 

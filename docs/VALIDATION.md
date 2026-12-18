@@ -1294,3 +1294,19 @@ Includes video-only frame-rate estimation, live thumbnail and title reference re
 After merging this version change, build `android-arm`, `gold`, `full-apk` once from the final main SHA. Verify the final package, code 115, release certificate and SHA-256 before publication. Device follow-ups include settings retention over 0.1.14, D-pad menus, AFR, segment skipping and filtering with and without an account. No APK or device result is claimed for this candidate. The perceived image-quality difference remains unmeasured and is outside this version preparation.
 
 Preparation checks passed with 306 runtime tests, strict types, lint, documentation validation and bundle build (183503 bytes). The APK verifier's three host tests passed. Dependency versions and the bundle digest remain unchanged by this version bump. The prior merged native checks are recorded above; no new native build was run for version metadata alone.
+
+### Maintenance audit 2026-12-18
+
+After the [0.1.15 release](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.15) (tag `64e8d4f`, asset SHA-256 `977c9dd9…58f7`), the owner asked for a full pass over every component for updates, unused code and simplification.
+
+Dependencies: the [upstream freshness run](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/50310736486) of 2026-12-18 listed three stable updates, all applied with lock regeneration: `oxlint-tsgolint` 7.0.2009 → 7.1.2000 (published 2026-12-17, the npm `latest` tag; `oxlint` 1.98.0 requires `>=7.0.2008`), and in `Cargo.lock` `block-buffer` 0.12.2 → 0.12.3 and `psl` 2.1.280 → 2.1.281 (`cargo update`, Rust 1.100.1). Afterwards `npm outdated` is empty and `cargo update --dry-run` locks 0 packages. Cobalt 27.lts.30, Rust, SDK 36, Node.js 26.15.0, npm 12.2.3, the direct npm and Cargo dependencies and the pinned Actions are current; Build Tools 37.0.0 and NDK 30 stay coupled to the next Cobalt update, as recorded for [0.1.13](#0113-release-candidate). No yanked crate in the lockfile and no update PR open.
+
+Unused code, checked rather than assumed:
+
+- TypeScript: `tsc --noUnusedLocals --noUnusedParameters` reports nothing. A scan of every export in `core` and `modules` found no symbol without a use; exports referenced only by tests are also used inside their own module.
+- Tooling: every file in `tooling/` is referenced by a workflow, `package.json`, a test or the documentation; the two `.d.mts` files type the `.mjs` modules imported by tests.
+- Rust (`engine/content-filter`): all five dependencies are used. `clippy::pedantic` and `clippy::nursery` report style only; the truncating casts it flags are bounded (`extra ≤ 4`) or in tests.
+- Native patches: every method added by patches 0001–0010 has a caller, or is a JavaScript bridge method, an Android callback or a test.
+
+Nothing was removed: no dead code was found. Checks after the updates: `npm run typecheck`, `npm run lint` (with `oxlint-tsgolint` 7.1.2000), `npm run check` (306 tests, documentation validation, bundle 183,503 bytes), `cargo fmt --check`, `cargo clippy --locked --release --all-targets -- -D warnings` and `cargo test --locked --release` (64 tests). The `Cargo.lock` change is an engine input; it ships with the next build, which the owner requests.
+
