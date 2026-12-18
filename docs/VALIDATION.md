@@ -1284,3 +1284,13 @@ Two older proposals stayed out. Release builds compared each head against its ow
 These are host observations. On TV compare the same video and account state with filtering enabled and disabled, checking login, thumbnails, ads, first frame and dropped frames.
 
 Host checks passed (306 runtime tests, 64 release Rust tests, Clippy and the C++ smoke executable). With the bundled rules, 13 sample requests included login, thumbnails, browse, player and SABR playback, all allowed, and an ad break, blocked. NDK r28 linked both API 24 Android modules and smoke executables for armeabi-v7a and arm64-v8a. Both modules passed hardening and exported exactly 22 C functions. Android executables and full APK playback remain untested for this change.
+
+### 0.1.15 release candidate
+
+Prepared from main `2e80cf6`, which merged [PR #201](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/201). Published 0.1.14 remains the installed baseline. The candidate uses versionCode 115, higher than 114, through the existing package.json version mapping.
+
+Includes video-only frame-rate estimation, live thumbnail and title reference recovery, media-clock checks before segment skips, provider ETag revalidation and the matcher changes recorded above. The matcher remains a single shared module with its source provenance and retirement condition recorded in ADR 0003.
+
+After merging this version change, build `android-arm`, `gold`, `full-apk` once from the final main SHA. Verify the final package, code 115, release certificate and SHA-256 before publication. Device follow-ups include settings retention over 0.1.14, D-pad menus, AFR, segment skipping and filtering with and without an account. No APK or device result is claimed for this candidate. The perceived image-quality difference remains unmeasured and is outside this version preparation.
+
+Preparation checks passed with 306 runtime tests, strict types, lint, documentation validation and bundle build (183503 bytes). The APK verifier's three host tests passed. Dependency versions and the bundle digest remain unchanged by this version bump. The prior merged native checks are recorded above; no new native build was run for version metadata alone.
