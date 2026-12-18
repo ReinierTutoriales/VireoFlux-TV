@@ -27,6 +27,7 @@ export function brandingSourceChanged(before: ClearViewSettings, after: ClearVie
 }
 
 interface ValidatedBrandingEntry {
+  readonly etag?: string | null;
   readonly replacementTitle: string | null;
   readonly thumbnailTimestampSec: number | null;
   readonly expiresAtMs: number;
@@ -227,7 +228,7 @@ export class ClearViewModule implements FeatureModule {
     const controller = new AbortController();
     const forwardAbort = (): void => controller.abort();
     callerSignal?.addEventListener('abort', forwardAbort, { once: true });
-    const flight = { controller, result: this.fetchBranding(videoId, controller.signal) };
+    const flight = { controller, result: this.fetchBranding(videoId, controller.signal, cached) };
     this.inFlight.set(videoId, flight);
     try {
       return await flight.result;
@@ -242,6 +243,7 @@ export class ClearViewModule implements FeatureModule {
   private async fetchBranding(
     videoId: string,
     signal: AbortSignal,
+    cached: ValidatedBrandingEntry | undefined,
   ): Promise<ValidatedBrandingEntry | null> {
     const settings = this.config.get().clearView;
     try {
@@ -254,13 +256,18 @@ export class ClearViewModule implements FeatureModule {
       const response = await this.fetchFn(url.toString(), {
         method: 'GET',
         signal,
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', ...(cached?.etag && { 'If-None-Match': cached.etag }) },
       });
       if (signal.aborted) {
         return null;
       }
 
       const now = this.nowMs();
+      if (response.status === 304 && cached?.etag) {
+        const refreshed = { ...cached, expiresAtMs: brandingExpiry(cached, now) };
+        this.putCache(videoId, refreshed);
+        return refreshed;
+      }
       if (response.status === 404) {
         const negative: ValidatedBrandingEntry = {
           replacementTitle: null,
@@ -280,7 +287,7 @@ export class ClearViewModule implements FeatureModule {
         return null;
       }
       const parsed = parseBrandingResponse(payload, videoId, settings.minVotesThreshold, now);
-      this.putCache(videoId, parsed);
+      this.putCache(videoId, { ...parsed, etag: response.headers.get('etag') });
       return parsed;
     } catch {
       return null;
@@ -389,14 +396,13 @@ function parseBrandingResponse(
     thumbnailTimestampSec = Math.round(ts * 100) / 100;
   }
 
-  return {
-    replacementTitle,
-    thumbnailTimestampSec,
-    expiresAtMs:
-      replacementTitle !== null || thumbnailTimestampSec !== null
-        ? nowMs + BRANDING_TTL_MS
-        : nowMs + NEGATIVE_BRANDING_TTL_MS,
-  };
+  const entry = { replacementTitle, thumbnailTimestampSec };
+  return { ...entry, expiresAtMs: brandingExpiry(entry, nowMs) };
+}
+
+function brandingExpiry(entry: Pick<ValidatedBrandingEntry, 'replacementTitle' | 'thumbnailTimestampSec'>, now: number): number {
+  return now + (entry.replacementTitle !== null || entry.thumbnailTimestampSec !== null
+    ? BRANDING_TTL_MS : NEGATIVE_BRANDING_TTL_MS);
 }
 
 /**

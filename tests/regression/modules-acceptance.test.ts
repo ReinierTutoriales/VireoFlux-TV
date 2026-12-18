@@ -167,7 +167,11 @@ describe('SmartSkipModule acceptance', () => {
         segments: [{ UUID: 'sponsor', category: 'sponsor', actionType: 'skip', segment: [10, 25] }],
       }]));
       await vi.waitFor(() => expect(scheduler.activeTimerCount()).toBe(1));
+      // Wall time advances during a silent stall. Only media progress can authorize the skip.
       scheduler.advanceBy(10_000);
+      expect(onSeekTo).not.toHaveBeenCalled();
+      expect(scheduler.activeTimerCount()).toBe(0);
+      playback.updateSession({ sessionId: snapshot.sessionId, currentTimeSec: 10 });
       expect(onSeekTo).toHaveBeenCalledExactlyOnceWith(20, snapshot.sessionId);
     } finally {
       skip.dispose();
@@ -191,6 +195,38 @@ describe('SmartSkipModule acceptance', () => {
     playback.startSession({ videoId: 'dQw4w9WgXcQ', durationSec: 200 });
     await Promise.resolve();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('reuses segments on 304 only for the same video and category set', async () => {
+    const config = new ConfigurationStore();
+    await config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: true } }));
+    const videoId = 'abcDEF12345';
+    const playback = new PlaybackStateMachine();
+    const scheduler = new FakeManualScheduler();
+    const headers: Array<string | null> = [];
+    const onSeekTo = vi.fn();
+    const skip = new SmartSkipModule({ config, playback, scheduler, onSeekTo, fetchFn: async (_, init) => {
+      headers.push(new Headers(init?.headers).get('if-none-match'));
+      return headers.length === 1 ? Response.json([{ videoID: videoId, segments: [
+        { UUID: 's', category: 'sponsor', actionType: 'skip', segment: [1, 8] },
+      ] }], { headers: { ETag: 'W/"tag"' } }) : new Response(null, { status: 304 });
+    } });
+    skip.enable();
+    try {
+      for (const count of [1, 2]) {
+        const { snapshot } = playback.startSession({ videoId, durationSec: 120 });
+        playback.updateSession({ sessionId: snapshot.sessionId, currentTimeSec: 2, phase: 'playing' });
+        await vi.waitFor(() => expect(onSeekTo).toHaveBeenCalledTimes(count));
+        scheduler.advanceBy(11 * 60_000);
+      }
+      await config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip,
+        categoryPolicies: { ...s.smartSkip.categoryPolicies, intro: 'off' },
+      } }));
+      await vi.waitFor(() => expect(headers).toEqual([null, 'W/"tag"', null]));
+      expect(onSeekTo).toHaveBeenCalledTimes(2);
+    } finally {
+      skip.dispose();
+    }
   });
 
   it('queries SHA-256 hash prefix, scales timer by playbackRate, skips once, and supports undo without re-skipping', async () => {
@@ -230,7 +266,9 @@ describe('SmartSkipModule acceptance', () => {
       );
     });
 
+    let mediaTime = 6;
     const skip = new SmartSkipModule({
+      readMediaTime: () => mediaTime,
       config,
       playback,
       fetchFn,
@@ -244,10 +282,7 @@ describe('SmartSkipModule acceptance', () => {
       durationSec: 120,
       initialRate: 2,
     });
-    // Flush async hash + fetch.
-    await new Promise((r) => setTimeout(r, 10));
-
-    expect(requestedUrls).toHaveLength(1);
+    await vi.waitFor(() => expect(requestedUrls).toHaveLength(1));
     expect(requestedUrls[0]).toContain(`/api/skipSegments/${expectedPrefix}`);
     expect(requestedUrls[0]).not.toContain(videoId);
 
@@ -263,7 +298,14 @@ describe('SmartSkipModule acceptance', () => {
     scheduler.advanceBy(1900);
     expect(seeks).toHaveLength(0);
 
+    // The player clock still lags when the wall timer fires.
+    mediaTime = 9.9;
     scheduler.advanceBy(150);
+    expect(seeks).toHaveLength(0);
+    expect(scheduler.activeTimerCount()).toBe(0);
+    playback.updateSession({ sessionId: snapshot.sessionId, currentTimeSec: mediaTime });
+    mediaTime = 10;
+    scheduler.advanceBy(50);
     expect(seeks).toEqual([{ to: 25, sessionId: snapshot.sessionId }]);
     expect(skip.getSavedSeconds()).toBeCloseTo(15, 1);
 
@@ -379,6 +421,32 @@ describe('SmartSkipModule acceptance', () => {
 });
 
 describe('ClearViewModule acceptance', () => {
+  it('revalidates expired branding and drops the validator on a provider change', async () => {
+    const config = new ConfigurationStore();
+    await config.update((s) => ({ ...s, clearView: { ...s.clearView, enabled: true, replaceTitles: true } }));
+    let now = 0;
+    const headers: Array<string | null> = [];
+    const module = new ClearViewModule({ config, nowMs: () => now, fetchFn: async (_, init) => {
+      headers.push(new Headers(init?.headers).get('if-none-match'));
+      return headers.length === 1
+        ? Response.json({ titles: [{ title: 'New', votes: 10 }] }, { headers: { ETag: '"a"' } })
+        : new Response(null, { status: 304 });
+    } });
+    const card = { videoId: 'abcdefghijk', originalTitle: 'Original', originalThumbnailUrl: '' };
+    module.enable();
+    try {
+      expect((await module.resolveCard(card)).title).toBe('New');
+      now += 16 * 60_000;
+      expect((await module.resolveCard(card)).title).toBe('New');
+      expect((await module.resolveCard(card)).title).toBe('New');
+      await config.update((s) => ({ ...s, clearView: { ...s.clearView, apiBaseUrl: 'https://other.invalid' } }));
+      expect((await module.resolveCard(card)).title).toBe('Original');
+      expect(headers).toEqual([null, '"a"', null]);
+    } finally {
+      module.dispose();
+    }
+  });
+
   it('reuses branding until the vote threshold or provider changes', async () => {
     const config = new ConfigurationStore();
     const card = { videoId: 'abcdefghijk', originalTitle: 'Original', originalThumbnailUrl: '' };

@@ -85,9 +85,12 @@ def index_path(name):
     return f"{name[:2]}/{name[2:4]}/{name}"
 
 def yanked_crates():
-    """Registry packages in Cargo.lock whose locked version crates.io marks as yanked."""
+    """Check registry dependencies and the upstream version of the local matcher."""
     lock = (ROOT / "engine/content-filter/Cargo.lock").read_text()
-    packages = re.findall(r'name = "([^"]+)"\nversion = "([^"]+)"\nsource = "registry\+', lock)
+    packages = [
+        (pkg["name"], pkg["version"]) for pkg in tomllib.loads(lock)["package"]
+        if pkg.get("source", "").startswith("registry+") or pkg["name"] == "adblock"
+    ]
     def check(package):
         name, locked = package
         for line in fetch("https://index.crates.io/" + index_path(name)).decode().splitlines():
@@ -132,6 +135,22 @@ def segment_categories():
 COBALT_COUPLED = frozenset({"SDK", "Build Tools", "NDK", "sccache binary"})
 
 
+def cobalt_release(pin):
+    major = re.escape(pin.split(".", 1)[0])
+    return release("youtube/cobalt", rf"{major}\.lts\.[1-9]\d*")
+
+
+def open_proposals(repo):
+    """Include unmerged fixes without rendering contributor-controlled PR text."""
+    try:
+        pulls = json.loads(fetch(f"https://api.github.com/repos/{repo}/pulls?state=open&sort=updated&direction=desc&per_page=100"))
+        numbers = [pr["number"] for pr in pulls if type(pr.get("number")) is int
+                   and pr.get("user", {}).get("type") != "Bot"]
+        return " ".join(f"[#{n}](https://github.com/{repo}/pull/{n})" for n in numbers[:20]) or "None"
+    except Exception as error:
+        return f"Unavailable ({type(error).__name__})"
+
+
 def development_report(lock, npm, cargo):
     """Report upstream changes separately. Never use a development ref to resolve a pin."""
     lts = lock["release"].rsplit(".", 1)[0]
@@ -145,6 +164,8 @@ def development_report(lock, npm, cargo):
         ("ajayyy/SponsorBlockServer", "master", None),
         ("ajayyy/SponsorBlock", "master", None),
         ("ajayyy/DeArrow", "master", None),
+        ("ajayyy/DeArrowThumbnailCache", "master", None),
+        ("microsoft/TypeScript", "main", "v" + tools["typescript"]),
         ("evanw/esbuild", "main", "v" + tools["esbuild"]),
         ("vitest-dev/vitest", "main", "v" + tools["vitest"]),
         ("oxc-project/oxc", "main", "oxlint_v" + tools["oxlint"]),
@@ -179,6 +200,10 @@ def development_report(lock, npm, cargo):
              "", "| Upstream | Head | Review |", "|---|---|---|"]
     with ThreadPoolExecutor(max_workers=4) as pool:
         lines.extend(pool.map(inspect, branches))
+        repos = ["brave/adblock-rust"] + [repo for repo, _, base in branches if base is None]
+        lines.extend(["", "Recent open proposals (up to 20 per project, excluding bots)", ""])
+        for repo, links in zip(repos, pool.map(open_proposals, repos)):
+            lines.append(f"- {repo}: {links}")
     return "\n".join(lines)
 
 
@@ -204,8 +229,7 @@ def main():
             print(f"{name}: {error}")
             failures.append(name)
             rows.append((name, str(current), "Unavailable", type(error).__name__))
-    cobalt_major = re.escape(lock["release"].split(".", 1)[0])
-    check("Cobalt", lock["release"], lambda: release("youtube/cobalt", rf"{cobalt_major}\.lts\.[1-9]\d*0"))
+    check("Cobalt", lock["release"], lambda: cobalt_release(lock["release"]))
     check("Rust", rust["toolchain"]["channel"], lambda: tomllib.loads(fetch("https://static.rust-lang.org/dist/channel-rust-stable.toml").decode())["pkg"]["rust"]["version"].split()[0])
     try:
         packages = android()
@@ -267,7 +291,7 @@ def main():
         for name, locked in yanked:
             rows.append(("Cargo.lock:" + name, locked, "yanked", "Replace the yanked version"))
         if not yanked:
-            rows.append(("Cargo.lock (yanked)", f"{count} registry crates", "-", "None yanked"))
+            rows.append(("Cargo.lock (yanked)", f"{count} crate versions", "-", "None yanked"))
     except Exception as error:
         print(f"Cargo.lock yanked check: {error}")
         failures.append("Cargo.lock yanked check")

@@ -11,6 +11,8 @@ A test double for a platform API must reproduce that API's documented semantics,
 Before pushing Rust changes in `engine/content-filter`, run the same first steps as the CI job `content-filter-native`: `cargo fmt --check`, then `cargo clippy --locked --release --all-targets -- -D warnings`, then `cargo test --locked --release`. Passing `cargo test` does not cover formatting (verified failure 2026-12-08: a hand-wrapped match arm failed `cargo fmt --check` in CI).
 Cobalt compiles patch C++ with `-Wshadow -Werror`: a lambda parameter must not reuse the name of a local or structured binding in the enclosing function (verified failure 2026-12-08: `receiver` in the factory-sequence lambda of `filtering_url_loader_factory.cc` stopped the APK build). The `full-apk` stage skips the Content Engine GTests; after changing engine C++ also run the `content-engine-tests` stage, and never report a C++ test as passed from a `full-apk` run.
 
-For asynchronous display hints, delay the first reply until the next session has sent its hint. Check both acceptance and rejection of the second hint and count restores on exit.
+Advance the media clock independently of wall time in skip tests. Check a silent stall and recovery, then a changed playback rate. For asynchronous display hints, delay the first reply until the next session has sent its hint. Check both acceptance and rejection of the second hint and count restores on exit.
 
 For codec preferences, test a title offering only a different codec and one where the preferred format exists but the platform rejects its actual mode or bitrate. A device-only MIME test missed both cases. Keep Starboard support and its cache independent of preference. Verify audio, unmatched resolutions and fallback with ad filtering off as well as on.
+
+For hostname anchors, test a later valid label and a valid middle label followed by a partial suffix. Include an allowed path on the repeated domain.

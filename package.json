@@ -6,7 +6,7 @@
   "description": "VireoFlux TV core runtime contracts and local functional modules for Cobalt 27.lts.30 Android TV",
   "type": "module",
   "engines": {
-    "node": "26.15.0",
+    "node": "26.15.1",
     "npm": ">=12.2.3"
   },
   "scripts": {
@@ -22,7 +22,7 @@
     "esbuild": "0.28.2",
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.0.2009",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "allowScripts": {

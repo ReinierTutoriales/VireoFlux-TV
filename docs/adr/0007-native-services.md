@@ -30,3 +30,7 @@ Patch `0006-vireoflux-native-services.patch`, applied after 0001 to 0005 on Coba
 
 ## Removal condition
 Remove the community fetch if the engine page policy allows these providers directly; remove the codec hint if the TV client offers a codec preference; remove the backup rules if upstream ships equivalent restrictive rules.
+
+### Decoder frame-rate estimation (patch 0010)
+
+Only the video factory installs the estimator before registration and configuration. Audio keeps the existing null path so video operating-rate hints cannot derive from audio buffers. The output estimator counts the first timestamp and strictly advancing samples thereafter. Tunnel input sorting, refresh hints, codec selection and stored settings remain unchanged. Retire both parts when the pinned Android implementation includes equivalent changes to [#14460](https://github.com/youtube/cobalt/pull/14460) and [#14601](https://github.com/youtube/cobalt/pull/14601). See the [host regression and device follow-up](../VALIDATION.md#maintenance-audit-2026-12-17).

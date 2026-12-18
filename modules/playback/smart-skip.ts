@@ -53,6 +53,7 @@ const defaultScheduler: Scheduler = {
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 interface CacheEntry {
+  readonly etag?: string | null;
   readonly segments: readonly RawValidatedSegment[];
   readonly expiresAtMs: number;
 }
@@ -86,6 +87,7 @@ export class SmartSkipModule implements FeatureModule {
   private readonly playback: PlaybackStateMachine;
   private readonly fetchFn: FetchLike;
   private readonly scheduler: Scheduler;
+  private readonly readMediaTime: (() => number | undefined) | undefined;
   private readonly onSeekTo: (targetTimeSec: number, sessionId: number) => void;
   private readonly onManualPrompt: ((prompt: ManualSkipPrompt) => void) | undefined;
 
@@ -108,12 +110,14 @@ export class SmartSkipModule implements FeatureModule {
     readonly playback: PlaybackStateMachine;
     readonly fetchFn?: FetchLike;
     readonly scheduler?: Scheduler;
+    readonly readMediaTime?: () => number | undefined;
     readonly onSeekTo: (targetTimeSec: number, sessionId: number) => void;
     readonly onManualPrompt?: (prompt: ManualSkipPrompt) => void;
   }) {
     this.config = deps.config;
     this.playback = deps.playback;
     this.fetchFn = deps.fetchFn ?? globalThis.fetch.bind(globalThis);
+    this.readMediaTime = deps.readMediaTime;
     this.scheduler = deps.scheduler ?? defaultScheduler;
     this.onSeekTo = deps.onSeekTo;
     this.onManualPrompt = deps.onManualPrompt;
@@ -297,11 +301,16 @@ export class SmartSkipModule implements FeatureModule {
       const response = await this.fetchFn(endpoint.toString(), {
         method: 'GET',
         signal,
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', ...(cached?.etag && { 'If-None-Match': cached.etag }) },
       });
 
       if (signal.aborted) return [];
       const now = this.scheduler.nowMs();
+      if (response.status === 304 && cached?.etag) {
+        this.consecutiveFailures = 0;
+        this.putCache(cacheKey, { ...cached, expiresAtMs: now + POSITIVE_TTL_MS });
+        return cached.segments;
+      }
       if (response.status === 404) {
         this.consecutiveFailures = 0;
         this.putCache(cacheKey, {
@@ -322,6 +331,7 @@ export class SmartSkipModule implements FeatureModule {
       this.consecutiveFailures = 0;
       this.putCache(cacheKey, {
         segments: validated,
+        etag: response.headers.get('etag'),
         expiresAtMs: now + POSITIVE_TTL_MS,
       });
       return validated;
@@ -371,7 +381,7 @@ export class SmartSkipModule implements FeatureModule {
       return;
     }
 
-    if (nowSec >= candidate.startSec - 0.02) {
+    if (nowSec >= candidate.startSec) {
       this.triggerSegment(snapshot, candidate);
       return;
     }
@@ -391,12 +401,11 @@ export class SmartSkipModule implements FeatureModule {
       ) {
         return;
       }
-      const elapsedSec = deltaMediaSec;
-      const estimatedTimeSec = Math.max(latest.currentTimeSec, nowSec + elapsedSec);
-      this.triggerSegment(
-        { ...latest, currentTimeSec: estimatedTimeSec },
-        candidate,
-      );
+      // Wall time can advance while playback stalls. The next media event will reschedule.
+      const position = this.readMediaTime ? this.readMediaTime() : latest.currentTimeSec;
+      if (position === undefined || !Number.isFinite(position) ||
+          position < candidate.startSec || position >= candidate.endSec - 0.05) return;
+      this.triggerSegment({ ...latest, currentTimeSec: position }, candidate);
     }, delayMs);
   }
 

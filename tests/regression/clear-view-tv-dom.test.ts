@@ -428,6 +428,56 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     clearView.dispose();
   });
 
+  it.each([true, false])('keeps the live tile title after lookup and cleanup (replacement %s)', async (replace) => {
+    const root = parseHtmlFragment(readFixture('tile-home.html'));
+    const [card] = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
+    const title = card?.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string');
+    const parent = title?.parentElement;
+    if (!card || !title || !parent) throw new Error('Expected a TV title');
+    let visible: ((entries: Array<{ target: Element; isIntersecting: boolean }>) => void) | undefined;
+    globalThis.IntersectionObserver = class {
+      public constructor(callback: typeof visible) { visible = callback; }
+      public observe(): void {}
+      public disconnect(): void {}
+    } as unknown as typeof IntersectionObserver;
+    globalThis.MutationObserver = class {
+      public observe(): void {}
+      public disconnect(): void {}
+    } as unknown as typeof MutationObserver;
+
+    const live = new MiniElement('yt-formatted-string');
+    live.textContent = 'Updated by the player';
+    const original = title.textContent;
+    const clearView = new ClearViewModule({ config: new ConfigurationStore() });
+    const resolve = vi.spyOn(clearView, 'resolveBatch').mockImplementation(async (items) => {
+      if (title.parentElement) {
+        parent.children.splice(parent.children.indexOf(title), 1);
+        title.parentElement = null;
+        title.setConnected(false);
+        parent.appendChild(live);
+      }
+      return items.map((item) => ({
+        ...item, title: replace ? 'Community title' : item.originalTitle, thumbnailUrl: item.originalThumbnailUrl,
+        isTitleReplaced: replace, isThumbnailReplaced: false,
+      }));
+    });
+    const observer = new ClearViewDomObserver(
+      { body: root, activeElement: card, querySelector: () => root } as unknown as Document,
+      clearView,
+    );
+    try {
+      visible?.([{ target: card as unknown as Element, isIntersecting: true }]);
+      await vi.waitFor(() => expect(resolve).toHaveBeenCalled());
+      expect(live.textContent).toBe(replace ? 'Community title' : 'Updated by the player');
+      expect(title.textContent).toBe(original);
+      expect(resolve).toHaveBeenCalledTimes(1);
+    } finally {
+      observer.dispose();
+      clearView.dispose();
+    }
+    expect(live.textContent).toBe('Updated by the player');
+  });
+
   it('waits for host metadata when a recycled tile still shows its previous replacement', async () => {
     const root = parseHtmlFragment(readFixture('tile-home.html'));
     const [card] = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
@@ -482,6 +532,8 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     const title = card?.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string');
     const thumbnail = card?.querySelector('ytlr-thumbnail-details');
     if (!card || !title || !thumbnail) throw new Error('Expected a TV tile with title and thumbnail');
+    vi.stubGlobal('Element', MiniElement);
+    let mutate = (_records: unknown[]): void => undefined;
     const originalTitle = title.textContent;
     const originalBackground = thumbnail.style.backgroundImage;
     let visible: ((entries: Array<{ target: Element; isIntersecting: boolean }>) => void) | undefined;
@@ -491,11 +543,12 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
       public disconnect(): void {}
     } as unknown as typeof IntersectionObserver;
     globalThis.MutationObserver = class {
+      public constructor(callback: typeof mutate) { mutate = callback; }
       public observe(): void {}
       public disconnect(): void {}
     } as unknown as typeof MutationObserver;
     const clearView = new ClearViewModule({ config: new ConfigurationStore() });
-    vi.spyOn(clearView, 'resolveBatch').mockImplementation(async (items) => items.map((item) => ({
+    const lookup = vi.spyOn(clearView, 'resolveBatch').mockImplementation(async (items) => items.map((item) => ({
       ...item,
       title: 'Community title',
       thumbnailUrl: 'data:image/png;base64,AAAA',
@@ -510,6 +563,18 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
       visible?.([{ target: card as unknown as Element, isIntersecting: true }]);
       await vi.waitFor(() => expect(title.textContent).toBe('Community title'));
       expect(extractVideoIdFromElement(card as unknown as Element)).toBeNull();
+      const changed = () => mutate([{ type: 'attributes', target: thumbnail, attributeName: 'style', removedNodes: [] }]);
+      const replacement = thumbnail.style.backgroundImage;
+      changed();
+      thumbnail.style.backgroundImage = originalBackground;
+      changed();
+      expect(thumbnail.style.backgroundImage).toBe(replacement);
+      changed();
+      thumbnail.style.backgroundImage = originalBackground;
+      changed();
+      expect(thumbnail.style.backgroundImage).toBe(originalBackground);
+      await Promise.resolve();
+      expect(lookup).toHaveBeenCalledTimes(1);
       observer.dispose();
       expect(title.textContent).toBe(originalTitle);
       expect(thumbnail.style.backgroundImage).toBe(originalBackground);

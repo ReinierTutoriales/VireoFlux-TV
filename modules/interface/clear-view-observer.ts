@@ -14,6 +14,7 @@ interface StoredCardState {
   readonly originalBgImage: string;
   appliedTitle?: string;
   appliedThumb?: string;
+  thumbRestored?: boolean;
 }
 
 const MAX_PENDING_CARDS = 24;
@@ -95,8 +96,10 @@ export class ClearViewDomObserver {
             if (card && root.contains(card)) {
               this.observeCard(card);
               const prev = this.originals.get(card);
-              if (!this.modifiedElements.has(card) || extractVideoIdFromElement(card) !== prev?.videoId) {
+              if (!this.modifiedElements.has(card) || !prev || extractVideoIdFromElement(card) !== prev.videoId) {
                 this.enqueueCard(card);
+              } else if (record.target === prev.imgEl || record.target === prev.bgThumbEl) {
+                restoreHostReset(prev);
               }
             }
             continue;
@@ -224,22 +227,19 @@ export class ClearViewDomObserver {
       // The host may update the identity before repopulating the recycled DOM nodes.
       return null;
     }
-    const originalTitle =
-      existing && existing.videoId === videoId ? existing.originalTitle : incomingTitle;
-    const originalSrc =
-      existing && existing.videoId === videoId ? existing.originalSrc : liveThumbUrl;
-    const originalBgImage =
-      existing && existing.videoId === videoId ? existing.originalBgImage : bgImage;
-
-    if (!existing || existing.videoId !== videoId) {
+    const sameVideo = existing?.videoId === videoId;
+    const sameTitle = sameVideo && existing.titleEl === titleEl;
+    const sameThumb = sameVideo && existing.imgEl === imgEl && existing.bgThumbEl === bgThumbEl;
+    const originalTitle = sameTitle ? existing.originalTitle : incomingTitle;
+    const originalSrc = sameThumb ? existing.originalSrc : liveThumbUrl;
+    if (!sameTitle || !sameThumb) {
       this.originals.set(el, {
-        videoId,
-        titleEl,
-        originalTitle,
-        imgEl,
-        originalSrc,
-        bgThumbEl,
-        originalBgImage,
+        videoId, titleEl, originalTitle, imgEl, originalSrc, bgThumbEl,
+        originalBgImage: sameThumb ? existing.originalBgImage : bgImage,
+        ...(sameTitle && existing.appliedTitle && { appliedTitle: existing.appliedTitle }),
+        ...(sameThumb && existing.appliedThumb && {
+          appliedThumb: existing.appliedThumb, thumbRestored: !!existing.thumbRestored,
+        }),
       });
     }
 
@@ -273,30 +273,41 @@ export class ClearViewDomObserver {
 
     entries.forEach(([el], index) => {
       const resolved = results[index];
-      const stored = this.originals.get(el);
+      let stored = this.originals.get(el);
       if (!el.isConnected || (this.intersection && !this.observedCards.has(el)) || !resolved || !stored) return;
       // Verify the DOM card has not been recycled to a different videoId while awaiting network.
       if (stored.videoId !== resolved.videoId || extractVideoIdFromElement(el) !== resolved.videoId) {
         return;
       }
-      if (resolved.isTitleReplaced || resolved.isThumbnailReplaced) this.modifiedElements.add(el);
-      if (stored.titleEl.textContent !== resolved.title) {
-        stored.appliedTitle = resolved.title;
-        stored.titleEl.textContent = resolved.title;
+      // A tile can keep its video id while the host replaces its children during lookup.
+      const thumb = stored.imgEl ?? stored.bgThumbEl;
+      if (!el.contains(stored.titleEl) || (thumb && !el.contains(thumb))) {
+        if (!this.extractMetadata(el)) return;
+        stored = this.originals.get(el);
+        if (!stored) return;
+      }
+      const title = resolved.isTitleReplaced ? resolved.title : stored.originalTitle;
+      const currentTitle = stored.titleEl.textContent;
+      if ((resolved.isTitleReplaced || currentTitle === stored.appliedTitle) && currentTitle !== title) {
+        stored.appliedTitle = title;
+        stored.titleEl.textContent = title;
         this.modifiedElements.add(el);
       }
-      if (stored.imgEl && resolved.thumbnailUrl && stored.imgEl.src !== resolved.thumbnailUrl) {
-        stored.imgEl.src = resolved.thumbnailUrl;
+      const url = resolved.isThumbnailReplaced ? resolved.thumbnailUrl : stored.originalSrc;
+      if (!url) return;
+      const current = stored.imgEl?.src ?? (stored.bgThumbEl
+        ? extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl)) : '');
+      if (current === url || (!resolved.isThumbnailReplaced && current !== stored.appliedThumb)) return;
+      stored.thumbRestored = false;
+      if (stored.imgEl) {
+        stored.imgEl.src = url;
         stored.appliedThumb = stored.imgEl.src;
-        this.modifiedElements.add(el);
-      } else if (stored.bgThumbEl && resolved.thumbnailUrl) {
-        const currentUrl = extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl));
-        if (currentUrl !== resolved.thumbnailUrl) {
-          stored.bgThumbEl.style.backgroundImage = `url("${resolved.thumbnailUrl.replace(/"/g, '%22')}")`;
-          stored.appliedThumb = extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl));
-          this.modifiedElements.add(el);
-        }
-      }
+      } else if (stored.bgThumbEl) {
+        stored.bgThumbEl.style.backgroundImage = resolved.isThumbnailReplaced
+          ? thumbnailCss(url) : stored.originalBgImage;
+        stored.appliedThumb = extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl));
+      } else return;
+      this.modifiedElements.add(el);
     });
   }
 }
@@ -309,6 +320,22 @@ function findTitleElement(el: Element): HTMLElement | null {
     }
   }
   return null;
+}
+
+// Reuse the downloaded thumbnail once. A second reset belongs to the host.
+function restoreHostReset(card: StoredCardState): void {
+  const url = card.appliedThumb;
+  if (!url || card.thumbRestored || url === card.originalSrc) return;
+  if (card.imgEl?.src === card.originalSrc) {
+    card.imgEl.src = url;
+  } else if (card.bgThumbEl && readBackgroundImageProperty(card.bgThumbEl) === card.originalBgImage) {
+    card.bgThumbEl.style.backgroundImage = thumbnailCss(url);
+  } else return;
+  card.thumbRestored = true;
+}
+
+function thumbnailCss(url: string): string {
+  return `url("${url.replace(/"/g, '%22')}")`;
 }
 
 function readBackgroundImageProperty(el: HTMLElement): string {

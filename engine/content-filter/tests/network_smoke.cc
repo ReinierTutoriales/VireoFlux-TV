@@ -1,7 +1,6 @@
 #include "content_filter.h"
 
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -68,11 +67,15 @@ int main() {
                  "https://example.net/", "script"));
   require(!blocks("https://xtracker.example.org/pixel.js",
                   "https://example.net/", "script"));
-  // Track the upstream repeated-label case without changing the production matcher.
-  if (!blocks("https://xtracker.example.org.tracker.example.org/pixel.js",
-              "https://example.net/", "script")) {
-    std::fputs("FluxShield: later hostname boundary still missed (adblock-rust #780)\n", stderr);
-  }
+  // Match the later label boundary and evaluate exceptions at that same boundary.
+  require(blocks("https://xtracker.example.org.tracker.example.org/pixel.js",
+                 "https://example.net/", "script"));
+  require(!blocks("https://xtracker.example.org.tracker.example.org/allowed.js",
+                  "https://example.net/", "script"));
+  require(!blocks("https://xtracker.example.org.tracker.example.org.invalid/pixel.js",
+                  "https://example.net/", "script"));
+  require(!blocks("https://xtracker.example.org.tracker.example.org.xtracker.example.org/pixel.js",
+                  "https://example.net/", "script"));
   require(!blocks("not a URL", "https://example.net/", "script"));
   require(!blocks(nullptr, "https://example.net/", "script"));
   require(!vireoflux_content_filter_create(nullptr, 0, digest));
