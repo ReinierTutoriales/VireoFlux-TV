@@ -1294,3 +1294,11 @@ Includes video-only frame-rate estimation, live thumbnail and title reference re
 After merging this version change, build `android-arm`, `gold`, `full-apk` once from the final main SHA. Verify the final package, code 115, release certificate and SHA-256 before publication. Device follow-ups include settings retention over 0.1.14, D-pad menus, AFR, segment skipping and filtering with and without an account. No APK or device result is claimed for this candidate. The perceived image-quality difference remains unmeasured and is outside this version preparation.
 
 Preparation checks passed with 306 runtime tests, strict types, lint, documentation validation and bundle build (183503 bytes). The APK verifier's three host tests passed. Dependency versions and the bundle digest remain unchanged by this version bump. The prior merged native checks are recorded above; no new native build was run for version metadata alone.
+
+### Folder launcher icon
+
+The owner supplied a folder logo in chat. The launcher uses a vector adaptation of that reference with rounded blue folder layers and the existing cyan emblem. This is a reconstruction from the displayed image, with flat fills. The generator retains the banner wordmark, small menu mark and monochrome emblem for legibility.
+
+The legacy icon uses a 48 dp canvas. The adaptive foreground uses a 108 dp canvas with a 48 by 42.24 dp folder bounding box centred at 54,54. All folder points fit within radius 32 dp, inside the 66 dp safe zone from the [Android adaptive icon guidance](https://developer.android.com/develop/ui/views/launch/icon_design_adaptive). The black background is a separate adaptive layer. The TV banner remains 320 by 180 viewport units with the app name.
+
+Regenerated Android resources and patch 0002 match byte for byte. Generator write/check passed with the pinned font. All 306 runtime tests, types, lint, documentation checks and bundle generation passed. The bundle is unchanged. No APK was rebuilt. Launcher masks and appearance still require inspection on TV.

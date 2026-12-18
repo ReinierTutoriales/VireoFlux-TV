@@ -54,8 +54,16 @@ describe('VireoFlux TV brand assets', () => {
   it('keeps the emblem inside the adaptive icon safe zone and the banner at TV size', () => {
     const foreground = readFileSync(join(ANDROID, 'drawable/ic_app_foreground.xml'), 'utf8');
     expect(foreground).toContain('android:viewportWidth="108"');
-    // Outer ring radius 32.5 dp around the centre: diameter 65 dp, inside the 66 dp safe zone.
-    expect(foreground).toContain('M21.5,54a32.5,32.5 0 1,0 65,0');
+    // Folder width 48 dp, height 42.24 dp: every point lies within a 32 dp
+    // radius, preserving the complete silhouette under circular launcher masks.
+    expect(Math.hypot(24, 21.12)).toBeLessThan(33);
+    expect(foreground).toContain('android:fillColor="#0560D8"');
+    expect(foreground).toContain('android:fillColor="#4C9CF7"');
+    expect(foreground.match(/<path /g)).toHaveLength(5);
+    expect(foreground).toContain('M30,37.2Q30,32.88 34.8,32.88');
+    expect(foreground).toContain('Q78,36.48 78,40.8V52.08H30Z');
+    expect(foreground).toContain('M35.28,40.27H72.72a5.28,5.28');
+    expect(foreground).toContain('V69.84a5.28,5.28 0 0,1 -5.28,5.28');
     const banner = readFileSync(join(ANDROID, 'drawable/app_banner.xml'), 'utf8');
     expect(banner).toContain('android:width="160dp" android:height="90dp"');
     expect(banner).toContain('android:viewportWidth="320" android:viewportHeight="180"');
@@ -76,7 +84,7 @@ describe('VireoFlux TV brand assets', () => {
     expect(readme).not.toContain('<rect');
     const legacy = readFileSync(join(ANDROID, 'mipmap/ic_app.xml'), 'utf8');
     expect(legacy).not.toContain('@drawable/ic_app_background');
-    expect(legacy).toContain('M2,24a22,22');
+    expect(legacy).toContain('android:fillColor="#4C9CF7"');
     // Overlapping font contours need nonzero fill. Only the inner ring reverses winding.
     expect(banner).not.toContain('evenOdd');
     expect(svg + readme).not.toContain('evenodd');

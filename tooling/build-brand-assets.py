@@ -4,7 +4,7 @@
 The emblem (a ring around a V that ends in a play arrow) is defined once below, in the units of
 the owner's reference artwork (emblem centre at the origin, outer ring radius 245). Every output
 is drawn from that definition, so the launcher icon, the TV banner and the settings panel mark
-stay identical. The wordmark is set in Google Sans Flex (SIL OFL 1.1, the pinned upstream file
+retain the same emblem. The launcher adds the owner-supplied folder silhouette. The wordmark is set in Google Sans Flex (SIL OFL 1.1, the pinned upstream file
 checked by SHA-256) at weight 700 and converted to outlines; no font ships in the app.
 
 Outputs:
@@ -169,8 +169,26 @@ def vector(width: int, height: int, layers: list[tuple[str, str]], density: int 
             + paths + "</vector>\n")
 
 
+def folder_icon(cx: float, cy: float, width: float) -> list[tuple[str, str]]:
+    """Owner folder reference, uniformly scaled from a 1000 by 880 silhouette."""
+    scale = width / 1000
+    x, y = cx - width / 2, cy - 440 * scale
+    def point(px: float, py: float) -> str:
+        return f"{fmt(x + px * scale)},{fmt(y + py * scale)}"
+    back = (f"M{point(0, 90)}Q{point(0, 0)} {point(100, 0)}"
+            f"H{fmt(x + 330 * scale)}Q{point(370, 0)} {point(400, 40)}"
+            f"Q{point(430, 75)} {point(470, 75)}H{fmt(x + 910 * scale)}"
+            f"Q{point(1000, 75)} {point(1000, 165)}V{fmt(y + 400 * scale)}"
+            f"H{fmt(x)}Z")
+    front = plate(x, y + 154 * scale, width, 726 * scale, 110 * scale)
+    centre_y = y + 510 * scale
+    return [("#0560D8", back), ("#4C9CF7", front),
+            (NIGHT, circle(cx, centre_y, 305 * scale)),
+            *symbol(cx, centre_y, 305 * scale)]
+
+
 def android_files(banner: list[tuple[str, str]]) -> dict[str, str]:
-    foreground = symbol(54, 54, SAFE_RADIUS_DP)
+    foreground = folder_icon(54, 54, 48)
     adaptive = (HEADER + '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
                 '    <background android:drawable="@drawable/ic_app_background" />\n'
                 '    <foreground android:drawable="@drawable/ic_app_foreground" />\n'
@@ -178,10 +196,10 @@ def android_files(banner: list[tuple[str, str]]) -> dict[str, str]:
                 '</adaptive-icon>\n')
     return {
         "mipmap-anydpi-v26/ic_app.xml": adaptive,
-        "mipmap/ic_app.xml": vector(48, 48, [(NIGHT, circle(24, 24, 22)), *symbol(24, 24, 18)]),
+        "mipmap/ic_app.xml": vector(48, 48, folder_icon(24, 24, 42)),
         "drawable/ic_app_background.xml": vector(108, 108, [(NIGHT, "M0,0h108v108h-108Z")]),
         "drawable/ic_app_foreground.xml": vector(108, 108, foreground),
-        "drawable/ic_app_monochrome.xml": vector(108, 108, [(WORD, path) for _, path in foreground]),
+        "drawable/ic_app_monochrome.xml": vector(108, 108, [(WORD, path) for _, path in symbol(54, 54, SAFE_RADIUS_DP)]),
         "drawable/app_banner.xml": vector(320, 180, banner, density=2),
     }
 
@@ -219,7 +237,7 @@ def outputs(font_path: pathlib.Path) -> dict[pathlib.Path, str]:
     banner = artwork(font, launcher=True)
     files = {
         ROOT / "assets/brand/vireoflux-emblem.svg": svg("0 0 512 512", symbol(256, 256, 245)),
-        ROOT / "assets/brand/vireoflux-icon.svg": svg("0 0 48 48", [(NIGHT, circle(24, 24, 22)), *symbol(24, 24, 18)]),
+        ROOT / "assets/brand/vireoflux-icon.svg": svg("0 0 48 48", folder_icon(24, 24, 42)),
         ROOT / "assets/brand/vireoflux-banner.svg": svg("0 0 320 180", banner),
         ROOT / "assets/brand/vireoflux-readme.svg": svg("0 0 1280 548", artwork(font, launcher=False)),
         ROOT / "modules/interface/flux-brand.ts": brand_ts(),
