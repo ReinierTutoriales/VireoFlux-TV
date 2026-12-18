@@ -1337,3 +1337,13 @@ The owner pointed out that development branches were watched but not reviewed: t
 
 Process change: `tooling/check-upstream-fixes.py` now lists every `27.lts` commit after the pin and the `main` commits on the Android TV playback paths that are not in the LTS branch or named by a patch's removal condition. `tooling/test-check-upstream-fixes.py` covers both sections with recorded data and fails on the previous script. The live report runs in the scheduled upstream freshness workflow; it was not run here because this session reaches only this repository through the GitHub API. The `build-audit` skill now requires a per-commit review of the whole watch.
 
+
+### Provider and dependency maintenance
+
+The [0.1.15 release](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.15) was built from 64e8d4f. These changes follow that release.
+
+On 6901bbd the captured Home tile lost its community title when the player replaced the title node **after** lookup while retaining the same video ID. The new test failed in that case alone. The observer reuses the applied title once per stored replacement, saves the new node's original text and restores it on cleanup. The four cases cover replacement enabled and disabled, during and after lookup, and require one lookup. The title must still have a verifiable video identity. On TV check a redraw, navigation to a different video and disabling FluxClarity. No device gain measured.
+
+The [development report](BUILD.md) now covers the matcher, provider APIs, toolchain and locked transitive sources. Live checks found 30 top-level provider side branches plus namespaced branches, 76 Rust package versions with none withdrawn, and no newer compatible Cargo update. GitLab denied access to seahash (HTTP 403). Four DefinitelyTyped packages expose path history only. Repository-wide counts include unrelated changes. No experimental fixes or additional dependencies adopted.
+
+Host verification passed with 308 tests, type checking, lint, the offline audit fixtures, APK verifier tests and native Java logic. Bundle size changed from 183503 to 183816 bytes. No new APK built.

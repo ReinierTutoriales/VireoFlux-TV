@@ -143,65 +143,173 @@ def cobalt_release(pin):
 def open_proposals(repo):
     """Include unmerged fixes without rendering contributor-controlled PR text."""
     try:
-        pulls = json.loads(fetch(f"https://api.github.com/repos/{repo}/pulls?state=open&sort=updated&direction=desc&per_page=100"))
-        numbers = [pr["number"] for pr in pulls if type(pr.get("number")) is int
-                   and pr.get("user", {}).get("type") != "Bot"]
-        return " ".join(f"[#{n}](https://github.com/{repo}/pull/{n})" for n in numbers[:20]) or "None"
+        numbers = []
+        for page in range(1, 6):
+            pulls = json.loads(fetch(f"https://api.github.com/repos/{repo}/pulls?state=open&sort=updated&direction=desc&per_page=100&page={page}"))
+            numbers.extend(pr["number"] for pr in pulls if type(pr.get("number")) is int
+                           and pr.get("user", {}).get("type") != "Bot")
+            if len(pulls) < 100:
+                break
+        links = " ".join(f"[#{n}](https://github.com/{repo}/pull/{n})" for n in dict.fromkeys(numbers))
+        if len(pulls) == 100:
+            return links + f" [Partial inventory after 500 results](https://github.com/{repo}/pulls)"
+        return links or "None"
     except Exception as error:
         return f"Unavailable ({type(error).__name__})"
 
 
+# Last reviewed service revisions. These are API references, never runtime dependencies.
+PROVIDERS = {
+    "ajayyy/SponsorBlock": ("6e7015fc8d063c5e07be150b543bc2c34f9c38da", "FluxSkip"),
+    "ajayyy/SponsorBlockServer": ("5998555809b0b38e4c148966247065680a44fc21", "FluxSkip / FluxClarity"),
+    "ajayyy/DeArrow": ("74edf6c247b3f9b38989e9aba459dd1e3660cc8a", "FluxClarity"),
+    "ajayyy/DeArrowThumbnailCache": ("bff85db180aa4c59d7168fe8171b0e9fc15edc4f", "FluxClarity thumbnails"),
+}
+
+
+def provider_branches(repo):
+    """Expose side branches independently of open PRs. Compare against the service default."""
+    try:
+        branches = json.loads(fetch(f"https://api.github.com/repos/{repo}/branches?per_page=100"))
+        links = []
+        for item in branches:
+            name, sha = item["name"], item["commit"]["sha"]
+            if name == "master" or name.startswith(("dependabot/", "ci/")):
+                continue
+            if not re.fullmatch("[a-f0-9]{40}", sha):
+                raise ValueError("Invalid branch head")
+            label = sha[:10] if "/" in name else re.sub(r"[^a-zA-Z0-9_.-]", "_", name)[:60]
+            links.append(f"[{label}](https://github.com/{repo}/compare/master...{sha})")
+        if len(branches) == 100:
+            links.append(f"[Possibly partial, all branches](https://github.com/{repo}/branches/all)")
+        return " ".join(links) or "None"
+    except Exception as error:
+        return f"Unavailable ({type(error).__name__})"
+
+
+def source_inventory():
+    """Group platform binaries by their source package, only at the same version."""
+    packages = json.loads((ROOT / "package-lock.json").read_text())["packages"]
+    npm = set()
+    for path, entry in packages.items():
+        if not path:
+            continue
+        name = path.rsplit("node_modules/", 1)[-1]
+        for prefix, parent in (("@esbuild/", "esbuild"), ("@typescript/", "typescript"),
+                               ("@oxlint/", "oxlint"), ("@oxlint-tsgolint/", "oxlint-tsgolint"),
+                               ("@rolldown/binding-", "rolldown"), ("@vitest/", "vitest"),
+                               ("lightningcss-", "lightningcss")):
+            if name.startswith(prefix) and packages.get("node_modules/" + parent, {}).get("version") == entry["version"]:
+                name = parent
+                break
+        npm.add(name + "@" + entry["version"])
+    lock = tomllib.loads((ROOT / "engine/content-filter/Cargo.lock").read_text())
+    cargo = {p["name"] + "@" + p["version"] for p in lock["package"] if "source" in p}
+    direct = json.loads((ROOT / "package.json").read_text())["devDependencies"]
+    npm -= {n + "@" + direct[n] for n in ("typescript", "esbuild", "vitest", "oxlint", "oxlint-tsgolint")}
+    # DefinitelyTyped publishes a content hash instead of gitHead. Track the directory
+    # explicitly and label it as a reference, never as a verified package revision.
+    entries = []
+    for pin in sorted(npm):
+        if pin.startswith("@types/"):
+            entries.append(("DefinitelyTyped/DefinitelyTyped", None, None, pin))
+            npm.remove(pin)
+    remaining = {"npm": npm, "cargo": cargo}
+    for row in (ROOT / "tooling/development-sources.txt").read_text().splitlines():
+        if not row or row.startswith("#"):
+            continue
+        kind, repo, sha, *pins = row.split()
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not re.fullmatch("[a-f0-9]{40}", sha):
+            raise ValueError("Invalid development source")
+        active = remaining[kind].intersection(pins)
+        if active:
+            entries.append((repo, None, sha, kind + " " + ", ".join(sorted(active))))
+            remaining[kind] -= active
+    return entries, sorted(npm | cargo)
+
+
+def compare_source(entry):
+    repo, branch, base, scope = entry
+    url = f"https://github.com/{repo}"
+    api = f"https://api.github.com/repos/{repo}"
+    gitlab = repo == "redox-os/seahash"
+    if gitlab:
+        url = f"https://gitlab.redox-os.org/{repo}"
+        api = f"https://gitlab.redox-os.org/api/v4/projects/{quote(repo, safe='')}/repository"
+    label = f"[{repo}]({url})"
+    try:
+        if base is None:
+            path = scope.rsplit("@", 1)[0][1:]
+            head = json.loads(fetch(f"{api}/commits?path={quote(path)}&per_page=1"))[0]["sha"]
+        elif branch:
+            head = json.loads(fetch(f"{api}/commits/{branch}"))["sha"]
+            label = f"[{repo}/{branch}]({url}/commits/{branch})"
+        else:
+            head = json.loads(fetch(f"{api}/commits?per_page=1"))[0]["id" if gitlab else "sha"]
+        if not re.fullmatch("[a-f0-9]{40}", head):
+            raise ValueError("Invalid revision")
+        if gitlab:
+            url += "/-"
+        link = f"[{head[:10]}]({url}/commit/{head})"
+        if base is None:
+            return f"| {scope} | {label} | {link} | [Path only, no gitHead]({url}/commits/{head}/{path}) |"
+        if head == base:
+            return f"| {scope} | {label} | {link} | Unchanged |"
+        ref = f"{base}...{head}"
+        if gitlab:
+            return f"| {scope} | {label} | {link} | [Compare changes]({url}/compare/{ref}) |"
+        detail = repo in PROVIDERS or repo == "brave/adblock-rust"
+        data = json.loads(fetch(f"{api}/compare/{ref}?per_page={100 if detail else 1}"))
+        ahead, behind = int(data["ahead_by"]), int(data["behind_by"])
+        review = f"[{ahead} ahead, {behind} behind]({url}/compare/{ref})"
+        if detail:
+            commits = data["commits"]
+            for commit in commits:
+                sha = commit["sha"]
+                if not re.fullmatch("[a-f0-9]{40}", sha):
+                    raise ValueError("Invalid commit")
+                # Render only fixed categories and validated IDs from untrusted commits.
+                subject = commit["commit"]["message"].partition("\n")[0].lower()
+                topic = next((key for key in ("thumbnail", "title", "skip", "segment", "cache", "filter",
+                                               "regex", "url", "fix", "perf", "test", "docs")
+                              if key in subject), "review")
+                review += f" [{topic} {sha[:7]}]({url}/commit/{sha})"
+            if ahead > len(commits):
+                review += f" (partial list, {ahead - len(commits)} more in comparison)"
+        return f"| {scope} | {label} | {link} | {review} |"
+    except Exception as error:
+        return f"| {scope} | {label} | Unavailable | {type(error).__name__} |"
+
+
 def development_report(lock, npm, cargo):
-    """Report upstream changes separately. Never use a development ref to resolve a pin."""
     lts = lock["release"].rsplit(".", 1)[0]
     tools = npm["devDependencies"]
     matcher = "v" + cargo["dependencies"]["adblock"]["version"].lstrip("=")
     branches = [
-        ("youtube/cobalt", lts, lock["commit"]),
-        ("youtube/cobalt", "main", lock["commit"]),
-        ("brave/adblock-rust", "master", matcher),
-        ("brave/adblock-rust", "0.14.x", matcher),
-        ("ajayyy/SponsorBlockServer", "master", None),
-        ("ajayyy/SponsorBlock", "master", None),
-        ("ajayyy/DeArrow", "master", None),
-        ("ajayyy/DeArrowThumbnailCache", "master", None),
-        ("microsoft/TypeScript", "main", "v" + tools["typescript"]),
-        ("evanw/esbuild", "main", "v" + tools["esbuild"]),
-        ("vitest-dev/vitest", "main", "v" + tools["vitest"]),
-        ("oxc-project/oxc", "main", "oxlint_v" + tools["oxlint"]),
-        ("mozilla/sccache", "main", sccache_binary()),
+        ("youtube/cobalt", lts, lock["commit"], "Engine"),
+        ("youtube/cobalt", "main", lock["commit"], "Engine"),
+        ("brave/adblock-rust", "master", matcher, "FluxShield"),
+        ("brave/adblock-rust", "0.14.x", matcher, "FluxShield"),
+        *((repo, "master", sha, scope) for repo, (sha, scope) in PROVIDERS.items()),
+        ("microsoft/TypeScript", "main", "v" + tools["typescript"], "Types"),
+        ("evanw/esbuild", "main", "v" + tools["esbuild"], "Bundle"),
+        ("vitest-dev/vitest", "main", "v" + tools["vitest"], "Tests"),
+        ("oxc-project/oxc", "main", "oxlint_v" + tools["oxlint"], "Lint"),
+        ("oxc-project/tsgolint", "main", "v" + tools["oxlint-tsgolint"], "Lint"),
+        ("mozilla/sccache", "main", sccache_binary(), "Build"),
     ]
-
-    def inspect(entry):
-        repo, branch, base = entry
-        url = f"https://github.com/{repo}"
-        label = f"[{repo}/{branch}]({url}/commits/{branch})"
-        try:
-            sha = json.loads(fetch(f"https://api.github.com/repos/{repo}/commits/{branch}"))["sha"]
-            if not re.fullmatch(r"[0-9a-f]{40}", sha):
-                raise ValueError("Invalid commit")
-            head = f"[{sha[:10]}]({url}/commit/{sha})"
-            if base is None:
-                review = "API contract only"
-            elif base == sha:
-                review = "At pin"
-            else:
-                compare = json.loads(fetch(f"https://api.github.com/repos/{repo}/compare/{base}...{sha}"))
-                recent = [c["commit"]["message"].splitlines()[0].replace("|", "\\|")
-                          for c in reversed(compare.get("commits", [])[-5:])]
-                review = (f"[{compare['ahead_by']} commits after the pin]({url}/compare/{base}...{sha})"
-                          + "".join("<br>" + subject for subject in recent))
-            return f"| {label} | {head} | {review} |"
-        except Exception as error:
-            return f"| {label} | Unavailable | {type(error).__name__} |"
-
+    sources, gaps = source_inventory()
     lines = ["", "## Development watch (advisory)", "",
-             "Review applicable fixes and benchmarks before adoption. Branch tips do not change stable pins.",
-             "", "| Upstream | Head | Review |", "|---|---|---|"]
+             "Counts cover whole repositories. Check the affected path and reproduce before adopting a fix.",
+             "Missing source comparison: " + (", ".join(gaps) or "none"),
+             "", "| Consumer | Upstream | Head | Review |", "|---|---|---|---|"]
     with ThreadPoolExecutor(max_workers=4) as pool:
-        lines.extend(pool.map(inspect, branches))
-        repos = ["brave/adblock-rust"] + [repo for repo, _, base in branches if base is None]
-        lines.extend(["", "Recent open proposals (up to 20 per project, excluding bots)", ""])
+        lines.extend(pool.map(compare_source, branches + sources))
+        lines.extend(["", "Service branch comparisons against master (excluding automation and CI prefixes)", ""])
+        for repo, links in zip(PROVIDERS, pool.map(provider_branches, PROVIDERS)):
+            lines.append(f"- {repo}: {links}")
+        repos = ["brave/adblock-rust", *PROVIDERS]
+        lines.extend(["", "Open proposals excluding bots", ""])
         for repo, links in zip(repos, pool.map(open_proposals, repos)):
             lines.append(f"- {repo}: {links}")
     return "\n".join(lines)

@@ -28,6 +28,33 @@ assert versions.open_proposals("ajayyy/SponsorBlock") == "[#2557](https://github
 versions.fetch = lambda _: b'invalid'
 assert versions.open_proposals("ajayyy/DeArrow").startswith("Unavailable")
 
+def proposals(url):
+    start = 101 if url.endswith("&page=2") else 1
+    return json.dumps([{"number": i} for i in range(start, min(start + 100, 102))])
+
+
+versions.fetch = proposals
+assert "[#101]" in versions.open_proposals("ajayyy/DeArrow")
+head = "b" * 40
+versions.fetch = lambda _: json.dumps([{"name": n, "commit": {"sha": head}}
+                                       for n in ("master", "dependabot/test", "thumbnail-cache")])
+assert versions.provider_branches("ajayyy/DeArrow") == (
+    f"[thumbnail-cache](https://github.com/ajayyy/DeArrow/compare/master...{head})")
+entry = ("ajayyy/DeArrow", "master", "a" * 40, "FluxClarity")
+versions.fetch = lambda url: json.dumps({"sha": head} if "/commits/" in url else {
+    "ahead_by": 8, "behind_by": 1,
+    "commits": [{"sha": str(i) * 40, "commit": {"message": "title <untrusted>"}} for i in range(7)],
+})
+row = versions.compare_source(entry)
+assert "8 ahead, 1 behind" in row and "title 0000000" in row and "partial list" in row
+assert "<untrusted>" not in row
+versions.fetch = lambda _: json.dumps([{"id": head}])
+sea = ("redox-os/seahash", None, "a" * 40, "cargo")
+assert "gitlab.redox-os.org/redox-os/seahash/-/compare/" in versions.compare_source(sea)
+versions.fetch = lambda _: b"invalid"
+assert "Unavailable" in versions.compare_source(sea)
+assert "Unavailable" in versions.compare_source(entry)
+
 entries = watch.series()
 names = [name for name, _ in entries]
 assert names[0].startswith("0001-") and len(names) == len(set(names))

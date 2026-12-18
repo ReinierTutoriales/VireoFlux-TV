@@ -13,6 +13,7 @@ interface StoredCardState {
   readonly bgThumbEl: HTMLElement | null;
   readonly originalBgImage: string;
   appliedTitle?: string;
+  titleRestored?: boolean;
   appliedThumb?: string;
   thumbRestored?: boolean;
 }
@@ -106,8 +107,21 @@ export class ClearViewDomObserver {
           }
           const target = record.target instanceof Element ? record.target : record.target.parentElement;
           const card = target?.closest(CLEAR_VIEW_CARD_SELECTOR);
-          if (card && root.contains(card) && this.originals.get(card)?.videoId !== extractVideoIdFromElement(card)) {
-            this.enqueueCard(card);
+          if (card && root.contains(card)) {
+            const stored = this.originals.get(card);
+            if (!stored || stored.videoId !== extractVideoIdFromElement(card)) {
+              this.enqueueCard(card);
+            } else if (stored.appliedTitle && !stored.titleRestored && this.modifiedElements.has(card)
+              && !card.contains(stored.titleEl)) {
+              // A same-video redraw can replace the title after lookup. Reuse it once.
+              const titleEl = findTitleElement(card);
+              if (titleEl) {
+                this.originals.set(card, {
+                  ...stored, titleEl, originalTitle: titleEl.textContent ?? '', titleRestored: true,
+                });
+                if (titleEl.textContent !== stored.appliedTitle) titleEl.textContent = stored.appliedTitle;
+              }
+            }
           }
           for (const node of record.addedNodes) {
             if (node instanceof Element && root.contains(node)) {
@@ -236,7 +250,7 @@ export class ClearViewDomObserver {
       this.originals.set(el, {
         videoId, titleEl, originalTitle, imgEl, originalSrc, bgThumbEl,
         originalBgImage: sameThumb ? existing.originalBgImage : bgImage,
-        ...(sameTitle && existing.appliedTitle && { appliedTitle: existing.appliedTitle }),
+        ...(sameTitle && existing.appliedTitle && { appliedTitle: existing.appliedTitle, titleRestored: !!existing.titleRestored }),
         ...(sameThumb && existing.appliedThumb && {
           appliedThumb: existing.appliedThumb, thumbRestored: !!existing.thumbRestored,
         }),
