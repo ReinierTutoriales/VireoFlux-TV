@@ -30,9 +30,24 @@ int main() {
   const std::string original = prefix + vp9 + "," + avc + "]}}";
   for (uint8_t preference : {0, 1, 2, 3}) {
     std::string body = original;
-    body.resize(vireoflux_prefer_video_codec(
-        reinterpret_cast<uint8_t*>(body.data()), body.size(), preference, probe));
+    body.resize(vireoflux_prefer_formats(
+        reinterpret_cast<uint8_t*>(body.data()), body.size(), preference, 0, probe));
     require(body == (preference == 2 ? prefix + avc + "]}}" : original));
+  }
+
+  const std::string stereo =
+      R"({"itag":251,"mimeType":"audio/webm; codecs=\"opus\"","audioSampleRate":"48000","audioChannels":2,"bitrate":128000})";
+  const std::string surround =
+      R"({"itag":328,"url":"https://rr1.googlevideo.com/videoplayback?id=sample","mimeType":"audio/mp4; codecs=\"ec-3\"","audioSampleRate":"48000","audioChannels":6,"bitrate":384000})";
+  const std::string audio = prefix + stereo + "," + surround + "]}}";
+  for (bool supported : {false, true}) {
+    std::string body = audio;
+    const auto accepts = +[](const char* mime) {
+      return std::strcmp(mime, R"(audio/mp4; codecs="ec-3"; channels=6; bitrate=384000)") == 0;
+    };
+    body.resize(vireoflux_prefer_formats(reinterpret_cast<uint8_t*>(body.data()),
+                                        body.size(), 0, 6, supported ? accepts : +probe));
+    require(body == (supported ? prefix + surround + "]}}" : audio));
   }
 
   constexpr char rules[] =

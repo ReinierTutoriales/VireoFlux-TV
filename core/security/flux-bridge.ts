@@ -7,7 +7,7 @@ import {
   type BridgeGuardOptions,
   type BridgeValidationResult,
 } from './bridge-guard.js';
-import type { VideoCodecPreference } from '../configuration/configuration-store.js';
+import type { AudioChannels, VideoCodecPreference } from '../configuration/configuration-store.js';
 
 export interface NativeBridgeTransport {
   invoke(
@@ -175,6 +175,10 @@ export class FluxBridgeClient {
     });
   }
 
+  public setAudioPreference(context: BridgeCallContext, channels: AudioChannels): Promise<BridgeInvokeResult<boolean>> {
+    return this.invoke<boolean>(context, { operation: 'playback.setAudioPreference', payload: { channels } });
+  }
+
   /** Stores the preferred video codec natively; true once native accepted it. */
   public setVideoCodecPreference(
     context: BridgeCallContext,
@@ -196,6 +200,7 @@ export class FluxBridgeClient {
         return { status: 'empty', generation: 0, selectors: [] };
       case 'settings.write':
       case 'content.setResponseOptions':
+      case 'playback.setAudioPreference':
       case 'playback.setVideoCodecPreference':
       case 'display.setFrameRateHint':
       case 'display.restoreFrameRate':

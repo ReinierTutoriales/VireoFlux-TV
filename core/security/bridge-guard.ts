@@ -1,4 +1,4 @@
-import { VIDEO_CODEC_PREFERENCES } from '../configuration/configuration-store.js';
+import { AUDIO_CHANNELS, VIDEO_CODEC_PREFERENCES } from '../configuration/configuration-store.js';
 import { isValidResponseOptions } from '../../modules/content/response-options.js';
 
 export type AllowedBridgeOperation =
@@ -9,6 +9,7 @@ export type AllowedBridgeOperation =
   | 'display.restoreFrameRate'
   | 'content.getCosmeticSelectors'
   | 'content.setResponseOptions'
+  | 'playback.setAudioPreference'
   | 'playback.setVideoCodecPreference';
 
 const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>([
@@ -19,6 +20,7 @@ const ALLOWED_OPERATIONS: ReadonlySet<string> = new Set<AllowedBridgeOperation>(
   'display.restoreFrameRate',
   'content.getCosmeticSelectors',
   'content.setResponseOptions',
+  'playback.setAudioPreference',
   'playback.setVideoCodecPreference',
 ]);
 
@@ -157,6 +159,7 @@ export class BridgeGuard {
       (envelope.operation === 'settings.write' ||
         envelope.operation === 'display.setFrameRateHint' ||
         envelope.operation === 'content.setResponseOptions' ||
+        envelope.operation === 'playback.setAudioPreference' ||
         envelope.operation === 'playback.setVideoCodecPreference') &&
       envelope.payload === undefined
     ) {
@@ -212,6 +215,12 @@ export class BridgeGuard {
           code: 'INVALID_PAYLOAD',
           reason: 'Invalid FluxShield response options payload',
         };
+      }
+      if (envelope.operation === 'playback.setAudioPreference') {
+        const channels = envelope.payload['channels'];
+        if (Object.keys(envelope.payload).length !== 1 || !AUDIO_CHANNELS.some((value) => value === channels)) {
+          return { ok: false, code: 'INVALID_PAYLOAD', reason: 'Invalid audio channel preference' };
+        }
       }
       if (
         envelope.operation === 'playback.setVideoCodecPreference' &&

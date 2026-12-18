@@ -13,6 +13,6 @@ Cobalt compiles patch C++ with `-Wshadow -Werror`: a lambda parameter must not r
 
 Advance the media clock independently of wall time in skip tests. Check a silent stall and recovery, then a changed playback rate. For asynchronous display hints, delay the first reply until the next session has sent its hint. Check both acceptance and rejection of the second hint and count restores on exit.
 
-For codec preferences, test a title offering only a different codec and one where the preferred format exists but the platform rejects its actual mode or bitrate. A device-only MIME test missed both cases. Keep Starboard support and its cache independent of preference. Verify audio, unmatched resolutions and fallback with ad filtering off as well as on.
+For codec preferences, test a title offering only a different codec and one where the preferred format exists but the platform rejects its actual mode or bitrate. A device-only MIME test missed both cases. Keep Starboard support and its cache independent of preference. Verify audio, unmatched resolutions and fallback with ad filtering off as well as on. For audio replacements, test two identical but malformed track descriptors as well as different languages. A malformed pair must never displace a fallback.
 
 For hostname anchors, test a later valid label and a valid middle label followed by a partial suffix. Include an allowed path on the repeated domain.

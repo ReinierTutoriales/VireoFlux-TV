@@ -910,3 +910,31 @@ it('uses only current HDR levels in Auto and restores fixed quality on resume', 
     config.mockRestore();
   }
 });
+
+it('sends the restored channel choice once through the document bridge', async () => {
+  const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const config = new ConfigurationStore();
+  await config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, audioChannels: '5.1' } }));
+  const setAudioPreference = vi.fn(() => true);
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible', getElementsByTagName: () => ({ length: 0 }), querySelector: () => null,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: new URL('https://www.youtube.com/tv#/home'), document: doc,
+    VireoFluxNativeBridge: {
+      readSettingsSnapshot: () => JSON.stringify(config.get()),
+      storeSettingsSnapshot: () => true,
+      setAudioPreference,
+    },
+  });
+  Object.assign(view, { top: view });
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(setAudioPreference.mock.calls).toEqual([['5.1']]));
+    doc.dispatchEvent(new Event('playing'));
+    expect(setAudioPreference).toHaveBeenCalledTimes(1);
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+  }
+});

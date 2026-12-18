@@ -12,7 +12,7 @@ import {
   createNativeCommunityFetch,
   loadThumbnailDataUrl,
 } from '../../core/runtime/native-community-fetch.js';
-import { autoQualityCeiling, readStartupCapabilities } from '../../core/runtime/tv-document.js';
+import { autoQualityCeiling, availableAudioChannels, readStartupCapabilities } from '../../core/runtime/tv-document.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
@@ -464,6 +464,51 @@ describe('FluxSupport page', () => {
       await runtime.ui.activateRow(runtime.ui.getItemIndex('support.repository'));
       expect(shown.mock.calls.map((call) => call[0])).toEqual([SUPPORT_URL, REPOSITORY_URL]);
       expect(SUPPORT_URL).toBe('https://www.paypal.com/paypalme/ReinierTutoriales');
+    } finally {
+      await runtime.dispose();
+    }
+  });
+});
+
+describe('audio channel preference', () => {
+  it('accepts only supported choices in the authorized top frame', () => {
+    const guard = new BridgeGuard();
+    const operation = 'playback.setAudioPreference';
+    for (const channels of ['auto', 'stereo', '5.1']) {
+      const call = { operation, payload: { channels } };
+      expect(guard.validate(CTX, call).ok).toBe(true);
+      expect(guard.validate({ ...CTX, isTopFrame: false }, call).ok).toBe(false);
+    }
+    expect(guard.validate(CTX, { operation }).ok).toBe(false);
+    for (const payload of [{}, { channels: 6 }, { channels: '7.1' }, { channels: 'auto', extra: true }]) {
+      expect(guard.validate(CTX, { operation, payload }).ok).toBe(false);
+    }
+  });
+
+  it('reports only valid audio channel counts and ignores video and duplicate levels', () => {
+    const track = { mimeType: 'audio/mp4', audioChannels: 6 };
+    expect(availableAudioChannels({ adaptiveFormats: [
+      track, track, { ...track, audioChannels: 2 }, { ...track, audioChannels: '8' },
+      { mimeType: 'video/webm', audioChannels: 4 }, null,
+    ] })).toEqual([2, 6]);
+    expect(availableAudioChannels({ adaptiveFormats: Array(129).fill(track) })).toEqual([]);
+    expect(availableAudioChannels(undefined)).toEqual([]);
+  });
+
+  it('remembers audio separately from custom speed and video codec', async () => {
+    const storage = new InMemoryStorageAdapter();
+    const runtime = new VireoFluxRuntime({ storage });
+    try {
+      await runtime.start();
+      await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, enabled: false } }));
+      const row = runtime.ui.getItemIndex('smartSpeed.audioChannels');
+      expect(row).toBeGreaterThanOrEqual(0);
+      for (const channels of ['stereo', '5.1', 'auto']) {
+        await runtime.ui.stepRow(row, 1);
+        expect((await new ConfigurationStore(storage).load()).smartSpeed).toMatchObject({
+          audioChannels: channels, preferredCodec: 'auto', enabled: false,
+        });
+      }
     } finally {
       await runtime.dispose();
     }

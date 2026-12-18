@@ -94,6 +94,7 @@ interface WindowWithNativeBridge extends Window {
     showUpdateDialog?: () => boolean;
     requestCommunityData?: (token: string, url: string, etag: string) => boolean;
     cancelCommunityData?: (token: string) => boolean;
+    setAudioPreference?: (channels: string) => boolean;
     setVideoCodecPreference?: (preference: string) => boolean;
     storeSettingsSnapshot?: (json: string) => boolean;
     readSettingsSnapshot?: () => string;
@@ -166,6 +167,21 @@ const QUALITY_BY_LINES: readonly (readonly [number, string])[] = [
 export function autoQualityCeiling(lines: number | undefined): string | undefined {
   if (lines === undefined || lines >= 2160) return undefined;
   return QUALITY_BY_LINES.find(([minLines]) => minLines <= lines)?.[1] ?? 'tiny';
+}
+
+// Counts describe the current response, not the selected stream or physical speakers.
+export function availableAudioChannels(streams: unknown): number[] {
+  const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
+  if (!Array.isArray(formats) || formats.length > 128) return [];
+  const counts = new Set<number>();
+  for (const format of formats) {
+    if (!isRecord(format)) continue;
+    const mime = format['mimeType'];
+    const count = format['audioChannels'];
+    if (typeof mime === 'string' && mime.startsWith('audio/') &&
+        typeof count === 'number' && Number.isInteger(count) && count >= 1 && count <= 32) counts.add(count);
+  }
+  return [...counts].sort((a, b) => a - b);
 }
 
 // A level can carry both SDR and HDR. Only bound Auto, leaving transfer and decoding to the player.
@@ -356,6 +372,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
     getOutputLines: () => outputLines,
+    getAudioChannels: (id) => availableAudioChannels(readPlayerMetadata(doc, id)?.response['streamingData']),
     ...(nativeBridge?.resumePendingUpdate
       ? { resumePendingUpdate: () => nativeBridge.resumePendingUpdate?.() === true }
       : {}),
@@ -428,6 +445,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
                   return { status: 'empty', generation: 0, selectors: [] };
                 }
                 return JSON.parse(raw) as Record<string, unknown>;
+              }
+              if (operation === 'playback.setAudioPreference') {
+                const { channels } = JSON.parse(payloadJson) as { channels?: unknown };
+                return typeof channels === 'string' && nativeBridge.setAudioPreference?.(channels) === true;
               }
               if (operation === 'playback.setVideoCodecPreference') {
                 const parsed = JSON.parse(payloadJson) as { codec?: unknown };
@@ -844,6 +865,16 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       }
     });
     signal.addEventListener('abort', refreshOnClose, { once: true });
+    const syncAudio = nativeBridge?.setAudioPreference
+      ? latestValueSync(
+          () => runtime.config.get().smartSpeed.audioChannels,
+          async (channels) => {
+            const result = await runtime.bridge.setAudioPreference(bridgeContext(), channels);
+            return result.ok && result.data === true;
+          },
+          signal,
+        )
+      : noSync;
     const syncVideoCodec = nativeBridge?.setVideoCodecPreference
       ? latestValueSync(
           () => effectiveVideoCodec(runtime.config.get().smartSpeed.preferredCodec, startup.hardwareVideoCodecs),
@@ -855,6 +886,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         )
       : noSync;
     syncVideoCodec();
+    syncAudio();
     runtime.config.onChange(({ previous, current }) => {
       syncClearViewObserver(
         brandingSourceChanged(previous.clearView, current.clearView) ||
@@ -891,6 +923,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       // Deduplicated by value; unrelated changes send nothing.
       syncResponseOptions();
       syncVideoCodec();
+      syncAudio();
     });
     // One automatic update check per document; FluxUpdate itself caches results for hours.
     const updateTimer = setTimeout(() => {

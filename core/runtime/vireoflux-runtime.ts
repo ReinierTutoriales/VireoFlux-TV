@@ -63,6 +63,7 @@ export interface VireoFluxRuntimeOptions {
   readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
+  readonly getAudioChannels?: (videoId: string) => number[];
   readonly getOutputLines?: () => number | undefined;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   /** Opens a queued video; returns false when it could not be opened. */
@@ -208,6 +209,19 @@ export class VireoFluxRuntime {
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
         ...codecItems(options?.hardwareVideoCodecs ?? []),
+        actionItem(
+          'playback.audioInfo',
+          'Playback',
+          'Audio in this video',
+          'Channel counts in available tracks, not speaker output',
+          async () => {
+            const id = this.playback.getSnapshot().videoId;
+            const counts = id && options?.getAudioChannels?.(id);
+            return counts && counts.length
+              ? this.ui.text('audio.available', { counts: counts.join(' · ') })
+              : this.ui.text('audio.unknown');
+          },
+        ),
         actionItem(
           'playback.info',
           'Video',

@@ -22,6 +22,9 @@ export type SponsorCategory =
 
 export type PreferredVideoQuality = 'auto' | '2160p' | '1440p' | '1080p' | '720p' | '480p';
 
+export const AUDIO_CHANNELS = ['auto', 'stereo', '5.1'] as const;
+export type AudioChannels = (typeof AUDIO_CHANNELS)[number];
+
 /** Video codec the user prefers; native applies it only where this TV decodes it in hardware. */
 export const VIDEO_CODEC_PREFERENCES = ['auto', 'av1', 'vp9', 'avc'] as const;
 export type VideoCodecPreference = (typeof VIDEO_CODEC_PREFERENCES)[number];
@@ -34,6 +37,7 @@ export interface SmartSpeedSettings {
   readonly channelRates: Readonly<Record<string, number>>;
   readonly preferredQuality?: PreferredVideoQuality;
   readonly preferHdr: boolean;
+  readonly audioChannels: AudioChannels;
   readonly preferredCodec: VideoCodecPreference;
   /** Replace an automatically dubbed audio track with the original one. */
   readonly preferOriginalAudio: boolean;
@@ -288,6 +292,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     channelRates: {},
     preferredQuality: 'auto',
     preferHdr: false,
+    audioChannels: 'auto',
     preferredCodec: 'auto',
     preferOriginalAudio: true,
   },
@@ -559,6 +564,7 @@ function migrateSettings(raw: unknown): {
       channelRates: sanitizeChannelRates(smartSpeedRaw['channelRates']),
       preferredQuality: sanitizePreferredQuality(smartSpeedRaw['preferredQuality']),
       preferHdr: readBoolean(smartSpeedRaw['preferHdr'], DEFAULT_SETTINGS.smartSpeed.preferHdr),
+      audioChannels: AUDIO_CHANNELS.find((c) => c === smartSpeedRaw['audioChannels']) ?? 'auto',
       preferredCodec: VIDEO_CODEC_PREFERENCES.find((c) => c === smartSpeedRaw['preferredCodec']) ?? 'auto',
       preferOriginalAudio: readBoolean(
         smartSpeedRaw['preferOriginalAudio'],

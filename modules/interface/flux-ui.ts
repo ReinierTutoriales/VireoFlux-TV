@@ -1,5 +1,6 @@
 import {
   ALL_SPONSOR_CATEGORIES,
+  AUDIO_CHANNELS,
   DIM_AFTER_MINUTES_STEPS,
   SWITCH_HOLD_MS_STEPS,
   WATCHED_PERCENT_STEPS,
@@ -453,6 +454,19 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       smartSpeed: { ...s.smartSpeed, preservesPitch: !s.smartSpeed.preservesPitch },
     }),
+  ),
+  stepItem(
+    'smartSpeed.audioChannels',
+    'Playback',
+    'Preferred audio',
+    'Next video, when the track and output support it',
+    (s) => s.smartSpeed.audioChannels !== 'auto',
+    (s) => s.smartSpeed.audioChannels,
+    (s, dir) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, audioChannels: cycleArray(AUDIO_CHANNELS, s.smartSpeed.audioChannels, dir, 'auto') },
+    }),
+    (s) => ({ values: AUDIO_CHANNELS, current: s.smartSpeed.audioChannels }),
   ),
   boolItem(
     'smartSpeed.preferOriginalAudio',
