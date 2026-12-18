@@ -59,3 +59,7 @@ Over three interleaved rounds, `blocks()` latency and 1 MB pruning throughput va
 - FluxShield can be changed and tested on its own, through one C ABI, with no Cobalt build. A change to the module's code relinks only the module. Dependents relink only when the exported ABI (the `.TOC`) changes.
 - The APK contains one more native library, loaded at process start. The effect on startup time and APK size has not been measured; it must be measured against [run 47355066226](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47355066226) before any claim is made.
 - The module pages are not BTI-marked on Armv8.5+ devices. Removal condition: when the stable Rust `aarch64-linux-android` standard library carries the BTI note, restore `lld_branch_target_hardening` for the module.
+
+## Temporary matcher source override
+
+Cargo builds one copy of the stable matcher with two reviewed changes. This keeps builds offline after dependency fetch and preserves the module ABI. See [provenance](../../THIRD_PARTY_NOTICES.md) and [evidence](../VALIDATION.md#network-matcher-regressions). When a stable release includes equivalent request reuse and passes the repeated-label, exception and misleading suffix tests, remove the override and vendor directory, restore the registry lock checksum, refresh notices and repeat both Android module links.

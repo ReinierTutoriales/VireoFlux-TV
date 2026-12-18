@@ -5,6 +5,7 @@ Follow the [engineering guide](ENGINEERING-GUIDE.md) for sequencing and boundari
 Source version: `0.1.14` ([candidate checks](VALIDATION.md#0114-release-candidate)). Published [0.1.14](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.14) for ARMv7 ([release checks](VALIDATION.md#maintenance-audit-2026-12-17)). [Earlier TV audits](VALIDATION.md#0110-device-audits) and the [0.1.13 owner audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) cover short playback samples. Upgrade retention, sustained performance and automatic UHD selection remain open.
 
 ## P0 — foundation
+- [ ] Verify the [matcher changes](VALIDATION.md#network-matcher-regressions) on TV with filtering on and off. Retire the local override under [ADR 0003](adr/0003-fluxshield-shared-module.md).
 - [x] Identify latest published stable official Cobalt release and pin exact SHA and upstream toolchain references (see [upstream.lock](../engine/cobalt/upstream.lock)).
 - [x] Review official upstream integration points and justify future owned engine patches in [ADR 0002](adr/0002-cobalt-androidtv-integration-and-security.md) (`--no-rbe`, release `debuggable=false`, strict `JavascriptInjector` origin allowlist, `com.reiniertutoriales.vireofluxtv` manifest identity, `CobaltContentBrowserClient` filtering boundary).
 - [x] Select official Android TV source-build path from upstream build-flavours documentation; Evergreen is not enabled for that configuration.

@@ -85,9 +85,12 @@ def index_path(name):
     return f"{name[:2]}/{name[2:4]}/{name}"
 
 def yanked_crates():
-    """Registry packages in Cargo.lock whose locked version crates.io marks as yanked."""
+    """Check registry dependencies and the upstream version of the local matcher."""
     lock = (ROOT / "engine/content-filter/Cargo.lock").read_text()
-    packages = re.findall(r'name = "([^"]+)"\nversion = "([^"]+)"\nsource = "registry\+', lock)
+    packages = [
+        (pkg["name"], pkg["version"]) for pkg in tomllib.loads(lock)["package"]
+        if pkg.get("source", "").startswith("registry+") or pkg["name"] == "adblock"
+    ]
     def check(package):
         name, locked = package
         for line in fetch("https://index.crates.io/" + index_path(name)).decode().splitlines():
@@ -288,7 +291,7 @@ def main():
         for name, locked in yanked:
             rows.append(("Cargo.lock:" + name, locked, "yanked", "Replace the yanked version"))
         if not yanked:
-            rows.append(("Cargo.lock (yanked)", f"{count} registry crates", "-", "None yanked"))
+            rows.append(("Cargo.lock (yanked)", f"{count} crate versions", "-", "None yanked"))
     except Exception as error:
         print(f"Cargo.lock yanked check: {error}")
         failures.append("Cargo.lock yanked check")

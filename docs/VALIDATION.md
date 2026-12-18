@@ -1267,3 +1267,20 @@ Four regressions reproduced on `b061226` with controlled inputs in `modules-acce
 - The live freshness report included [thumbnail cache](https://github.com/ajayyy/DeArrowThumbnailCache/commit/bff85db1) and open proposals across all four provider projects. [Experimental SABR prefetch](https://github.com/ajayyy/SponsorBlock/pull/2564) depends on undocumented media internals and a desktop watch-page hook. Keep the native media path unchanged. On TV compare post-seek buffering and dropped frames on the same video before considering any change.
 
 Host checks passed with 306 tests, strict type and unused-symbol checks, lint, offline watcher cases and a live upstream inventory. The bundle grew from 182439 to 183503 bytes. No new dependencies or native patches in this follow-up.
+
+### Network matcher regressions
+
+The 0.13.7 baseline missed `xdoubleclick.net.doubleclick.net` with the bundled rules. The [proposed fix](https://github.com/brave/adblock-rust/pull/780) also blocked `xdoubleclick.net.doubleclick.net.xdoubleclick.net`. Domain-only matches now require a terminal label boundary. Run `cargo test --locked --release` in `engine/content-filter` and the host module smoke test. The C++ fixture checks the repeated label and its allowed path. Rules, signatures and playback policy are unchanged.
+
+On x86-64, 1,000 synthetic POST request constructions at each URL length (128, 1024 and 4096 bytes) went from 13,000 to 12,000 allocator calls with [URL reuse](https://github.com/brave/adblock-rust/pull/779). Requested bytes fell by 1,000 times the URL length in each case.
+
+Two older proposals stayed out. Release builds compared each head against its own base with the same dependency versions per pair, bundled rules and a counting allocator. After warmup, 21 interleaved rounds each built 500 engines and checked 300,000 requests across six parsed inputs. Median times:
+
+| Proposal | Build ns before → after | Lookup ns before → after | Observation |
+|---|---:|---:|---|
+| [735](https://github.com/brave/adblock-rust/pull/735) | 25440 → 26001 | 410 → 410 | 552 additional bytes retained after load |
+| [675](https://github.com/brave/adblock-rust/pull/675) | 28458 → 32517 | 394 → 384 | Faster lookup in 11 of 21 rounds. Peak additional live bytes during load rose from 9997 to 19585 |
+
+These are host observations. On TV compare the same video and account state with filtering enabled and disabled, checking login, thumbnails, ads, first frame and dropped frames.
+
+Host checks passed (306 runtime tests, 64 release Rust tests, Clippy and the C++ smoke executable). With the bundled rules, 13 sample requests included login, thumbnails, browse, player and SABR playback, all allowed, and an ad break, blocked. NDK r28 linked both API 24 Android modules and smoke executables for armeabi-v7a and arm64-v8a. Both modules passed hardening and exported exactly 22 C functions. Android executables and full APK playback remain untested for this change.

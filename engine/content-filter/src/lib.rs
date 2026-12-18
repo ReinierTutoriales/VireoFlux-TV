@@ -1014,6 +1014,25 @@ mod tests {
         );
         for (url, resource_type, method, expected_block) in [
             (
+                c"https://xdoubleclick.net.doubleclick.net/p",
+                c"script",
+                c"GET",
+                true,
+            ),
+            (
+                c"https://xdoubleclick.net.doubleclick.net.xdoubleclick.net/p",
+                c"script",
+                c"GET",
+                false,
+            ),
+            (c"https://xdoubleclick.net/p", c"script", c"GET", false),
+            (
+                c"https://xdoubleclick.net.invalid/doubleclick.net/p",
+                c"script",
+                c"GET",
+                false,
+            ),
+            (
                 c"https://www.youtube.com/pagead/adview?x=1",
                 c"image",
                 c"GET",
