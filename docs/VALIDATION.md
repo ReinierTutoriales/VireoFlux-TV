@@ -1310,3 +1310,30 @@ Unused code, checked rather than assumed:
 
 Nothing was removed: no dead code was found. Checks after the updates: `npm run typecheck`, `npm run lint` (with `oxlint-tsgolint` 7.1.2000), `npm run check` (306 tests, documentation validation, bundle 183,503 bytes), `cargo fmt --check`, `cargo clippy --locked --release --all-targets -- -D warnings` and `cargo test --locked --release` (64 tests). The `Cargo.lock` change is an engine input; it ships with the next build, which the owner requests.
 
+### Upstream development branch review 2026-12-18
+
+The owner pointed out that development branches were watched but not reviewed: the [freshness run](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/50310736486) shows only the newest five commits per branch, and the fix watch covered only files our patches change. Each commit was reviewed against the APK (Android TV `cobalt/android`, ARMv7, non-Evergreen, default features), with the owner's TV B capture of 0.1.13 as runtime evidence.
+
+`youtube/cobalt` `27.lts`, 15 commits after the pin `bfcce9d` (27.lts.30); `version.h` says 27.lts.31, which is not released, so nothing is adopted early:
+
+| Commit | Applies | Reason |
+|---|---|---|
+| #14553 report session closed for unprovisioned DRM sessions | yes, narrow | Shared Android DRM; only devices without Widevine provisioning. Ships with 27.lts.31. |
+| #14401 map legacy time zone aliases to IANA | yes, narrow | Shared `BaseStarboardBridge`; a TV set to an alias such as `US/Pacific`. Ships with 27.lts.31. |
+| #14332 low-quality image interpolation | no change | Android TV already gets it from Blink's Android default (stated in the commit). |
+| #14483 audio focus crash on Android 7 | no | `cobalt/aosp` APK only. |
+| #14402 `AT_HWCAP2` on older arm64 kernels, #14481 AOSP device name, #14375 PAC proxy in non-release builds | no | arm64 Evergreen, AOSP and non-release only. |
+| #14259, #14013, #13841, #14405, #13889, #14612, #14686, #14619 | no | Tests, filters, documentation and the version number. |
+
+`youtube/cobalt` `main`, commits since 2026-11-01 on `starboard/android/shared`, `cobalt/android` and `media/starboard`:
+
+- Already carried: #14601 and #14460 (patch 0010); #13803 and #14191 are in 27.lts.
+- Behind experiments that are off by default, so no behavior change without enabling them: #14152 color metadata at codec creation, #13848 codec creation retries, #14554 preroll deadline at codec creation, #14353 H.264 1080p size cap.
+- Not reproduced on our TVs: #13848 targets transient codec creation failures; the TV B capture has none (its 38 `IllegalStateException` lines are from `AppSearchManagerService`).
+- Not used by the APK: ExoPlayer (#14114, #14376), AAudio sizing (#14636; `ndk_audio_mode` is disabled), tvOS and RDK changes, UMA-only changes.
+- Candidate for the next LTS: #14701 skips JNI asset calls for missing files (font setup about 100 ms faster at launch, upstream measurement). Not backported: a startup gain measured upstream is not a demonstrated need here.
+
+`brave/adblock-rust` after `v0.13.7`: `master` has one commit (yanked dependency updates; our lockfile has no yanked crate). `0.14.x` is the unreleased next major: API removals and renames, `$popup` as a request type and benchmark fixes; nothing corrects a path the matcher uses. The SponsorBlock and DeArrow repositories are API contracts; the category check in the freshness run reports no change.
+
+Process change: `tooling/check-upstream-fixes.py` now lists every `27.lts` commit after the pin and the `main` commits on the Android TV playback paths that are not in the LTS branch or named by a patch's removal condition. `tooling/test-check-upstream-fixes.py` covers both sections with recorded data and fails on the previous script. The live report runs in the scheduled upstream freshness workflow; it was not run here because this session reaches only this repository through the GitHub API. The `build-audit` skill now requires a per-commit review of the whole watch.
+
