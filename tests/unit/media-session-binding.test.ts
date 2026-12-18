@@ -829,3 +829,84 @@ it('measures again at once when the frame callbacks ran out during a buffering s
     apply.mockRestore();
   }
 });
+
+it('restores fixed quality and HDR from either storage copy with custom speed off', async () => {
+  const { ConfigurationStore, InMemoryStorageAdapter, MirroredSettingsStorage } = await import('../../core/configuration/configuration-store.js');
+  let snapshot = '';
+  const mirror = { read: () => snapshot, write: (value: string) => { snapshot = value; return true; } };
+  const primary = new InMemoryStorageAdapter();
+  const storage = new MirroredSettingsStorage(primary, mirror);
+  const store = new ConfigurationStore(storage);
+  await store.update((s) => ({
+    ...s, smartSpeed: { ...s.smartSpeed, enabled: false, preferredQuality: '2160p', preferHdr: true },
+  }));
+  storage.flush();
+  const recovered = new MirroredSettingsStorage(new InMemoryStorageAdapter(), mirror);
+  for (const source of [primary, recovered]) {
+    expect((await new ConfigurationStore(source).load()).smartSpeed).toMatchObject({
+      enabled: false, preferredQuality: '2160p', preferHdr: true,
+    });
+  }
+});
+
+it('uses only current HDR levels in Auto and restores fixed quality on resume', async () => {
+  const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const get = ConfigurationStore.prototype.get;
+  let preferredQuality: '2160p' | 'auto' = 'auto';
+  const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
+    this: InstanceType<typeof ConfigurationStore>,
+  ) {
+    const s = get.call(this);
+    return { ...s, smartSpeed: { ...s.smartSpeed, preferHdr: true, preferredQuality } };
+  });
+  const video = videoFixture();
+  let supportsHdr = true;
+  const player = {
+    setPlaybackQualityRange: vi.fn(),
+    getPlayerResponse: () => ({
+      videoDetails: { videoId: 'abcDEF12345' },
+      streamingData: { adaptiveFormats: [
+        { quality: 'hd2160', qualityLabel: '2160p' },
+        { quality: 'hd1080', qualityLabel: '1080p60 HDR' },
+      ] },
+    }),
+  };
+  Object.assign(video, { closest: () => player });
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible', getElementById: () => player,
+    getElementsByTagName: () => ({ length: 1, item: () => video }),
+    querySelector: () => player,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+    VireoFluxNativeBridge: {
+      getDeviceCapabilitiesJson: () => JSON.stringify({ supportsHdr, displayMode: { width: 3840, height: 2160 } }),
+    },
+  });
+  Object.assign(view, { top: view });
+  try {
+    activateTvDocument(view as unknown as Window);
+    const calls = player.setPlaybackQualityRange.mock.calls;
+    await vi.waitFor(() => expect(calls).toEqual([['tiny', 'hd1080']]));
+    doc.dispatchEvent(new Event('playing'));
+    expect(calls).toHaveLength(1);
+    supportsHdr = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(calls.at(-1)).toEqual(['auto', 'auto']);
+    supportsHdr = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(calls.at(-1)).toEqual(['tiny', 'hd1080']);
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=xyzDEF12345';
+    view.dispatchEvent(new Event('hashchange'));
+    expect(calls.at(-1)).toEqual(['auto', 'auto']);
+    preferredQuality = '2160p';
+    doc.dispatchEvent(new Event('playing'));
+    supportsHdr = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(calls.slice(-2)).toEqual([['hd2160', 'hd2160'], ['hd2160', 'hd2160']]);
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    config.mockRestore();
+  }
+});

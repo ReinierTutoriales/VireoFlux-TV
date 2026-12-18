@@ -33,6 +33,7 @@ export interface SmartSpeedSettings {
   readonly presets: readonly number[];
   readonly channelRates: Readonly<Record<string, number>>;
   readonly preferredQuality?: PreferredVideoQuality;
+  readonly preferHdr: boolean;
   readonly preferredCodec: VideoCodecPreference;
   /** Replace an automatically dubbed audio track with the original one. */
   readonly preferOriginalAudio: boolean;
@@ -286,6 +287,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     presets: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
     channelRates: {},
     preferredQuality: 'auto',
+    preferHdr: false,
     preferredCodec: 'auto',
     preferOriginalAudio: true,
   },
@@ -556,6 +558,7 @@ function migrateSettings(raw: unknown): {
       presets: sanitizePresets(smartSpeedRaw['presets'], DEFAULT_SETTINGS.smartSpeed.presets),
       channelRates: sanitizeChannelRates(smartSpeedRaw['channelRates']),
       preferredQuality: sanitizePreferredQuality(smartSpeedRaw['preferredQuality']),
+      preferHdr: readBoolean(smartSpeedRaw['preferHdr'], DEFAULT_SETTINGS.smartSpeed.preferHdr),
       preferredCodec: VIDEO_CODEC_PREFERENCES.find((c) => c === smartSpeedRaw['preferredCodec']) ?? 'auto',
       preferOriginalAudio: readBoolean(
         smartSpeedRaw['preferOriginalAudio'],

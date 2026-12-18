@@ -258,7 +258,11 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredQuality': {
     label: 'Calidad preferida',
-    description: 'Auto se adapta al vídeo y a la salida de TV',
+    description: 'La calidad fija se solicita en cada vídeo',
+  },
+  'smartSpeed.preferHdr': {
+    label: 'Preferir HDR en Auto',
+    description: 'Busca la mayor resolución HDR en TV compatibles. La calidad fija tiene prioridad',
   },
   'smartSpeed.preservesPitch': {
     label: 'Mantener el tono',

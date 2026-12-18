@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_HIDDEN_CHANNELS, MAX_SKIP_EXEMPTIONS } from '../../core/configuration/configuration-store.js';
-import { readPlayerChannelId } from '../../core/runtime/tv-document.js';
+import { readPlayerMetadata } from '../../core/runtime/tv-document.js';
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 
 const CHANNEL = 'UCabcdefghijklmnopqrstuv';
@@ -14,7 +14,9 @@ function playerDoc(getPlayerResponse?: () => unknown): Pick<Document, 'getElemen
   };
 }
 
-describe('readPlayerChannelId', () => {
+describe('readPlayerMetadata', () => {
+  const readPlayerChannelId = (doc: Pick<Document, 'getElementById'>, id: string) =>
+    readPlayerMetadata(doc, id)?.channelId ?? null;
   it('reads the channel of the playing video from the TV player response', () => {
     const doc = playerDoc(() => ({ videoDetails: { videoId: 'abcdefghijk', channelId: CHANNEL } }));
     expect(readPlayerChannelId(doc, 'abcdefghijk')).toBe(CHANNEL);

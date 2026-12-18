@@ -1347,3 +1347,12 @@ On 6901bbd the captured Home tile lost its community title when the player repla
 The [development report](BUILD.md) now covers the matcher, provider APIs, toolchain and locked transitive sources. Live checks found 30 top-level provider side branches plus namespaced branches, 76 Rust package versions with none withdrawn, and no newer compatible Cargo update. GitLab denied access to seahash (HTTP 403). Four DefinitelyTyped packages expose path history only. Repository-wide counts include unrelated changes. No experimental fixes or additional dependencies adopted.
 
 Host verification passed with 308 tests, type checking, lint, the offline audit fixtures, APK verifier tests and native Java logic. Bundle size changed from 183503 to 183816 bytes. No new APK built.
+
+### FluxVideo resolution and HDR preference
+
+The TV [player response](evidence/2026-12-05-tv-client-cloud.md) is read once per sync and matched to the current title. Patch 0004 supplies the display capability via [Android HDR capabilities](https://developer.android.com/media/grow/hdr-playback). FluxVideo stores both choices through the existing settings store and native snapshot. Fixed quality is requested again on resume. Prefer HDR in Auto is off by default. It bounds Auto at the highest recognized HDR-labelled adaptive level within the active output mode and leaves lower levels available. Missing metadata, a stale video ID or an SDR display uses normal Auto. Switching the preference off restores normal Auto, which can itself play HDR.
+
+The range API selects resolution only. A mixed level can still play SDR. An HDR-labelled level may be lower than the highest SDR level. No formats are removed and the app never changes the HDMI mode for this preference. The [earlier physical HDR10 run](evidence/2026-12-15-device-tests.md) predates this change.
+
+- Host regression cases in media-session-binding and flux-architecture cover D-pad selection, restore from primary and simulated backup, fixed quality after resume, stale metadata and HDR capability changes. The HDR labels are synthetic.
+- Pending on TV with the same APK, title, network and output mode. Compare Auto with preference off/on, verify the actual adaptive labels, decoder transfer and resolution, then switch to SDR content and back. On both displays request fixed 2160p, play a 1080p-only title, return Home, restart and open a 2160p title. Check saved settings, actual resolution, dropped frames and buffering. A stored choice or display capability alone cannot certify HDR output.

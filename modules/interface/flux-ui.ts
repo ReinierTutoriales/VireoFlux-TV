@@ -410,7 +410,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Preferred quality',
-    'Auto adapts to the stream and TV output',
+    'Fixed quality is requested for every video',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
     (s) => s.smartSpeed.preferredQuality ?? 'auto',
     (s, dir) => ({
@@ -426,6 +426,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       },
     }),
     (s) => ({ values: QUALITY_CYCLE, current: s.smartSpeed.preferredQuality ?? 'auto' }),
+  ),
+  boolItem(
+    'smartSpeed.preferHdr',
+    'Video',
+    'Prefer HDR in Auto',
+    'Targets the highest HDR level on compatible TVs. Fixed quality takes priority',
+    (s) => s.smartSpeed.preferHdr,
+    (s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferHdr: !s.smartSpeed.preferHdr } }),
   ),
   boolItem(
     'ui.numberKeySeek',

@@ -43,6 +43,8 @@ Evaluate supported Cobalt browser integration points for general authorized filt
 General filtering does not guarantee service-specific ad removal. Review applicable service terms and authorization before implementing or distributing service-specific filtering. No bypass of DRM, access controls or service enforcement. Separate filtering from playback and metadata modules.
 
 ## SmartSpeed
+FluxVideo remembers fixed resolution independently of speed settings and output mode. Request it on each title and on resume. In Auto, an optional HDR preference limits the adaptive range to the highest advertised HDR level within the output mode on a reported HDR display. Fixed resolution takes precedence. Neither setting forces an unavailable stream or converts SDR to HDR.
+
 Use standard HTMLMediaElement playbackRate/defaultPlaybackRate, preservesPitch and ratechange where supported. Validate finite values and actual accepted rate; configurable presets, optional per-channel/content preferences, pitch control and restore on player replacement. Diagnose stutter rather than applying arbitrary rate offsets. Original audio: when a session starts on an automatically dubbed track, select the single original track through the player's own audio track API, once per session, default on and switchable. Playback info: a FluxUI row toggles the player's own information panel (codec, resolution, dropped frames, buffer); no second diagnostics engine. Test supported rates, pause, seek, session replacement, A/V sync and segment timing. No permanent discovery poll.
 
 ## SmartSkip

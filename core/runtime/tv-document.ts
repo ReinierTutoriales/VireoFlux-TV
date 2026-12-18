@@ -46,25 +46,22 @@ function showsPlaybackRoute(href: string): boolean {
 /** Element id of the TV client's player; it exposes the client's own player API. */
 const TV_PLAYER_ELEMENT_ID = 'ytlr-player__player-container-player';
 
-/**
- * Channel of the video that is playing, read from the TV player's own response object. The
- * page calls no API for this and patches nothing; a missing or mismatched response gives null.
- */
-export function readPlayerChannelId(doc: Pick<Document, 'getElementById'>, videoId: string): string | null {
+// During navigation the player can still expose the preceding title's response.
+export function readPlayerMetadata(doc: Pick<Document, 'getElementById'>, videoId: string) {
   try {
     const player = doc.getElementById(TV_PLAYER_ELEMENT_ID) as unknown as
       | { getPlayerResponse?: () => unknown }
       | null;
     const response = typeof player?.getPlayerResponse === 'function' ? player.getPlayerResponse() : null;
-    const details = isRecord(response) ? response['videoDetails'] : null;
+    if (!isRecord(response)) return null;
+    const details = response['videoDetails'];
     if (!isRecord(details) || details['videoId'] !== videoId) return null;
-    const channelId = details['channelId'];
-    return typeof channelId === 'string' && CHANNEL_ID.test(channelId) ? channelId : null;
+    const id = details['channelId'];
+    return { channelId: typeof id === 'string' && CHANNEL_ID.test(id) ? id : null, response };
   } catch {
     return null;
   }
 }
-
 
 /**
  * Marks a document as owned by one runtime. The bundle can be evaluated twice in the same
@@ -118,6 +115,7 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
   readonly hardwareVideoCodecs: readonly VideoCodecPreference[];
   /** Short edge of the display mode the TV outputs now, in pixels (patch 0007). */
   readonly displayModeLines?: number;
+  readonly supportsHdr?: boolean;
   /** The TV's "match content frame rate" setting, as patch 0007 reports it. */
   readonly matchContentFrameRate?: string;
 } {
@@ -130,6 +128,7 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
     const lines = displayModeLines(raw['displayMode']);
     const match = raw['matchContentFrameRate'];
     return {
+      ...(raw['supportsHdr'] === true ? { supportsHdr: true } : {}),
       ...(typeof match === 'string' && /^(never|seamless|always|unknown)$/.test(match) ? { matchContentFrameRate: match } : {}),
       ...(typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? { appVersion: version } : {}),
       ...(abi ? { abi } : {}),
@@ -167,6 +166,23 @@ const QUALITY_BY_LINES: readonly (readonly [number, string])[] = [
 export function autoQualityCeiling(lines: number | undefined): string | undefined {
   if (lines === undefined || lines >= 2160) return undefined;
   return QUALITY_BY_LINES.find(([minLines]) => minLines <= lines)?.[1] ?? 'tiny';
+}
+
+// A level can carry both SDR and HDR. Only bound Auto, leaving transfer and decoding to the player.
+function hdrCeiling(response: Record<string, unknown> | undefined, lines: number | undefined): string | undefined {
+  const streams = response?.['streamingData'];
+  const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
+  if (!Array.isArray(formats) || formats.length > 128) return undefined;
+  const levels = new Set<string>();
+  for (const format of formats) {
+    if (!isRecord(format)) continue;
+    const label = format['qualityLabel'];
+    const level = format['quality'];
+    if (typeof level === 'string' && typeof label === 'string' && label.length <= 32 && /\bHDR\b/.test(label)) {
+      levels.add(level);
+    }
+  }
+  return QUALITY_BY_LINES.find(([height, level]) => (lines === undefined || height <= lines) && levels.has(level))?.[1];
 }
 
 function snapshotMirror(bridge: NativeBridgeObject | undefined): SettingsSnapshotMirror | undefined {
@@ -320,7 +336,9 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   // The output mode can change while the app is stopped (a resolution change in system settings,
   // another TV). The native side recomputes it after onStop, so it is read again on return.
   let outputLines = startup.displayModeLines;
+  let supportsHdr = startup.supportsHdr;
   let autoCeiling = autoQualityCeiling(outputLines);
+  let outputGeneration = 0;
   const communityFetch =
     nativeBridge && typeof nativeBridge.requestCommunityData === 'function'
       ? createNativeCommunityFetch(view, nativeBridge, signal)
@@ -436,7 +454,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     setter: NonNullable<PlayerStatsElement['setPlaybackQualityRange']>;
     sessionId: number;
     quality: string;
-    hasFixedQuality: boolean;
+    outputGeneration: number;
   }>();
 
   /**
@@ -450,20 +468,31 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     return findPlayerWith(video, method) as PlayerStatsElement | null;
   };
 
-  const applyPreferredVideoQuality = (video: HTMLVideoElement, sessionId: number): void => {
+  const applyPreferredVideoQuality = (
+    video: HTMLVideoElement, sessionId: number, response: Record<string, unknown> | undefined,
+  ): void => {
     const player = findPlayer(video, 'setPlaybackQualityRange');
     const setter = player?.setPlaybackQualityRange;
     if (!player || typeof setter !== 'function') return;
 
-    const pref = runtime.config.get().smartSpeed.preferredQuality ?? 'auto';
+    const { preferredQuality: pref = 'auto', preferHdr } = runtime.config.get().smartSpeed;
     const fixed = QUALITY_API_MAP[pref];
     // A fixed choice is applied as is. Auto stays automatic, bounded above by the output mode
     // when the TV shows fewer than 2160 lines; the player still picks among the formats it has.
-    const [min, max] = fixed ? [fixed, fixed] : autoCeiling ? ['tiny', autoCeiling] : ['auto', 'auto'];
+    let ceiling = autoCeiling;
+    if (!fixed && supportsHdr && preferHdr) {
+      try {
+        ceiling = hdrCeiling(response, outputLines) ?? ceiling;
+      } catch {
+        // Optional player metadata can disappear during a transition. Keep normal Auto.
+      }
+    }
+    const [min, max] = fixed ? [fixed, fixed] : ceiling ? ['tiny', ceiling] : ['auto', 'auto'];
     const quality = `${min}..${max}`;
     const previous = qualityByPlayer.get(player);
-    if (quality === 'auto..auto' && !previous?.hasFixedQuality) return;
-    if (previous?.sessionId === sessionId && previous.quality === quality && previous.setter === setter) return;
+    if (quality === 'auto..auto' && (!previous || previous.quality === quality)) return;
+    if (previous?.sessionId === sessionId && previous.quality === quality &&
+        previous.setter === setter && previous.outputGeneration === outputGeneration) return;
 
     try {
       setter.call(player, min, max);
@@ -472,7 +501,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       // on, and nothing is cached, so the next loadedmetadata or playing event tries again.
       return;
     }
-    qualityByPlayer.set(player, { setter, sessionId, quality, hasFixedQuality: quality !== 'auto..auto' });
+    qualityByPlayer.set(player, { setter, sessionId, quality, outputGeneration });
     log('playback.quality', { session: sessionId, preference: pref, range: quality, outputLines });
   };
 
@@ -664,7 +693,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     }
     if (id && video && holdsEarlierVideo(video, id)) video = null;
     if (id && video && (video.readyState > 0 || video.error !== null)) {
-      runtime.player.bind(video, { videoId: id, channelId: readPlayerChannelId(doc, id) });
+      const metadata = readPlayerMetadata(doc, id);
+      runtime.player.bind(video, { videoId: id, channelId: metadata?.channelId ?? null });
       const nextSession = runtime.playback.getSnapshot().sessionId;
       if (nextSession !== lastLoggedSession) {
         lastLoggedSession = nextSession;
@@ -675,7 +705,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           playerChildTransition: transition?.child,
         });
       }
-      applyPreferredVideoQuality(video, nextSession);
+      applyPreferredVideoQuality(video, nextSession, metadata?.response);
       // Retried on later loadedmetadata and playing events until the tracks are known.
       runtime.applyOriginalAudio();
       probeVideoFps(video, nextSession);
@@ -841,7 +871,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         fpsProbeController = null;
         lastFpsSessionId = 0;
       }
-      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) {
+      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality ||
+          previous.smartSpeed.preferHdr !== current.smartSpeed.preferHdr) {
         sync();
       }
       if (matchingIs && !matchingWas) {
@@ -886,12 +917,17 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         runtime.ui.syncClock();
         if (doc.visibilityState === 'hidden') flushSettingsCopy();
         if (doc.visibilityState === 'visible') {
-          outputLines = readStartupCapabilities(nativeBridge).displayModeLines;
+          const capabilities = readStartupCapabilities(nativeBridge);
+          outputLines = capabilities.displayModeLines;
           const ceiling = autoQualityCeiling(outputLines);
-          if (ceiling !== autoCeiling) {
-            autoCeiling = ceiling;
-            sync();
-          }
+          const { preferredQuality = 'auto', preferHdr } = runtime.config.get().smartSpeed;
+          // A resumed surface can lose the requested range without starting a new session.
+          const restore = preferredQuality !== 'auto' || (preferHdr && capabilities.supportsHdr);
+          const changed = ceiling !== autoCeiling || supportsHdr !== capabilities.supportsHdr;
+          supportsHdr = capabilities.supportsHdr;
+          autoCeiling = ceiling;
+          if (restore) outputGeneration += 1;
+          if (restore || changed) sync();
           syncClearViewObserver();
           void runtime.display.reapplyAfterResume();
         }

@@ -890,6 +890,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(qualityRow?.getAttribute('aria-valuenow')).toBe('2');
     expect(qualityRow?.getAttribute('aria-valuemin')).toBe('1');
     expect(qualityRow?.getAttribute('aria-valuemax')).toBe(String(QUALITY_CHOICES));
+    await ui.handleKeyDown('ArrowDown');
+    expect(videoIds[ui.getFocusedIndex()]).toBe('smartSpeed.preferHdr');
+    expect(store.get().smartSpeed.preferHdr).toBe(false);
+    await ui.handleKeyDown('Enter');
+    expect(store.get().smartSpeed.preferHdr).toBe(true);
     await ui.handleKeyDown('BrowserBack');
     expect(ui.getView()).toBe('menu');
     expect(ui.getFocusedIndex()).toBe(2);
