@@ -1,15 +1,15 @@
 {
-  "tag_name": "v0.1.15",
-  "name": "VireoFlux TV 0.1.15",
+  "tag_name": "v0.1.16",
+  "name": "VireoFlux TV 0.1.16",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-12-18T09:09:54Z",
-  "body": "**VireoFlux TV 0.1.15** para Android TV / Google TV · for Android TV / Google TV.\n\n### Instalar · Install\n1. Descarga `VireoFlux-TV-0.1.15-armeabi-v7a-gold.apk` (abajo, en *Assets*) · Download `VireoFlux-TV-0.1.15-armeabi-v7a-gold.apk` from *Assets* below.\n2. Instálalo en la TV con un instalador de archivos o `adb install -r` · Install it on the TV with a file installer or `adb install -r`.\n3. Se instala encima de la versión anterior y conserva tus ajustes y tu sesión · It updates the previous version and keeps your settings and sign-in.\n\n### Verificar · Verify\n```\n977c9dd90e9b523536db3970f6ae2b35647d7a43a133b7b9b18c2a1493e158f7  VireoFlux-TV-0.1.15-armeabi-v7a-gold.apk\n```\nCertificado de firma SHA-256 · Signing certificate SHA-256: `78:8E:8E:56:AF:53:2F:D6:DD:E7:FC:BE:5A:E9:97:D4:DB:5E:67:A1:97:64:F3:AB:A6:13:8C:79:8D:53:0D:48`\n\n### Cambios · Changes\n[Commits de esta versión · Commits in this release](https://github.com/ReinierTutoriales/VireoFlux-TV/commits/64e8d4f8c802b6babe36e396ae2cbac3b02edc7f)\n\nCompilado desde 64e8d4f8c802b6babe36e396ae2cbac3b02edc7f por cobalt-engine run 50220007288 · Built from 64e8d4f8c802b6babe36e396ae2cbac3b02edc7f by cobalt-engine run 50220007288.\n",
+  "published_at": "2026-12-19T20:23:48Z",
+  "body": "**VireoFlux TV 0.1.16** para Android TV / Google TV · for Android TV / Google TV.\n\n### Instalar · Install\n1. Descarga `VireoFlux-TV-0.1.16-armeabi-v7a-gold.apk` (abajo, en *Assets*) · Download `VireoFlux-TV-0.1.16-armeabi-v7a-gold.apk` from *Assets* below.\n2. Instálalo en la TV con un instalador de archivos o `adb install -r` · Install it on the TV with a file installer or `adb install -r`.\n3. Se instala encima de la versión anterior y conserva tus ajustes y tu sesión · It updates the previous version and keeps your settings and sign-in.\n\n### Verificar · Verify\n```\n46def83d65e3d30e9be5492571f114234f810fe4dd963c5bdd023b48f63fe072  VireoFlux-TV-0.1.16-armeabi-v7a-gold.apk\n```\nCertificado de firma SHA-256 · Signing certificate SHA-256: `78:8E:8E:56:AF:53:2F:D6:DD:E7:FC:BE:5A:E9:97:D4:DB:5E:67:A1:97:64:F3:AB:A6:13:8C:79:8D:53:0D:48`\n\n### Cambios · Changes\n[Commits de esta versión · Commits in this release](https://github.com/ReinierTutoriales/VireoFlux-TV/commits/6781ce335146fca5cad2f1cc88da344908a4cf29)\n\nCompilado desde 6781ce335146fca5cad2f1cc88da344908a4cf29 por cobalt-engine run 50521826233 · Built from 6781ce335146fca5cad2f1cc88da344908a4cf29 by cobalt-engine run 50521826233.\n",
   "assets": [
     {
-      "name": "VireoFlux-TV-0.1.15-armeabi-v7a-gold.apk",
-      "size": 84102179,
-      "browser_download_url": "https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.15/VireoFlux-TV-0.1.15-armeabi-v7a-gold.apk"
+      "name": "VireoFlux-TV-0.1.16-armeabi-v7a-gold.apk",
+      "size": 84119633,
+      "browser_download_url": "https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.16/VireoFlux-TV-0.1.16-armeabi-v7a-gold.apk"
     }
   ]
 }
