@@ -62,7 +62,7 @@ FluxSeek (number-key percentage jumps), FluxDim (idle dimming and screen off), F
 
 ## FluxDiscovery
 
-From Music, search or recommendations, open the panel to play one suggestion or append up to five to FluxQueue. Only rendered video cards are considered. Recent plays, duplicate IDs, the current title and queued IDs are excluded. Different channel labels get priority within a batch. A label may represent several artists. The feature neither identifies genres nor requests additional catalog results.
+From Music, search or recommendations, open the panel to play one suggestion or append up to five to FluxQueue. Only rendered video cards are considered. Recent plays, duplicate IDs, the current title and queued IDs are excluded. Different channel labels get priority within a batch. A label may represent several artists. Find new music opens a TV search for new releases, using the current channel when available. This explicit search can leave playback and appear in search history. It works with local history off. Start a mix then plays up to five eligible videos from the results through FluxQueue when there are no pending entries. The host controls search results and may include nonmusic or older titles.
 
 Local history is off by default. Enabling it records video IDs and playback dates across accounts on this TV, including videos outside Music. Turn it off to stop recording or use Clear discovery history to erase the entries. Choose 24 hours, 7 days (default), 30 days or 90 days to avoid repeats. Existing shelves, playlists and native autoplay recommendations are unchanged. See [validation](VALIDATION.md#fluxdiscovery).
 

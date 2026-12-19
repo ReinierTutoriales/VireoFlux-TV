@@ -70,6 +70,7 @@ export interface VireoFluxRuntimeOptions {
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   /** Opens a queued video; returns false when it could not be opened. */
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
+  readonly onSearchMusic?: (videoId: string | null, query: string) => boolean;
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
   readonly onDiagnosticError?: (message: string) => void;
 }
@@ -205,26 +206,36 @@ export class VireoFluxRuntime {
       playback: this.playback,
       getDimAfterMinutes: () => this.config.get().display.dimAfterMinutes,
     });
-    const discover = async (play: boolean): Promise<string | null> => {
-      const { discoveryEnabled, discoveryDays } = this.config.get().ui;
+    const discover = async (mode: 'play' | 'mix' | 'queue'): Promise<string | null> => {
+      const { discoveryEnabled } = this.config.get().ui;
+      const session = this.playback.getSnapshot().sessionId;
       if (!discoveryEnabled) return this.ui.text('discover.disabled');
       await this.discovery.load();
-      if (this.shutdown || !this.config.get().ui.discoveryEnabled) return null;
+      const { discoveryDays, discoveryEnabled: enabled } = this.config.get().ui;
+      if (this.shutdown || !enabled || session !== this.playback.getSnapshot().sessionId) return null;
+      if (mode === 'mix' && this.queue.getCurrentIndex() + 1 < this.queue.getItems().length) {
+        return this.ui.text('discover.pending');
+      }
       const excluded = this.queue.getItems().map((item) => item.videoId);
       const current = this.playback.getSnapshot().videoId;
       if (current) excluded.push(current);
       const picks = this.discovery.select(doc ? discoveryCards(doc) : [], excluded, discoveryDays);
       const first = picks[0];
       if (!first) return this.ui.text('discover.empty');
-      if (play) return this.ui.text(options?.onOpenQueuedVideo?.({ videoId: first }) ? 'discover.playing' : 'discover.failed');
       let count = 0;
+      if (mode !== 'queue') {
+        if (!options?.onOpenQueuedVideo?.({ videoId: first })) return this.ui.text('discover.failed');
+        if (mode === 'play') return this.ui.text('discover.playing');
+        picks.shift();
+        count++;
+      }
       for (const videoId of picks) {
         if (!this.queue.add({ videoId })) break;
         count++;
       }
       if (!count) return this.ui.text('discover.full');
       this.syncPlayerHud();
-      return this.ui.text('discover.added', { count });
+      return this.ui.text(mode === 'mix' ? 'discover.started' : 'discover.added', { count });
     };
     let audioInfoSession = 0;
     let audioInfoIndex = 0;
@@ -237,10 +248,18 @@ export class VireoFluxRuntime {
       getContext,
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
+        actionItem('discover.search', 'Discovery', 'Find new music',
+          'Opens search with the current channel when available. Leaves playback', async () => {
+            const videoId = this.playback.getSnapshot().videoId;
+            return options?.onSearchMusic?.(videoId, this.ui.text('discover.query'))
+              ? null : this.ui.text('discover.searchFailed');
+          }),
+        actionItem('discover.mix', 'Discovery', 'Start a mix',
+          'Play up to five videos from these results in sequence', () => discover('mix'), { exclusive: true }),
         actionItem('discover.play', 'Discovery', 'Play a discovery',
-          'Open a video from this screen now. Try it in Music', () => discover(true)),
+          'Open a video from this screen now. Try it in Music', () => discover('play')),
         actionItem('discover.queue', 'Discovery', 'Add discoveries',
-          'Append up to five videos from this screen, varying channels', () => discover(false)),
+          'Append up to five videos from this screen, varying channels', () => discover('queue')),
         actionItem('discover.clear', 'Discovery', 'Clear discovery history',
           'Forget all local plays on this TV', async () => {
             try {

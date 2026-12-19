@@ -407,6 +407,12 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       : {}),
     getBridgeContext: bridgeContext,
     onDiagnosticError: (message) => log('module.error', { message }),
+    onSearchMusic: (videoId, query) => {
+      const details = videoId ? readPlayerMetadata(doc, videoId)?.response['videoDetails'] : null;
+      const author = isRecord(details) ? details['author'] : null;
+      const channel = typeof author === 'string' ? author.replace(/\s+/gu, ' ').trim().slice(0, 80) : '';
+      return tvAdapter?.dispatchSearch(channel ? `${channel} ${query}` : query) ?? false;
+    },
     onOpenQueuedVideo: (item) => tvAdapter?.dispatchWatchVideo(item.videoId) ?? false,
     onManualSkipPrompt: (prompt) => {
       const category = localizeSkipCategory(runtime.ui.getLocale(), prompt.segment.category);

@@ -24,6 +24,10 @@ const EN = {
   'page.Protection': 'Ad blocking',
   'page.Playback': 'Speed and pitch',
   'page.Discovery': 'Find less played videos',
+  'discover.query': 'new music releases',
+  'discover.searchFailed': 'Could not open search',
+  'discover.started': 'Starting mix ({count})',
+  'discover.pending': 'Finish your queue first or add discoveries to it',
   'discover.disabled': 'Turn on local playback history first',
   'discover.empty': 'No fresh videos here. Try another row or search',
   'discover.playing': 'Opening a discovery',
@@ -144,6 +148,10 @@ const ES: Record<FluxMessageKey, string> = {
   'page.Protection': 'Bloqueo de anuncios',
   'page.Playback': 'Velocidad y tono',
   'page.Discovery': 'Vídeos menos vistos',
+  'discover.query': 'nuevos lanzamientos musicales',
+  'discover.searchFailed': 'No se pudo abrir la búsqueda',
+  'discover.started': 'Iniciando mezcla ({count})',
+  'discover.pending': 'Termina la cola o añade descubrimientos al final',
   'discover.disabled': 'Activa primero el historial local',
   'discover.empty': 'Sin novedades aquí. Prueba otra fila o una búsqueda',
   'discover.playing': 'Abriendo un descubrimiento',
@@ -420,6 +428,14 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   'ui.discoveryDays': {
     label: 'Evitar repeticiones',
     description: 'Excluye vídeos recientes de los descubrimientos',
+  },
+  'discover.search': {
+    label: 'Buscar novedades musicales',
+    description: 'Abre la búsqueda con el canal actual si está disponible. Sale del vídeo',
+  },
+  'discover.mix': {
+    label: 'Iniciar mezcla',
+    description: 'Reproduce hasta cinco vídeos de estos resultados en secuencia',
   },
   'discover.play': {
     label: 'Reproducir un descubrimiento',

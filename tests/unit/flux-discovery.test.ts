@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { InMemoryStorageAdapter } from '../../core/configuration/configuration-store.js';
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import * as discoveryModule from '../../modules/interface/flux-discovery.js';
 import { FluxDiscovery } from '../../modules/interface/flux-discovery.js';
 
 const cards = ['a', 'a', 'b', 'c', 'd', 'e', 'f'].map((channel, i) => ({
@@ -8,6 +9,31 @@ const cards = ['a', 'a', 'b', 'c', 'd', 'e', 'f'].map((channel, i) => ({
 }));
 
 describe('FluxDiscovery', () => {
+  it('does not replace a queue or enqueue after refusal and advances an accepted mix on ended', async () => {
+    const scan = vi.spyOn(discoveryModule, 'discoveryCards').mockReturnValue(cards);
+    const open = vi.fn(() => true).mockReturnValueOnce(false);
+    const runtime = new VireoFluxRuntime({ document: {} as Document, onOpenQueuedVideo: open });
+    try {
+      await runtime.start();
+      const mix = () => runtime.ui.activateRow(runtime.ui.getItemIndex('discover.mix'));
+      await mix();
+      expect(scan).not.toHaveBeenCalled();
+      await runtime.ui.activateRow(runtime.ui.getItemIndex('ui.discoveryEnabled'));
+      await mix();
+      expect(runtime.queue.getItems()).toHaveLength(0);
+      await mix();
+      expect(runtime.queue.getItems()).toHaveLength(4);
+      await mix();
+      expect(open).toHaveBeenCalledTimes(2);
+      const { snapshot } = runtime.playback.startSession({ videoId: '00000000000' });
+      runtime.playback.updateSession({ sessionId: snapshot.sessionId, phase: 'ended' });
+      expect(open).toHaveBeenLastCalledWith({ videoId: '22222222222' });
+    } finally {
+      scan.mockRestore();
+      await runtime.dispose();
+    }
+  });
+
   it('keeps distinct channels first and excludes current, queued, duplicate and invalid IDs', () => {
     const discovery = new FluxDiscovery(new InMemoryStorageAdapter());
     const items = [...cards, ...cards, { videoId: 'bad', channel: 'x' }];
