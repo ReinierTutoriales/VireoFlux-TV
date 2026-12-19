@@ -10,6 +10,7 @@ import {
   SWITCH_HOLD_MS_STEPS,
   WATCHED_PERCENT_STEPS,
   GUIDE_ENTRIES,
+  type CaptionEdgeStyle,
   type GuideEntry,
   type ConfigurationStore,
   type PreferredVideoQuality,
@@ -158,6 +159,28 @@ const QUALITY_CYCLE: readonly PreferredVideoQuality[] = [
 
 const CAPTION_SIZE_CYCLE: readonly number[] = [75, 100, 125, 150, 175, 200];
 const SKIP_POLICY_CYCLE: readonly SkipPolicy[] = ['auto', 'manual', 'off'];
+const MENU_LOCALES: readonly string[] = ['auto', 'es', 'en'];
+
+/** Caption colors by name, as stored CSS values. */
+const CAPTION_TEXT_COLORS: readonly (readonly [string, string])[] = [
+  ['white', '#FFFFFF'], ['yellow', '#FFFF00'], ['cyan', '#00FFFF'], ['green', '#00FF00'],
+];
+const CAPTION_BACKGROUNDS: readonly (readonly [string, string])[] = [
+  ['bg0', 'rgba(0, 0, 0, 0)'], ['bg50', 'rgba(0, 0, 0, 0.5)'], ['bg75', 'rgba(0, 0, 0, 0.75)'], ['bg100', 'rgba(0, 0, 0, 1)'],
+];
+const CAPTION_EDGES: readonly CaptionEdgeStyle[] = ['none', 'drop-shadow', 'raised', 'depressed', 'uniform'];
+
+/** The named choice for a stored value; an unlisted custom value reads as the first name. */
+function namedChoice(table: readonly (readonly [string, string])[], value: string): string {
+  return table.find(([, css]) => css.replace(/\s/g, '').toLowerCase() === value.replace(/\s/g, '').toLowerCase())?.[0] ??
+    table[0]?.[0] ?? '';
+}
+
+function stepNamed(table: readonly (readonly [string, string])[], value: string, dir: 1 | -1): string {
+  const names = table.map(([name]) => name);
+  const next = cycleArray(names, namedChoice(table, value), dir, names[0] ?? '');
+  return table.find(([name]) => name === next)?.[1] ?? value;
+}
 
 /** English row text per skip category; Spanish lives in flux-strings. */
 const SKIP_CATEGORY_TEXT: Readonly<Record<SponsorCategory, { label: string; description: string }>> = {
@@ -222,12 +245,16 @@ function stepNumber(list: readonly number[], current: number, direction: 1 | -1,
   return list[Math.max(0, Math.min(list.length - 1, start + direction))] ?? fallback;
 }
 
-function disabledDependency(id: string, settings: VireoFluxSettings): FluxMessageKey | null {
+export function disabledDependency(id: string, settings: VireoFluxSettings): FluxMessageKey | null {
   if (id.startsWith('contentFilter.') && id !== 'contentFilter.enabled' && !settings.contentFilter.enabled) return 'dependency.shield';
   if (id.startsWith('smartSkip.policy.') && !settings.smartSkip.enabled) return 'dependency.skip';
   if (id.startsWith('clearView.replace') && !settings.clearView.enabled) return 'dependency.clarity';
-  if (id === 'captions.fontSizePercent' && !settings.captions.enabled) return 'dependency.captions';
-  if (id === 'smartSpeed.defaultRate' && !settings.smartSpeed.enabled) return 'dependency.speed';
+  if (id.startsWith('captions.') && id !== 'captions.enabled' && !settings.captions.enabled) return 'dependency.captions';
+  // Pitch and channel speeds apply only through the speed module.
+  if ((id === 'smartSpeed.defaultRate' || id === 'smartSpeed.preservesPitch' || id === 'smartSpeed.channelRate') &&
+      !settings.smartSpeed.enabled) return 'dependency.speed';
+  if (id === 'smartSpeed.preferHdr' && (settings.smartSpeed.preferredQuality ?? 'auto') !== 'auto') return 'dependency.autoQuality';
+  if (id === 'ui.discoveryDays' && !settings.ui.discoveryEnabled) return 'dependency.discovery';
   if ((id === 'display.seamlessOnly' || id === 'display.switchHoldMs') &&
       !(settings.display.enabled && settings.display.autoFrameRate)) return 'dependency.display';
   if (id === 'ui.clock24Hour' && !settings.ui.showClock) return 'dependency.clock';
@@ -655,7 +682,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'captions.enabled',
     'Captions',
     'Caption style',
-    'Keeps language and style between videos',
+    'Applies the chosen caption style; language stays with the player',
     (s) => s.captions.enabled,
     (s) => ({ ...s, captions: { ...s.captions, enabled: !s.captions.enabled } }),
   ),
@@ -674,6 +701,36 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       },
     }),
     (s) => ({ values: CAPTION_SIZE_CYCLE, current: s.captions.fontSizePercent }),
+  ),
+  stepItem(
+    'captions.textColor',
+    'Captions',
+    'Text color',
+    'Color of caption text',
+    (s) => namedChoice(CAPTION_TEXT_COLORS, s.captions.textColor) !== 'white',
+    (s) => namedChoice(CAPTION_TEXT_COLORS, s.captions.textColor),
+    (s, dir) => ({ ...s, captions: { ...s.captions, textColor: stepNamed(CAPTION_TEXT_COLORS, s.captions.textColor, dir) } }),
+    (s) => ({ values: CAPTION_TEXT_COLORS.map(([name]) => name), current: namedChoice(CAPTION_TEXT_COLORS, s.captions.textColor) }),
+  ),
+  stepItem(
+    'captions.backgroundColor',
+    'Captions',
+    'Background',
+    'Black box behind captions',
+    (s) => namedChoice(CAPTION_BACKGROUNDS, s.captions.backgroundColor) !== 'bg75',
+    (s) => namedChoice(CAPTION_BACKGROUNDS, s.captions.backgroundColor),
+    (s, dir) => ({ ...s, captions: { ...s.captions, backgroundColor: stepNamed(CAPTION_BACKGROUNDS, s.captions.backgroundColor, dir) } }),
+    (s) => ({ values: CAPTION_BACKGROUNDS.map(([name]) => name), current: namedChoice(CAPTION_BACKGROUNDS, s.captions.backgroundColor) }),
+  ),
+  stepItem(
+    'captions.edgeStyle',
+    'Captions',
+    'Text edge',
+    'Outline or shadow around the letters',
+    (s) => s.captions.edgeStyle !== 'drop-shadow',
+    (s) => `edge-${s.captions.edgeStyle}`,
+    (s, dir) => ({ ...s, captions: { ...s.captions, edgeStyle: cycleArray(CAPTION_EDGES, s.captions.edgeStyle, dir, 'drop-shadow') } }),
+    (s) => ({ values: CAPTION_EDGES, current: s.captions.edgeStyle }),
   ),
   boolItem(
     'ui.theme',
@@ -706,6 +763,16 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'Turns off animations',
     (s) => s.ui.reduceMotion,
     (s) => ({ ...s, ui: { ...s.ui, reduceMotion: !s.ui.reduceMotion } }),
+  ),
+  stepItem(
+    'ui.locale',
+    'Interface',
+    'Menu language',
+    'Auto follows the TV language',
+    (s) => s.ui.locale !== 'auto',
+    (s) => (MENU_LOCALES.includes(s.ui.locale) ? s.ui.locale : 'auto'),
+    (s, dir) => ({ ...s, ui: { ...s.ui, locale: cycleArray(MENU_LOCALES, MENU_LOCALES.includes(s.ui.locale) ? s.ui.locale : 'auto', dir, 'auto') } }),
+    (s) => ({ values: MENU_LOCALES, current: MENU_LOCALES.includes(s.ui.locale) ? s.ui.locale : 'auto' }),
   ),
   boolItem(
     'update.autoCheck',
