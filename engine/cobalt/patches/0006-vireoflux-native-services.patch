@@ -92,7 +92,7 @@ index 1145ba1..ff38ce9 100644
      CobaltContentBrowserClient.setContentEngineResponseOptions(
          sanitizeResponseOptions(
              getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE)
-@@ -1101,12 +1149,392 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1101,12 +1149,393 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
        caps.put("contentEngineAvailable", contentEngineAvailable);
@@ -139,7 +139,8 @@ index 1145ba1..ff38ce9 100644
 +  }
 +
 +  static boolean validAudioPreference(@Nullable String value) {
-+    return "auto".equals(value) || "stereo".equals(value) || "5.1".equals(value);
++    return value != null && value.length() <= 24
++        && value.matches("(auto|stereo|5[.]1)(:(auto|opus|aac|ac3|eac3):(auto|highest|lowest))?");
 +  }
 +
 +  static synchronized void syncAudioPreference(Context context, @Nullable String requested) {
@@ -485,7 +486,7 @@ index 1145ba1..ff38ce9 100644
    private static final class VireoFluxBridgeObject implements CobaltJavaScriptAndroidObject {
      private final CobaltActivity mActivity;
      private final Context mContext;
-@@ -1219,6 +1647,81 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1219,6 +1648,81 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        }
        return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
      }
@@ -567,7 +568,7 @@ index 1145ba1..ff38ce9 100644
    }
  
    /**
-@@ -1356,6 +1859,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1356,6 +1860,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      }
      mVireoFluxDisplayGeneration.incrementAndGet();
      clearVireoFluxPendingFrameRate();

@@ -12,7 +12,7 @@ import {
   createNativeCommunityFetch,
   loadThumbnailDataUrl,
 } from '../../core/runtime/native-community-fetch.js';
-import { autoQualityCeiling, availableAudioChannels, readStartupCapabilities } from '../../core/runtime/tv-document.js';
+import { autoQualityCeiling, availableAudioFormats, readStartupCapabilities } from '../../core/runtime/tv-document.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
@@ -475,24 +475,29 @@ describe('audio channel preference', () => {
     const guard = new BridgeGuard();
     const operation = 'playback.setAudioPreference';
     for (const channels of ['auto', 'stereo', '5.1']) {
-      const call = { operation, payload: { channels } };
+      const call = { operation, payload: { channels, codec: 'opus', bitrate: 'highest' } };
       expect(guard.validate(CTX, call).ok).toBe(true);
       expect(guard.validate({ ...CTX, isTopFrame: false }, call).ok).toBe(false);
     }
     expect(guard.validate(CTX, { operation }).ok).toBe(false);
-    for (const payload of [{}, { channels: 6 }, { channels: '7.1' }, { channels: 'auto', extra: true }]) {
+    const valid = { channels: 'auto', codec: 'auto', bitrate: 'auto' };
+    for (const payload of [{}, { ...valid, channels: 6 }, { ...valid, channels: '7.1' },
+      { ...valid, extra: true }, { ...valid, bitrate: '320' }, { ...valid, codec: 'aac:lowest' }]) {
       expect(guard.validate(CTX, { operation, payload }).ok).toBe(false);
     }
   });
 
   it('reports only valid audio channel counts and ignores video and duplicate levels', () => {
     const track = { mimeType: 'audio/mp4', audioChannels: 6 };
-    expect(availableAudioChannels({ adaptiveFormats: [
+    expect(availableAudioFormats({ adaptiveFormats: [
       track, track, { ...track, audioChannels: 2 }, { ...track, audioChannels: '8' },
       { mimeType: 'video/webm', audioChannels: 4 }, null,
-    ] })).toEqual([2, 6]);
-    expect(availableAudioChannels({ adaptiveFormats: Array(129).fill(track) })).toEqual([]);
-    expect(availableAudioChannels(undefined)).toEqual([]);
+    ] })).toEqual(['6', '2']);
+    expect(availableAudioFormats({ adaptiveFormats: [
+      { ...track, mimeType: 'audio/mp4; codecs="ec-3"', bitrate: 384000, audioSampleRate: '48000' },
+    ] })).toEqual(['E-AC-3 · 6 · 384 kbps · 48 kHz']);
+    expect(availableAudioFormats({ adaptiveFormats: Array(129).fill(track) })).toEqual([]);
+    expect(availableAudioFormats(undefined)).toEqual([]);
   });
 
   it('remembers audio separately from custom speed and video codec', async () => {
@@ -501,12 +506,15 @@ describe('audio channel preference', () => {
     try {
       await runtime.start();
       await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, enabled: false } }));
+      for (const key of ['audioCodec', 'audioBitrate', 'audioLanguage']) {
+        await runtime.ui.stepRow(runtime.ui.getItemIndex(`smartSpeed.${key}`), 1);
+      }
       const row = runtime.ui.getItemIndex('smartSpeed.audioChannels');
       expect(row).toBeGreaterThanOrEqual(0);
       for (const channels of ['stereo', '5.1', 'auto']) {
         await runtime.ui.stepRow(row, 1);
         expect((await new ConfigurationStore(storage).load()).smartSpeed).toMatchObject({
-          audioChannels: channels, preferredCodec: 'auto', enabled: false,
+          audioChannels: channels, audioCodec: 'opus', audioBitrate: 'highest', audioLanguage: 'es', preferredCodec: 'auto', enabled: false,
         });
       }
     } finally {

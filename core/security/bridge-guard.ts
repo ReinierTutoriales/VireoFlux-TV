@@ -1,4 +1,4 @@
-import { AUDIO_CHANNELS, VIDEO_CODEC_PREFERENCES } from '../configuration/configuration-store.js';
+import { AUDIO_BITRATES, AUDIO_CHANNELS, AUDIO_CODECS, VIDEO_CODEC_PREFERENCES } from '../configuration/configuration-store.js';
 import { isValidResponseOptions } from '../../modules/content/response-options.js';
 
 export type AllowedBridgeOperation =
@@ -217,8 +217,11 @@ export class BridgeGuard {
         };
       }
       if (envelope.operation === 'playback.setAudioPreference') {
-        const channels = envelope.payload['channels'];
-        if (Object.keys(envelope.payload).length !== 1 || !AUDIO_CHANNELS.some((value) => value === channels)) {
+        const { channels, codec, bitrate } = envelope.payload;
+        if (Object.keys(envelope.payload).length !== 3 ||
+            !AUDIO_CHANNELS.some((value) => value === channels) ||
+            !AUDIO_CODECS.some((value) => value === codec) ||
+            !AUDIO_BITRATES.some((value) => value === bitrate)) {
           return { ok: false, code: 'INVALID_PAYLOAD', reason: 'Invalid audio channel preference' };
         }
       }

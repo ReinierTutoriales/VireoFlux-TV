@@ -915,7 +915,7 @@ it('sends the restored channel choice once through the document bridge', async (
   const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const config = new ConfigurationStore();
-  await config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, audioChannels: '5.1' } }));
+  await config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, audioChannels: '5.1', audioCodec: 'eac3', audioBitrate: 'highest' } }));
   const setAudioPreference = vi.fn(() => true);
   const doc = Object.assign(new EventTarget(), {
     visibilityState: 'visible', getElementsByTagName: () => ({ length: 0 }), querySelector: () => null,
@@ -931,7 +931,7 @@ it('sends the restored channel choice once through the document bridge', async (
   Object.assign(view, { top: view });
   try {
     activateTvDocument(view as unknown as Window);
-    await vi.waitFor(() => expect(setAudioPreference.mock.calls).toEqual([['5.1']]));
+    await vi.waitFor(() => expect(setAudioPreference.mock.calls).toEqual([['5.1:eac3:highest']]));
     doc.dispatchEvent(new Event('playing'));
     expect(setAudioPreference).toHaveBeenCalledTimes(1);
   } finally {

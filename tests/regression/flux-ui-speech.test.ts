@@ -109,7 +109,7 @@ describe('FluxUI speech with the system screen reader', () => {
     expect(spoken[0]).toBe('FluxShield. Ad blocking. Off');
     press('ArrowDown');
     expect(spoken).toHaveLength(2);
-    expect(spoken[1]).toMatch(/Speed and audio/);
+    expect(spoken[1]).toMatch(/Speed and pitch/);
     // Focus that cannot move does not repeat the row.
     press('ArrowUp');
     press('ArrowUp');

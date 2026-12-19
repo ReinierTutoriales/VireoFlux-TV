@@ -23,6 +23,9 @@ export type SponsorCategory =
 export type PreferredVideoQuality = 'auto' | '2160p' | '1440p' | '1080p' | '720p' | '480p';
 
 export const AUDIO_CHANNELS = ['auto', 'stereo', '5.1'] as const;
+export const AUDIO_CODECS = ['auto', 'opus', 'aac', 'ac3', 'eac3'] as const;
+export const AUDIO_BITRATES = ['auto', 'highest', 'lowest'] as const;
+export const AUDIO_LANGUAGES = ['auto', 'es', 'en', 'pt', 'fr', 'de', 'it', 'ja'] as const;
 export type AudioChannels = (typeof AUDIO_CHANNELS)[number];
 
 /** Video codec the user prefers; native applies it only where this TV decodes it in hardware. */
@@ -38,6 +41,9 @@ export interface SmartSpeedSettings {
   readonly preferredQuality?: PreferredVideoQuality;
   readonly preferHdr: boolean;
   readonly audioChannels: AudioChannels;
+  readonly audioCodec: (typeof AUDIO_CODECS)[number];
+  readonly audioBitrate: (typeof AUDIO_BITRATES)[number];
+  readonly audioLanguage: (typeof AUDIO_LANGUAGES)[number];
   readonly preferredCodec: VideoCodecPreference;
   /** Replace an automatically dubbed audio track with the original one. */
   readonly preferOriginalAudio: boolean;
@@ -293,6 +299,9 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     preferredQuality: 'auto',
     preferHdr: false,
     audioChannels: 'auto',
+    audioCodec: 'auto',
+    audioBitrate: 'auto',
+    audioLanguage: 'auto',
     preferredCodec: 'auto',
     preferOriginalAudio: true,
   },
@@ -565,6 +574,9 @@ function migrateSettings(raw: unknown): {
       preferredQuality: sanitizePreferredQuality(smartSpeedRaw['preferredQuality']),
       preferHdr: readBoolean(smartSpeedRaw['preferHdr'], DEFAULT_SETTINGS.smartSpeed.preferHdr),
       audioChannels: AUDIO_CHANNELS.find((c) => c === smartSpeedRaw['audioChannels']) ?? 'auto',
+      audioCodec: AUDIO_CODECS.find((c) => c === smartSpeedRaw['audioCodec']) ?? 'auto',
+      audioBitrate: AUDIO_BITRATES.find((c) => c === smartSpeedRaw['audioBitrate']) ?? 'auto',
+      audioLanguage: AUDIO_LANGUAGES.find((c) => c === smartSpeedRaw['audioLanguage']) ?? 'auto',
       preferredCodec: VIDEO_CODEC_PREFERENCES.find((c) => c === smartSpeedRaw['preferredCodec']) ?? 'auto',
       preferOriginalAudio: readBoolean(
         smartSpeedRaw['preferOriginalAudio'],

@@ -16,3 +16,5 @@ Advance the media clock independently of wall time in skip tests. Check a silent
 For codec preferences, test a title offering only a different codec and one where the preferred format exists but the platform rejects its actual mode or bitrate. A device-only MIME test missed both cases. Keep Starboard support and its cache independent of preference. Verify audio, unmatched resolutions and fallback with ad filtering off as well as on. For audio replacements, test two identical but malformed track descriptors as well as different languages. A malformed pair must never displace a fallback.
 
 For hostname anchors, test a later valid label and a valid middle label followed by a partial suffix. Include an allowed path on the repeated domain.
+
+When adding stored settings, match the key order of the defaults and the sanitized object. Their serialized forms are compared for changes. Test that a no-op update does not schedule a backup.

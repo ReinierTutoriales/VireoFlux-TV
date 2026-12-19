@@ -43,7 +43,7 @@ Evaluate supported Cobalt browser integration points for general authorized filt
 General filtering does not guarantee service-specific ad removal. Review applicable service terms and authorization before implementing or distributing service-specific filtering. No bypass of DRM, access controls or service enforcement. Separate filtering from playback and metadata modules.
 
 ## SmartSpeed
-FluxPlayback remembers Auto (default), Stereo or 5.1 separately from speed and original language. The next eligible player response uses the preference when the same track has a compatible replacement. Audio in this video lists channel counts in the current response on demand. It does not measure active speakers or synthesize channels.
+FluxAudio remembers channels, codec, bitrate, language and the original audio fallback separately from playback speed. The next eligible response uses compatible alternatives on the same track. Highest and lowest compare advertised bitrate only at equal codec, channel count and sample rate. Audio in this video cycles through the offered formats on demand. It does not measure the selected stream or synthesize channels.
 
 FluxVideo remembers fixed resolution independently of speed settings and output mode. Request it on each title and on resume. In Auto, an optional HDR preference limits the adaptive range to the highest advertised HDR level within the output mode on a reported HDR display. Fixed resolution takes precedence. Neither setting forces an unavailable stream or converts SDR to HDR.
 

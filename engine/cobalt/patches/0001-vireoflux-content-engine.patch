@@ -1095,7 +1095,7 @@ new file mode 100644
 index 0000000..9e71bd2
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,528 @@
+@@ -0,0 +1,545 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1403,8 +1403,25 @@ index 0000000..9e71bd2
 +}
 +
 +void ContentEngineService::SetAudioPreference(const std::string& preference) {
-+  const uint8_t channels = preference == "stereo" ? 2 : preference == "5.1" ? 6 : 0;
-+  audio_channels_.store(channels, std::memory_order_relaxed);
++  // One atomic snapshot of the three preferences (content_filter.h).
++  const std::string_view value(preference);
++  const auto first = value.find(':');
++  const auto mode = value.substr(0, first);
++  uint8_t bits = mode == "stereo" ? 2 : mode == "5.1" ? 6 : 0;
++  if (first != std::string_view::npos) {
++    const auto rest = value.substr(first + 1);
++    const auto separator = rest.find(':');
++    if (separator == std::string_view::npos) return;
++    const auto codec = rest.substr(0, separator);
++    const auto rate = rest.substr(separator + 1);
++    if (codec == "opus") bits |= 8;
++    if (codec == "aac") bits |= 16;
++    if (codec == "ac3") bits |= 24;
++    if (codec == "eac3") bits |= 32;
++    if (rate == "highest") bits |= 64;
++    if (rate == "lowest") bits |= 128;
++  }
++  audio_preference_.store(bits, std::memory_order_relaxed);
 +}
 +
 +bool ContentEngineService::IsSettingsEntryRequest(const GURL& url) {
@@ -1422,7 +1439,7 @@ index 0000000..9e71bd2
 +  constexpr size_t kCodecMaxBytes = 512 * 1024;
 +  const size_t codec_limit =
 +      (video_codec_.load(std::memory_order_relaxed) ||
-+       audio_channels_.load(std::memory_order_relaxed)) && IsPlayerResponse(url.spec())
++       audio_preference_.load(std::memory_order_relaxed)) && IsPlayerResponse(url.spec())
 +          ? kCodecMaxBytes
 +          : 0;
 +  if (!enabled_.load(std::memory_order_acquire)) {
@@ -1525,11 +1542,11 @@ index 0000000..9e71bd2
 +    }
 +  }
 +  const uint8_t codec = video_codec_.load(std::memory_order_relaxed);
-+  const uint8_t channels = audio_channels_.load(std::memory_order_relaxed);
-+  if ((codec || channels) && IsPlayerResponse(url)) {
++  const uint8_t audio = audio_preference_.load(std::memory_order_relaxed);
++  if ((codec || audio) && IsPlayerResponse(url)) {
 +    const size_t length = vireoflux_prefer_formats(
 +        reinterpret_cast<uint8_t*>(body.data()), body.size(), codec,
-+        channels, &SupportsClearFormat);
++        audio, &SupportsClearFormat);
 +    if (length > 0 && length < body.size()) {
 +      body.resize(length);
 +    }
@@ -1619,7 +1636,7 @@ index 0000000..9e71bd2
 +  }
 +  enabled_.store(true, std::memory_order_release);
 +  video_codec_.store(0, std::memory_order_relaxed);
-+  audio_channels_.store(0, std::memory_order_relaxed);
++  audio_preference_.store(0, std::memory_order_relaxed);
 +  async_init_scheduled_.store(false, std::memory_order_release);
 +}
 +
@@ -1767,7 +1784,7 @@ index 0000000..b0f5950
 +  static bool SupportsClearFormat(const char* mime);
 +
 +  std::atomic<uint8_t> video_codec_{0};
-+  std::atomic<uint8_t> audio_channels_{0};
++  std::atomic<uint8_t> audio_preference_{0};
 +  std::atomic<bool> enabled_{true};
 +  std::atomic<bool> async_init_scheduled_{false};
 +

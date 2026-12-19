@@ -94,6 +94,9 @@ CODEC_HARNESS = r"""
     syncAudioPreference(context, "5.1");
     syncAudioPreference(context, null);
     check(CobaltContentBrowserClient.calls.equals(Arrays.asList("stereo", "5.1", "5.1")), "audio restore");
+    check(validAudioPreference("stereo:opus:highest") && validAudioPreference("5.1:eac3:lowest")
+        && !validAudioPreference("auto:bad:highest") && !validAudioPreference("5x1:auto:auto")
+        && !validAudioPreference("auto:aac:highest:1"), "bounded audio preferences");
     check(validAudioPreference("auto") && validAudioPreference("5.1") &&
         validAudioPreference("stereo") && !validAudioPreference("7.1") && !validAudioPreference(null), "audio values");
     NativeLogicTest activity = new NativeLogicTest();

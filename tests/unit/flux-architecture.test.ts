@@ -760,6 +760,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'Protection',
       'Playback',
       'Video',
+      'Audio',
       'Skip',
       'Clarity',
       'Display',
@@ -771,6 +772,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'FluxShield',
       'FluxPlayback',
       'FluxVideo',
+      'FluxAudio',
       'FluxSkip',
       'FluxClarity',
       'FluxDisplay',
@@ -782,7 +784,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(textOf(menuRows[0], 'vf-row-desc')).toBe('Ad blocking');
     expect(textOf(menuRows[0], 'vf-state')).toBe('Off');
     expect(textOf(menuRows[2], 'vf-state')).toBeUndefined();
-    expect(textOf(menuRows[7], 'vf-state')).toBeUndefined();
+    expect(textOf(menuRows[8], 'vf-state')).toBeUndefined();
     // The FluxShield state is shown once, on its row; the header carries only the product name.
     expect(textOf(livePanel(), 'vf-title')).toBe('VireoFlux TV');
     expect(walk(livePanel()).some((c) => c.className === 'vf-status')).toBe(false);
@@ -907,6 +909,13 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(ui.getView()).toBe('Video');
     expect(hintText()).toBe('OK to change  ·  ◀ ▶ to adjust  ·  Back to return');
     await ui.handleKeyDown('BrowserBack');
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowRight');
+    expect(ui.getView()).toBe('Audio');
+    await ui.handleKeyDown('ArrowRight');
+    expect(store.get().smartSpeed.audioChannels).toBe('stereo');
+    await ui.handleKeyDown('BrowserBack');
+    expect(ui.getFocusedIndex()).toBe(3);
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');

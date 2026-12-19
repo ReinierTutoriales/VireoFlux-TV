@@ -94,7 +94,7 @@ interface WindowWithNativeBridge extends Window {
     showUpdateDialog?: () => boolean;
     requestCommunityData?: (token: string, url: string, etag: string) => boolean;
     cancelCommunityData?: (token: string) => boolean;
-    setAudioPreference?: (channels: string) => boolean;
+    setAudioPreference?: (preference: string) => boolean;
     setVideoCodecPreference?: (preference: string) => boolean;
     storeSettingsSnapshot?: (json: string) => boolean;
     readSettingsSnapshot?: () => string;
@@ -169,19 +169,29 @@ export function autoQualityCeiling(lines: number | undefined): string | undefine
   return QUALITY_BY_LINES.find(([minLines]) => minLines <= lines)?.[1] ?? 'tiny';
 }
 
-// Counts describe the current response, not the selected stream or physical speakers.
-export function availableAudioChannels(streams: unknown): number[] {
+// Only report bounded technical metadata, never the playback URL or a script-provided label.
+export function availableAudioFormats(streams: unknown): string[] {
   const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
   if (!Array.isArray(formats) || formats.length > 128) return [];
-  const counts = new Set<number>();
+  const offered = new Set<string>();
   for (const format of formats) {
     if (!isRecord(format)) continue;
     const mime = format['mimeType'];
     const count = format['audioChannels'];
-    if (typeof mime === 'string' && mime.startsWith('audio/') &&
-        typeof count === 'number' && Number.isInteger(count) && count >= 1 && count <= 32) counts.add(count);
+    if (typeof mime !== 'string' || !mime.startsWith('audio/') ||
+        typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 32) continue;
+    const codec = /codecs="(opus|mp4a\.40\.2|ac-3|ec-3)"/.exec(mime.slice(0, 100))?.[1];
+    const name = codec === 'mp4a.40.2' ? 'AAC' : codec === 'ec-3' ? 'E-AC-3' : codec?.toUpperCase();
+    const bitrate = format['bitrate'];
+    const rate = format['audioSampleRate'];
+    const parts = [name, String(count)];
+    if (typeof bitrate === 'number' && Number.isInteger(bitrate) && bitrate >= 1000 && bitrate <= 10000000) {
+      parts.push(`${Math.round(bitrate / 1000)} kbps`);
+    }
+    if (typeof rate === 'string' && /^\d{4,6}$/.test(rate)) parts.push(`${Number(rate) / 1000} kHz`);
+    offered.add(parts.filter(Boolean).join(' · '));
   }
-  return [...counts].sort((a, b) => a - b);
+  return [...offered];
 }
 
 // A level can carry both SDR and HDR. Only bound Auto, leaving transfer and decoding to the player.
@@ -372,7 +382,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
     getOutputLines: () => outputLines,
-    getAudioChannels: (id) => availableAudioChannels(readPlayerMetadata(doc, id)?.response['streamingData']),
+    getAudioFormats: (id) => availableAudioFormats(readPlayerMetadata(doc, id)?.response['streamingData']),
     ...(nativeBridge?.resumePendingUpdate
       ? { resumePendingUpdate: () => nativeBridge.resumePendingUpdate?.() === true }
       : {}),
@@ -447,8 +457,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
                 return JSON.parse(raw) as Record<string, unknown>;
               }
               if (operation === 'playback.setAudioPreference') {
-                const { channels } = JSON.parse(payloadJson) as { channels?: unknown };
-                return typeof channels === 'string' && nativeBridge.setAudioPreference?.(channels) === true;
+                const { channels, codec, bitrate } = JSON.parse(payloadJson) as Record<string, string>;
+                return nativeBridge.setAudioPreference?.(`${channels}:${codec}:${bitrate}`) === true;
               }
               if (operation === 'playback.setVideoCodecPreference') {
                 const parsed = JSON.parse(payloadJson) as { codec?: unknown };
@@ -867,9 +877,12 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     signal.addEventListener('abort', refreshOnClose, { once: true });
     const syncAudio = nativeBridge?.setAudioPreference
       ? latestValueSync(
-          () => runtime.config.get().smartSpeed.audioChannels,
-          async (channels) => {
-            const result = await runtime.bridge.setAudioPreference(bridgeContext(), channels);
+          () => {
+            const { audioChannels, audioCodec, audioBitrate } = runtime.config.get().smartSpeed;
+            return `${audioChannels}:${audioCodec}:${audioBitrate}`;
+          },
+          async () => {
+            const result = await runtime.bridge.setAudioPreference(bridgeContext(), runtime.config.get().smartSpeed);
             return result.ok && result.data === true;
           },
           signal,

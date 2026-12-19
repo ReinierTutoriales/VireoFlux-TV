@@ -12,11 +12,12 @@ extern "C" {
 typedef struct VireofluxContentFilter VireofluxContentFilter;
 
 // Manual preference on a TV player JSON body. 1 = VP9, 2 = AVC, 0 = Auto.
-// Channels: 0 = Auto, 2 = stereo, 6 = 5.1.
+// Audio preference: OR channels (2 stereo, 6 surround), codec (8 Opus,
+// 16 AAC, 24 AC-3, 32 E-AC-3), bitrate (64 highest, 128 lowest). Zero = Auto.
 // The callback checks a clear MIME synchronously without retaining it or accessing
 // body. Returns the new length, or length with body unchanged on any uncertainty.
 size_t vireoflux_prefer_formats(uint8_t* body, size_t length,
-                                    uint8_t preference, uint8_t channels, bool (*probe)(const char*));
+                                    uint8_t preference, uint8_t audio_preference, bool (*probe)(const char*));
 
 // Both buffers must remain readable and unchanged throughout the call.
 // expected_sha256 is the trusted binary SHA-256 digest (32 bytes).

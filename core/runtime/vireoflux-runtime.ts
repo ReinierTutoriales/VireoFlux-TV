@@ -63,7 +63,7 @@ export interface VireoFluxRuntimeOptions {
   readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
-  readonly getAudioChannels?: (videoId: string) => number[];
+  readonly getAudioFormats?: (videoId: string) => string[];
   readonly getOutputLines?: () => number | undefined;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   /** Opens a queued video; returns false when it could not be opened. */
@@ -200,6 +200,8 @@ export class VireoFluxRuntime {
       playback: this.playback,
       getDimAfterMinutes: () => this.config.get().display.dimAfterMinutes,
     });
+    let audioInfoSession = 0;
+    let audioInfoIndex = 0;
     this.share = new FluxShareOverlay(doc);
     this.ui = new FluxUIModule({
       isInputBlocked: () => this.share.isOpen() || this.dim.getState() !== 'off',
@@ -211,15 +213,22 @@ export class VireoFluxRuntime {
         ...codecItems(options?.hardwareVideoCodecs ?? []),
         actionItem(
           'playback.audioInfo',
-          'Playback',
+          'Audio',
           'Audio in this video',
-          'Channel counts in available tracks, not speaker output',
+          'Press OK to cycle offered formats, channels, bitrate and sample rate',
           async () => {
-            const id = this.playback.getSnapshot().videoId;
-            const counts = id && options?.getAudioChannels?.(id);
-            return counts && counts.length
-              ? this.ui.text('audio.available', { counts: counts.join(' · ') })
-              : this.ui.text('audio.unknown');
+            const { videoId, sessionId } = this.playback.getSnapshot();
+            const formats = videoId && options?.getAudioFormats?.(videoId);
+            if (!formats?.length) return this.ui.text('audio.unknown');
+            if (sessionId !== audioInfoSession) {
+              audioInfoSession = sessionId;
+              audioInfoIndex = 0;
+            }
+            const index = audioInfoIndex % formats.length;
+            audioInfoIndex = index + 1;
+            return this.ui.text('audio.available', {
+              position: index + 1, total: formats.length, format: formats[index] ?? '',
+            });
           },
         ),
         actionItem(
@@ -637,16 +646,17 @@ export class VireoFluxRuntime {
   }
 
   /**
-   * Replaces automatic dubbing with the original audio, at most once per playback session, so a
+   * Applies track preferences at most once per playback session, so a
    * track the user then chooses in the player is kept. Returns null when there is nothing to do.
    */
   public applyOriginalAudio(): OriginalAudioResult | null {
-    if (!this.config.get().smartSpeed.preferOriginalAudio) return null;
+    const { audioLanguage, preferOriginalAudio } = this.config.get().smartSpeed;
+    if (!preferOriginalAudio && audioLanguage === 'auto') return null;
     const sessionId = this.playback.getSnapshot().sessionId;
     if (sessionId === 0 || sessionId === this.originalAudioSessionId) return null;
-    const result = selectOriginalAudio(findPlayerApi(this.player.getActiveVideo()));
+    const result = selectOriginalAudio(findPlayerApi(this.player.getActiveVideo()), audioLanguage, preferOriginalAudio);
     if (result !== 'pending') this.originalAudioSessionId = sessionId;
-    if (result === 'switched') this.ui.showActionToast(this.ui.text('toast.originalAudio'));
+    if (result === 'switched' && audioLanguage === 'auto') this.ui.showActionToast(this.ui.text('toast.originalAudio'));
     return result;
   }
 

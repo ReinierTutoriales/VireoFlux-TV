@@ -1,6 +1,9 @@
 import {
   ALL_SPONSOR_CATEGORIES,
   AUDIO_CHANNELS,
+  AUDIO_CODECS,
+  AUDIO_BITRATES,
+  AUDIO_LANGUAGES,
   DIM_AFTER_MINUTES_STEPS,
   SWITCH_HOLD_MS_STEPS,
   WATCHED_PERCENT_STEPS,
@@ -33,6 +36,7 @@ export type FluxUISettingCategory =
   | 'Protection'
   | 'Playback'
   | 'Video'
+  | 'Audio'
   | 'Skip'
   | 'Clarity'
   | 'Display'
@@ -457,8 +461,8 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   ),
   stepItem(
     'smartSpeed.audioChannels',
-    'Playback',
-    'Preferred audio',
+    'Audio',
+    'Channels',
     'Next video, when the track and output support it',
     (s) => s.smartSpeed.audioChannels !== 'auto',
     (s) => s.smartSpeed.audioChannels,
@@ -468,11 +472,50 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     }),
     (s) => ({ values: AUDIO_CHANNELS, current: s.smartSpeed.audioChannels }),
   ),
+  stepItem(
+    'smartSpeed.audioCodec',
+    'Audio',
+    'Audio codec',
+    'Within the selected channels, when available',
+    (s) => s.smartSpeed.audioCodec !== 'auto',
+    (s) => s.smartSpeed.audioCodec,
+    (s, dir) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, audioCodec: cycleArray(AUDIO_CODECS, s.smartSpeed.audioCodec, dir, 'auto') },
+    }),
+    (s) => ({ values: AUDIO_CODECS, current: s.smartSpeed.audioCodec }),
+  ),
+  stepItem(
+    'smartSpeed.audioBitrate',
+    'Audio',
+    'Bitrate',
+    'Compare only the same codec, channels and sample rate',
+    (s) => s.smartSpeed.audioBitrate !== 'auto',
+    (s) => s.smartSpeed.audioBitrate,
+    (s, dir) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, audioBitrate: cycleArray(AUDIO_BITRATES, s.smartSpeed.audioBitrate, dir, 'auto') },
+    }),
+    (s) => ({ values: AUDIO_BITRATES, current: s.smartSpeed.audioBitrate }),
+  ),
+  stepItem(
+    'smartSpeed.audioLanguage',
+    'Audio',
+    'Preferred language',
+    'On the next title, when a single matching track exists',
+    (s) => s.smartSpeed.audioLanguage !== 'auto',
+    (s) => s.smartSpeed.audioLanguage,
+    (s, dir) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, audioLanguage: cycleArray(AUDIO_LANGUAGES, s.smartSpeed.audioLanguage, dir, 'auto') },
+    }),
+    (s) => ({ values: AUDIO_LANGUAGES, current: s.smartSpeed.audioLanguage }),
+  ),
   boolItem(
     'smartSpeed.preferOriginalAudio',
-    'Playback',
+    'Audio',
     'Original audio',
-    'Plays the original voice instead of automatic dubbing',
+    'Avoid automatic dubbing when no preferred language matches',
     (s) => s.smartSpeed.preferOriginalAudio,
     (s) => ({
       ...s,
@@ -671,6 +714,7 @@ interface FluxUIPageInfo {
 const PAGE_INFO: Readonly<Record<FluxUISettingCategory, FluxUIPageInfo>> = {
   Protection: { title: 'FluxShield', icon: 'shield', primaryId: 'contentFilter.enabled' },
   Playback: { title: 'FluxPlayback', icon: 'speed', primaryId: 'smartSpeed.enabled' },
+  Audio: { title: 'FluxAudio', icon: 'audio' },
   Video: { title: 'FluxVideo', icon: 'quality' },
   Skip: { title: 'FluxSkip', icon: 'skip', primaryId: 'smartSkip.enabled' },
   Clarity: { title: 'FluxClarity', icon: 'clarity', primaryId: 'clearView.enabled' },

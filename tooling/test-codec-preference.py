@@ -69,7 +69,7 @@ struct ContentEngineService {
   std::atomic<bool> enabled_{false};
   bool IsSettingsEntryRequest(const GURL& url) const { return url.spec() == "settings"; }
   size_t JsonBufferLimit(const GURL&) const;
-  std::atomic<uint8_t> video_codec_{0}, audio_channels_{0};
+  std::atomic<uint8_t> video_codec_{0}, audio_preference_{0};
   void SetAudioPreference(const std::string&);
   void SetVideoCodecPreference(const std::string&);
   static bool SupportsClearFormat(const char*);
@@ -92,9 +92,15 @@ int main() {
   }
   assert(!service.JsonBufferLimit({endpoint}));
   service.SetAudioPreference("5.1");
-  assert(service.audio_channels_ == 6 && service.JsonBufferLimit({endpoint}) == 512u * 1024);
+  assert(service.audio_preference_ == 6 && service.JsonBufferLimit({endpoint}) == 512u * 1024);
   service.SetAudioPreference("stereo");
-  assert(service.audio_channels_ == 2);
+  assert(service.audio_preference_ == 2);
+  service.SetAudioPreference("stereo:opus:highest");
+  assert(service.audio_preference_ == (2 | 8 | 64));
+  service.SetAudioPreference("auto:aac:lowest");
+  assert(service.audio_preference_ == (16 | 128));
+  service.SetAudioPreference("5.1:eac3:auto");
+  assert(service.audio_preference_ == (6 | 32));
   service.SetAudioPreference("7.1");
   assert(!service.JsonBufferLimit({endpoint}));
   service.SetVideoCodecPreference("avc");
