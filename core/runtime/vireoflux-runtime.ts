@@ -66,7 +66,11 @@ export interface VireoFluxRuntimeOptions {
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
   readonly getAudioFormats?: (videoId: string) => string[];
+  /** The audio format the player reports for this video, or null when unknown. */
+  readonly getPlayingAudio?: (video: HTMLVideoElement, videoId: string) => string | null;
   readonly getOutputLines?: () => number | undefined;
+  /** Whether the display shows HDR now; FluxVideo then lists HDR qualities. */
+  readonly getSupportsHdr?: () => boolean;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   /** Opens a queued video; returns false when it could not be opened. */
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
@@ -74,6 +78,12 @@ export interface VireoFluxRuntimeOptions {
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
   readonly onDiagnosticError?: (message: string) => void;
 }
+
+/**
+ * Rest after remote input before the HUD returns: a VireoFlux choice, not a value read from the
+ * TV client, long enough for a short browse of the controls to pass without the HUD on top.
+ */
+export const PLAYER_HUD_REST_MS = 5000;
 
 const DEFAULT_BRIDGE_CONTEXT: BridgeCallContext = {
   origin: 'https://www.youtube.com',
@@ -99,6 +109,7 @@ export class VireoFluxRuntime {
   public readonly commands: FluxCommandDispatcher;
   public readonly playback: PlaybackStateMachine;
   private readonly discovery: FluxDiscovery;
+  private readonly playingAudio: VireoFluxRuntimeOptions['getPlayingAudio'];
   public readonly queue: FluxPlaybackQueue;
   public readonly player: MediaSessionBinding;
   public readonly registry: ModuleRegistry;
@@ -117,11 +128,17 @@ export class VireoFluxRuntime {
 
   private configSub: DisposeFn | null = null;
   private hudSub: DisposeFn | null = null;
+  // The HUD stays clear of the TV client's own screens: it shows only on the watch route, while
+  // the video plays, and after the remote has rested (the client's controls and shelves are shown
+  // by remote input). A host that never reports its route keeps the earlier behavior.
+  private hudOnWatch = true;
+  private hudInputTimer: ReturnType<typeof setTimeout> | null = null;
   private startup: Promise<void> | undefined;
   private shutdown: Promise<void> | undefined;
   private settingsQueue = Promise.resolve();
 
   public constructor(options?: VireoFluxRuntimeOptions) {
+    this.playingAudio = options?.getPlayingAudio;
     const getContext = options?.getBridgeContext ?? (() => DEFAULT_BRIDGE_CONTEXT);
 
     const storage = options?.storage ?? new InMemoryStorageAdapter();
@@ -240,11 +257,16 @@ export class VireoFluxRuntime {
       this.syncPlayerHud();
       return this.ui.text('discover.added', { count });
     };
-    let audioInfoSession = 0;
-    let audioInfoIndex = 0;
     this.share = new FluxShareOverlay(doc);
     this.ui = new FluxUIModule({
       getAudioLanguages: () => uniqueAudioLanguages(findPlayerApi(this.player.getActiveVideo())),
+      getChoiceEnv: () => {
+        const outputLines = options?.getOutputLines?.();
+        return {
+          ...(outputLines !== undefined ? { outputLines } : {}),
+          supportsHdr: options?.getSupportsHdr?.() === true,
+        };
+      },
       isInputBlocked: () => this.share.isOpen() || this.dim.getState() !== 'off',
       config: this.config,
       bridge: this.bridge,
@@ -277,20 +299,12 @@ export class VireoFluxRuntime {
           'playback.audioInfo',
           'Audio',
           'Audio in this video',
-          'Press OK to cycle offered formats, channels, bitrate and sample rate',
-          async () => {
-            const { videoId, sessionId } = this.playback.getSnapshot();
-            const formats = videoId && options?.getAudioFormats?.(videoId);
-            if (!formats?.length) return this.ui.text('audio.unknown');
-            if (sessionId !== audioInfoSession) {
-              audioInfoSession = sessionId;
-              audioInfoIndex = 0;
-            }
-            const index = audioInfoIndex % formats.length;
-            audioInfoIndex = index + 1;
-            return this.ui.text('audio.available', {
-              position: index + 1, total: formats.length, format: formats[index] ?? '',
-            });
+          'Lists the formats this video offers: codec, channels and DRC',
+          () => {
+            const { videoId } = this.playback.getSnapshot();
+            const formats = videoId ? options?.getAudioFormats?.(videoId) : undefined;
+            if (!formats?.length) return Promise.resolve(this.ui.text('audio.unknown'));
+            return Promise.resolve(this.ui.text('audio.available', { total: formats.length, formats: formats.join('  ·  ') }));
           },
         ),
         actionItem(
@@ -363,6 +377,20 @@ export class VireoFluxRuntime {
           () => Promise.resolve(this.dim.showBlackScreen() ? null : this.ui.text('dim.unavailable')),
         ),
         actionItem(
+          'smartSpeed.channelRate',
+          'Playback',
+          'Speed for this channel',
+          'Remembers the current speed for this channel, or removes it',
+          async () => {
+            const { channelId, playbackRate } = this.playback.getSnapshot();
+            if (!channelId) return this.ui.text('channel.unknown');
+            if (await this.smartSpeed.clearChannelRate(channelId)) return this.ui.text('speed.channelCleared');
+            const saved = await this.smartSpeed.setPlaybackRate(playbackRate, channelId);
+            return this.ui.text('speed.channelSaved', { rate: saved });
+          },
+          { keepOpen: true },
+        ),
+        actionItem(
           'playback.share',
           'Playback',
           'Share this video',
@@ -393,20 +421,6 @@ export class VireoFluxRuntime {
             const shown = this.share.showLink(REPOSITORY_URL, this.ui.text('support.repositoryCaption'));
             return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
           },
-        ),
-        actionItem(
-          'smartSpeed.channelRate',
-          'Playback',
-          'Speed for this channel',
-          'Remembers the current speed for this channel, or removes it',
-          async () => {
-            const { channelId, playbackRate } = this.playback.getSnapshot();
-            if (!channelId) return this.ui.text('channel.unknown');
-            if (await this.smartSpeed.clearChannelRate(channelId)) return this.ui.text('speed.channelCleared');
-            const saved = await this.smartSpeed.setPlaybackRate(playbackRate, channelId);
-            return this.ui.text('speed.channelSaved', { rate: saved });
-          },
-          { keepOpen: true },
         ),
         actionItem(
           'contentFilter.hideChannel',
@@ -722,19 +736,40 @@ export class VireoFluxRuntime {
     return result;
   }
 
+  /** Reports whether the host shows the watch route; the HUD is hidden elsewhere. */
+  public setPlayerHudRoute(onWatch: boolean): void {
+    if (this.hudOnWatch === onWatch) return;
+    this.hudOnWatch = onWatch;
+    this.syncPlayerHud();
+  }
+
+  /** Remote input: hide the HUD until the remote has rested for PLAYER_HUD_REST_MS. */
+  public notePlayerHudInput(): void {
+    const resting = this.hudInputTimer === null;
+    if (this.hudInputTimer !== null) clearTimeout(this.hudInputTimer);
+    this.hudInputTimer = setTimeout(() => {
+      this.hudInputTimer = null;
+      this.syncPlayerHud();
+    }, PLAYER_HUD_REST_MS);
+    if (resting) this.syncPlayerHud();
+  }
+
   public syncPlayerHud(): void {
     const snap = this.playback.getSnapshot();
     const queueItems = this.queue.getItems();
-    const { preferredQuality = 'auto', preferHdr } = this.config.get().smartSpeed;
-    const video = preferredQuality !== 'auto' || preferHdr ? this.player.getActiveVideo() : null;
+    const { showResolution, showAudio } = this.config.get().ui;
+    const video = showResolution || showAudio ? this.player.getActiveVideo() : null;
+    const videoId = snap.videoId;
     this.ui.updatePlayerHud({
-      active: snap.sessionId > 0 && snap.phase !== 'idle' && snap.phase !== 'ended',
+      active: this.hudOnWatch && this.hudInputTimer === null && snap.sessionId > 0 &&
+        snap.phase !== 'idle' && snap.phase !== 'ended' && snap.phase !== 'paused',
       playbackRate: snap.playbackRate,
       queueIndex: this.queue.getCurrentIndex(),
       queueTotal: queueItems.length,
       requestedFrameRate: this.display.getRequestedFps(),
-      qualityLabel: video && video.videoWidth > 0 && video.videoHeight > 0
+      qualityLabel: showResolution && video && video.videoWidth > 0 && video.videoHeight > 0
         ? `${video.videoWidth}×${video.videoHeight}` : null,
+      audioLabel: showAudio && video && videoId ? this.playingAudio?.(video, videoId) ?? null : null,
     });
   }
 
@@ -761,8 +796,7 @@ export class VireoFluxRuntime {
       if (changed.length > 0) {
         this.queueModuleEnablement(current, changed);
       }
-      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality ||
-          previous.smartSpeed.preferHdr !== current.smartSpeed.preferHdr) {
+      if (previous.ui.showResolution !== current.ui.showResolution || previous.ui.showAudio !== current.ui.showAudio) {
         this.syncPlayerHud();
       }
       if (previous.display.dimAfterMinutes !== current.display.dimAfterMinutes) {
@@ -782,6 +816,8 @@ export class VireoFluxRuntime {
     this.player.unbind();
     this.hudSub?.();
     this.hudSub = null;
+    if (this.hudInputTimer !== null) clearTimeout(this.hudInputTimer);
+    this.hudInputTimer = null;
     this.configSub?.();
     this.configSub = null;
     await this.startup?.catch(() => undefined);

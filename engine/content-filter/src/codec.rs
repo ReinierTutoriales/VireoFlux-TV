@@ -208,6 +208,33 @@ impl Format<'_> {
         })
     }
 
+    // A decodable HDR format: the probe names its transfer, so the platform checks the display.
+    fn hdr_probe(&self) -> Option<(String, (u32, u32))> {
+        let eotf = match self.color_info.as_ref()?.transfer? {
+            "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084" => "smpte2084",
+            "COLOR_TRANSFER_CHARACTERISTICS_ARIB_STD_B67" => "arib-std-b67",
+            _ => return None,
+        };
+        if self.itag == 0
+            || self.projection_type != Some("RECTANGULAR")
+            || !self.quality_label?.contains("HDR")
+            || !self.mime_type.starts_with("video/")
+            || !(1..=i32::MAX as u32).contains(&self.bitrate?)
+        {
+            return None;
+        }
+        match (self.width?, self.height?, self.fps?) {
+            (width @ 1..=8192, height @ 1..=8192, fps @ 1..=120) => Some((
+                format!(
+                    "{}; width={width}; height={height}; framerate={fps}; bitrate={}; eotf={eotf}",
+                    self.mime_type, self.bitrate?
+                ),
+                (height, fps),
+            )),
+            _ => None,
+        }
+    }
+
     fn mode(&self) -> Option<(u32, u32, u32)> {
         if self.itag == 0
             || self.projection_type != Some("RECTANGULAR")
@@ -230,6 +257,7 @@ impl Format<'_> {
 fn plan(
     body: &[u8],
     preferred: Option<Codec>,
+    hdr: bool,
     audio_pref: u8,
     supported: impl Fn(&str) -> bool,
 ) -> Option<Removals> {
@@ -273,6 +301,7 @@ fn plan(
         .as_deref()
         .is_some_and(stream_policy::is_stream_url);
     let mut modes = Vec::new();
+    let mut hdr_modes = Vec::new();
     let mut tracks = Vec::new();
     let tagged = audio_pref != 0 && formats.iter().any(|f| f.audio_track.is_some());
     for f in &formats {
@@ -297,6 +326,12 @@ fn plan(
             }
             continue;
         }
+        if hdr && let Some((mime, key)) = f.hdr_probe() {
+            if !hdr_modes.contains(&key) && supported(&mime) {
+                hdr_modes.push(key);
+            }
+            continue;
+        }
         if preferred.is_none() || f.codec() != preferred {
             continue;
         }
@@ -312,7 +347,7 @@ fn plan(
             modes.push(mode);
         }
     }
-    if modes.is_empty() && tracks.is_empty() {
+    if modes.is_empty() && tracks.is_empty() && hdr_modes.is_empty() {
         return None;
     }
 
@@ -330,7 +365,13 @@ fn plan(
                     .iter()
                     .any(|candidate| candidate.replaces(current, audio_pref))
             });
-        if replace_audio || earlier && f.mode().is_some_and(|mode| modes.contains(&mode)) {
+        let sdr_replaced = f
+            .mode()
+            .is_some_and(|(_, height, fps)| hdr_modes.contains(&(height, fps)));
+        if replace_audio
+            || sdr_replaced
+            || earlier && f.mode().is_some_and(|mode| modes.contains(&mode))
+        {
             start.get_or_insert(i);
         } else if let Some(first) = start.take() {
             ranges.push((offset(first)?, offset(i)?));
@@ -356,7 +397,9 @@ pub unsafe extern "C" fn vireoflux_prefer_formats(
     if body.is_null() || length == 0 || length > MAX_PLAYER_BYTES {
         return length;
     }
-    let preferred = match preference {
+    // Bits 0-3: codec; bit 4: drop SDR where a decodable HDR format has the same size.
+    let hdr = preference & 0x10 != 0;
+    let preferred = match preference & !0x10 {
         0 => None,
         1 => Some(Codec::Vp9),
         2 => Some(Codec::Avc),
@@ -365,7 +408,7 @@ pub unsafe extern "C" fn vireoflux_prefer_formats(
     if !matches!(audio_pref & 7, 0 | 2 | 6)
         || audio_pref & 0x38 > 32
         || audio_pref & 0xc0 == 0xc0
-        || (audio_pref == 0 && preferred.is_none())
+        || (audio_pref == 0 && preferred.is_none() && !hdr)
     {
         return length;
     }
@@ -373,7 +416,7 @@ pub unsafe extern "C" fn vireoflux_prefer_formats(
     // SAFETY: exclusive slice under the caller's contract; planning only borrows it.
     let buf = unsafe { std::slice::from_raw_parts_mut(body, length) };
     let Ok(Some(removals)) = catch_unwind(|| {
-        plan(buf, preferred, audio_pref, |mime| {
+        plan(buf, preferred, hdr, audio_pref, |mime| {
             CString::new(mime).is_ok_and(|s| probe(s.as_ptr()))
         })
     }) else {
@@ -387,7 +430,7 @@ mod tests {
     use super::*;
 
     fn plan(body: &[u8], preferred: Codec, supported: impl Fn(&str) -> bool) -> Option<Removals> {
-        super::plan(body, Some(preferred), 0, supported)
+        super::plan(body, Some(preferred), false, 0, supported)
     }
 
     const VP9: &str = r#"{"itag":248,"mimeType":"video/webm; codecs=\"vp9\"","width":1920,"height":1080,"fps":30,"bitrate":2000000,"projectionType":"RECTANGULAR","qualityLabel":"1080p"}"#;
@@ -507,7 +550,7 @@ mod tests {
         let body = player(&[STEREO, VP9, SURROUND, AVC]);
         for (count, keep) in [(2, vec![STEREO, AVC]), (6, vec![SURROUND, AVC])] {
             let mut bytes = body.clone().into_bytes();
-            let edits = super::plan(&bytes, Some(Codec::Avc), count, |mime| {
+            let edits = super::plan(&bytes, Some(Codec::Avc), false, count, |mime| {
                 mime.starts_with("video/")
                     || mime.contains(&format!("; channels={count}; bitrate="))
             })
@@ -515,7 +558,7 @@ mod tests {
             let len = edits.compact(&mut bytes).unwrap();
             assert_eq!(&bytes[..len], player(&keep).as_bytes());
         }
-        assert!(super::plan(body.as_bytes(), None, 6, |_| false).is_none());
+        assert!(super::plan(body.as_bytes(), None, false, 6, |_| false).is_none());
         let english = STEREO.replace("{", r#"{"audioTrack":{"id":"en"},"#);
         let spanish = SURROUND.replace("{", r#"{"audioTrack":{"id":"es"},"#);
         for input in [
@@ -533,7 +576,7 @@ mod tests {
             body.replace("serverAbrStreamingUrl", "missing"),
             body.replace("serverAbrStreamingUrl", "drmParams"),
         ] {
-            assert!(super::plan(input.as_bytes(), None, 6, |_| true).is_none());
+            assert!(super::plan(input.as_bytes(), None, false, 6, |_| true).is_none());
         }
     }
 
@@ -555,12 +598,12 @@ mod tests {
             (6 | 8 | 64, vec![SURROUND]),
         ] {
             let mut bytes = body.clone().into_bytes();
-            let edits = super::plan(&bytes, None, pref, |_| true).unwrap();
+            let edits = super::plan(&bytes, None, false, pref, |_| true).unwrap();
             let len = edits.compact(&mut bytes).unwrap();
             assert_eq!(&bytes[..len], player(&expected).as_bytes());
         }
-        assert!(super::plan(body.as_bytes(), None, 64, |m| !m.contains("128000")).is_none());
-        assert!(super::plan(body.as_bytes(), None, 16, |m| !m.contains("mp4a")).is_none());
+        assert!(super::plan(body.as_bytes(), None, false, 64, |m| !m.contains("128000")).is_none());
+        assert!(super::plan(body.as_bytes(), None, false, 16, |m| !m.contains("mp4a")).is_none());
     }
 
     #[test]
@@ -576,14 +619,68 @@ mod tests {
             (6, SURROUND),
         ] {
             let body = player(&[other, &drc]);
-            assert!(super::plan(body.as_bytes(), None, preference, |_| true).is_none());
+            assert!(super::plan(body.as_bytes(), None, false, preference, |_| true).is_none());
         }
         let low = drc.replace("96000", "64000");
         let mut bytes = player(&[&low, STEREO, &drc]).into_bytes();
-        let edits = super::plan(&bytes, None, 64, |_| true).unwrap();
+        let edits = super::plan(&bytes, None, false, 64, |_| true).unwrap();
         let len = edits.compact(&mut bytes).unwrap();
         assert_eq!(&bytes[..len], player(&[STEREO, &drc]).as_bytes());
         let bad = drc.replace("true", "123");
-        assert!(super::plan(player(&[STEREO, &bad]).as_bytes(), None, 64, |_| true).is_none());
+        assert!(
+            super::plan(player(&[STEREO, &bad]).as_bytes(), None, false, 64, |_| {
+                true
+            })
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn hdr_replaces_sdr_only_at_a_decodable_size_and_rate() {
+        let sdr = VP9.replace("1920", "3840").replace("1080", "2160");
+        let hdr = r#"{"itag":337,"mimeType":"video/webm; codecs=\"vp09.02.51.10.01.09.16.09.00\"","width":3840,"height":2160,"fps":30,"bitrate":20000000,"projectionType":"RECTANGULAR","qualityLabel":"2160p HDR","colorInfo":{"primaries":"COLOR_PRIMARIES_BT2020","transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084"}}"#;
+        let probe = |mime: &str| mime.contains("eotf=smpte2084") && mime.contains("height=2160");
+        let mut bytes = player(&[&sdr, hdr, VP9, AUDIO]).into_bytes();
+        let edits = super::plan(&bytes, None, true, 0, probe).unwrap();
+        let len = edits.compact(&mut bytes).unwrap();
+        assert_eq!(&bytes[..len], player(&[hdr, VP9, AUDIO]).as_bytes());
+        // The display or decoder refuses HDR, another rate, or an unknown transfer: SDR stays.
+        assert!(super::plan(player(&[&sdr, hdr]).as_bytes(), None, true, 0, |_| false).is_none());
+        let other_rate = sdr.replace(r#""fps":30"#, r#""fps":60"#);
+        assert!(
+            super::plan(player(&[&other_rate, hdr]).as_bytes(), None, true, 0, probe).is_none()
+        );
+        let unknown = hdr.replace("SMPTEST2084", "BT2020_10");
+        assert!(
+            super::plan(player(&[&sdr, &unknown]).as_bytes(), None, true, 0, |_| {
+                true
+            })
+            .is_none()
+        );
+        // Without the HDR bit nothing changes.
+        assert!(super::plan(player(&[&sdr, hdr]).as_bytes(), None, false, 0, |_| true).is_none());
+
+        extern "C" fn accept(_: *const c_char) -> bool {
+            true
+        }
+        let body = player(&[&sdr, hdr]);
+        for (preference, kept) in [(0x10, hdr.len()), (0x11, hdr.len()), (0x20, 0), (0x13, 0)] {
+            let mut bytes = body.clone().into_bytes();
+            let len = unsafe {
+                vireoflux_prefer_formats(
+                    bytes.as_mut_ptr(),
+                    bytes.len(),
+                    preference,
+                    0,
+                    Some(accept),
+                )
+            };
+            let expected = if kept == 0 {
+                body.len()
+            } else {
+                player(&[hdr]).len()
+            };
+            assert_eq!(len, expected, "preference {preference:#x}");
+        }
     }
 }

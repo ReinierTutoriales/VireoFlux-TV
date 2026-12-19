@@ -20,8 +20,6 @@ import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import { FluxUIModule, formatClockText, stepperAriaValues } from '../../modules/interface/flux-ui.js';
 
-/** Quality choices the stepper cycles through: Auto and the fixed resolutions. */
-const QUALITY_CHOICES = 7;
 import {
   formatMessage,
   localizeSkipCategory,
@@ -728,7 +726,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       node ? [node, ...node.children.flatMap((child) => walk(child))] : [];
 
     let blocked = true;
-    const ui = new FluxUIModule({ config: store, document: fakeDoc, isInputBlocked: () => blocked });
+    const ui = new FluxUIModule({
+      config: store, document: fakeDoc, isInputBlocked: () => blocked,
+      getChoiceEnv: () => ({ outputLines: 2160, supportsHdr: true }),
+    });
     ui.enable();
     expect(ui.getLocale()).toBe('en');
     expect(rootEl.getAttribute('data-vireoflux-theme')).toBe('amoled');
@@ -758,35 +759,35 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const menuRows = liveRows();
     expect(menuRows.map((r) => r.dataset['page'])).toEqual([
       'Protection',
-      'Playback',
       'Video',
       'Audio',
+      'Playback',
       'Skip',
-      'Clarity',
-      'Display',
       'Captions',
+      'Display',
+      'Clarity',
+      'Discovery',
       'Interface',
       'Updates',
-      'Discovery',
     ]);
     expect(menuRows.map((r) => textOf(r, 'vf-row-label'))).toEqual([
       'FluxShield',
-      'FluxPlayback',
       'FluxVideo',
       'FluxAudio',
+      'FluxPlayback',
       'FluxSkip',
-      'FluxClarity',
-      'FluxDisplay',
       'FluxCaptions',
+      'FluxDisplay',
+      'FluxClarity',
+      'FluxDiscovery',
       'FluxUI',
       'FluxUpdate',
-      'FluxDiscovery',
     ]);
     expect(walk(menuRows[0]).find((c) => c.className === 'vf-icon')?.dataset['icon']).toBe('shield');
     expect(textOf(menuRows[0], 'vf-row-desc')).toBe('Ad blocking');
     expect(textOf(menuRows[0], 'vf-state')).toBe('Off');
     expect(textOf(menuRows[2], 'vf-state')).toBeUndefined();
-    expect(textOf(menuRows[8], 'vf-state')).toBeUndefined();
+    expect(textOf(menuRows[9], 'vf-state')).toBeUndefined();
     // The FluxShield state is shown once, on its row; the header carries only the product name.
     expect(textOf(livePanel(), 'vf-title')).toBe('VireoFlux TV');
     expect(walk(livePanel()).some((c) => c.className === 'vf-status')).toBe(false);
@@ -869,61 +870,91 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(ui.getFocusedIndex()).toBe(0);
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
-    expect(ui.getView()).toBe('Playback');
-    // Quality has its own page, FluxVideo, next to FluxPlayback.
-    expect(liveRows().map((r) => r.dataset['id'])).not.toContain('smartSpeed.preferredQuality');
-    await ui.handleKeyDown('BrowserBack');
-    await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('ArrowRight');
+    // FluxVideo follows FluxShield; its settings open the page, in a fixed order.
     expect(ui.getView()).toBe('Video');
-
-    // Steppers change with Left/Right and show localized values.
     const videoIds = liveRows().map((r) => r.dataset['id']);
-    const qualityPos = videoIds.indexOf('smartSpeed.preferredQuality');
-    expect(qualityPos).toBe(0);
-    const qualityRow = liveRows()[qualityPos];
-    expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
-    // Holding the key that entered FluxVideo must not select a fixed resolution.
+    expect(videoIds).toEqual(['smartSpeed.preferredQuality', 'ui.showResolution']);
+    const hintText = (): string | undefined => textOf(livePanel(), 'vf-hint');
+
+    // Quality is a ceiling. With none chosen it shows the highest level the 2160-line mode shows.
+    const qualityRow = liveRows()[0];
+    expect(textOf(qualityRow, 'vf-value')).toBe('4K (2160p)');
+    expect(qualityRow?.getAttribute('aria-haspopup')).toBe('listbox');
+    // Holding the key that entered FluxVideo must not open the list.
     expect(await ui.handleKeyDown('ArrowRight', { repeat: true })).toBe(true);
-    expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
-    await ui.handleKeyDown('ArrowLeft');
-    expect(store.get().smartSpeed.preferredQuality).toBe('screen');
-    expect(qualityRow?.getAttribute('aria-valuetext')).toBe('Screen max');
-    await ui.handleKeyDown('ArrowRight');
-    await ui.handleKeyDown('ArrowRight');
-    expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
-    expect(textOf(qualityRow, 'vf-value')).toBe('2160p');
-    expect(qualityRow?.getAttribute('aria-valuetext')).toBe('2160p');
-    // Named choices expose their position, with the name as aria-valuetext.
-    expect(qualityRow?.getAttribute('aria-valuenow')).toBe('2');
-    expect(qualityRow?.getAttribute('aria-valuemin')).toBe('1');
-    expect(qualityRow?.getAttribute('aria-valuemax')).toBe(String(QUALITY_CHOICES));
-    await ui.handleKeyDown('ArrowDown');
-    expect(videoIds[ui.getFocusedIndex()]).toBe('smartSpeed.preferHdr');
-    expect(store.get().smartSpeed.preferHdr).toBe(false);
+    expect(ui.getOpenChoice()).toBeNull();
+    // OK opens the full list: every level from 8K to 144p, each with its HDR form on an HDR TV.
     await ui.handleKeyDown('Enter');
-    expect(store.get().smartSpeed.preferHdr).toBe(true);
+    expect(ui.getOpenChoice()).toBe('smartSpeed.preferredQuality');
+    expect(livePanel()?.dataset['view']).toBe('choice');
+    const choiceValues = (): (string | undefined)[] => liveRows().map((r) => r.dataset['value']);
+    expect(choiceValues()).toEqual([
+      '4320p-hdr', '4320p', '2880p-hdr', '2880p', '2160p-hdr', '2160p', '1440p-hdr', '1440p',
+      '1080p-hdr', '1080p', '720p-hdr', '720p', '480p-hdr', '480p', '360p-hdr', '360p',
+      '240p-hdr', '240p', '144p-hdr', '144p',
+    ]);
+    expect(choiceValues()).not.toContain('auto');
+    expect(liveRows().map((r) => textOf(r, 'vf-row-label')).slice(4, 6)).toEqual(['4K HDR (2160p)', '4K (2160p)']);
+    // The list opens on the shown level, marked as checked.
+    expect(choiceValues()[ui.getFocusedIndex()]).toBe('2160p');
+    expect(liveRows()[5]?.getAttribute('aria-checked')).toBe('true');
+    expect(hintText()).toBe('OK to choose  ·  Back to return');
+    // Back leaves the list without a change.
+    await ui.handleKeyDown('BrowserBack');
+    expect(ui.getOpenChoice()).toBeNull();
+    expect(ui.getView()).toBe('Video');
+    expect(ui.getFocusedIndex()).toBe(0);
+    expect(store.get().smartSpeed.preferredQuality).toBe('auto');
+    // Right opens it too; Up and OK pick 4K HDR, which stores the level and Prefer HDR together.
+    await ui.handleKeyDown('ArrowRight');
+    await ui.handleKeyDown('ArrowUp');
+    await ui.handleKeyDown('Enter');
+    await ui.settled();
+    expect(ui.getOpenChoice()).toBeNull();
+    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '2160p', preferHdr: true });
+    expect(textOf(liveRows()[0], 'vf-value')).toBe('4K HDR (2160p)');
+    // Picking 1080p clears Prefer HDR.
+    await ui.handleKeyDown('Enter');
+    for (let step = 0; step < 5; step += 1) await ui.handleKeyDown('ArrowDown');
+    expect(choiceValues()[ui.getFocusedIndex()]).toBe('1080p');
+    await ui.handleKeyDown('Enter');
+    await ui.settled();
+    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '1080p', preferHdr: false });
+    await ui.handleKeyDown('ArrowDown');
+    expect(store.get().ui.showResolution).toBe(false);
+    await ui.handleKeyDown('Enter');
+    expect(store.get().ui.showResolution).toBe(true);
     await ui.handleKeyDown('BrowserBack');
     expect(ui.getView()).toBe('menu');
-    expect(ui.getFocusedIndex()).toBe(2);
-    // The fixed choice stays stored until the user changes it.
-    expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
-    // The footer offers Left/Right only on pages that have a stepper.
-    const hintText = (): string | undefined => textOf(livePanel(), 'vf-hint');
+    expect(ui.getFocusedIndex()).toBe(1);
+    expect(store.get().smartSpeed.preferredQuality).toBe('1080p');
     expect(hintText()).toBe('OK to open  ·  Back to close');
-    await ui.handleKeyDown('ArrowRight');
-    expect(ui.getView()).toBe('Video');
-    expect(hintText()).toBe('OK to change  ·  ◀ ▶ to adjust  ·  Back to return');
-    await ui.handleKeyDown('BrowserBack');
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
     expect(ui.getView()).toBe('Audio');
-    await ui.handleKeyDown('ArrowRight');
-    expect(store.get().smartSpeed.audioChannels).toBe('stereo');
+    // One format list leads FluxAudio, then language and original audio.
+    expect(liveRows().map((r) => r.dataset['id'])).toEqual([
+      'smartSpeed.audioFormat', 'smartSpeed.audioLanguage', 'smartSpeed.preferOriginalAudio', 'ui.showAudio',
+    ]);
+    expect(textOf(liveRows()[0], 'vf-value')).toBe("Video's original");
+    await ui.handleKeyDown('Enter');
+    expect(choiceValues()).toEqual([
+      'audio-original', 'audio-eac3', 'audio-ac3', 'audio-opus-high', 'audio-opus-low', 'audio-aac',
+    ]);
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('Enter');
+    await ui.settled();
+    expect(store.get().smartSpeed).toMatchObject({ audioChannels: '5.1', audioCodec: 'eac3', audioBitrate: 'highest' });
+    expect(textOf(liveRows()[0], 'vf-value')).toBe('E-AC-3 5.1');
     await ui.handleKeyDown('BrowserBack');
-    expect(ui.getFocusedIndex()).toBe(3);
+    expect(ui.getFocusedIndex()).toBe(2);
     await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowRight');
+    expect(ui.getView()).toBe('Playback');
+    // Quality has its own page, FluxVideo; Playback keeps settings ahead of actions.
+    expect(liveRows().map((r) => r.dataset['id'])).not.toContain('smartSpeed.preferredQuality');
+    await ui.handleKeyDown('BrowserBack');
+    for (let step = 0; step < 4; step += 1) await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
     expect(ui.getView()).toBe('Clarity');
     expect(hintText()).toBe('OK to change  ·  Back to return');
@@ -1268,6 +1299,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       serviceEndpoint: Record<string, unknown>;
     };
     expect(enqueue.title.simpleText).toBe(formatMessage('es', 'menu.enqueue'));
+    expect(cardItems.slice(1).map((i) => (i['compactLinkRenderer'] as { icon: unknown }).icon)).toEqual([
+      { iconType: 'SKIP_NEXT' },
+      { iconType: 'ADD_TO_PLAYLIST' },
+    ]);
 
     // Pressing the item twice dispatches twice and forwards only CLOSE_POPUP to the client.
     resolve(enqueue.serviceEndpoint);
@@ -1305,6 +1340,18 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'vireoflux.settings.open',
     ]);
     expect(panelItems.every((i) => 'compactLinkRenderer' in i)).toBe(true);
+    // Owner device photo (0.1.16): "Next in queue" was the only row in the client's settings panel
+    // without an icon, so its text sat in the icon column. Each entry now carries the client's own
+    // icon field; only the entry that opens the VireoFlux panel has the trailing chevron.
+    const looks = panelItems.map((i) => {
+      const r = i['compactLinkRenderer'] as Record<string, unknown>;
+      return [r['icon'], r['secondaryIcon']];
+    });
+    expect(looks).toEqual([
+      [{ iconType: 'SKIP_NEXT' }, undefined],
+      [{ iconType: 'UNDO' }, undefined],
+      [{ iconType: 'SETTINGS' }, { iconType: 'CHEVRON_RIGHT' }],
+    ]);
     adapter.dispose();
   });
 

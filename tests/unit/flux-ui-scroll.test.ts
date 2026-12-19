@@ -274,9 +274,9 @@ describe('FluxUI list scrolling', () => {
       reflow();
       expect(getStyle(trackNode)?.transform).toBe('translateY(-701px)');
     }
-    // The short Captions page fits, even after a long page was scrolled.
+    // The short Clarity page fits, even after a long page was scrolled.
     rowReads = 0;
-    expect(ui.openPage('Captions')).toBe(true);
+    expect(ui.openPage('Clarity')).toBe(true);
     expect(edges()).toMatchObject({ 'data-more-above': 'false', 'data-more-below': 'false' });
     ui.routeKey('ArrowDown');
     expect(rowReads).toBe(0);

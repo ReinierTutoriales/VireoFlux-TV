@@ -181,14 +181,15 @@ export class FluxBridgeClient {
     return this.invoke<boolean>(context, { operation: 'playback.setAudioPreference', payload: { channels, codec, bitrate } });
   }
 
-  /** Stores the preferred video codec natively; true once native accepted it. */
+  /** Stores the preferred video codec, and whether HDR is preferred, natively; true once accepted. */
   public setVideoCodecPreference(
     context: BridgeCallContext,
     codec: VideoCodecPreference,
+    hdr = false,
   ): Promise<BridgeInvokeResult<boolean>> {
     return this.invoke<boolean>(context, {
       operation: 'playback.setVideoCodecPreference',
-      payload: { codec },
+      payload: { codec, hdr },
     });
   }
 

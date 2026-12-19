@@ -367,8 +367,10 @@ function isValidResponseOptionsPayload(payload: Readonly<Record<string, unknown>
 
 function isValidVideoCodecPayload(payload: Readonly<Record<string, unknown>>): boolean {
   const codec = payload['codec'];
+  const keys = Object.keys(payload);
   return (
-    Object.keys(payload).length === 1 &&
+    keys.every((key) => key === 'codec' || key === 'hdr') &&
+    (keys.length === 1 || (keys.length === 2 && typeof payload['hdr'] === 'boolean')) &&
     VIDEO_CODEC_PREFERENCES.some((name) => name === codec)
   );
 }

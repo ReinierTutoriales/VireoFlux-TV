@@ -1092,10 +1092,10 @@ index 0000000..4174966
 +}
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..9e71bd2
+index 0000000..ce9d2a2
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,545 @@
+@@ -0,0 +1,553 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1398,8 +1398,16 @@ index 0000000..9e71bd2
 +#endif
 +
 +void ContentEngineService::SetVideoCodecPreference(const std::string& preference) {
-+  const uint8_t codec = preference == "vp9" ? 1 : preference == "avc" ? 2 : 0;
-+  video_codec_.store(codec, std::memory_order_relaxed);
++  // "<codec>" or "<codec>:hdr"; bit 4 prefers decodable HDR formats (content_filter.h).
++  std::string_view value(preference);
++  constexpr std::string_view kHdr = ":hdr";
++  uint8_t bits = 0;
++  if (value.size() > kHdr.size() && value.substr(value.size() - kHdr.size()) == kHdr) {
++    value.remove_suffix(kHdr.size());
++    bits = 0x10;
++  }
++  bits |= value == "vp9" ? 1 : value == "avc" ? 2 : 0;
++  video_codec_.store(bits, std::memory_order_relaxed);
 +}
 +
 +void ContentEngineService::SetAudioPreference(const std::string& preference) {
@@ -1817,10 +1825,10 @@ index 0000000..641def6
 +}  // namespace cobalt::vireoflux
 diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..c5b8c14
+index 0000000..4b01d30
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,881 @@
+@@ -0,0 +1,887 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -2252,6 +2260,12 @@ index 0000000..c5b8c14
 +    EXPECT_FALSE(service->JsonBufferLimit(player));
 +    service->SetVideoCodecPreference("avc");
 +  }
++  for (const char* preference : {"auto:hdr", "av1:hdr", "vp9:hdr"}) {
++    service->SetVideoCodecPreference(preference);
++    EXPECT_EQ(service->JsonBufferLimit(player), 512u * 1024u);
++  }
++  service->SetVideoCodecPreference(":hdr");
++  EXPECT_FALSE(service->JsonBufferLimit(player));
 +}
 +
 +TEST_F(ContentEngineEndToEndTest, MarksThePlayerRequestAsPlaybackWithoutAds) {

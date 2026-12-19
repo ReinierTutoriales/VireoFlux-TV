@@ -11,7 +11,8 @@ extern "C" {
 
 typedef struct VireofluxContentFilter VireofluxContentFilter;
 
-// Manual preference on a TV player JSON body. 1 = VP9, 2 = AVC, 0 = Auto.
+// Manual preference on a TV player JSON body. 1 = VP9, 2 = AVC, 0 = Auto;
+// OR 16 to drop SDR video where a decodable HDR format has the same height and rate.
 // Audio preference: OR channels (2 stereo, 6 surround), codec (8 Opus,
 // 16 AAC, 24 AC-3, 32 E-AC-3), bitrate (64 highest, 128 lowest). Zero = Auto.
 // The callback checks a clear MIME synchronously without retaining it or accessing

@@ -20,7 +20,8 @@ export type SponsorCategory =
   | 'music_offtopic'
   | 'filler';
 
-export type PreferredVideoQuality = 'auto' | 'screen' | '2160p' | '1440p' | '1080p' | '720p' | '480p';
+export type PreferredVideoQuality =
+  | 'auto' | '4320p' | '2880p' | '2160p' | '1440p' | '1080p' | '720p' | '480p' | '360p' | '240p' | '144p';
 
 export const AUDIO_CHANNELS = ['auto', 'stereo', '5.1'] as const;
 const AUDIO_CODECS = ['auto', 'opus', 'aac', 'ac3', 'eac3'] as const;
@@ -160,6 +161,10 @@ export interface FluxUISettings {
   /** `amoled`: pure black VireoFlux surfaces; TV client surfaces are never painted (they would hide the video). */
   readonly theme: FluxUITheme;
   readonly showClock: boolean;
+  /** Shows the playing video's intrinsic resolution in the player HUD. */
+  readonly showResolution: boolean;
+  /** Shows the playing audio format (codec, layout, DRC) in the player HUD. */
+  readonly showAudio: boolean;
   readonly clock24Hour: boolean;
   readonly reduceMotion: boolean;
   readonly locale: string;
@@ -385,6 +390,8 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     enabled: true,
     theme: 'amoled',
     showClock: false,
+    showResolution: false,
+    showAudio: false,
     clock24Hour: false,
     reduceMotion: false,
     locale: 'auto',
@@ -733,6 +740,8 @@ function migrateSettings(raw: unknown): {
       enabled: readBoolean(uiRaw['enabled'], DEFAULT_SETTINGS.ui.enabled),
       theme: uiRaw['theme'] === 'standard' ? 'standard' : 'amoled',
       showClock: readBoolean(uiRaw['showClock'], DEFAULT_SETTINGS.ui.showClock),
+      showResolution: readBoolean(uiRaw['showResolution'], DEFAULT_SETTINGS.ui.showResolution),
+      showAudio: readBoolean(uiRaw['showAudio'], DEFAULT_SETTINGS.ui.showAudio),
       clock24Hour: readBoolean(uiRaw['clock24Hour'], DEFAULT_SETTINGS.ui.clock24Hour),
       reduceMotion: readBoolean(uiRaw['reduceMotion'], DEFAULT_SETTINGS.ui.reduceMotion),
       locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
@@ -924,15 +933,20 @@ function sanitizeEdgeStyle(value: unknown, fallback: CaptionEdgeStyle): CaptionE
   return fallback;
 }
 
+// The former Screen max ('screen', up to 0.1.16) reads as Auto, which is bounded by the output mode.
 function sanitizePreferredQuality(value: unknown): PreferredVideoQuality {
   if (
     value === 'auto' ||
-    value === 'screen' ||
+    value === '4320p' ||
+    value === '2880p' ||
     value === '2160p' ||
     value === '1440p' ||
     value === '1080p' ||
     value === '720p' ||
-    value === '480p'
+    value === '480p' ||
+    value === '360p' ||
+    value === '240p' ||
+    value === '144p'
   ) {
     return value;
   }

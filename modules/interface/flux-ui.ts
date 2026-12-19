@@ -1,15 +1,14 @@
 import {
   ALL_SPONSOR_CATEGORIES,
   DISCOVERY_DAYS,
-  AUDIO_CHANNELS,
   effectiveAudioCodec,
-  CODECS_BY_CHANNELS,
-  AUDIO_BITRATES,
   AUDIO_LANGUAGES,
   DIM_AFTER_MINUTES_STEPS,
   SWITCH_HOLD_MS_STEPS,
   WATCHED_PERCENT_STEPS,
   GUIDE_ENTRIES,
+  type AudioChannels,
+  type CaptionEdgeStyle,
   type GuideEntry,
   type ConfigurationStore,
   type PreferredVideoQuality,
@@ -53,9 +52,11 @@ export interface FluxUISettingItem {
   readonly category?: FluxUISettingCategory | string;
   readonly label: string;
   readonly description: string;
-  readonly kind?: 'switch' | 'stepper' | 'action';
+  readonly kind?: 'switch' | 'stepper' | 'action' | 'choice';
   readonly getValue: (settings: VireoFluxSettings) => boolean;
-  readonly getDisplayValue?: (settings: VireoFluxSettings) => string;
+  readonly getDisplayValue?: (settings: VireoFluxSettings, env: FluxChoiceEnv) => string;
+  /** For `choice` rows: the options of the list that OK opens, in display order. */
+  readonly getChoices?: (settings: VireoFluxSettings, env: FluxChoiceEnv) => readonly FluxChoice[];
   /**
    * For `stepper` rows: the values the row cycles through and the current one, exposed as
    * `aria-valuenow`, `aria-valuemin` and `aria-valuemax`. Numbers are announced as themselves;
@@ -71,6 +72,33 @@ export interface FluxUISettingItem {
   readonly run?: (signal?: AbortSignal) => Promise<string | null>;
   readonly keepOpen?: boolean;
   readonly exclusive?: boolean;
+}
+
+/** One option of a `choice` row's list; its label is the message `value.<value>`. */
+export interface FluxChoice {
+  readonly value: string;
+  readonly selected: boolean;
+  readonly apply: (settings: VireoFluxSettings) => VireoFluxSettings;
+}
+
+/** What this TV can show, for lists and values that depend on it. */
+export interface FluxChoiceEnv {
+  /** Lines of the current output mode, when native reports it. */
+  readonly outputLines?: number;
+  readonly supportsHdr: boolean;
+}
+
+/** Builds a row that opens a list of options and shows the chosen one. */
+export function choiceItem(
+  id: string,
+  category: FluxUISettingCategory,
+  label: string,
+  description: string,
+  getValue: (s: VireoFluxSettings) => boolean,
+  getDisplayValue: (s: VireoFluxSettings, env: FluxChoiceEnv) => string,
+  getChoices: (s: VireoFluxSettings, env: FluxChoiceEnv) => readonly FluxChoice[],
+): FluxUISettingItem {
+  return { id, category, kind: 'choice', label, description, getValue, getDisplayValue, getChoices, toggle: (s) => s };
 }
 
 /** Values a stepper cycles through and its current value. */
@@ -142,20 +170,114 @@ export interface FluxPlayerHudState {
   readonly queueTotal?: number;
   readonly requestedFrameRate?: number | null;
   readonly qualityLabel?: string | null;
+  readonly audioLabel?: string | null;
 }
 
-const QUALITY_CYCLE: readonly PreferredVideoQuality[] = [
-  'auto',
-  '2160p',
-  '1440p',
-  '1080p',
-  '720p',
-  '480p',
-  'screen',
+// Every level of the TV player's quality ladder (tv-player-es6, player 32ecd6ef: tiny to highres).
+const QUALITY_LADDER: readonly (readonly [PreferredVideoQuality, number])[] = [
+  ['4320p', 4320],
+  ['2880p', 2880],
+  ['2160p', 2160],
+  ['1440p', 1440],
+  ['1080p', 1080],
+  ['720p', 720],
+  ['480p', 480],
+  ['360p', 360],
+  ['240p', 240],
+  ['144p', 144],
 ];
+
+/**
+ * The level shown for the quality row: the stored one, or, when none was chosen, the highest level
+ * the TV's output mode shows (what the default adaptive range reaches). `auto` when the mode is unknown.
+ */
+export function shownQuality(s: VireoFluxSettings, env: FluxChoiceEnv): string {
+  const stored = s.smartSpeed.preferredQuality ?? 'auto';
+  const level = stored !== 'auto'
+    ? stored
+    : env.outputLines === undefined
+      ? 'auto'
+      : (QUALITY_LADDER.find(([, lines]) => lines <= (env.outputLines as number)) ?? QUALITY_LADDER[QUALITY_LADDER.length - 1])?.[0] ?? 'auto';
+  return level !== 'auto' && s.smartSpeed.preferHdr && env.supportsHdr ? `${level}-hdr` : level;
+}
+
+/** Each level from 8K down, its HDR form first when this TV shows HDR. */
+function qualityChoices(s: VireoFluxSettings, env: FluxChoiceEnv): readonly FluxChoice[] {
+  const current = shownQuality(s, env);
+  return QUALITY_LADDER.flatMap(([level]) =>
+    (env.supportsHdr ? [true, false] : [false]).map((hdr): FluxChoice => {
+      const value = hdr ? `${level}-hdr` : level;
+      return {
+        value,
+        selected: value === current,
+        apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: level, preferHdr: hdr } }),
+      };
+    }));
+}
+
+/**
+ * Audio formats the native filter can apply (channels, codec, bitrate), as one list. The first
+ * leaves the video's audio untouched.
+ */
+const AUDIO_FORMATS: readonly (readonly [string, AudioChannels, string, string])[] = [
+  ['audio-original', 'auto', 'auto', 'auto'],
+  ['audio-eac3', '5.1', 'eac3', 'highest'],
+  ['audio-ac3', '5.1', 'ac3', 'highest'],
+  ['audio-opus-high', 'stereo', 'opus', 'highest'],
+  ['audio-opus-low', 'stereo', 'opus', 'lowest'],
+  ['audio-aac', 'stereo', 'aac', 'highest'],
+];
+
+/** The stored audio preferences as one of AUDIO_FORMATS, or `audio-custom` for another mix. */
+export function audioFormatValue(s: VireoFluxSettings): string {
+  const { audioChannels, audioBitrate } = s.smartSpeed;
+  const codec = effectiveAudioCodec(s.smartSpeed);
+  const found = AUDIO_FORMATS.find(([, channels, c, bitrate]) =>
+    channels === audioChannels && c === codec && bitrate === audioBitrate);
+  return found?.[0] ?? 'audio-custom';
+}
+
+function audioFormatChoices(s: VireoFluxSettings): readonly FluxChoice[] {
+  const current = audioFormatValue(s);
+  return AUDIO_FORMATS.map(([value, audioChannels, audioCodec, audioBitrate]): FluxChoice => ({
+    value,
+    selected: value === current,
+    apply: (c) => ({
+      ...c,
+      smartSpeed: {
+        ...c.smartSpeed,
+        audioChannels,
+        audioCodec: audioCodec as VireoFluxSettings['smartSpeed']['audioCodec'],
+        audioBitrate: audioBitrate as VireoFluxSettings['smartSpeed']['audioBitrate'],
+      },
+    }),
+  }));
+}
 
 const CAPTION_SIZE_CYCLE: readonly number[] = [75, 100, 125, 150, 175, 200];
 const SKIP_POLICY_CYCLE: readonly SkipPolicy[] = ['auto', 'manual', 'off'];
+const MENU_LOCALES: readonly string[] = ['auto', 'es', 'en'];
+
+/** Caption colors by name, as stored CSS values. */
+const CAPTION_TEXT_COLORS: readonly (readonly [string, string])[] = [
+  ['white', '#FFFFFF'], ['yellow', '#FFFF00'], ['cyan', '#00FFFF'], ['green', '#00FF00'],
+];
+const CAPTION_BACKGROUNDS: readonly (readonly [string, string])[] = [
+  ['bg0', 'rgba(0, 0, 0, 0)'], ['bg50', 'rgba(0, 0, 0, 0.5)'], ['bg75', 'rgba(0, 0, 0, 0.75)'], ['bg100', 'rgba(0, 0, 0, 1)'],
+];
+const CAPTION_EDGES: readonly CaptionEdgeStyle[] = ['none', 'drop-shadow', 'raised', 'depressed', 'uniform'];
+
+/** The named choice for a stored value; an unlisted custom value reads as the first name. */
+function namedChoice(table: readonly (readonly [string, string])[], value: string): string {
+  return table.find(([, css]) => css.replace(/\s/g, '').toLowerCase() === value.replace(/\s/g, '').toLowerCase())?.[0] ??
+    table[0]?.[0] ?? '';
+}
+
+function stepNamed(table: readonly (readonly [string, string])[], value: string, dir: 1 | -1): string {
+  const names = table.map(([name]) => name);
+  const next = cycleArray(names, namedChoice(table, value), dir, names[0] ?? '');
+  return table.find(([name]) => name === next)?.[1] ?? value;
+}
 
 /** English row text per skip category; Spanish lives in flux-strings. */
 const SKIP_CATEGORY_TEXT: Readonly<Record<SponsorCategory, { label: string; description: string }>> = {
@@ -220,12 +342,15 @@ function stepNumber(list: readonly number[], current: number, direction: 1 | -1,
   return list[Math.max(0, Math.min(list.length - 1, start + direction))] ?? fallback;
 }
 
-function disabledDependency(id: string, settings: VireoFluxSettings): FluxMessageKey | null {
+export function disabledDependency(id: string, settings: VireoFluxSettings): FluxMessageKey | null {
   if (id.startsWith('contentFilter.') && id !== 'contentFilter.enabled' && !settings.contentFilter.enabled) return 'dependency.shield';
   if (id.startsWith('smartSkip.policy.') && !settings.smartSkip.enabled) return 'dependency.skip';
   if (id.startsWith('clearView.replace') && !settings.clearView.enabled) return 'dependency.clarity';
-  if (id === 'captions.fontSizePercent' && !settings.captions.enabled) return 'dependency.captions';
-  if (id === 'smartSpeed.defaultRate' && !settings.smartSpeed.enabled) return 'dependency.speed';
+  if (id.startsWith('captions.') && id !== 'captions.enabled' && !settings.captions.enabled) return 'dependency.captions';
+  // Pitch and channel speeds apply only through the speed module.
+  if ((id === 'smartSpeed.defaultRate' || id === 'smartSpeed.preservesPitch' || id === 'smartSpeed.channelRate') &&
+      !settings.smartSpeed.enabled) return 'dependency.speed';
+  if (id === 'ui.discoveryDays' && !settings.ui.discoveryEnabled) return 'dependency.discovery';
   if ((id === 'display.seamlessOnly' || id === 'display.switchHoldMs') &&
       !(settings.display.enabled && settings.display.autoFrameRate)) return 'dependency.display';
   if (id === 'ui.clock24Hour' && !settings.ui.showClock) return 'dependency.clock';
@@ -431,42 +556,22 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     }),
     (s) => ({ values: s.smartSpeed.presets, current: s.smartSpeed.defaultRate }),
   ),
-  stepItem(
+  choiceItem(
     'smartSpeed.preferredQuality',
     'Video',
-    'Preferred quality',
-    'Screen max requests the highest available level that fits the output',
-    (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
-    (s) => s.smartSpeed.preferredQuality ?? 'auto',
-    (s, dir) => ({
-      ...s,
-      smartSpeed: {
-        ...s.smartSpeed,
-        preferredQuality: cycleArray(
-          QUALITY_CYCLE,
-          s.smartSpeed.preferredQuality ?? 'auto',
-          dir,
-          'auto',
-        ),
-      },
-    }),
-    (s) => ({ values: QUALITY_CYCLE, current: s.smartSpeed.preferredQuality ?? 'auto' }),
+    'Maximum quality',
+    'Plays up to this quality and lowers it on a slow network. HDR when the TV and the video have it',
+    (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto' || s.smartSpeed.preferHdr,
+    shownQuality,
+    qualityChoices,
   ),
   boolItem(
-    'smartSpeed.preferHdr',
+    'ui.showResolution',
     'Video',
-    'Prefer HDR in Auto',
-    'May lower resolution for an HDR-only level. Mixed levels keep Auto',
-    (s) => s.smartSpeed.preferHdr,
-    (s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferHdr: !s.smartSpeed.preferHdr } }),
-  ),
-  boolItem(
-    'ui.numberKeySeek',
-    'Playback',
-    'Number keys jump',
-    'Keys 0 to 9 jump to 0% to 90% of the video',
-    (s) => s.ui.numberKeySeek,
-    (s) => ({ ...s, ui: { ...s.ui, numberKeySeek: !s.ui.numberKeySeek } }),
+    'Show resolution on screen',
+    "Shows the playing video's resolution while it plays",
+    (s) => s.ui.showResolution,
+    (s) => ({ ...s, ui: { ...s.ui, showResolution: !s.ui.showResolution } }),
   ),
   boolItem(
     'smartSpeed.preservesPitch',
@@ -479,44 +584,22 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       smartSpeed: { ...s.smartSpeed, preservesPitch: !s.smartSpeed.preservesPitch },
     }),
   ),
-  stepItem(
-    'smartSpeed.audioChannels',
-    'Audio',
-    'Channels',
-    'Next video, when the track and output support it',
-    (s) => s.smartSpeed.audioChannels !== 'auto',
-    (s) => s.smartSpeed.audioChannels,
-    (s, dir) => ({
-      ...s,
-      smartSpeed: { ...s.smartSpeed, audioChannels: cycleArray(AUDIO_CHANNELS, s.smartSpeed.audioChannels, dir, 'auto') },
-    }),
-    (s) => ({ values: AUDIO_CHANNELS, current: s.smartSpeed.audioChannels }),
+  boolItem(
+    'ui.numberKeySeek',
+    'Playback',
+    'Number keys jump',
+    'Keys 0 to 9 jump to 0% to 90% of the video',
+    (s) => s.ui.numberKeySeek,
+    (s) => ({ ...s, ui: { ...s.ui, numberKeySeek: !s.ui.numberKeySeek } }),
   ),
-  stepItem(
-    'smartSpeed.audioCodec',
+  choiceItem(
+    'smartSpeed.audioFormat',
     'Audio',
-    'Audio codec',
-    'Within the selected channels, when available',
-    (s) => effectiveAudioCodec(s.smartSpeed) !== 'auto',
-    (s) => effectiveAudioCodec(s.smartSpeed),
-    (s, dir) => ({
-      ...s,
-      smartSpeed: { ...s.smartSpeed, audioCodec: cycleArray(CODECS_BY_CHANNELS[s.smartSpeed.audioChannels], effectiveAudioCodec(s.smartSpeed), dir, 'auto') },
-    }),
-    (s) => ({ values: CODECS_BY_CHANNELS[s.smartSpeed.audioChannels], current: effectiveAudioCodec(s.smartSpeed) }),
-  ),
-  stepItem(
-    'smartSpeed.audioBitrate',
-    'Audio',
-    'Bitrate',
-    'Compare only the same codec, channels and sample rate',
-    (s) => s.smartSpeed.audioBitrate !== 'auto',
-    (s) => s.smartSpeed.audioBitrate,
-    (s, dir) => ({
-      ...s,
-      smartSpeed: { ...s.smartSpeed, audioBitrate: cycleArray(AUDIO_BITRATES, s.smartSpeed.audioBitrate, dir, 'auto') },
-    }),
-    (s) => ({ values: AUDIO_BITRATES, current: s.smartSpeed.audioBitrate }),
+    'Audio format',
+    'From the next video, when the video offers it and the TV plays it',
+    (s) => audioFormatValue(s) !== 'audio-original',
+    audioFormatValue,
+    audioFormatChoices,
   ),
   boolItem(
     'smartSpeed.preferOriginalAudio',
@@ -528,6 +611,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       smartSpeed: { ...s.smartSpeed, preferOriginalAudio: !s.smartSpeed.preferOriginalAudio },
     }),
+  ),
+  boolItem(
+    'ui.showAudio',
+    'Audio',
+    'Show audio on screen',
+    'Shows the playing audio format while a video plays',
+    (s) => s.ui.showAudio,
+    (s) => ({ ...s, ui: { ...s.ui, showAudio: !s.ui.showAudio } }),
   ),
   boolItem(
     'smartSkip.enabled',
@@ -637,7 +728,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'captions.enabled',
     'Captions',
     'Caption style',
-    'Keeps language and style between videos',
+    'Applies the chosen caption style; language stays with the player',
     (s) => s.captions.enabled,
     (s) => ({ ...s, captions: { ...s.captions, enabled: !s.captions.enabled } }),
   ),
@@ -656,6 +747,36 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       },
     }),
     (s) => ({ values: CAPTION_SIZE_CYCLE, current: s.captions.fontSizePercent }),
+  ),
+  stepItem(
+    'captions.textColor',
+    'Captions',
+    'Text color',
+    'Color of caption text',
+    (s) => namedChoice(CAPTION_TEXT_COLORS, s.captions.textColor) !== 'white',
+    (s) => namedChoice(CAPTION_TEXT_COLORS, s.captions.textColor),
+    (s, dir) => ({ ...s, captions: { ...s.captions, textColor: stepNamed(CAPTION_TEXT_COLORS, s.captions.textColor, dir) } }),
+    (s) => ({ values: CAPTION_TEXT_COLORS.map(([name]) => name), current: namedChoice(CAPTION_TEXT_COLORS, s.captions.textColor) }),
+  ),
+  stepItem(
+    'captions.backgroundColor',
+    'Captions',
+    'Background',
+    'Black box behind captions',
+    (s) => namedChoice(CAPTION_BACKGROUNDS, s.captions.backgroundColor) !== 'bg75',
+    (s) => namedChoice(CAPTION_BACKGROUNDS, s.captions.backgroundColor),
+    (s, dir) => ({ ...s, captions: { ...s.captions, backgroundColor: stepNamed(CAPTION_BACKGROUNDS, s.captions.backgroundColor, dir) } }),
+    (s) => ({ values: CAPTION_BACKGROUNDS.map(([name]) => name), current: namedChoice(CAPTION_BACKGROUNDS, s.captions.backgroundColor) }),
+  ),
+  stepItem(
+    'captions.edgeStyle',
+    'Captions',
+    'Text edge',
+    'Outline or shadow around the letters',
+    (s) => s.captions.edgeStyle !== 'drop-shadow',
+    (s) => `edge-${s.captions.edgeStyle}`,
+    (s, dir) => ({ ...s, captions: { ...s.captions, edgeStyle: cycleArray(CAPTION_EDGES, s.captions.edgeStyle, dir, 'drop-shadow') } }),
+    (s) => ({ values: CAPTION_EDGES, current: s.captions.edgeStyle }),
   ),
   boolItem(
     'ui.theme',
@@ -688,6 +809,16 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'Turns off animations',
     (s) => s.ui.reduceMotion,
     (s) => ({ ...s, ui: { ...s.ui, reduceMotion: !s.ui.reduceMotion } }),
+  ),
+  stepItem(
+    'ui.locale',
+    'Interface',
+    'Menu language',
+    'Auto follows the TV language',
+    (s) => s.ui.locale !== 'auto',
+    (s) => (MENU_LOCALES.includes(s.ui.locale) ? s.ui.locale : 'auto'),
+    (s, dir) => ({ ...s, ui: { ...s.ui, locale: cycleArray(MENU_LOCALES, MENU_LOCALES.includes(s.ui.locale) ? s.ui.locale : 'auto', dir, 'auto') } }),
+    (s) => ({ values: MENU_LOCALES, current: MENU_LOCALES.includes(s.ui.locale) ? s.ui.locale : 'auto' }),
   ),
   boolItem(
     'update.autoCheck',
@@ -731,16 +862,17 @@ interface FluxUIPageInfo {
   readonly primaryId?: string;
 }
 
+/** Main menu order: most used pages first. */
 const PAGE_INFO: Readonly<Record<FluxUISettingCategory, FluxUIPageInfo>> = {
   Protection: { title: 'FluxShield', icon: 'shield', primaryId: 'contentFilter.enabled' },
-  Playback: { title: 'FluxPlayback', icon: 'speed', primaryId: 'smartSpeed.enabled' },
-  Discovery: { title: 'FluxDiscovery', icon: 'generic', primaryId: 'ui.discoveryEnabled' },
-  Audio: { title: 'FluxAudio', icon: 'audio' },
   Video: { title: 'FluxVideo', icon: 'quality' },
+  Audio: { title: 'FluxAudio', icon: 'audio' },
+  Playback: { title: 'FluxPlayback', icon: 'speed', primaryId: 'smartSpeed.enabled' },
   Skip: { title: 'FluxSkip', icon: 'skip', primaryId: 'smartSkip.enabled' },
-  Clarity: { title: 'FluxClarity', icon: 'clarity', primaryId: 'clearView.enabled' },
-  Display: { title: 'FluxDisplay', icon: 'display', primaryId: 'display.autoFrameRate' },
   Captions: { title: 'FluxCaptions', icon: 'captions', primaryId: 'captions.enabled' },
+  Display: { title: 'FluxDisplay', icon: 'display', primaryId: 'display.autoFrameRate' },
+  Clarity: { title: 'FluxClarity', icon: 'clarity', primaryId: 'clearView.enabled' },
+  Discovery: { title: 'FluxDiscovery', icon: 'generic', primaryId: 'ui.discoveryEnabled' },
   Interface: { title: 'FluxUI', icon: 'interface' },
   Updates: { title: 'FluxUpdate', icon: 'update', primaryId: 'update.autoCheck' },
   Support: { title: 'FluxSupport', icon: 'support' },
@@ -767,6 +899,8 @@ interface RowView {
   readonly pageIndex: number | null;
   readonly itemIndex: number | null;
   readonly value: HTMLElement | null;
+  /** For a row of an open list: the option's value. */
+  readonly choice?: string;
 }
 
 
@@ -810,12 +944,15 @@ export class FluxUIModule implements FeatureModule {
   private readonly inflightWork = new Set<Promise<void>>();
   private readonly activeActions = new Map<string, AbortController>();
   private readonly isInputBlocked: (() => boolean) | undefined;
+  private readonly getChoiceEnv: (() => FluxChoiceEnv) | undefined;
   private shieldToggle: Promise<void> = Promise.resolve();
 
   private enabled = false;
   private isOpenState = false;
   /** null: main menu; otherwise the index of the open technology page. */
   private pageIndex: number | null = null;
+  /** null, or the item whose list of options is open over its page. */
+  private choiceIndex: number | null = null;
   private cursor = 0;
   private previousFocus: Element | null = null;
   private overlayEl: HTMLElement | null = null;
@@ -853,9 +990,11 @@ export class FluxUIModule implements FeatureModule {
     readonly items?: readonly FluxUISettingItem[];
     readonly isInputBlocked?: () => boolean;
     readonly getAudioLanguages?: () => readonly string[];
+    readonly getChoiceEnv?: () => FluxChoiceEnv;
     readonly extraItems?: readonly FluxUISettingItem[];
   }) {
     this.isInputBlocked = deps.isInputBlocked;
+    this.getChoiceEnv = deps.getChoiceEnv;
     this.config = deps.config;
     this.bridge = deps.bridge;
     this.getContext = deps.getContext;
@@ -939,6 +1078,43 @@ export class FluxUIModule implements FeatureModule {
     return this.pageIndex === null ? 'menu' : (this.pages[this.pageIndex]?.category ?? 'menu');
   }
 
+  /** The id of the row whose list of options is open, or null. */
+  public getOpenChoice(): string | null {
+    return this.choiceIndex === null ? null : (this.items[this.choiceIndex]?.id ?? null);
+  }
+
+  private choiceEnv(): FluxChoiceEnv {
+    return this.getChoiceEnv?.() ?? { supportsHdr: false };
+  }
+
+  private currentChoices(): readonly FluxChoice[] {
+    const item = this.choiceIndex === null ? undefined : this.items[this.choiceIndex];
+    return item?.getChoices?.(this.config.get(), this.choiceEnv()) ?? [];
+  }
+
+  /** Opens the list of a `choice` row, focused on the chosen option. */
+  private openChoice(itemIndex: number): void {
+    if (this.pageIndex === null || !this.items[itemIndex]?.getChoices) return;
+    this.choiceIndex = itemIndex;
+    this.cursor = Math.max(0, this.currentChoices().findIndex((choice) => choice.selected));
+    if (this.doc && this.overlayEl) this.renderPanel(this.doc, this.overlayEl, false);
+  }
+
+  /** Back to the page, focused on the row that opened the list. */
+  private closeChoice(): void {
+    const itemIndex = this.choiceIndex;
+    const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
+    if (itemIndex === null || !page) return;
+    this.showView(this.pageIndex, Math.max(0, page.itemIndexes.indexOf(itemIndex)));
+  }
+
+  private async selectChoice(position: number): Promise<void> {
+    const choice = this.currentChoices()[position];
+    if (!choice) return;
+    this.closeChoice();
+    await this.config.update((current) => choice.apply(current));
+  }
+
   public getItemIndex(id: string): number {
     return this.items.findIndex((item) => item.id === id);
   }
@@ -963,6 +1139,7 @@ export class FluxUIModule implements FeatureModule {
     this.clearSkipPrompt();
     this.isOpenState = true;
     this.pageIndex = null;
+    this.choiceIndex = null;
     this.cursor = 0;
     this.overlayConfigSub = this.config.onChange(({ previous, current }) => {
       if (previous.ui.locale !== current.ui.locale && this.doc && this.overlayEl) {
@@ -986,6 +1163,7 @@ export class FluxUIModule implements FeatureModule {
     this.cancelPageActions();
     this.isOpenState = false;
     this.pageIndex = null;
+    this.choiceIndex = null;
     this.overlayConfigSub?.();
     this.overlayConfigSub = null;
     this.panelController?.abort();
@@ -1066,6 +1244,21 @@ export class FluxUIModule implements FeatureModule {
     if (options?.repeat && (ACTIVATE_KEYS.has(key) || CLOSE_KEYS.has(key))) {
       return true;
     }
+    if (this.choiceIndex !== null) {
+      if (CLOSE_KEYS.has(key) || key === 'ArrowLeft') {
+        this.closeChoice();
+        return true;
+      }
+      if (key === 'Tab' || key === 'ArrowDown' || key === 'ArrowUp') {
+        this.moveCursor(key === 'ArrowUp' || (key === 'Tab' && options?.shiftKey) ? -1 : 1, key === 'Tab', !options?.repeat);
+        return true;
+      }
+      if (ACTIVATE_KEYS.has(key)) {
+        this.trackWork(this.selectChoice(this.cursor));
+        return true;
+      }
+      return key === 'ArrowRight';
+    }
     const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
     if (CLOSE_KEYS.has(key)) {
       if (page && this.pageIndex !== null) this.showView(null, this.pageIndex);
@@ -1093,7 +1286,9 @@ export class FluxUIModule implements FeatureModule {
       return true;
     }
     if (key === 'ArrowRight' || key === 'ArrowLeft') {
-      if (item.step) {
+      if (item.kind === 'choice') {
+        if (key === 'ArrowRight') this.openChoice(itemIndex);
+      } else if (item.step) {
         this.trackWork(this.stepRow(itemIndex, key === 'ArrowRight' ? 1 : -1));
       }
       return true;
@@ -1126,6 +1321,10 @@ export class FluxUIModule implements FeatureModule {
     if (!this.enabled || !item) {
       return false;
     }
+    if (item.kind === 'choice') {
+      this.openChoice(index);
+      return true;
+    }
     if (item.kind === 'action') {
       if (!item.run || (item.exclusive && this.activeActions.has(item.id))) return false;
       if (!item.keepOpen) this.close();
@@ -1133,7 +1332,10 @@ export class FluxUIModule implements FeatureModule {
       if (controller) this.activeActions.set(item.id, controller);
       try {
         const feedback = await item.run(controller?.signal);
-        if (feedback && !controller?.signal.aborted) this.showActionToast(feedback);
+        // Longer messages stay up longer, so a list can be read.
+        if (feedback && !controller?.signal.aborted) {
+          this.showActionToast(feedback, Math.min(8000, Math.max(2800, feedback.length * 70)));
+        }
         return true;
       } finally {
         if (controller && this.activeActions.get(item.id) === controller) this.activeActions.delete(item.id);
@@ -1202,6 +1404,9 @@ export class FluxUIModule implements FeatureModule {
       if (state.qualityLabel) {
         parts.push(state.qualityLabel);
       }
+      if (state.audioLabel) {
+        parts.push(state.audioLabel);
+      }
     }
     if (parts.length === 0) {
       this.hudEl?.remove();
@@ -1250,6 +1455,7 @@ export class FluxUIModule implements FeatureModule {
   }
 
   private viewLength(): number {
+    if (this.choiceIndex !== null) return this.currentChoices().length;
     if (this.pageIndex === null) return this.pages.length;
     return this.pages[this.pageIndex]?.itemIndexes.length ?? 0;
   }
@@ -1366,6 +1572,7 @@ export class FluxUIModule implements FeatureModule {
   /** Switches between the main menu (null) and a technology page, then focuses `cursor`. */
   private showView(pageIndex: number | null, cursor: number): void {
     if (this.pageIndex !== pageIndex) this.cancelPageActions();
+    this.choiceIndex = null;
     if (pageIndex !== null && this.pages[pageIndex]?.category === 'Audio') {
       this.audioLanguages = [...new Set([...AUDIO_LANGUAGES, ...(this.getAudioLanguages?.() ?? []),
         this.config.get().smartSpeed.audioLanguage])];
@@ -1456,7 +1663,8 @@ export class FluxUIModule implements FeatureModule {
     const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
     const panel = doc.createElement('div');
     panel.className = entering ? 'vf-panel vf-enter' : 'vf-panel';
-    panel.dataset['view'] = page ? page.category : 'menu';
+    const choiceItem = this.choiceIndex === null ? undefined : this.items[this.choiceIndex];
+    panel.dataset['view'] = choiceItem ? 'choice' : page ? page.category : 'menu';
 
     const header = doc.createElement('div');
     header.className = 'vf-header';
@@ -1464,7 +1672,8 @@ export class FluxUIModule implements FeatureModule {
     if (page) {
       brand.appendChild(this.icon(doc, 'back', 'vf-back'));
       brand.appendChild(this.icon(doc, page.icon));
-      brand.appendChild(this.span(doc, 'vf-title', page.title));
+      brand.appendChild(this.span(doc, 'vf-title',
+        choiceItem ? localizeItemText(locale, choiceItem.id, choiceItem).label : page.title));
     } else {
       const mark = this.span(doc, 'vf-mark');
       mark.setAttribute('aria-hidden', 'true');
@@ -1494,7 +1703,9 @@ export class FluxUIModule implements FeatureModule {
     this.scrollThumbEl = thumb;
     this.scrollOffset = 0;
 
-    this.rows = page
+    this.rows = choiceItem
+      ? this.currentChoices().map((choice) => this.buildChoiceRow(doc, track, locale, choice))
+      : page
       ? page.itemIndexes.map((itemIndex) => this.buildItemRow(doc, track, locale, itemIndex))
       : this.pages.map((entry, pageIndex) => this.buildPageRow(doc, track, locale, entry, pageIndex));
 
@@ -1504,7 +1715,7 @@ export class FluxUIModule implements FeatureModule {
     const adjustable = page?.itemIndexes.some((index) => this.items[index]?.kind === 'stepper') ?? false;
     hint.textContent = formatMessage(
       locale,
-      page ? (adjustable ? 'panel.hintPage' : 'panel.hintToggle') : 'panel.hintMenu',
+      choiceItem ? 'panel.hintChoice' : page ? (adjustable ? 'panel.hintPage' : 'panel.hintToggle') : 'panel.hintMenu',
     );
     panel.appendChild(hint);
 
@@ -1577,8 +1788,9 @@ export class FluxUIModule implements FeatureModule {
     row.dataset['kind'] = kind;
     row.setAttribute(
       'role',
-      kind === 'stepper' ? 'spinbutton' : kind === 'action' ? 'button' : 'switch',
+      kind === 'stepper' ? 'spinbutton' : kind === 'action' || kind === 'choice' ? 'button' : 'switch',
     );
+    if (kind === 'choice') row.setAttribute('aria-haspopup', 'listbox');
     const copy = localizeItemText(locale, item.id, item);
     const textBox = this.span(doc, 'vf-row-text');
     textBox.appendChild(this.span(doc, 'vf-row-label', copy.label));
@@ -1591,6 +1803,10 @@ export class FluxUIModule implements FeatureModule {
     let value: HTMLElement | null = null;
     if (kind === 'stepper') {
       control.appendChild(this.icon(doc, 'chevron', 'vf-chevron vf-flip'));
+      value = this.span(doc, 'vf-value');
+      control.appendChild(value);
+      control.appendChild(this.icon(doc, 'chevron', 'vf-chevron'));
+    } else if (kind === 'choice') {
       value = this.span(doc, 'vf-value');
       control.appendChild(value);
       control.appendChild(this.icon(doc, 'chevron', 'vf-chevron'));
@@ -1611,13 +1827,45 @@ export class FluxUIModule implements FeatureModule {
     return { row, pageIndex: null, itemIndex, value };
   }
 
+  /** One option of an open list: its name and a check mark when chosen (Android TV list item). */
+  private buildChoiceRow(doc: Document, list: HTMLElement, locale: FluxLocale, choice: FluxChoice): RowView {
+    const row = this.createRow(doc);
+    row.className = 'vireoflux-setting-row vf-choice-row';
+    row.dataset['value'] = choice.value;
+    row.setAttribute('role', 'radio');
+    const key = `value.${choice.value}`;
+    const label = hasMessage(key) ? formatMessage(locale, key) : choice.value;
+    const textBox = this.span(doc, 'vf-row-text');
+    textBox.appendChild(this.span(doc, 'vf-row-label', label));
+    row.appendChild(textBox);
+    row.setAttribute('aria-label', label);
+    const control = this.span(doc, 'vf-control');
+    control.setAttribute('aria-hidden', 'true');
+    control.appendChild(this.icon(doc, 'check', 'vf-check'));
+    row.appendChild(control);
+    row.addEventListener('click', () => {
+      const position = this.rows.findIndex((view) => view.row === row);
+      if (position >= 0) this.trackWork(this.selectChoice(position));
+    });
+    list.appendChild(row);
+    return { row, pageIndex: null, itemIndex: null, value: null, choice: choice.value };
+  }
+
   /** Updates rows in place and reports whether the visible text changed. */
   private refreshRows(announce = true): boolean {
     if (!this.panelEl) return false;
     let textChanged = false;
     const settings = this.config.get();
     const locale = this.getLocale();
+    const env = this.choiceEnv();
+    const chosen = this.choiceIndex === null ? undefined : this.currentChoices().find((choice) => choice.selected)?.value;
     for (const view of this.rows) {
+      if (view.choice !== undefined) {
+        const on = view.choice === chosen;
+        setAttr(view.row, 'data-state', on ? 'on' : 'off');
+        setAttr(view.row, 'aria-checked', String(on));
+        continue;
+      }
       if (view.pageIndex !== null) {
         const page = this.pages[view.pageIndex];
         const primary = page ? this.items[page.primaryIndex] : undefined;
@@ -1643,11 +1891,16 @@ export class FluxUIModule implements FeatureModule {
       setAttr(view.row, 'aria-label', `${copy.label}. ${description}`);
       const checked = item.getValue(settings);
       setAttr(view.row, 'data-state', checked ? 'on' : 'off');
-      if (item.kind === 'stepper' && item.getDisplayValue && view.value) {
-        const raw = item.getDisplayValue(settings);
+      if ((item.kind === 'stepper' || item.kind === 'choice') && item.getDisplayValue && view.value) {
+        const raw = item.getDisplayValue(settings, env);
         const valueKey = `value.${raw}`;
         const shown = hasMessage(valueKey) ? formatMessage(locale, valueKey) : raw;
         if (setText(view.value, shown)) textChanged = true;
+        // A choice row is a button that opens a list; only steppers carry spinbutton values.
+        if (item.kind === 'choice') {
+          setAttr(view.row, 'aria-label', `${copy.label}: ${shown}. ${description}`);
+          continue;
+        }
         setAttr(view.row, 'aria-valuetext', shown);
         const aria = item.getRange ? stepperAriaValues(item.getRange(settings)) : null;
         if (aria) {
@@ -1659,7 +1912,7 @@ export class FluxUIModule implements FeatureModule {
             view.row.removeAttribute(name);
           }
         }
-      } else if (item.kind !== 'action') {
+      } else if (item.kind !== 'action' && item.kind !== 'choice') {
         setAttr(view.row, 'aria-checked', String(checked));
       }
     }
@@ -1772,7 +2025,19 @@ export class FluxUIModule implements FeatureModule {
   }
 }
 
-/** Groups items by category into technology pages, in first-appearance order. */
+const PAGE_ORDER: readonly string[] = Object.keys(PAGE_INFO);
+
+/** Rows that open their page in this order, ahead of the remaining settings. */
+const LEADING_ROWS: readonly string[] = [
+  'smartSpeed.preferredQuality',
+  'smartSpeed.preferredCodec',
+  'ui.showResolution',
+  'smartSpeed.audioFormat',
+  'smartSpeed.audioLanguage',
+  'smartSpeed.preferOriginalAudio',
+];
+
+/** Groups items by category into technology pages, in the main menu order. */
 function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
   const pages: Array<{ category: string; itemIndexes: number[] }> = [];
   items.forEach((item, index) => {
@@ -1784,6 +2049,19 @@ function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
     }
     page.itemIndexes.push(index);
   });
+  const pageRank = (category: string): number => {
+    const rank = PAGE_ORDER.indexOf(category);
+    return rank < 0 ? PAGE_ORDER.length : rank;
+  };
+  // Stable sorts: pages by PAGE_INFO order; in a page, pinned rows, then settings, then actions.
+  pages.sort((a, b) => pageRank(a.category) - pageRank(b.category));
+  const rowRank = (index: number): number => {
+    const item = items[index];
+    const pinned = item ? LEADING_ROWS.indexOf(item.id) : -1;
+    if (pinned >= 0) return pinned;
+    return LEADING_ROWS.length + (item?.kind === 'action' ? 1 : 0);
+  };
+  for (const page of pages) page.itemIndexes.sort((a, b) => rowRank(a) - rowRank(b));
   return pages.map(({ category, itemIndexes }) => {
     const info = (PAGE_INFO as Readonly<Record<string, FluxUIPageInfo | undefined>>)[category];
     const primaryIndex = info?.primaryId
@@ -1823,7 +2101,9 @@ const O = `#${OVERLAY_ID}`;
 
 /**
  * Only VireoFlux elements are styled; AMOLED only changes VireoFlux surface colors. Sizes derive
- * from one viewport-relative base (24px at 1920 wide) so 720p, 1080p and 4K keep proportions.
+ * from one viewport-relative base: 1em is 16dp of the 960 x 540 dp Android TV layout (32px at
+ * 1920 x 1080, 64px at 3840 x 2160), so 720p, 1080p and 4K keep the same proportions. Surfaces sit
+ * inside the 5% overscan margins of the Android TV layout guide (48dp sides, 27dp top and bottom).
  * Material 3 for TV: the system typeface (Roboto on Android TV, nothing bundled or downloaded),
  * Material Symbols Rounded icons (filled when focused),
  * tonal surfaces, a 1.03 focus scale and Material 3 switches. Colors are the Material 3 dark
@@ -1836,7 +2116,7 @@ const O = `#${OVERLAY_ID}`;
  * vertically to retain the same single-line row height. Entry and focus animate separately.
  */
 export const FLUX_UI_CSS = [
-  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-card:#252b2c;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
+  `:root{--vf-base:max(14px,min(calc(100vw / 60),calc(100vh / 33.75)));--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-card:#252b2c;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
   // AMOLED: pure black VireoFlux surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
   `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-card:#161d1e;--vf-line:#252b2c;--vf-track:#252b2c}`,
@@ -1894,8 +2174,13 @@ export const FLUX_UI_CSS = [
   `${O} .vf-page-row[data-state="on"] .vf-state{background:var(--vf-accent-soft);color:var(--vf-accent)}`,
   `${O} .vf-page-row:focus[data-state="on"] .vf-state{background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
   `${O} .vf-chevron{width:1.1em;height:1.1em;opacity:.65}`,
-  `${O} .vf-control-stepper .vf-chevron{opacity:0}`,
+  `${O} .vf-control-stepper .vf-chevron{opacity:.4}`,
   `${O} .vireoflux-setting-row:focus .vf-control-stepper .vf-chevron{opacity:.85}`,
+  // Lists of options: one-line rows (48dp, Android TV one-line list) with a check on the chosen one.
+  `${O} .vf-choice-row{min-height:3em}`,
+  `${O} .vf-check{width:1.35em;height:1.35em;color:var(--vf-accent);visibility:hidden}`,
+  `${O} .vf-choice-row[data-state="on"] .vf-check{visibility:visible}`,
+  `${O} .vf-choice-row:focus .vf-check{color:var(--vf-focus-accent)}`,
   // Material 3 switch: outlined track with a small handle off, filled track with a large handle on.
   `${O} .vf-switch{position:relative;display:inline-block;box-sizing:border-box;width:2.6em;height:1.6em;border-radius:1em;border:.12em solid var(--vf-outline);background:var(--vf-track);transition:background-color .15s var(--vf-ease),border-color .15s var(--vf-ease)}`,
   `${O} .vf-knob{position:absolute;inset-block-start:50%;inset-inline-start:.28em;width:.8em;height:.8em;margin-block-start:-.4em;border-radius:50%;background:var(--vf-outline);transition:transform .15s var(--vf-ease)}`,
@@ -1912,9 +2197,10 @@ export const FLUX_UI_CSS = [
   `#${HUD_ID}{inset-block-end:var(--vf-safe-y);inset-inline-start:var(--vf-safe-x);color:var(--vf-muted);pointer-events:none}`,
   // Action messages are Material 3 snackbars: inverse surface, centered. Over the page they sit at
   // the top, clear of the clock and the player controls; with the panel open they sit at the bottom
-  // and stay clear of it: the panel is 24em (30vw on TV widths) wide from the right safe margin.
+  // and are centered in the free area left of it: the panel is at most 40vw wide from the 5vw right
+  // safe margin, so its left edge is at 55vw or more.
   `#${ACTION_TOAST_ID}{inset:calc(var(--vf-safe-y) + 2.2em) auto auto 50%;box-sizing:border-box;transform:translateX(-50%);max-width:45vw;font-size:var(--vf-base);text-align:center;background:var(--vf-focus-bg);color:var(--vf-focus-text);pointer-events:none}`,
-  `${O} #${ACTION_TOAST_ID}{inset:auto auto var(--vf-safe-y) 50%;max-width:28vw}`,
+  `${O} #${ACTION_TOAST_ID}{inset:auto auto var(--vf-safe-y) 30vw;max-width:46vw}`,
   `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;outline:none;transition:transform .15s var(--vf-ease)}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}`,
   // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoFlux surfaces.

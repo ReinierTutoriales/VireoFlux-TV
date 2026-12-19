@@ -1433,3 +1433,102 @@ Wrapped cards in a semantic section follow the same order as direct cards. A dis
 Version 0.1.16 maps to Android version code 116. This candidate includes FluxAudio preferences, FluxVideo quality and HDR controls, FluxClarity card updates, remote menu improvements, music discovery and channel playback continuity. The continuity fixes preserve the order of individually wrapped cards and discard abandoned discovery picks while retaining manually queued videos.
 
 Release validation requires a gold ARMv7 APK, signature and version verification, and playback checks on the two TVs. Verify consecutive channel titles, abandoned mixes, manual queues, audio and HDR on physical devices.
+
+## FluxVideo 2160p HDR, on-screen playback info and menu order (2026-12-19)
+
+**Owner report (0.1.16).** The settings menu had no way to choose 4K HDR on a TV that supports it. The on-screen resolution had no switch of its own: it appeared only when a fixed quality or "Prefer HDR in Auto" was set. The menu order did not follow use.
+
+- **Cause of the HDR gap (static).** The player's quality range API selects a resolution level only, never a transfer function ([resolution and HDR preference](#fluxvideo-resolution-and-hdr-preference)). A fixed 2160p could therefore play SDR at that level, and the menu offered no HDR choice.
+- **2160p HDR.** Preferred quality gains "2160p HDR" after Auto. It requests `hd2160` like 2160p. When the TV reports HDR (patch 0004 capability), the bundle sends the codec preference with an `:hdr` suffix: `BridgeGuard` accepts `{ codec, hdr: boolean }` only, Java (patch 0006) validates and restores `<codec>[:hdr]`, and C++ (patch 0001) sets bit 16 of the preference byte. In `vireoflux_prefer_formats` that bit removes SDR video formats only at a height and frame rate where an HDR-labelled format with a PQ or HLG transfer passes the Starboard probe with its `eotf` ([parsed at the pin](https://github.com/youtube/cobalt/blob/bfcce9d91fc7c9da5083a071314d27be49874031/starboard/shared/starboard/media/parsed_mime_info.cc)); on Android that probe requires display HDR support and an HDR-capable decoder ([media_is_video_supported.cc](https://github.com/youtube/cobalt/blob/bfcce9d91fc7c9da5083a071314d27be49874031/starboard/android/shared/media_is_video_supported.cc)). Unknown transfer, refused probe, other rates, live, encrypted and ciphered responses keep every format. It applies from the next player response. Not in the 0.1.16 APK (built from `6781ce3`); it needs the next engine build.
+- **4K label (owner report: "4K does not appear, it only reaches 2K").** The stepper already offered 2160p (published 0.1.16, `QUALITY_CYCLE`), but labelled only by line count, so 4K was not recognizable. Values now read Auto, 4K HDR (2160p), 4K (2160p), 2K (1440p), Full HD (1080p), HD (720p), 480p, Screen max, in English and Spanish. In headless Chromium at 1280×720, 1920×1080 and 3840×2160 every value fits without overflow.
+- **On-screen resolution.** New FluxVideo switch "Show resolution on screen", off by default. The HUD shows the active video's intrinsic size in any quality mode when on, and never when off.
+- **FluxAudio (owner request: same treatment, configurable from the menu).** New switch "Show audio on screen", off by default: the HUD shows the playing format as codec, layout and DRC. The audio itag comes from the player's `getStatsForNerds().codecs` (`codec (itag)` after the slash, registered as a public TV player method per the [player script evidence](#original-audio-and-playback-info)) and is matched to this title's `adaptiveFormats`; anything else shows nothing. "Audio in this video" now lists every distinct offered format in one message instead of one per press, and longer messages stay up proportionally longer (2.8 to 8 s). The field name `codecs` on the TV player is not yet confirmed on a device.
+- **Menu order (owner-approved).** FluxShield, FluxVideo, FluxAudio, FluxPlayback, FluxSkip, FluxCaptions, FluxDisplay, FluxClarity, FluxDiscovery, FluxUI, FluxUpdate, FluxSupport. Within a page: quality, HDR, codec, on-screen resolution; language and original audio lead FluxAudio; settings precede actions. No option was removed.
+- **Checks run.** `cargo fmt`, `cargo clippy --all-targets -D warnings`, `cargo test` (68, including `hdr_replaces_sdr_only_at_a_decodable_size_and_rate` with the FFI bit parsing); `tooling/test-native-java-logic.py` (new HDR restore and validation checks fail on the previous patch: method missing); TypeScript tests: the HDR sync and guard cases fail on the previous source and pass now; the menu order, row order, both HUD switches and the audio itag parsing are covered in `native-services`, `flux-architecture`, `flux-ui-speech` and `media-session-binding`. Headless Chromium with the full runtime, reduced motion, English and Spanish at 1280×720, 1920×1080 and 3840×2160: FluxVideo and FluxAudio rows in the stated order, no label or description overflow, no page errors. Patches 0001 to 0009 apply in order on the scratch pin tree (0010 needs files the scratch tree lacks; unchanged). Independent review is unavailable; this is self-review.
+- **Pending on TV.** Turn on "Show audio on screen" with stereo and 5.1 titles and compare with the player panel; open "Audio in this video". With an HDR display, choose 2160p HDR and open an HDR title: the player panel should show an HDR format at 2160p; then an SDR-only title should still play. On an SDR display the choice must behave as 2160p. Toggle the on-screen resolution in Auto and fixed quality.
+
+## Menu functionality audit (2026-12-19)
+
+Owner request: review whether the menu works and what is missing. Every menu setting was traced to the code that applies it (static), and every stored setting was checked for a menu row.
+
+- **Rows without effect, not marked (static).** "Keep audio pitch" and "Speed for this channel" act only through the speed module, which runs only with "Custom speed" on (`modules/playback/smart-speed.ts` writes the rate and pitch only while enabled). "Prefer HDR in Auto" does nothing with a fixed quality (`applyPreferredVideoQuality`). "Avoid repeats" does nothing without "Local playback history". Each now shows its prerequisite, like existing dependent rows.
+- **Stored but not configurable.** Caption text color, background and edge style were applied by FluxCaptions (`captionStyleCss`) but had no row. FluxCaptions now offers Text color (white, yellow, cyan, green), Background (none, 50%, 75%, solid) and Text edge (none, shadow, raised, depressed, outline). The menu language (`ui.locale`, already honored by FluxUI) had no row; FluxUI now offers Menu language: Auto, Español, English. Custom stored colors outside the list read as the first choice until changed.
+- **Wrong text.** "Caption style" said it keeps the language; FluxCaptions no longer selects tracks (fixed 2026-12-08), so the description now says the player chooses the language. The prerequisite text now names the "Caption style" row.
+- **No change needed.** All other rows reach their module; internal fields (service URLs, vote threshold, saved-time tracking, restore on exit, hidden channel and allowlist data) are managed by their own actions or are not user preferences.
+- **Checks.** `tests/unit/flux-ui-menu-audit.test.ts` fails on the previous menu (no prerequisites, no rows) and passes now; the scroll test uses Clarity as its short page because Captions now has five rows. Headless Chromium, English and Spanish at 1280×720, 1920×1080 and 3840×2160: 79 rows across 12 pages, no overflow, no page errors.
+- **Pending on TV.** Change caption color, background and edge with on-demand and live captions; switch the menu language.
+
+
+## FluxUI type size and overscan margins (2026-12-19)
+
+Owner report: on the 0.1.16 build the menu text looked small and the layout not optimized for TV. Reference: Android TV design guides ([layouts](https://developer.android.com/design/ui/tv/guides/styles/layouts), [typography](https://developer.android.com/design/ui/tv/guides/styles/typography), [lists](https://developer.android.com/design/ui/tv/guides/components/lists)) and androidx tv-material on `androidx-main`, read 2026-12-19: `tokens/TypeScaleTokens.kt` (SHA-256 `4e824816d483fb674cc85ce336967a8cb8a71bb2865ffc2f1672f5870063ce18`), `ListItem.kt` (`e0fcc10adc6679523f3e1065dabf653246b8843d2758f2b2c414959f1f485b58`) and `ListItemDefaults.kt` (`2996de0d8cfd2172e014f98e0cf906a356bc53a29347efa2e7e801d519bb8639`). The TV layout is 960 × 540 dp with 5% overscan margins (48dp sides, 27dp top and bottom); a list item headline is title medium (16sp), supporting text body small (12sp) and trailing text label large (14sp).
+
+- **Cause (measured).** The stylesheet comment said 1em is 16sp, but the base was `clamp(14px,1.25vw,40px)`: 24px at 1920 wide, which is 12dp. Headless Chromium on the Video page measured, in dp: label 12, description 9, value 10.5, footer 8.3, title 16.5 at 1280 and 1920 wide; at 3840 the 40px cap gave label 10 and description 7.5. Panel margins were 43.2dp right and 24.3dp top. Unfocused stepper values ended 27dp before the row edge, while switches ended at 9.6dp, because the hidden arrows kept their space.
+- **Change.** The base is now `max(14px,min(100vw / 60, 100vh / 33.75))`, 16dp at every resolution. Text is therefore title 22, label 16, description 12, value 14 and footer 11dp, matching the tv-material roles above. The safe margins are 5vw and 5vh, giving 48dp and 27dp. Stepper arrows stay visible at 40% opacity when unfocused, so every trailing control ends at the row edge. With the panel open, action messages are centered in the free area to its left (30vw, at most 46vw wide). The panel is still `min(24em,40vw)` wide, now 384dp, so line wrapping is unchanged. Rows are 33% taller and the Video page shows 4 rows instead of 5 before scrolling.
+- **Checks.** Three new `tests/unit/flux-ui-css.test.ts` checks fail on the previous stylesheet and pass now. Headless Chromium, English and Spanish at 1280×720, 1920×1080 and 3840×2160: identical dp sizes at all three, 79 rows across 12 pages, no overflow, no page errors.
+- **Pending on TV.** Readability from the couch, panel coverage of the video and the clock, HUD and messages inside the TV's visible area.
+
+## Player settings entries with the client's icons (2026-12-19)
+
+Owner device photo, 0.1.16 on a Samsung 4K TV: the TV client's playback settings panel ("Configuración": Calidad, Subtítulos, Audio, Velocidad, Repetir, Denunciar, Comentarios, Estadísticas) showed VireoFlux "Siguiente en la cola" as the only row without an icon, its text starting in the icon column. This confirms on a TV that the popup uses uniqueId `playback-settings` and the `compactLinkRenderer` overlay shape (open since 2026-12-13).
+
+- **Cause (static, `kabuki.base_cr_ola` main module, `youtube.kabuki.web_20261216_16_RC00`, SHA-256 `7741b157ef2cc3c184a77270466b0aa683440d0342893d6f68bdb54811b2dcb4`, fetched 2026-12-19 with the Cobalt user agent).** The client's own `compactLinkRenderer` items carry `icon: {iconType}` and, for items that open another panel, a trailing chevron (`secondaryIcon` / `secondaryIconFocused` `CHEVRON_RIGHT`). `TvCommandAdapter` sent only `title` and `serviceEndpoint`.
+- **Change.** The entries now carry icons from the client's icon table: Next in queue and Play next `SKIP_NEXT`, Undo skip `UNDO`, VireoFlux TV `SETTINGS` with a `CHEVRON_RIGHT` secondary icon (it opens the VireoFlux panel), Add to queue `ADD_TO_PLAYLIST`. The labels and actions are unchanged, as is the older `menuNavigationItemRenderer` shape.
+- **Checks.** `tests/unit/flux-architecture.test.ts` asserts the icons in the playback-settings and long-press overlays; it fails on the previous adapter and passes now.
+- **Not changed: "Audio: No disponible".** This row is drawn by the client's player settings module, which was not available here, so its exact condition is unverified. VireoFlux does not remove audio tracks: the native format filter replaces an audio format only with another of the same `audioTrack` descriptor (`Audio::replaces` returns false when the tracks differ, `engine/content-filter/src/codec.rs`), and FluxAudio only selects among the player's tracks. The likely reading is that the video has a single audio track (**hypothesis**); compare on the TV with a video that has several languages, with and without VireoFlux audio preferences.
+- **Pending on TV.** The three entries with icons in the player settings panel, and the long-press entries on a signed-in account.
+
+## On-screen playback info clear of the client screens (2026-12-19)
+
+Owner device photos, 0.1.16: the "3840×2160" playback info stayed on screen over the home rows while the home preview played, and over the watch-next shelf while the player controls were open.
+
+- **Cause (static).** `syncPlayerHud` showed the HUD whenever a playback session was not idle or ended, on any route and whatever the client was showing.
+- **Change.** The HUD (speed, queue position, frame rate, resolution and audio) now shows only on the watch route (`tv-document.ts` reports it on every route sync), only while the video is not paused, and only after the remote has rested for 5 s (`PLAYER_HUD_REST_MS`). Remote input brings up the client's controls, shelves and menus, so each key press hides the HUD and restarts the 5 s. The 5 s is a VireoFlux choice, not a value read from the client. Hosts that never report a route keep the earlier behavior.
+- **Checks.** `tests/unit/media-session-binding.test.ts` covers route, input rest, a repeated key restarting the rest and pause; it fails on the previous runtime and passes now.
+- **Pending on TV.** The HUD leaves when the controls appear and returns after they hide during playback; it no longer shows on home previews.
+
+## FluxVideo full quality ladder and HDR at any quality (2026-12-19)
+
+Owner request: the manual quality choices should cover what the service offers and be consistent. FluxVideo offered Auto, 4K HDR, 4K, 2K, 1080p, 720p, 480p and Screen max, and Prefer HDR acted only in Auto.
+
+- **Reference (static).** The TV player script `tv-player-es6` (player `32ecd6ef`, SHA-256 `45f9d2416b28667f16b44f734efcbcbef6e2282a82acc3a275b5a6ae3e66a777`, fetched 2026-12-19 with the Cobalt user agent) maps quality levels to heights as `tiny` 144, `small` 240, `medium` 360, `large` 480, `hd720`, `hd1080`, `hd1440`, `hd2160`, `hd2880` and `highres` 4320, and `setPlaybackQualityRange(min, max)` builds its range from those names. FluxVideo lacked 4320, 2880, 360, 240 and 144.
+- **Change.** Preferred quality now offers Auto, Screen max, 8K (4320p), 5K (2880p), 4K, 2K, 1080p, 720p, 480p, 360p, 240p and 144p, each sent as that player level. Screen max also considers 8K and 5K output modes. HDR is no longer a quality choice: Prefer HDR is a switch that applies at every quality. On an HDR display it sends `:hdr` to the native format filter, which drops SDR video only where a decodable HDR format of the same height and rate exists, so the chosen resolution is kept; Auto still may lower one level to stay HDR. The unreleased "4K HDR" choice (added on this branch, never published) is removed; no stored value needs migration.
+- **Audio.** FluxAudio already offers every combination the native filter can apply: channels (Auto, stereo, 5.1), codecs for those channels (Opus and AAC stereo, AC-3 and E-AC-3 5.1) and bitrate (Auto, highest, lowest). No change.
+- **Checks.** Updated navigation, menu audit and native HDR tests; a new mapping check sends 8K, 5K, 360p and 144p as `highres`, `hd2880`, `medium` and `tiny` and fails on the previous map. Headless Chromium: 79 rows, no overflow, no page errors in English and Spanish at three resolutions.
+- **Pending on TV.** 8K and 5K on a video that offers them; a fixed level the video does not offer (the player's choice is not verified); Prefer HDR with a fixed quality on an HDR and an SDR TV.
+
+## FluxVideo and FluxAudio option lists (2026-12-19)
+
+Owner request: Auto and Screen max were redundant. Every quality should show its number, HDR included, and audio should be organized the same way. The owner chose three things: a chosen quality is a ceiling the player adapts below, a vertical list opens from the row, and a single audio format list replaces the channels, codec and bitrate rows.
+
+This supersedes the Auto, Screen max and separate Prefer HDR rows described in the previous section.
+
+- **Quality.** "Maximum quality" opens a list with a check on the current level. The list runs from 8K (4320p) down to 144p. On a display that reports HDR, each level is preceded by its HDR form (for example "4K HDR (2160p)").
+  - Choosing an entry stores the level and Prefer HDR together.
+  - With no level chosen, the row names the highest level the output mode shows, rather than "Auto".
+  - A chosen level is now sent as the range `tiny` up to that level, where it used to be locked to it. Unlocked, the player can lower the quality on a slow network.
+  - With no choice, the default range stays bounded by the output mode and follows HDR as before.
+  - A stored `screen` value from 0.1.16 reads as that default.
+- **Audio.** "Audio format" opens a list:
+  | Entry | Channels | Codec | Bitrate |
+  |---|---|---|---|
+  | Video's original | Auto | Auto | Auto |
+  | E-AC-3 5.1 | 5.1 | E-AC-3 | highest |
+  | AC-3 5.1 | 5.1 | AC-3 | highest |
+  | Opus 2.0 highest | stereo | Opus | highest |
+  | Opus 2.0 lowest | stereo | Opus | lowest |
+  | AAC 2.0 | stereo | AAC | highest |
+
+  Each entry writes the existing channels, codec and bitrate fields, so the native filter and stored settings are unchanged. Language selection stays separate, and the filter still never removes a language track.
+- **Accessibility.** The row is a button with `aria-haspopup="listbox"`, and its accessible label includes the value. Options are radios with `aria-checked`. In the list, Back and Left close it, Up and Down move, and OK chooses and returns to the row.
+- **Checks.**
+  - The navigation test covers opening the list with OK and Right, the twenty HDR and SDR entries, focus on the shown level, Back without a change, choosing 4K HDR and then 1080p, and the audio list.
+  - A new test covers ten entries without HDR on an SDR TV, the shown default from the output mode, and `screen` reading as the default. It fails on the previous code, which kept `screen`.
+  - A new mapping test checks that each audio entry stores the expected fields.
+  - The quality tests now expect `['tiny', level]` ranges.
+  - `npm run check` exit 0, 340 tests.
+  - Headless Chromium at 1920×1080 in English and Spanish: the quality list (20 rows) and the audio list (6 rows) render with no overflow and the check icon visible.
+- **Pending on TV.**
+  - A fixed ceiling lowers quality on a slow network.
+  - The HDR entries appear only on an HDR TV.
+  - Audio formats on a video that offers 5.1.

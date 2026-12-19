@@ -95,9 +95,29 @@ describe('FluxUI stylesheet', () => {
     expect(page).toContain('box-sizing:border-box');
     expect(page).toContain('text-align:center');
     expect(page).toContain('background:var(--vf-focus-bg)');
-    expect(panel).toMatch(/inset:auto auto var\(--vf-safe-y\) 50%/);
-    // Panel: 24em wide (30vw at TV widths) from the 4.5vw safe margin, so its left edge is at 65.5vw.
+    const center = Number(/inset:auto auto var\(--vf-safe-y\) (\d+)vw/.exec(panel)?.[1]);
+    // Panel: at most 40vw wide from the 5vw safe margin, so its left edge is at 55vw or more. The
+    // message stays inside the left safe margin and clear of the panel.
+    expect(FLUX_UI_CSS).toMatch(/\.vf-panel\{[^}]*width:min\(24em,40vw\)/);
     const maxWidth = Number(/max-width:(\d+)vw/.exec(panel)?.[1]);
-    expect(50 + maxWidth / 2).toBeLessThan(65.5);
+    expect(center - maxWidth / 2).toBeGreaterThanOrEqual(5);
+    expect(center + maxWidth / 2).toBeLessThan(55);
+  });
+
+  it('sizes text in Android TV dp and keeps surfaces inside the 5% overscan margins', () => {
+    // Owner report (0.1.16): menu text looked small. 1em was 24px at 1920 wide (12dp of the
+    // 960 x 540 dp TV layout) and capped at 40px (10dp at 3840), so list labels were 75% of the
+    // 16sp TV Material title medium and smaller still at 4K. Margins were 43dp and 24dp.
+    const root = FLUX_UI_CSS.match(/:root\{([^}]*)\}/)?.[1] ?? '';
+    expect(root).toContain('--vf-base:max(14px,min(calc(100vw / 60),calc(100vh / 33.75)))');
+    expect(root).toContain('--vf-safe-x:5vw;');
+    expect(root).toContain('--vf-safe-y:5vh');
+    // 960dp / 60 and 540dp / 33.75 are both 16dp: the base follows the layout, with no upper cap.
+    expect(960 / 60).toBe(16);
+    expect(540 / 33.75).toBe(16);
+  });
+
+  it('keeps stepper arrows visible so trailing controls share the row edge', () => {
+    expect(FLUX_UI_CSS).toContain('.vf-control-stepper .vf-chevron{opacity:.4}');
   });
 });

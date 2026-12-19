@@ -1,4 +1,4 @@
-import { FluxUIModule } from '../../modules/interface/flux-ui.js';
+import { audioFormatValue, FluxUIModule } from '../../modules/interface/flux-ui.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   effectiveAudioCodec,
@@ -14,7 +14,7 @@ import {
   createNativeCommunityFetch,
   loadThumbnailDataUrl,
 } from '../../core/runtime/native-community-fetch.js';
-import { autoQualityCeiling, availableAudioFormats, readStartupCapabilities } from '../../core/runtime/tv-document.js';
+import { autoQualityCeiling, availableAudioFormats, playingAudioFormat, readStartupCapabilities } from '../../core/runtime/tv-document.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
@@ -363,7 +363,12 @@ describe('preferred video codec', () => {
       guard.validate(CTX, { operation: 'playback.setVideoCodecPreference', payload });
     expect(call({ codec: 'av1' }).ok).toBe(true);
     expect(call({ codec: 'auto' }).ok).toBe(true);
-    for (const payload of [{ codec: 'hevc' }, { codec: 'av1', extra: 1 }, {}, { codec: 1 }]) {
+    expect(call({ codec: 'vp9', hdr: true }).ok).toBe(true);
+    expect(call({ codec: 'auto', hdr: false }).ok).toBe(true);
+    for (const payload of [
+      { codec: 'hevc' }, { codec: 'av1', extra: 1 }, {}, { codec: 1 },
+      { codec: 'vp9', hdr: 'true' }, { hdr: true }, { codec: 'vp9', hdr: true, extra: 1 },
+    ]) {
       expect(call(payload).ok).toBe(false);
     }
     expect(guard.validate(CTX, { operation: 'playback.setVideoCodecPreference' }).ok).toBe(false);
@@ -495,48 +500,62 @@ describe('audio channel preference', () => {
     expect(availableAudioFormats({ adaptiveFormats: [
       track, track, { ...track, isDrc: true }, { ...track, audioChannels: 2 }, { ...track, audioChannels: '8' },
       { mimeType: 'video/webm', audioChannels: 4 }, null,
-    ] })).toEqual(['6', '6 · DRC', '2']);
+    ] })).toEqual(['5.1', '5.1 DRC', '2.0']);
     expect(availableAudioFormats({ adaptiveFormats: [
       { ...track, mimeType: 'audio/mp4; codecs="ec-3"', bitrate: 384000, audioSampleRate: '48000' },
-    ] })).toEqual(['E-AC-3 · 6 · 384 kbps · 48 kHz']);
+      { ...track, mimeType: 'audio/mp4; codecs="ec-3"', bitrate: 256000, audioSampleRate: '48000' },
+      { mimeType: 'audio/webm; codecs="opus"', audioChannels: 2, isDrc: true },
+    ] })).toEqual(['E-AC-3 5.1', 'Opus 2.0 DRC']);
     expect(availableAudioFormats({ adaptiveFormats: Array(129).fill(track) })).toEqual([]);
     expect(availableAudioFormats(undefined)).toEqual([]);
   });
 
-  it('cycles only codec profiles recognized for each channel layout', async () => {
-    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
-    try {
-      await runtime.start();
-      for (const choices of [['opus', 'aac', 'auto'], ['ac3', 'eac3', 'auto']]) {
-        await runtime.ui.stepRow(runtime.ui.getItemIndex('smartSpeed.audioChannels'), 1);
-        for (const codec of choices) {
-          await runtime.ui.stepRow(runtime.ui.getItemIndex('smartSpeed.audioCodec'), 1);
-          expect(runtime.config.get().smartSpeed.audioCodec).toBe(codec);
-        }
-      }
-    } finally {
-      await runtime.dispose();
+  it('names the playing audio from the player stats itag and this title\'s formats', () => {
+    const streams = { adaptiveFormats: [
+      { itag: 251, mimeType: 'audio/webm; codecs="opus"', audioChannels: 2 },
+      { itag: 328, mimeType: 'audio/mp4; codecs="ec-3"', audioChannels: 6 },
+      { itag: 313, mimeType: 'video/webm; codecs="vp9"' },
+    ] };
+    expect(playingAudioFormat(streams, 'vp09.00.51.08 (313) / ec-3 (328)')).toBe('E-AC-3 5.1');
+    expect(playingAudioFormat(streams, 'vp9 (313) / opus (251)')).toBe('Opus 2.0');
+    for (const stats of ['vp9 (313)', 'vp9 (313) / opus (140)', undefined, 'x'.repeat(201)]) {
+      expect(playingAudioFormat(streams, stats)).toBeNull();
     }
+    expect(playingAudioFormat(undefined, 'vp9 (313) / opus (251)')).toBeNull();
   });
 
-  it('remembers audio separately from custom speed and video codec', async () => {
+  it('maps each Audio format option to the stored audio fields and remembers it', async () => {
     const storage = new InMemoryStorageAdapter();
     const runtime = new VireoFluxRuntime({ storage });
+    const expected = [
+      ['audio-original', 'auto', 'auto', 'auto'],
+      ['audio-eac3', '5.1', 'eac3', 'highest'],
+      ['audio-ac3', '5.1', 'ac3', 'highest'],
+      ['audio-opus-high', 'stereo', 'opus', 'highest'],
+      ['audio-opus-low', 'stereo', 'opus', 'lowest'],
+      ['audio-aac', 'stereo', 'aac', 'highest'],
+    ] as const;
     try {
       await runtime.start();
       await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, enabled: false } }));
-      for (const key of ['audioCodec', 'audioBitrate', 'audioLanguage']) {
-        await runtime.ui.stepRow(runtime.ui.getItemIndex(`smartSpeed.${key}`), 1);
-      }
-      const row = runtime.ui.getItemIndex('smartSpeed.audioChannels');
-      expect(row).toBeGreaterThanOrEqual(0);
-      for (const channels of ['stereo', '5.1', 'auto']) {
-        await runtime.ui.stepRow(row, 1);
-        expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe(channels === '5.1' ? 'auto' : 'opus');
+      runtime.ui.open();
+      expect(runtime.ui.openPage('Audio')).toBe(true);
+      const row = runtime.ui.getItemIndex('smartSpeed.audioFormat');
+      expect(['smartSpeed.audioChannels', 'smartSpeed.audioCodec', 'smartSpeed.audioBitrate'].map((id) => runtime.ui.getItemIndex(id))).toEqual([-1, -1, -1]);
+      for (const [position, [value, audioChannels, audioCodec, audioBitrate]] of expected.entries()) {
+        expect(await runtime.ui.activateRow(row)).toBe(true);
+        expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.audioFormat');
+        // The list opens on the current format, so the cursor starts one row above this one.
+        if (position > 0) expect(runtime.ui.routeKey('ArrowDown')).toBe(true);
+        expect(runtime.ui.routeKey('Enter')).toBe(true);
+        await runtime.ui.settled();
+        expect(runtime.ui.getOpenChoice()).toBeNull();
+        expect(audioFormatValue(runtime.config.get())).toBe(value);
         expect((await new ConfigurationStore(storage).load()).smartSpeed).toMatchObject({
-          audioChannels: channels, audioCodec: 'opus', audioBitrate: 'highest', audioLanguage: 'es', preferredCodec: 'auto', enabled: false,
+          audioChannels, audioCodec, audioBitrate, preferredCodec: 'auto', enabled: false,
         });
       }
+      expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe('aac');
     } finally {
       await runtime.dispose();
     }
