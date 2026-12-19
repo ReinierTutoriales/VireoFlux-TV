@@ -69,6 +69,8 @@ export interface VireoFluxRuntimeOptions {
   /** The audio format the player reports for this video, or null when unknown. */
   readonly getPlayingAudio?: (video: HTMLVideoElement, videoId: string) => string | null;
   readonly getOutputLines?: () => number | undefined;
+  /** Whether the display shows HDR now; FluxVideo then lists HDR qualities. */
+  readonly getSupportsHdr?: () => boolean;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   /** Opens a queued video; returns false when it could not be opened. */
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
@@ -258,6 +260,13 @@ export class VireoFluxRuntime {
     this.share = new FluxShareOverlay(doc);
     this.ui = new FluxUIModule({
       getAudioLanguages: () => uniqueAudioLanguages(findPlayerApi(this.player.getActiveVideo())),
+      getChoiceEnv: () => {
+        const outputLines = options?.getOutputLines?.();
+        return {
+          ...(outputLines !== undefined ? { outputLines } : {}),
+          supportsHdr: options?.getSupportsHdr?.() === true,
+        };
+      },
       isInputBlocked: () => this.share.isOpen() || this.dim.getState() !== 'off',
       config: this.config,
       bridge: this.bridge,

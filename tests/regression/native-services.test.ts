@@ -1,4 +1,4 @@
-import { FluxUIModule } from '../../modules/interface/flux-ui.js';
+import { audioFormatValue, FluxUIModule } from '../../modules/interface/flux-ui.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   effectiveAudioCodec,
@@ -524,40 +524,38 @@ describe('audio channel preference', () => {
     expect(playingAudioFormat(undefined, 'vp9 (313) / opus (251)')).toBeNull();
   });
 
-  it('cycles only codec profiles recognized for each channel layout', async () => {
-    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
-    try {
-      await runtime.start();
-      for (const choices of [['opus', 'aac', 'auto'], ['ac3', 'eac3', 'auto']]) {
-        await runtime.ui.stepRow(runtime.ui.getItemIndex('smartSpeed.audioChannels'), 1);
-        for (const codec of choices) {
-          await runtime.ui.stepRow(runtime.ui.getItemIndex('smartSpeed.audioCodec'), 1);
-          expect(runtime.config.get().smartSpeed.audioCodec).toBe(codec);
-        }
-      }
-    } finally {
-      await runtime.dispose();
-    }
-  });
-
-  it('remembers audio separately from custom speed and video codec', async () => {
+  it('maps each Audio format option to the stored audio fields and remembers it', async () => {
     const storage = new InMemoryStorageAdapter();
     const runtime = new VireoFluxRuntime({ storage });
+    const expected = [
+      ['audio-original', 'auto', 'auto', 'auto'],
+      ['audio-eac3', '5.1', 'eac3', 'highest'],
+      ['audio-ac3', '5.1', 'ac3', 'highest'],
+      ['audio-opus-high', 'stereo', 'opus', 'highest'],
+      ['audio-opus-low', 'stereo', 'opus', 'lowest'],
+      ['audio-aac', 'stereo', 'aac', 'highest'],
+    ] as const;
     try {
       await runtime.start();
       await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, enabled: false } }));
-      for (const key of ['audioCodec', 'audioBitrate', 'audioLanguage']) {
-        await runtime.ui.stepRow(runtime.ui.getItemIndex(`smartSpeed.${key}`), 1);
-      }
-      const row = runtime.ui.getItemIndex('smartSpeed.audioChannels');
-      expect(row).toBeGreaterThanOrEqual(0);
-      for (const channels of ['stereo', '5.1', 'auto']) {
-        await runtime.ui.stepRow(row, 1);
-        expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe(channels === '5.1' ? 'auto' : 'opus');
+      runtime.ui.open();
+      expect(runtime.ui.openPage('Audio')).toBe(true);
+      const row = runtime.ui.getItemIndex('smartSpeed.audioFormat');
+      expect(['smartSpeed.audioChannels', 'smartSpeed.audioCodec', 'smartSpeed.audioBitrate'].map((id) => runtime.ui.getItemIndex(id))).toEqual([-1, -1, -1]);
+      for (const [position, [value, audioChannels, audioCodec, audioBitrate]] of expected.entries()) {
+        expect(await runtime.ui.activateRow(row)).toBe(true);
+        expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.audioFormat');
+        // The list opens on the current format, so the cursor starts one row above this one.
+        if (position > 0) expect(runtime.ui.routeKey('ArrowDown')).toBe(true);
+        expect(runtime.ui.routeKey('Enter')).toBe(true);
+        await runtime.ui.settled();
+        expect(runtime.ui.getOpenChoice()).toBeNull();
+        expect(audioFormatValue(runtime.config.get())).toBe(value);
         expect((await new ConfigurationStore(storage).load()).smartSpeed).toMatchObject({
-          audioChannels: channels, audioCodec: 'opus', audioBitrate: 'highest', audioLanguage: 'es', preferredCodec: 'auto', enabled: false,
+          audioChannels, audioCodec, audioBitrate, preferredCodec: 'auto', enabled: false,
         });
       }
+      expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe('aac');
     } finally {
       await runtime.dispose();
     }

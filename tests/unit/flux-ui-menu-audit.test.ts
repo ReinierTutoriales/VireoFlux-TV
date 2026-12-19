@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigurationStore, InMemoryStorageAdapter } from '../../core/configuration/configuration-store.js';
-import { disabledDependency, FluxUIModule } from '../../modules/interface/flux-ui.js';
+import { disabledDependency, FluxUIModule, shownQuality } from '../../modules/interface/flux-ui.js';
 import { captionStyleCss } from '../../modules/playback/flux-captions.js';
 
 describe('FluxUI menu audit 2026-12-19', () => {
@@ -12,10 +12,6 @@ describe('FluxUI menu audit 2026-12-19', () => {
     for (const id of ['smartSpeed.preservesPitch', 'smartSpeed.channelRate', 'smartSpeed.defaultRate']) {
       expect(disabledDependency(id, { ...s, smartSpeed: { ...s.smartSpeed, enabled: false } })).toBe('dependency.speed');
       expect(disabledDependency(id, { ...s, smartSpeed: { ...s.smartSpeed, enabled: true } })).toBeNull();
-    }
-    // Prefer HDR acts at every quality.
-    for (const preferredQuality of ['auto', 'screen', '2160p', '1080p'] as const) {
-      expect(disabledDependency('smartSpeed.preferHdr', { ...s, smartSpeed: { ...s.smartSpeed, preferredQuality } })).toBeNull();
     }
     expect(disabledDependency('ui.discoveryDays', { ...s, ui: { ...s.ui, discoveryEnabled: false } })).toBe('dependency.discovery');
     for (const id of ['captions.textColor', 'captions.backgroundColor', 'captions.edgeStyle']) {
@@ -55,5 +51,44 @@ describe('FluxUI menu audit 2026-12-19', () => {
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().ui.locale).toBe('auto');
     ui.dispose();
+  });
+
+  it('lists quality levels with numbers only, adds HDR forms only on HDR TVs, and reads the old Screen max as the default', async () => {
+    const storage = new InMemoryStorageAdapter();
+    await storage.writeAtomic('vireoflux.settings', JSON.stringify({ schemaVersion: 5, smartSpeed: { preferredQuality: 'screen', preferHdr: true } }));
+    const store = new ConfigurationStore(storage);
+    await store.load();
+    const s = store.get();
+    expect(s.smartSpeed.preferredQuality).toBe('auto');
+    let env: { outputLines?: number; supportsHdr: boolean } = { outputLines: 1080, supportsHdr: false };
+    const ui = new FluxUIModule({ config: store, document: null, getChoiceEnv: () => env });
+    ui.initialize();
+    ui.enable();
+    try {
+      // No choice yet: the row names the highest level the output mode shows, never "Auto".
+      expect(shownQuality(s, env)).toBe('1080p');
+      expect(shownQuality(s, { outputLines: 1200, supportsHdr: true })).toBe('1080p-hdr');
+      ui.open();
+      expect(ui.openPage('Video')).toBe(true);
+      const row = ui.getItemIndex('smartSpeed.preferredQuality');
+      expect(await ui.activateRow(row)).toBe(true);
+      // An SDR TV gets ten numbered levels, focused on the shown one.
+      expect(ui.getFocusedIndex()).toBe(4);
+      for (let step = 0; step < 10; step += 1) ui.routeKey('ArrowDown');
+      expect(ui.getFocusedIndex()).toBe(9);
+      ui.routeKey('Enter');
+      await ui.settled();
+      expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '144p', preferHdr: false });
+      // On an HDR TV each level has an HDR form ahead of it.
+      env = { outputLines: 2160, supportsHdr: true };
+      expect(await ui.activateRow(row)).toBe(true);
+      expect(ui.getFocusedIndex()).toBe(19);
+      ui.routeKey('ArrowUp');
+      ui.routeKey('Enter');
+      await ui.settled();
+      expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '144p', preferHdr: true });
+    } finally {
+      ui.dispose();
+    }
   });
 });

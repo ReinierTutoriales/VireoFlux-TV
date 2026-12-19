@@ -98,17 +98,17 @@ it('applies quality to a late or replaced player and restores automatic selectio
     player = first;
     doc.dispatchEvent(new Event('playing'));
     doc.dispatchEvent(new Event('playing'));
-    expect(first.setPlaybackQualityRange.mock.calls).toEqual([['hd720', 'hd720']]);
+    expect(first.setPlaybackQualityRange.mock.calls).toEqual([['tiny', 'hd720']]);
 
     player = second;
     doc.dispatchEvent(new Event('playing'));
-    expect(second.setPlaybackQualityRange.mock.calls).toEqual([['hd720', 'hd720']]);
+    expect(second.setPlaybackQualityRange.mock.calls).toEqual([['tiny', 'hd720']]);
 
     preferredQuality = 'auto';
     doc.dispatchEvent(new Event('playing'));
     doc.dispatchEvent(new Event('playing'));
     expect(second.setPlaybackQualityRange.mock.calls).toEqual([
-      ['hd720', 'hd720'],
+      ['tiny', 'hd720'],
       ['auto', 'auto'],
     ]);
 
@@ -117,8 +117,8 @@ it('applies quality to a late or replaced player and restores automatic selectio
     view.location.href = 'https://www.youtube.com/tv#/watch?v=xyzDEF12345';
     view.dispatchEvent(new Event('hashchange'));
     expect(second.setPlaybackQualityRange.mock.calls.slice(2)).toEqual([
-      ['hd720', 'hd720'],
-      ['hd720', 'hd720'],
+      ['tiny', 'hd720'],
+      ['tiny', 'hd720'],
     ]);
 
     view.location.href = 'https://www.youtube.com/tv#/home';
@@ -133,7 +133,7 @@ it('applies quality to a late or replaced player and restores automatic selectio
     for (const [choice, level] of [['4320p', 'highres'], ['2880p', 'hd2880'], ['360p', 'medium'], ['144p', 'tiny']] as const) {
       preferredQuality = choice;
       doc.dispatchEvent(new Event('playing'));
-      expect(second.setPlaybackQualityRange.mock.calls.at(-1)).toEqual([level, level]);
+      expect(second.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', level]);
     }
   } finally {
     view.dispatchEvent(new Event('pagehide'));
@@ -196,7 +196,7 @@ it('binds the video inside the player when a preview is already playing', async 
   }
 });
 
-it('bounds Auto quality by the display mode and keeps fixed choices as chosen', async () => {
+it('bounds Auto quality by the display mode and keeps a chosen maximum as chosen', async () => {
   const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const getConfig = ConfigurationStore.prototype.get;
@@ -228,7 +228,7 @@ it('bounds Auto quality by the display mode and keeps fixed choices as chosen', 
 
     preferredQuality = '2160p';
     doc.dispatchEvent(new Event('playing'));
-    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['hd2160', 'hd2160']);
+    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'hd2160']);
 
     preferredQuality = 'auto';
     doc.dispatchEvent(new Event('playing'));
@@ -839,7 +839,7 @@ it('measures again at once when the frame callbacks ran out during a buffering s
   }
 });
 
-it.each(['2160p', 'screen'] as const)('restores %s and HDR from either storage copy with custom speed off', async (preferredQuality) => {
+it.each(['2160p', '144p'] as const)('restores %s and HDR from either storage copy with custom speed off', async (preferredQuality) => {
   const { ConfigurationStore, InMemoryStorageAdapter, MirroredSettingsStorage } = await import('../../core/configuration/configuration-store.js');
   let snapshot = '';
   const mirror = { read: () => snapshot, write: (value: string) => { snapshot = value; return true; } };
@@ -858,11 +858,11 @@ it.each(['2160p', 'screen'] as const)('restores %s and HDR from either storage c
   }
 });
 
-it('uses only current HDR levels in Auto and restores fixed quality on resume', async () => {
+it('uses only current HDR levels in Auto and keeps a chosen maximum on resume', async () => {
   const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const get = ConfigurationStore.prototype.get;
-  let preferredQuality: '2160p' | 'auto' | 'screen' = 'auto';
+  let preferredQuality: '2160p' | '1440p' | 'auto' = 'auto';
   const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
     this: InstanceType<typeof ConfigurationStore>,
   ) {
@@ -906,18 +906,14 @@ it('uses only current HDR levels in Auto and restores fixed quality on resume', 
     mixed = true;
     doc.dispatchEvent(new Event('playing'));
     expect(calls.at(-1)).toEqual(['auto', 'auto']);
-    preferredQuality = 'screen';
+    // A chosen level is a maximum the player adapts below, whatever the output mode.
+    preferredQuality = '1440p';
     doc.dispatchEvent(new Event('playing'));
-    expect(calls.at(-1)).toEqual(['hd2160', 'hd2160']);
-    height = 1440;
+    expect(calls.at(-1)).toEqual(['tiny', 'hd1440']);
+    height = 1080;
     doc.dispatchEvent(new Event('visibilitychange'));
-    expect(calls.at(-1)).toEqual(['hd1080', 'hd1080']);
-    height = 0;
-    doc.dispatchEvent(new Event('visibilitychange'));
-    expect(calls.at(-1)).toEqual(['auto', 'auto']);
+    expect(calls.at(-1)).toEqual(['tiny', 'hd1440']);
     height = 2160;
-    doc.dispatchEvent(new Event('visibilitychange'));
-    expect(calls.at(-1)).toEqual(['hd2160', 'hd2160']);
     mixed = false;
     preferredQuality = 'auto';
     supportsHdr = false;
@@ -933,7 +929,7 @@ it('uses only current HDR levels in Auto and restores fixed quality on resume', 
     doc.dispatchEvent(new Event('playing'));
     supportsHdr = false;
     doc.dispatchEvent(new Event('visibilitychange'));
-    expect(calls.slice(-2)).toEqual([['hd2160', 'hd2160'], ['hd2160', 'hd2160']]);
+    expect(calls.slice(-2)).toEqual([['tiny', 'hd2160'], ['tiny', 'hd2160']]);
   } finally {
     view.dispatchEvent(new Event('pagehide'));
     config.mockRestore();

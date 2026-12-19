@@ -223,8 +223,9 @@ export function playingAudioFormat(streams: unknown, statsCodecs: unknown): stri
   return audioFormatLabel(format);
 }
 
-// The range API can choose a level, never a transfer function within that level.
-function offeredLevel(response: Record<string, unknown> | undefined, lines: number | undefined, hdr: boolean): string | undefined {
+// The range API can choose a level, never a transfer function within that level: the highest level
+// up to the output whose video is all HDR, for Auto with Prefer HDR.
+function offeredHdrLevel(response: Record<string, unknown> | undefined, lines: number | undefined): string | undefined {
   if (lines === undefined) return undefined;
   const streams = response?.['streamingData'];
   const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
@@ -236,7 +237,7 @@ function offeredLevel(response: Record<string, unknown> | undefined, lines: numb
     const label = format['qualityLabel'];
     const level = format['quality'];
     if (typeof level !== 'string') continue;
-    if (!hdr || (typeof label === 'string' && label.length <= 32 && /\bHDR\b/.test(label))) {
+    if (typeof label === 'string' && label.length <= 32 && /\bHDR\b/.test(label)) {
       levels.add(level);
     } else {
       ambiguous.add(level);
@@ -423,6 +424,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
     getOutputLines: () => outputLines,
+    getSupportsHdr: () => supportsHdr === true,
     getAudioFormats: (id) => availableAudioFormats(readPlayerMetadata(doc, id)?.response['streamingData']),
     getPlayingAudio: (video, id) => playingAudioFormat(
       readPlayerMetadata(doc, id)?.response['streamingData'],
@@ -559,18 +561,17 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (!player || typeof setter !== 'function') return;
 
     const { preferredQuality: pref = 'auto', preferHdr } = runtime.config.get().smartSpeed;
-    let fixed = QUALITY_API_MAP[pref];
-    let ceiling = autoCeiling;
+    // A chosen level is a maximum: the player adapts below it on a slow network.
+    const chosen = QUALITY_API_MAP[pref];
+    let ceiling = chosen ?? autoCeiling;
     try {
-      if (pref === 'screen') {
-        fixed = offeredLevel(response, outputLines, false);
-      } else if (pref === 'auto' && supportsHdr && preferHdr) {
-        ceiling = offeredLevel(response, outputLines, true) ?? ceiling;
+      if (!chosen && supportsHdr && preferHdr) {
+        ceiling = offeredHdrLevel(response, outputLines) ?? ceiling;
       }
     } catch {
       // Metadata can disappear during transitions. Keep the normal adaptive range.
     }
-    const [min, max] = fixed ? [fixed, fixed] : ceiling ? ['tiny', ceiling] : ['auto', 'auto'];
+    const [min, max] = ceiling ? ['tiny', ceiling] : ['auto', 'auto'];
     const quality = `${min}..${max}`;
     const previous = qualityByPlayer.get(player);
     if (quality === 'auto..auto' && (!previous || previous.quality === quality)) return;

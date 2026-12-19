@@ -1496,3 +1496,39 @@ Owner request: the manual quality choices should cover what the service offers a
 - **Audio.** FluxAudio already offers every combination the native filter can apply: channels (Auto, stereo, 5.1), codecs for those channels (Opus and AAC stereo, AC-3 and E-AC-3 5.1) and bitrate (Auto, highest, lowest). No change.
 - **Checks.** Updated navigation, menu audit and native HDR tests; a new mapping check sends 8K, 5K, 360p and 144p as `highres`, `hd2880`, `medium` and `tiny` and fails on the previous map. Headless Chromium: 79 rows, no overflow, no page errors in English and Spanish at three resolutions.
 - **Pending on TV.** 8K and 5K on a video that offers them; a fixed level the video does not offer (the player's choice is not verified); Prefer HDR with a fixed quality on an HDR and an SDR TV.
+
+## FluxVideo and FluxAudio option lists (2026-12-19)
+
+Owner request: Auto and Screen max were redundant. Every quality should show its number, HDR included, and audio should be organized the same way. The owner chose three things: a chosen quality is a ceiling the player adapts below, a vertical list opens from the row, and a single audio format list replaces the channels, codec and bitrate rows.
+
+This supersedes the Auto, Screen max and separate Prefer HDR rows described in the previous section.
+
+- **Quality.** "Maximum quality" opens a list with a check on the current level. The list runs from 8K (4320p) down to 144p. On a display that reports HDR, each level is preceded by its HDR form (for example "4K HDR (2160p)").
+  - Choosing an entry stores the level and Prefer HDR together.
+  - With no level chosen, the row names the highest level the output mode shows, rather than "Auto".
+  - A chosen level is now sent as the range `tiny` up to that level, where it used to be locked to it. Unlocked, the player can lower the quality on a slow network.
+  - With no choice, the default range stays bounded by the output mode and follows HDR as before.
+  - A stored `screen` value from 0.1.16 reads as that default.
+- **Audio.** "Audio format" opens a list:
+  | Entry | Channels | Codec | Bitrate |
+  |---|---|---|---|
+  | Video's original | Auto | Auto | Auto |
+  | E-AC-3 5.1 | 5.1 | E-AC-3 | highest |
+  | AC-3 5.1 | 5.1 | AC-3 | highest |
+  | Opus 2.0 highest | stereo | Opus | highest |
+  | Opus 2.0 lowest | stereo | Opus | lowest |
+  | AAC 2.0 | stereo | AAC | highest |
+
+  Each entry writes the existing channels, codec and bitrate fields, so the native filter and stored settings are unchanged. Language selection stays separate, and the filter still never removes a language track.
+- **Accessibility.** The row is a button with `aria-haspopup="listbox"`, and its accessible label includes the value. Options are radios with `aria-checked`. In the list, Back and Left close it, Up and Down move, and OK chooses and returns to the row.
+- **Checks.**
+  - The navigation test covers opening the list with OK and Right, the twenty HDR and SDR entries, focus on the shown level, Back without a change, choosing 4K HDR and then 1080p, and the audio list.
+  - A new test covers ten entries without HDR on an SDR TV, the shown default from the output mode, and `screen` reading as the default. It fails on the previous code, which kept `screen`.
+  - A new mapping test checks that each audio entry stores the expected fields.
+  - The quality tests now expect `['tiny', level]` ranges.
+  - `npm run check` exit 0, 340 tests.
+  - Headless Chromium at 1920×1080 in English and Spanish: the quality list (20 rows) and the audio list (6 rows) render with no overflow and the check icon visible.
+- **Pending on TV.**
+  - A fixed ceiling lowers quality on a slow network.
+  - The HDR entries appear only on an HDR TV.
+  - Audio formats on a video that offers 5.1.
