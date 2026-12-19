@@ -34,6 +34,26 @@ describe('FluxDiscovery', () => {
     }
   });
 
+  it('drops an abandoned mix while keeping manually queued videos', async () => {
+    const scan = vi.spyOn(discoveryModule, 'discoveryCards').mockReturnValue(cards);
+    const open = vi.fn(() => true);
+    const runtime = new VireoFluxRuntime({ document: {} as Document, onOpenQueuedVideo: open });
+    try {
+      await runtime.start();
+      await runtime.ui.activateRow(runtime.ui.getItemIndex('ui.discoveryEnabled'));
+      await runtime.ui.activateRow(runtime.ui.getItemIndex('discover.mix'));
+      runtime.playback.startSession({ videoId: '00000000000' });
+      runtime.queue.add({ videoId: 'manualqueue' });
+      const { snapshot } = runtime.playback.startSession({ videoId: 'manualvideo' });
+      expect(runtime.queue.getItems()).toEqual([{ videoId: 'manualqueue' }]);
+      runtime.playback.updateSession({ sessionId: snapshot.sessionId, phase: 'ended' });
+      expect(open.mock.calls).toEqual([[{ videoId: '00000000000' }], [{ videoId: 'manualqueue' }]]);
+    } finally {
+      scan.mockRestore();
+      await runtime.dispose();
+    }
+  });
+
   it('keeps distinct channels first and excludes current, queued, duplicate and invalid IDs', () => {
     const discovery = new FluxDiscovery(new InMemoryStorageAdapter());
     const items = [...cards, ...cards, { videoId: 'bad', channel: 'x' }];

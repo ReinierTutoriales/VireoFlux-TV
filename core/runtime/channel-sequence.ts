@@ -2,7 +2,7 @@ import { extractVideoIdFromElement } from '../../modules/interface/clear-view-ob
 import { CHANNEL_ID } from '../validation/media-input.js';
 
 const TILE = 'ytlr-tile-renderer, yt-lockup-view-model';
-const SECTION = 'ytlr-shelf-renderer, ytlr-horizontal-list-renderer, ytlr-grid-renderer, [role="list"], [role="grid"]';
+const SECTION = 'ytlr-shelf-renderer, ytlr-horizontal-list-renderer, ytlr-grid-renderer, section, [role="list"], [role="grid"]';
 
 function isChannel(route: URL): boolean {
   const path = route.pathname.replace(/^\/tv\//, '/');

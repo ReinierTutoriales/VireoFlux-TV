@@ -222,20 +222,23 @@ export class VireoFluxRuntime {
       const picks = this.discovery.select(doc ? discoveryCards(doc) : [], excluded, discoveryDays);
       const first = picks[0];
       if (!first) return this.ui.text('discover.empty');
-      let count = 0;
-      if (mode !== 'queue') {
-        if (!options?.onOpenQueuedVideo?.({ videoId: first })) return this.ui.text('discover.failed');
-        if (mode === 'play') return this.ui.text('discover.playing');
-        picks.shift();
-        count++;
+      if (mode === 'play') {
+        return this.ui.text(options?.onOpenQueuedVideo?.({ videoId: first }) ? 'discover.playing' : 'discover.failed');
       }
+      if (mode === 'mix') {
+        const count = this.queue.startMix(picks);
+        if (!count) return this.ui.text('discover.failed');
+        this.syncPlayerHud();
+        return this.ui.text('discover.started', { count });
+      }
+      let count = 0;
       for (const videoId of picks) {
         if (!this.queue.add({ videoId })) break;
         count++;
       }
       if (!count) return this.ui.text('discover.full');
       this.syncPlayerHud();
-      return this.ui.text(mode === 'mix' ? 'discover.started' : 'discover.added', { count });
+      return this.ui.text('discover.added', { count });
     };
     let audioInfoSession = 0;
     let audioInfoIndex = 0;
