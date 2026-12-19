@@ -60,6 +60,12 @@ Optional DeArrow provider using documented branding API after attribution, licen
 ## Player tools (owner-approved 2026-12-05)
 FluxSeek (number-key percentage jumps), FluxDim (idle dimming and screen off), FluxShare (local QR of the canonical video link) and FluxVault (consistent settings writes, backup, restore and reset). Bundle only, off by default, and event driven. No network request, and no new native privilege. Native screen brightness and settings export and import are not part of this scope. The playback queue already exists as FluxQueue. Contracts and evidence: [VALIDATION.md](VALIDATION.md#player-tools-fluxseek-fluxdim-fluxshare-and-fluxvault).
 
+## FluxDiscovery
+
+From Music, search or recommendations, open the panel to play one suggestion or append up to five to FluxQueue. Only rendered video cards are considered. Recent plays, duplicate IDs, the current title and queued IDs are excluded. Different channel labels get priority within a batch. A label may represent several artists. The feature neither identifies genres nor requests additional catalog results.
+
+Local history is off by default. Enabling it records video IDs and playback dates across accounts on this TV, including videos outside Music. Turn it off to stop recording or use Clear discovery history to erase the entries. Choose 24 hours, 7 days (default), 30 days or 90 days to avoid repeats. Existing shelves, playlists and native autoplay recommendations are unchanged. See [validation](VALIDATION.md#fluxdiscovery).
+
 ## Delivery and acceptance
 Follow the ordered delivery gates above. No duplicate engines, permanent redundant polling, remote executable modules or in-flight duplicate requests. Test that disabling features stops their work, stale results cannot alter current sessions and provider failure does not interrupt legitimate playback. Baseline measurements before claims.
 

@@ -151,7 +151,11 @@ export interface FluxCaptionsSettings {
 
 export type FluxUITheme = 'amoled' | 'standard';
 
+export const DISCOVERY_DAYS = [1, 7, 30, 90] as const;
+
 export interface FluxUISettings {
+  readonly discoveryEnabled: boolean;
+  readonly discoveryDays: number;
   readonly enabled: boolean;
   /** `amoled`: pure black VireoFlux surfaces; TV client surfaces are never painted (they would hide the video). */
   readonly theme: FluxUITheme;
@@ -384,6 +388,8 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     clock24Hour: false,
     reduceMotion: false,
     locale: 'auto',
+    discoveryEnabled: false,
+    discoveryDays: 7,
     numberKeySeek: false,
   },
   update: {
@@ -730,6 +736,8 @@ function migrateSettings(raw: unknown): {
       clock24Hour: readBoolean(uiRaw['clock24Hour'], DEFAULT_SETTINGS.ui.clock24Hour),
       reduceMotion: readBoolean(uiRaw['reduceMotion'], DEFAULT_SETTINGS.ui.reduceMotion),
       locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
+      discoveryEnabled: readBoolean(uiRaw['discoveryEnabled'], false),
+      discoveryDays: DISCOVERY_DAYS.find((days) => days === uiRaw['discoveryDays']) ?? DEFAULT_SETTINGS.ui.discoveryDays,
       numberKeySeek: readBoolean(uiRaw['numberKeySeek'], DEFAULT_SETTINGS.ui.numberKeySeek),
     },
     update: {

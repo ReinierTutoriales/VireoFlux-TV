@@ -26,3 +26,5 @@ For video quality, vary the requested range, intrinsic video dimensions and outp
 For a remote action that removes its own overlay, dispatch a second key-down without the repeat flag, then release and press again. Verify which events reach the underlying page. Also close the panel with a different key while a direction is held.
 
 For feed changes, mutate an offscreen tile before intersection, delay a second lookup and verify the focused result is visible immediately. Move a card out of view before its response arrives and check that it cannot write stale metadata.
+
+For opt-in local history, assert the disabled startup read count before testing persistence. Exercise the enabled action with captured cards and an existing queue entry.

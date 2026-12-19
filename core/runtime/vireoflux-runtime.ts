@@ -1,7 +1,9 @@
+import { discoveryCards, FluxDiscovery } from '../../modules/interface/flux-discovery.js';
 import { VIDEO_ID } from '../validation/media-input.js';
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
+  InMemoryStorageAdapter,
   MAX_HIDDEN_CHANNELS,
   MAX_SKIP_EXEMPTIONS,
   type StorageAdapter,
@@ -95,6 +97,7 @@ export class VireoFluxRuntime {
   public readonly bridge: FluxBridgeClient;
   public readonly commands: FluxCommandDispatcher;
   public readonly playback: PlaybackStateMachine;
+  private readonly discovery: FluxDiscovery;
   public readonly queue: FluxPlaybackQueue;
   public readonly player: MediaSessionBinding;
   public readonly registry: ModuleRegistry;
@@ -120,7 +123,9 @@ export class VireoFluxRuntime {
   public constructor(options?: VireoFluxRuntimeOptions) {
     const getContext = options?.getBridgeContext ?? (() => DEFAULT_BRIDGE_CONTEXT);
 
-    this.config = new ConfigurationStore(options?.storage);
+    const storage = options?.storage ?? new InMemoryStorageAdapter();
+    this.config = new ConfigurationStore(storage);
+    this.discovery = new FluxDiscovery(storage);
     this.bridge = new FluxBridgeClient({
       ...(options?.allowedOrigins !== undefined ? { allowedOrigins: options.allowedOrigins } : {}),
       ...(options?.bridgeTransport !== undefined ? { transport: options.bridgeTransport } : {}),
@@ -200,6 +205,27 @@ export class VireoFluxRuntime {
       playback: this.playback,
       getDimAfterMinutes: () => this.config.get().display.dimAfterMinutes,
     });
+    const discover = async (play: boolean): Promise<string | null> => {
+      const { discoveryEnabled, discoveryDays } = this.config.get().ui;
+      if (!discoveryEnabled) return this.ui.text('discover.disabled');
+      await this.discovery.load();
+      if (this.shutdown || !this.config.get().ui.discoveryEnabled) return null;
+      const excluded = this.queue.getItems().map((item) => item.videoId);
+      const current = this.playback.getSnapshot().videoId;
+      if (current) excluded.push(current);
+      const picks = this.discovery.select(doc ? discoveryCards(doc) : [], excluded, discoveryDays);
+      const first = picks[0];
+      if (!first) return this.ui.text('discover.empty');
+      if (play) return this.ui.text(options?.onOpenQueuedVideo?.({ videoId: first }) ? 'discover.playing' : 'discover.failed');
+      let count = 0;
+      for (const videoId of picks) {
+        if (!this.queue.add({ videoId })) break;
+        count++;
+      }
+      if (!count) return this.ui.text('discover.full');
+      this.syncPlayerHud();
+      return this.ui.text('discover.added', { count });
+    };
     let audioInfoSession = 0;
     let audioInfoIndex = 0;
     this.share = new FluxShareOverlay(doc);
@@ -211,6 +237,19 @@ export class VireoFluxRuntime {
       getContext,
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
+        actionItem('discover.play', 'Discovery', 'Play a discovery',
+          'Open a video from this screen now. Try it in Music', () => discover(true)),
+        actionItem('discover.queue', 'Discovery', 'Add discoveries',
+          'Append up to five videos from this screen, varying channels', () => discover(false)),
+        actionItem('discover.clear', 'Discovery', 'Clear discovery history',
+          'Forget all local plays on this TV', async () => {
+            try {
+              await this.discovery.clear();
+              return this.ui.text('discover.cleared');
+            } catch {
+              return this.ui.text('discover.clearFailed');
+            }
+          }, { keepOpen: true, exclusive: true }),
         ...codecItems(options?.hardwareVideoCodecs ?? []),
         actionItem(
           'playback.audioInfo',
@@ -688,6 +727,7 @@ export class VireoFluxRuntime {
     }
 
     this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
+      if (this.config.get().ui.discoveryEnabled) this.discovery.observe(previous, current);
       if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
           previous.playbackRate !== current.playbackRate) {
         this.syncPlayerHud();

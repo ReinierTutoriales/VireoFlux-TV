@@ -767,6 +767,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'Captions',
       'Interface',
       'Updates',
+      'Discovery',
     ]);
     expect(menuRows.map((r) => textOf(r, 'vf-row-label'))).toEqual([
       'FluxShield',
@@ -779,6 +780,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'FluxCaptions',
       'FluxUI',
       'FluxUpdate',
+      'FluxDiscovery',
     ]);
     expect(walk(menuRows[0]).find((c) => c.className === 'vf-icon')?.dataset['icon']).toBe('shield');
     expect(textOf(menuRows[0], 'vf-row-desc')).toBe('Ad blocking');

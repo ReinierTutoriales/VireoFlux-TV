@@ -1,5 +1,6 @@
 import {
   ALL_SPONSOR_CATEGORIES,
+  DISCOVERY_DAYS,
   AUDIO_CHANNELS,
   effectiveAudioCodec,
   CODECS_BY_CHANNELS,
@@ -37,6 +38,7 @@ export type FluxUISettingCategory =
   | 'Protection'
   | 'Playback'
   | 'Video'
+  | 'Discovery'
   | 'Audio'
   | 'Skip'
   | 'Clarity'
@@ -698,6 +700,19 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       update: { ...s.update, enabled: true, autoCheck: !(s.update.enabled && s.update.autoCheck) },
     }),
   ),
+  boolItem(
+    'ui.discoveryEnabled', 'Discovery', 'Local playback history',
+    'Remember videos after 30 seconds on this TV across accounts',
+    (s) => s.ui.discoveryEnabled,
+    (s) => ({ ...s, ui: { ...s.ui, discoveryEnabled: !s.ui.discoveryEnabled } }),
+  ),
+  stepItem(
+    'ui.discoveryDays', 'Discovery', 'Avoid repeats', 'Skip recently played videos in discoveries',
+    (s) => s.ui.discoveryEnabled,
+    (s) => s.ui.discoveryDays === 1 ? '24 h' : `${s.ui.discoveryDays} d`,
+    (s, dir) => ({ ...s, ui: { ...s.ui, discoveryDays: stepNumber(DISCOVERY_DAYS, s.ui.discoveryDays, dir, 7) } }),
+    (s) => ({ values: DISCOVERY_DAYS, current: s.ui.discoveryDays }),
+  ),
 ];
 const OVERLAY_ID = 'vireoflux-tv-settings-overlay';
 const CLOCK_ID = 'vireoflux-tv-clock';
@@ -719,6 +734,7 @@ interface FluxUIPageInfo {
 const PAGE_INFO: Readonly<Record<FluxUISettingCategory, FluxUIPageInfo>> = {
   Protection: { title: 'FluxShield', icon: 'shield', primaryId: 'contentFilter.enabled' },
   Playback: { title: 'FluxPlayback', icon: 'speed', primaryId: 'smartSpeed.enabled' },
+  Discovery: { title: 'FluxDiscovery', icon: 'generic', primaryId: 'ui.discoveryEnabled' },
   Audio: { title: 'FluxAudio', icon: 'audio' },
   Video: { title: 'FluxVideo', icon: 'quality' },
   Skip: { title: 'FluxSkip', icon: 'skip', primaryId: 'smartSkip.enabled' },

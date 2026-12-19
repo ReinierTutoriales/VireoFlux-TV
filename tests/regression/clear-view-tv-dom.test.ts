@@ -1,3 +1,4 @@
+import { discoveryCards } from '../../modules/interface/flux-discovery.js';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
@@ -714,4 +715,17 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     if (!mixCard) throw new Error('Expected the mix card');
     expect(extractVideoIdFromElement(mixCard as unknown as Element)).toBeNull();
   });
+});
+
+it('reads channel labels for discoveries on TV cards and skips mixes', () => {
+  const root = parseHtmlFragment(['home', 'search', 'watch-next', 'search-mix']
+    .map((name) => readFixture(`tile-${name}.html`)).join(''));
+  for (const card of root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR)) {
+    Object.assign(card, { getClientRects: () => [{}] });
+  }
+  expect(discoveryCards(root as unknown as Document)).toEqual([
+    { videoId: 'YJ6MBae2ODE', channel: 'samplegamingchannel' },
+    { videoId: 'K3_qRceb8u0', channel: 'samplesearchchannel' },
+    { videoId: 'ANxg71I37yQ', channel: 'samplewatchnextchannel' },
+  ]);
 });
