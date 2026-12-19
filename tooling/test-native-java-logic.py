@@ -87,6 +87,16 @@ CODEC_HARNESS = r"""
     syncVideoCodecPreference(context, "auto");
     check(context.prefs.writes == 2 && CobaltContentBrowserClient.calls.equals(
         Arrays.asList("vp9", "avc", "avc", "auto")), "restore, deduplicate and update codec");
+    CobaltContentBrowserClient.calls.clear();
+    syncVideoCodecPreference(context, "vp9:hdr");
+    syncVideoCodecPreference(context, null);
+    context.prefs.stored = "hevc:hdr";
+    syncVideoCodecPreference(context, null);
+    check(CobaltContentBrowserClient.calls.equals(Arrays.asList("vp9:hdr", "vp9:hdr", "auto")),
+        "restore HDR choice, reject unknown stored codec");
+    check(validVideoCodecPreference("auto:hdr") && validVideoCodecPreference("avc")
+        && !validVideoCodecPreference(":hdr") && !validVideoCodecPreference("vp9:hdr:hdr")
+        && !validVideoCodecPreference("hdr") && !validVideoCodecPreference(null), "video codec values");
 
     CobaltContentBrowserClient.calls.clear();
     syncAudioPreference(context, "stereo");
@@ -501,7 +511,7 @@ def main() -> None:
     source = added_source(PATCHES, TARGET)
     body = "\n".join(extract_constant(source, c) for c in CONSTANTS)
     body += "\n" + "\n".join(extract_method(source, m) for m in METHODS)
-    for method in ("validAudioPreference", "syncAudioPreference", "syncVideoCodecPreference"):
+    for method in ("validAudioPreference", "syncAudioPreference", "validVideoCodecPreference", "syncVideoCodecPreference"):
         body += "\n" + extract_method(source, method)
     body += "\n  private JSONArray mHardwareVideoCodecs;\n" + CODEC_HARNESS
     body += "\n".join(extract_method(source, m) for m in ("queryHardwareVideoCodecs", "isHardwareDecoder"))

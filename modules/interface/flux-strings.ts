@@ -47,6 +47,7 @@ const EN = {
   'page.Support': 'Donate and source code',
   'value.auto': 'Auto',
   'value.screen': 'Screen max',
+  'value.2160p-hdr': '2160p HDR',
   'value.stereo': 'Stereo',
   'value.highest': 'Highest',
   'value.lowest': 'Lowest',
@@ -61,7 +62,7 @@ const EN = {
   'value.it': 'Italiano',
   'value.de': 'Deutsch',
   'value.ja': '日本語',
-  'audio.available': 'Offered {position}/{total} · {format}',
+  'audio.available': '{total} offered: {formats}',
   'audio.unknown': 'No channel data for this video',
   'value.manual': 'Ask',
   'value.off': 'Off',
@@ -171,6 +172,7 @@ const ES: Record<FluxMessageKey, string> = {
   'page.Support': 'Donar y código fuente',
   'value.auto': 'Automático',
   'value.screen': 'Máxima de pantalla',
+  'value.2160p-hdr': '2160p HDR',
   'value.stereo': 'Estéreo',
   'value.highest': 'Máximo',
   'value.lowest': 'Mínimo',
@@ -185,7 +187,7 @@ const ES: Record<FluxMessageKey, string> = {
   'value.it': 'Italiano',
   'value.de': 'Deutsch',
   'value.ja': '日本語',
-  'audio.available': 'Disponible {position}/{total} · {format}',
+  'audio.available': '{total} disponibles: {formats}',
   'audio.unknown': 'Sin datos de canales para este vídeo',
   'value.manual': 'Preguntar',
   'value.off': 'Desactivado',
@@ -320,7 +322,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredQuality': {
     label: 'Calidad preferida',
-    description: 'Máxima de pantalla pide la mayor resolución disponible que cabe en la salida',
+    description: '2160p HDR prefiere HDR en 2160p si la TV lo admite. Máxima de pantalla se ajusta a la salida',
   },
   'smartSpeed.preferHdr': {
     label: 'Preferir HDR en Auto',
@@ -348,7 +350,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'playback.audioInfo': {
     label: 'Audio de este vídeo',
-    description: 'OK para recorrer formatos, canales, bitrate y frecuencia disponibles',
+    description: 'Lista los formatos de este vídeo: códec, canales y DRC',
   },
   'smartSpeed.preferOriginalAudio': {
     label: 'Audio original',
@@ -412,6 +414,14 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
     description: 'Paneles VireoFlux en negro puro; ahorra energía en pantallas OLED',
   },
   'ui.showClock': { label: 'Reloj', description: 'Muestra la hora en una esquina' },
+  'ui.showAudio': {
+    label: 'Mostrar audio en pantalla',
+    description: 'Muestra el formato de audio que suena mientras se reproduce un vídeo',
+  },
+  'ui.showResolution': {
+    label: 'Mostrar resolución en pantalla',
+    description: 'Muestra la resolución del vídeo mientras se reproduce',
+  },
   'ui.clock24Hour': { label: 'Formato de 24 horas', description: '13:00 en lugar de 1:00 p. m.' },
   'display.dimAfterMinutes': {
     label: 'Atenuar al ver',

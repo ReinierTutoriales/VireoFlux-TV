@@ -14,7 +14,7 @@ import {
   createNativeCommunityFetch,
   loadThumbnailDataUrl,
 } from '../../core/runtime/native-community-fetch.js';
-import { autoQualityCeiling, availableAudioFormats, readStartupCapabilities } from '../../core/runtime/tv-document.js';
+import { autoQualityCeiling, availableAudioFormats, playingAudioFormat, readStartupCapabilities } from '../../core/runtime/tv-document.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
@@ -363,7 +363,12 @@ describe('preferred video codec', () => {
       guard.validate(CTX, { operation: 'playback.setVideoCodecPreference', payload });
     expect(call({ codec: 'av1' }).ok).toBe(true);
     expect(call({ codec: 'auto' }).ok).toBe(true);
-    for (const payload of [{ codec: 'hevc' }, { codec: 'av1', extra: 1 }, {}, { codec: 1 }]) {
+    expect(call({ codec: 'vp9', hdr: true }).ok).toBe(true);
+    expect(call({ codec: 'auto', hdr: false }).ok).toBe(true);
+    for (const payload of [
+      { codec: 'hevc' }, { codec: 'av1', extra: 1 }, {}, { codec: 1 },
+      { codec: 'vp9', hdr: 'true' }, { hdr: true }, { codec: 'vp9', hdr: true, extra: 1 },
+    ]) {
       expect(call(payload).ok).toBe(false);
     }
     expect(guard.validate(CTX, { operation: 'playback.setVideoCodecPreference' }).ok).toBe(false);
@@ -495,12 +500,28 @@ describe('audio channel preference', () => {
     expect(availableAudioFormats({ adaptiveFormats: [
       track, track, { ...track, isDrc: true }, { ...track, audioChannels: 2 }, { ...track, audioChannels: '8' },
       { mimeType: 'video/webm', audioChannels: 4 }, null,
-    ] })).toEqual(['6', '6 · DRC', '2']);
+    ] })).toEqual(['5.1', '5.1 DRC', '2.0']);
     expect(availableAudioFormats({ adaptiveFormats: [
       { ...track, mimeType: 'audio/mp4; codecs="ec-3"', bitrate: 384000, audioSampleRate: '48000' },
-    ] })).toEqual(['E-AC-3 · 6 · 384 kbps · 48 kHz']);
+      { ...track, mimeType: 'audio/mp4; codecs="ec-3"', bitrate: 256000, audioSampleRate: '48000' },
+      { mimeType: 'audio/webm; codecs="opus"', audioChannels: 2, isDrc: true },
+    ] })).toEqual(['E-AC-3 5.1', 'Opus 2.0 DRC']);
     expect(availableAudioFormats({ adaptiveFormats: Array(129).fill(track) })).toEqual([]);
     expect(availableAudioFormats(undefined)).toEqual([]);
+  });
+
+  it('names the playing audio from the player stats itag and this title\'s formats', () => {
+    const streams = { adaptiveFormats: [
+      { itag: 251, mimeType: 'audio/webm; codecs="opus"', audioChannels: 2 },
+      { itag: 328, mimeType: 'audio/mp4; codecs="ec-3"', audioChannels: 6 },
+      { itag: 313, mimeType: 'video/webm; codecs="vp9"' },
+    ] };
+    expect(playingAudioFormat(streams, 'vp09.00.51.08 (313) / ec-3 (328)')).toBe('E-AC-3 5.1');
+    expect(playingAudioFormat(streams, 'vp9 (313) / opus (251)')).toBe('Opus 2.0');
+    for (const stats of ['vp9 (313)', 'vp9 (313) / opus (140)', undefined, 'x'.repeat(201)]) {
+      expect(playingAudioFormat(streams, stats)).toBeNull();
+    }
+    expect(playingAudioFormat(undefined, 'vp9 (313) / opus (251)')).toBeNull();
   });
 
   it('cycles only codec profiles recognized for each channel layout', async () => {

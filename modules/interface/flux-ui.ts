@@ -142,10 +142,12 @@ export interface FluxPlayerHudState {
   readonly queueTotal?: number;
   readonly requestedFrameRate?: number | null;
   readonly qualityLabel?: string | null;
+  readonly audioLabel?: string | null;
 }
 
 const QUALITY_CYCLE: readonly PreferredVideoQuality[] = [
   'auto',
+  '2160p-hdr',
   '2160p',
   '1440p',
   '1080p',
@@ -435,7 +437,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Preferred quality',
-    'Screen max requests the highest available level that fits the output',
+    '2160p HDR prefers HDR at 2160p when the TV supports it. Screen max fits the output',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
     (s) => s.smartSpeed.preferredQuality ?? 'auto',
     (s, dir) => ({
@@ -461,12 +463,12 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     (s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferHdr: !s.smartSpeed.preferHdr } }),
   ),
   boolItem(
-    'ui.numberKeySeek',
-    'Playback',
-    'Number keys jump',
-    'Keys 0 to 9 jump to 0% to 90% of the video',
-    (s) => s.ui.numberKeySeek,
-    (s) => ({ ...s, ui: { ...s.ui, numberKeySeek: !s.ui.numberKeySeek } }),
+    'ui.showResolution',
+    'Video',
+    'Show resolution on screen',
+    "Shows the playing video's resolution while it plays",
+    (s) => s.ui.showResolution,
+    (s) => ({ ...s, ui: { ...s.ui, showResolution: !s.ui.showResolution } }),
   ),
   boolItem(
     'smartSpeed.preservesPitch',
@@ -478,6 +480,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       smartSpeed: { ...s.smartSpeed, preservesPitch: !s.smartSpeed.preservesPitch },
     }),
+  ),
+  boolItem(
+    'ui.numberKeySeek',
+    'Playback',
+    'Number keys jump',
+    'Keys 0 to 9 jump to 0% to 90% of the video',
+    (s) => s.ui.numberKeySeek,
+    (s) => ({ ...s, ui: { ...s.ui, numberKeySeek: !s.ui.numberKeySeek } }),
   ),
   stepItem(
     'smartSpeed.audioChannels',
@@ -528,6 +538,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       smartSpeed: { ...s.smartSpeed, preferOriginalAudio: !s.smartSpeed.preferOriginalAudio },
     }),
+  ),
+  boolItem(
+    'ui.showAudio',
+    'Audio',
+    'Show audio on screen',
+    'Shows the playing audio format while a video plays',
+    (s) => s.ui.showAudio,
+    (s) => ({ ...s, ui: { ...s.ui, showAudio: !s.ui.showAudio } }),
   ),
   boolItem(
     'smartSkip.enabled',
@@ -731,16 +749,17 @@ interface FluxUIPageInfo {
   readonly primaryId?: string;
 }
 
+/** Main menu order: most used pages first. */
 const PAGE_INFO: Readonly<Record<FluxUISettingCategory, FluxUIPageInfo>> = {
   Protection: { title: 'FluxShield', icon: 'shield', primaryId: 'contentFilter.enabled' },
-  Playback: { title: 'FluxPlayback', icon: 'speed', primaryId: 'smartSpeed.enabled' },
-  Discovery: { title: 'FluxDiscovery', icon: 'generic', primaryId: 'ui.discoveryEnabled' },
-  Audio: { title: 'FluxAudio', icon: 'audio' },
   Video: { title: 'FluxVideo', icon: 'quality' },
+  Audio: { title: 'FluxAudio', icon: 'audio' },
+  Playback: { title: 'FluxPlayback', icon: 'speed', primaryId: 'smartSpeed.enabled' },
   Skip: { title: 'FluxSkip', icon: 'skip', primaryId: 'smartSkip.enabled' },
-  Clarity: { title: 'FluxClarity', icon: 'clarity', primaryId: 'clearView.enabled' },
-  Display: { title: 'FluxDisplay', icon: 'display', primaryId: 'display.autoFrameRate' },
   Captions: { title: 'FluxCaptions', icon: 'captions', primaryId: 'captions.enabled' },
+  Display: { title: 'FluxDisplay', icon: 'display', primaryId: 'display.autoFrameRate' },
+  Clarity: { title: 'FluxClarity', icon: 'clarity', primaryId: 'clearView.enabled' },
+  Discovery: { title: 'FluxDiscovery', icon: 'generic', primaryId: 'ui.discoveryEnabled' },
   Interface: { title: 'FluxUI', icon: 'interface' },
   Updates: { title: 'FluxUpdate', icon: 'update', primaryId: 'update.autoCheck' },
   Support: { title: 'FluxSupport', icon: 'support' },
@@ -1133,7 +1152,10 @@ export class FluxUIModule implements FeatureModule {
       if (controller) this.activeActions.set(item.id, controller);
       try {
         const feedback = await item.run(controller?.signal);
-        if (feedback && !controller?.signal.aborted) this.showActionToast(feedback);
+        // Longer messages stay up longer, so a list can be read.
+        if (feedback && !controller?.signal.aborted) {
+          this.showActionToast(feedback, Math.min(8000, Math.max(2800, feedback.length * 70)));
+        }
         return true;
       } finally {
         if (controller && this.activeActions.get(item.id) === controller) this.activeActions.delete(item.id);
@@ -1201,6 +1223,9 @@ export class FluxUIModule implements FeatureModule {
       }
       if (state.qualityLabel) {
         parts.push(state.qualityLabel);
+      }
+      if (state.audioLabel) {
+        parts.push(state.audioLabel);
       }
     }
     if (parts.length === 0) {
@@ -1772,7 +1797,19 @@ export class FluxUIModule implements FeatureModule {
   }
 }
 
-/** Groups items by category into technology pages, in first-appearance order. */
+const PAGE_ORDER: readonly string[] = Object.keys(PAGE_INFO);
+
+/** Rows that open their page in this order, ahead of the remaining settings. */
+const LEADING_ROWS: readonly string[] = [
+  'smartSpeed.preferredQuality',
+  'smartSpeed.preferHdr',
+  'smartSpeed.preferredCodec',
+  'ui.showResolution',
+  'smartSpeed.audioLanguage',
+  'smartSpeed.preferOriginalAudio',
+];
+
+/** Groups items by category into technology pages, in the main menu order. */
 function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
   const pages: Array<{ category: string; itemIndexes: number[] }> = [];
   items.forEach((item, index) => {
@@ -1784,6 +1821,19 @@ function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
     }
     page.itemIndexes.push(index);
   });
+  const pageRank = (category: string): number => {
+    const rank = PAGE_ORDER.indexOf(category);
+    return rank < 0 ? PAGE_ORDER.length : rank;
+  };
+  // Stable sorts: pages by PAGE_INFO order; in a page, pinned rows, then settings, then actions.
+  pages.sort((a, b) => pageRank(a.category) - pageRank(b.category));
+  const rowRank = (index: number): number => {
+    const item = items[index];
+    const pinned = item ? LEADING_ROWS.indexOf(item.id) : -1;
+    if (pinned >= 0) return pinned;
+    return LEADING_ROWS.length + (item?.kind === 'action' ? 1 : 0);
+  };
+  for (const page of pages) page.itemIndexes.sort((a, b) => rowRank(a) - rowRank(b));
   return pages.map(({ category, itemIndexes }) => {
     const info = (PAGE_INFO as Readonly<Record<string, FluxUIPageInfo | undefined>>)[category];
     const primaryIndex = info?.primaryId

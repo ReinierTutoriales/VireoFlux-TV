@@ -959,6 +959,55 @@ it('sends the restored channel choice once through the document bridge', async (
   }
 });
 
+it('sends 2160p HDR to native only when the TV supports HDR', async () => {
+  const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  for (const [supportsHdr, expected] of [[true, 'vp9:hdr'], [false, 'vp9']] as const) {
+    const config = new ConfigurationStore();
+    await config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredQuality: '2160p-hdr', preferredCodec: 'vp9' } }));
+    const setVideoCodecPreference = vi.fn(() => true);
+    const doc = Object.assign(new EventTarget(), {
+      visibilityState: 'visible', getElementsByTagName: () => ({ length: 0 }), querySelector: () => null,
+    });
+    const view = Object.assign(new EventTarget(), {
+      location: new URL('https://www.youtube.com/tv#/home'), document: doc,
+      VireoFluxNativeBridge: {
+        readSettingsSnapshot: () => JSON.stringify(config.get()),
+        storeSettingsSnapshot: () => true,
+        getDeviceCapabilitiesJson: () => JSON.stringify({ hardwareVideoCodecs: ['vp9', 'avc'], supportsHdr }),
+        setVideoCodecPreference,
+      },
+    });
+    Object.assign(view, { top: view });
+    try {
+      activateTvDocument(view as unknown as Window);
+      await vi.waitFor(() => expect(setVideoCodecPreference.mock.calls).toEqual([[expected]]));
+    } finally {
+      view.dispatchEvent(new Event('pagehide'));
+    }
+  }
+});
+
+it('shows the playing audio only while its switch is on', async () => {
+  const getPlayingAudio = vi.fn(() => 'E-AC-3 5.1');
+  const runtime = new VireoFluxRuntime({ document: null, getPlayingAudio });
+  await runtime.start();
+  try {
+    const hud = vi.spyOn(runtime.ui, 'updatePlayerHud');
+    const video = Object.assign(videoFixture(), { videoWidth: 1920, videoHeight: 1080 });
+    runtime.player.bind(video, { videoId: 'first' });
+    expect(hud.mock.calls.at(-1)?.[0].audioLabel).toBeNull();
+    expect(getPlayingAudio).not.toHaveBeenCalled();
+    await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, showAudio: true } }));
+    expect(hud.mock.calls.at(-1)?.[0]).toMatchObject({ audioLabel: 'E-AC-3 5.1', qualityLabel: null });
+    expect(getPlayingAudio).toHaveBeenLastCalledWith(video, 'first');
+    await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, showAudio: false } }));
+    expect(hud.mock.calls.at(-1)?.[0].audioLabel).toBeNull();
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it('shows intrinsic video dimensions on resize, never the requested quality or stale video', async () => {
   const runtime = new VireoFluxRuntime({ document: null });
   await runtime.start();
@@ -967,6 +1016,9 @@ it('shows intrinsic video dimensions on resize, never the requested quality or s
     const hud = vi.spyOn(runtime.ui, 'updatePlayerHud');
     const video = Object.assign(videoFixture(), { videoWidth: 1920, videoHeight: 1080 });
     runtime.player.bind(video, { videoId: 'first' });
+    // A fixed quality alone no longer shows the resolution: only the on-screen switch does.
+    expect(hud.mock.calls.at(-1)?.[0].qualityLabel).toBeNull();
+    await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, showResolution: true } }));
     expect(hud.mock.calls.at(-1)?.[0].qualityLabel).toBe('1920×1080');
     Object.assign(video, { videoWidth: 1280, videoHeight: 720 });
     video.dispatchEvent(new Event('resize'));
@@ -976,6 +1028,13 @@ it('shows intrinsic video dimensions on resize, never the requested quality or s
     hud.mockClear();
     video.dispatchEvent(new Event('resize'));
     expect(hud).not.toHaveBeenCalled();
+    // In Auto too, and switching it off hides it again.
+    await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredQuality: 'auto' } }));
+    const third = Object.assign(videoFixture(), { videoWidth: 3840, videoHeight: 2160 });
+    runtime.player.bind(third, { videoId: 'third' });
+    expect(hud.mock.calls.at(-1)?.[0].qualityLabel).toBe('3840×2160');
+    await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, showResolution: false } }));
+    expect(hud.mock.calls.at(-1)?.[0].qualityLabel).toBeNull();
   } finally {
     await runtime.dispose();
   }

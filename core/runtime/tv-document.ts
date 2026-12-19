@@ -177,29 +177,48 @@ export function autoQualityCeiling(lines: number | undefined): string | undefine
 }
 
 // Only report bounded technical metadata, never the playback URL or a script-provided label.
-export function availableAudioFormats(streams: unknown): string[] {
+const AUDIO_CODEC_NAMES: Readonly<Record<string, string>> = {
+  opus: 'Opus', 'mp4a.40.2': 'AAC', 'ac-3': 'AC-3', 'ec-3': 'E-AC-3',
+};
+
+/** Short label of one audio format: codec, channel layout and DRC, or null when not audio. */
+function audioFormatLabel(format: unknown): string | null {
+  if (!isRecord(format)) return null;
+  const mime = format['mimeType'];
+  const count = format['audioChannels'];
+  if (typeof mime !== 'string' || !mime.startsWith('audio/') ||
+      typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 32) return null;
+  const codec = /codecs="(opus|mp4a\.40\.2|ac-3|ec-3)"/.exec(mime.slice(0, 100))?.[1];
+  const name = codec ? AUDIO_CODEC_NAMES[codec] : undefined;
+  const layout = count === 2 ? '2.0' : count === 6 ? '5.1' : count === 1 ? '1.0' : `${count} ch`;
+  return [name, layout, format['isDrc'] === true ? 'DRC' : undefined].filter(Boolean).join(' ');
+}
+
+function audioFormatList(streams: unknown): unknown[] {
   const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
-  if (!Array.isArray(formats) || formats.length > 128) return [];
+  return Array.isArray(formats) && formats.length <= 128 ? formats : [];
+}
+
+/** The distinct audio formats a title offers, as codec, layout and DRC. */
+export function availableAudioFormats(streams: unknown): string[] {
   const offered = new Set<string>();
-  for (const format of formats) {
-    if (!isRecord(format)) continue;
-    const mime = format['mimeType'];
-    const count = format['audioChannels'];
-    if (typeof mime !== 'string' || !mime.startsWith('audio/') ||
-        typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 32) continue;
-    const codec = /codecs="(opus|mp4a\.40\.2|ac-3|ec-3)"/.exec(mime.slice(0, 100))?.[1];
-    const name = codec === 'mp4a.40.2' ? 'AAC' : codec === 'ec-3' ? 'E-AC-3' : codec?.toUpperCase();
-    const bitrate = format['bitrate'];
-    const rate = format['audioSampleRate'];
-    const parts = [name, String(count)];
-    if (typeof bitrate === 'number' && Number.isInteger(bitrate) && bitrate >= 1000 && bitrate <= 10000000) {
-      parts.push(`${Math.round(bitrate / 1000)} kbps`);
-    }
-    if (typeof rate === 'string' && /^\d{4,6}$/.test(rate)) parts.push(`${Number(rate) / 1000} kHz`);
-    if (format['isDrc'] === true) parts.push('DRC');
-    offered.add(parts.filter(Boolean).join(' · '));
+  for (const format of audioFormatList(streams)) {
+    const label = audioFormatLabel(format);
+    if (label) offered.add(label);
   }
   return [...offered];
+}
+
+/**
+ * The audio format playing now: the audio itag the player's stats report (`codec (itag)` after
+ * the slash), matched to this title's formats. Null when either is missing.
+ */
+export function playingAudioFormat(streams: unknown, statsCodecs: unknown): string | null {
+  if (typeof statsCodecs !== 'string' || statsCodecs.length > 200) return null;
+  const itag = /\/\s*[\w.-]+\s*\((\d{1,4})\)/.exec(statsCodecs)?.[1];
+  if (!itag) return null;
+  const format = audioFormatList(streams).find((f) => isRecord(f) && String(f['itag']) === itag);
+  return audioFormatLabel(format);
 }
 
 // The range API can choose a level, never a transfer function within that level.
@@ -240,7 +259,7 @@ function snapshotMirror(bridge: NativeBridgeObject | undefined): SettingsSnapsho
 }
 
 interface PlayerStatsElement extends Element {
-  getStatsForNerds?: () => { resolution?: string } | undefined;
+  getStatsForNerds?: () => { resolution?: string; codecs?: string } | undefined;
   getVideoData?: () => { video_id?: unknown } | undefined;
   setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
 }
@@ -249,6 +268,7 @@ interface PlayerStatsElement extends Element {
 const MAX_RECENT_ROUTE_IDS = 8;
 
 const QUALITY_API_MAP: Readonly<Record<string, string>> = {
+  '2160p-hdr': 'hd2160',
   '2160p': 'hd2160',
   '1440p': 'hd1440',
   '1080p': 'hd1080',
@@ -398,6 +418,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
     getOutputLines: () => outputLines,
     getAudioFormats: (id) => availableAudioFormats(readPlayerMetadata(doc, id)?.response['streamingData']),
+    getPlayingAudio: (video, id) => playingAudioFormat(
+      readPlayerMetadata(doc, id)?.response['streamingData'],
+      readPlayer(video, 'getStatsForNerds', (player) => player.getStatsForNerds?.()?.codecs),
+    ),
     ...(nativeBridge?.resumePendingUpdate
       ? { resumePendingUpdate: () => nativeBridge.resumePendingUpdate?.() === true }
       : {}),
@@ -482,9 +506,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
                 return nativeBridge.setAudioPreference?.(`${channels}:${codec}:${bitrate}`) === true;
               }
               if (operation === 'playback.setVideoCodecPreference') {
-                const parsed = JSON.parse(payloadJson) as { codec?: unknown };
+                const parsed = JSON.parse(payloadJson) as { codec?: unknown; hdr?: unknown };
                 if (typeof parsed.codec === 'string') {
-                  return nativeBridge.setVideoCodecPreference?.(parsed.codec) ?? false;
+                  const preference = parsed.hdr === true ? `${parsed.codec}:hdr` : parsed.codec;
+                  return nativeBridge.setVideoCodecPreference?.(preference) ?? false;
                 }
                 return false;
               }
@@ -916,9 +941,15 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       : noSync;
     const syncVideoCodec = nativeBridge?.setVideoCodecPreference
       ? latestValueSync(
-          () => effectiveVideoCodec(runtime.config.get().smartSpeed.preferredCodec, startup.hardwareVideoCodecs),
-          async (codec) => {
-            const result = await runtime.bridge.setVideoCodecPreference(bridgeContext(), codec);
+          () => {
+            const settings = runtime.config.get().smartSpeed;
+            const codec = effectiveVideoCodec(settings.preferredCodec, startup.hardwareVideoCodecs);
+            // Native drops SDR video only where this TV decodes an HDR format of the same size.
+            return settings.preferredQuality === '2160p-hdr' && supportsHdr ? `${codec}:hdr` : codec;
+          },
+          async (value) => {
+            const [codec = 'auto', hdr] = value.split(':') as [VideoCodecPreference, string | undefined];
+            const result = await runtime.bridge.setVideoCodecPreference(bridgeContext(), codec, hdr === 'hdr');
             return result.ok && result.data === true;
           },
           signal,
@@ -998,6 +1029,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           const changed = ceiling !== autoCeiling || supportsHdr !== capabilities.supportsHdr;
           supportsHdr = capabilities.supportsHdr;
           autoCeiling = ceiling;
+          syncVideoCodec();
           if (restore) outputGeneration += 1;
           if (restore || changed) sync();
           syncClearViewObserver();

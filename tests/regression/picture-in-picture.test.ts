@@ -157,7 +157,7 @@ describe('FluxUI action rows', () => {
     await runtime.start();
     const toast = vi.spyOn(runtime.ui, 'showActionToast');
     await runtime.ui.activateRow(runtime.ui.getItemIndex('display.pictureInPicture'));
-    expect(toast).toHaveBeenCalledWith(runtime.ui.text('pip.unsupported'));
+    expect(toast).toHaveBeenCalledWith(runtime.ui.text('pip.unsupported'), expect.any(Number));
     await runtime.dispose();
   });
 });
