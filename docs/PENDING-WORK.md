@@ -1,6 +1,6 @@
 # Pending work and implementation plan
 
-Updated 2026-12-18. Source version: `0.1.15`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
+Updated 2026-12-18. Source version: `0.1.16`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
 
 ## 1. Open gates on delivered work
 
@@ -9,6 +9,7 @@ Updated 2026-12-18. Source version: `0.1.15`. See the [latest published APK](htt
 | Item | State | Next action | Owner |
 |---|---|---|---|
 | Release 0.1.13 | [Published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.13) from `c6d3e55`, code 113 ([release checks](VALIDATION.md#0113-release-2026-12-16)). [Owner device audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) on TV B: no crash, stable memory, resize fix confirmed, 60 fps playback smooth; 25 fps stayed at 60 Hz with "Seamless only" as designed. | Deferred, not a gate: a 25 or 24 fps video with "Seamless only" off to exercise patch 0009 after a refresh switch. | Owner with maintainer |
+| Release 0.1.16 | Candidate source prepared with code 116. | Build, verify signature and test playback on TV. See [candidate checks](VALIDATION.md#0116-release-candidate). | Owner with maintainer |
 | Release 0.1.15 | [Published from 64e8d4f](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.15), code 115. | Check [subsequent title recovery](VALIDATION.md#provider-and-dependency-maintenance) in the next APK. | Owner with maintainer |
 | Release 0.1.14 | [Published from `5d663f7`](VALIDATION.md#maintenance-audit-2026-12-17). | Patch 0010 shipped in 0.1.15. Device follow-up remains open. | Owner with maintainer |
 | Seamless-only notice | [Source change](VALIDATION.md#seamless-only-notice-2026-12-16): patch 0004 reports a seamless-only hint the display cannot follow, and the app tells the viewer once. Published in 0.1.14. | Deferred, not a gate: with "Seamless switches only" on, a 25 fps video on TV B shows the notice once. | Owner with maintainer |

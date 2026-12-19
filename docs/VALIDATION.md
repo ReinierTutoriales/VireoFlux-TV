@@ -1427,3 +1427,9 @@ Opening a standalone video previously lost the originating shelf. On channel sel
 Host regression tests use captured video cards inside synthetic shelves. An isolated browser run with simulated media and TV command resolution opened the third card after selecting the second and stopped at the last. On hardware, verify the route and section selectors, player cleanup, Back, replay, the autoplay countdown and transitions across tracks. Check Home, search, a playlist and a pending manual queue as controls. Later pages and cards virtualized out of the document require separate evidence.
 
 Wrapped cards in a semantic section follow the same order as direct cards. A discovery mix tracks its playback session and drops its remaining picks when playback moves to an unrelated video. Manually queued videos retain their positions relative to each other. Regression tests cover both paths. TV verification remains pending.
+
+### 0.1.16 release candidate
+
+Version 0.1.16 maps to Android version code 116. This candidate includes FluxAudio preferences, FluxVideo quality and HDR controls, FluxClarity card updates, remote menu improvements, music discovery and channel playback continuity. The continuity fixes preserve the order of individually wrapped cards and discard abandoned discovery picks while retaining manually queued videos.
+
+Release validation requires a gold ARMv7 APK, signature and version verification, and playback checks on the two TVs. Verify consecutive channel titles, abandoned mixes, manual queues, audio and HDR on physical devices.
