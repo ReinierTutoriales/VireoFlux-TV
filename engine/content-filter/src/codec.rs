@@ -48,6 +48,8 @@ struct Format<'a> {
     itag: u32,
     url: Option<String>,
     mime_type: String,
+    #[serde(default)]
+    is_drc: bool,
     audio_channels: Option<u8>,
     audio_sample_rate: Option<&'a str>,
     audio_track: Option<&'a RawValue>,
@@ -79,6 +81,7 @@ enum Codec {
 
 #[derive(Clone, Copy)]
 struct Audio<'a> {
+    is_drc: bool,
     track: &'a str,
     channels: u8,
     codec: u8,
@@ -89,7 +92,7 @@ struct Audio<'a> {
 impl Audio<'_> {
     // Never compare bitrate across languages, codecs or sample rates.
     fn replaces(self, other: Self, preference: u8) -> bool {
-        if self.track != other.track {
+        if self.track != other.track || self.is_drc != other.is_drc {
             return false;
         }
         if self.channels != other.channels {
@@ -196,6 +199,7 @@ impl Format<'_> {
             }
         }
         Some(Audio {
+            is_drc: self.is_drc,
             channels,
             track,
             rate,
@@ -557,5 +561,29 @@ mod tests {
         }
         assert!(super::plan(body.as_bytes(), None, 64, |m| !m.contains("128000")).is_none());
         assert!(super::plan(body.as_bytes(), None, 16, |m| !m.contains("mp4a")).is_none());
+    }
+
+    #[test]
+    fn drc_is_independent_of_bitrate_codec_and_channels() {
+        let drc = STEREO
+            .replace("{", r#"{"isDrc":true,"#)
+            .replace("128000", "96000");
+        let aac = STEREO.replace("webm", "mp4").replace("opus", "mp4a.40.2");
+        for (preference, other) in [
+            (64, STEREO),
+            (128, STEREO),
+            (16, aac.as_str()),
+            (6, SURROUND),
+        ] {
+            let body = player(&[other, &drc]);
+            assert!(super::plan(body.as_bytes(), None, preference, |_| true).is_none());
+        }
+        let low = drc.replace("96000", "64000");
+        let mut bytes = player(&[&low, STEREO, &drc]).into_bytes();
+        let edits = super::plan(&bytes, None, 64, |_| true).unwrap();
+        let len = edits.compact(&mut bytes).unwrap();
+        assert_eq!(&bytes[..len], player(&[STEREO, &drc]).as_bytes());
+        let bad = drc.replace("true", "123");
+        assert!(super::plan(player(&[STEREO, &bad]).as_bytes(), None, 64, |_| true).is_none());
     }
 }

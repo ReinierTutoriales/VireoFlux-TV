@@ -1,3 +1,4 @@
+import { audioLanguageCode } from '../configuration/configuration-store.js';
 /**
  * Typed access to the TV player's own public API.
  *
@@ -61,6 +62,28 @@ function isPlayerAudioTrack(value: unknown): value is PlayerAudioTrack {
   );
 }
 
+function trackLanguage(track: PlayerAudioTrack): string | undefined {
+  const id = track.getId();
+  if (typeof id !== 'string' || id.length > 40) return undefined;
+  return audioLanguageCode(/^([a-z]{2,3})(?:-[a-zA-Z0-9]{2,8})*\.\d+$/.exec(id)?.[1]);
+}
+
+// Offer only languages that selection can resolve without guessing a track role.
+export function uniqueAudioLanguages(api: Partial<TvPlayerApi> | null): string[] {
+  try {
+    const tracks = api?.getAvailableAudioTracks?.();
+    if (!Array.isArray(tracks) || tracks.length > 128) return [];
+    const seen = new Map<string, boolean>();
+    for (const track of tracks) {
+      const code = isPlayerAudioTrack(track) && trackLanguage(track);
+      if (code) seen.set(code, !seen.has(code));
+    }
+    return [...seen.keys()].filter((code) => seen.get(code) === true);
+  } catch {
+    return [];
+  }
+}
+
 export type OriginalAudioResult =
   /** The player confirmed the requested track. */
   | 'switched'
@@ -93,12 +116,7 @@ export function selectOriginalAudio(api: Partial<TvPlayerApi> | null, language =
     const tracks = available.filter(isPlayerAudioTrack);
     let target: PlayerAudioTrack | undefined;
     if (language !== 'auto') {
-      // TV track IDs such as es.3. Do not guess the role from the numeric suffix.
-      const matches = tracks.filter((track) => {
-        const id = track.getId();
-        return typeof id === 'string' && id.length <= 40 &&
-          /^([a-z]{2,3})(?:-[a-zA-Z0-9]{2,8})*\.\d+$/.exec(id)?.[1] === language;
-      });
+      const matches = tracks.filter((track) => trackLanguage(track) === language);
       if (matches.length > 1) return 'unavailable';
       target = matches[0];
     }

@@ -34,7 +34,7 @@ import { StitchedAdSkipper } from '../../modules/playback/stitched-ad-skipper.js
 import { FluxUpdateModule, type SupportedAbi } from '../../modules/update/flux-update.js';
 
 import { MediaSessionBinding } from './media-session-binding.js';
-import { findPlayerApi, selectOriginalAudio, togglePlaybackInfo, type OriginalAudioResult } from './player-api.js';
+import { findPlayerApi, selectOriginalAudio, uniqueAudioLanguages, togglePlaybackInfo, type OriginalAudioResult } from './player-api.js';
 
 const featureKeys = [
   'smartSpeed',
@@ -204,6 +204,7 @@ export class VireoFluxRuntime {
     let audioInfoIndex = 0;
     this.share = new FluxShareOverlay(doc);
     this.ui = new FluxUIModule({
+      getAudioLanguages: () => uniqueAudioLanguages(findPlayerApi(this.player.getActiveVideo())),
       isInputBlocked: () => this.share.isOpen() || this.dim.getState() !== 'off',
       config: this.config,
       bridge: this.bridge,

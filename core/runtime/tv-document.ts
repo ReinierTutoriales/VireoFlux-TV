@@ -3,6 +3,7 @@ import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { brandingSourceChanged } from '../../modules/interface/clear-view.js';
 import { ClearViewDomObserver } from '../../modules/interface/clear-view-observer.js';
 import {
+  effectiveAudioCodec,
   createSettingsStorage,
   MirroredSettingsStorage,
   type SettingsSnapshotMirror,
@@ -189,6 +190,7 @@ export function availableAudioFormats(streams: unknown): string[] {
       parts.push(`${Math.round(bitrate / 1000)} kbps`);
     }
     if (typeof rate === 'string' && /^\d{4,6}$/.test(rate)) parts.push(`${Number(rate) / 1000} kHz`);
+    if (format['isDrc'] === true) parts.push('DRC');
     offered.add(parts.filter(Boolean).join(' · '));
   }
   return [...offered];
@@ -878,8 +880,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     const syncAudio = nativeBridge?.setAudioPreference
       ? latestValueSync(
           () => {
-            const { audioChannels, audioCodec, audioBitrate } = runtime.config.get().smartSpeed;
-            return `${audioChannels}:${audioCodec}:${audioBitrate}`;
+            const settings = runtime.config.get().smartSpeed;
+            return `${settings.audioChannels}:${effectiveAudioCodec(settings)}:${settings.audioBitrate}`;
           },
           async () => {
             const result = await runtime.bridge.setAudioPreference(bridgeContext(), runtime.config.get().smartSpeed);

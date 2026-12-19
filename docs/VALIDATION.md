@@ -1375,3 +1375,13 @@ The native format selector uses the same track and an accepted Starboard probe. 
 
 - Local checks passed. 315 tests with type checking, lint and bundle generation (191,741 bytes). The backup test caught a spurious write from different default and sanitized key orders. The corrected order passes the original test. Rust fmt, release Clippy, 66 debug and release tests, linked host smoke, Java logic, C++ preference routing, APK verifier and all ten pinned patches passed. NDK r28 linked both Android modules and smoke executables. Independent native review noted that Starboard's MIME probe does not verify sample rate separately.
 - Device gates remain open. Build the integrated APK. Test a bilingual title with automatic dubbing and an ambiguous regional pair, including manual override after startup. Compare Auto, maximum and minimum for a single track with multiple bitrates. Check AAC 44.1 kHz and Opus separately. Verify actual decoder format and HDMI output, restart persistence, unsupported combinations, missing tracks, protected content and a switch to Bluetooth. Restore Auto and reopen the title if the route changes.
+
+#### Stable volume and channel choices
+
+A synthetic pair on the same track reproduced loss of the lower bitrate DRC variant under Highest. The Rust regression `drc_is_independent_of_bitrate_codec_and_channels` failed before the change and passed after it. Normal and stable-volume formats now rank separately before channel, codec or bitrate selection. Missing `isDrc` means normal. A malformed flag leaves the response unfiltered. Independent static review found no blocking issue.
+
+The Audio page reads at most 128 tracks on entry. The same bounded ID parser drives selection and discovery. Tests cover ambiguous IDs, malformed IDs, unavailable APIs, additional languages after restart and the return to Auto. Channel changes temporarily suspend an incompatible stored codec. Menu and bridge tests cover the supported pairs. The list of formats identifies DRC offers independently of actual output.
+
+Local checks passed with 318 runtime tests, types, lint, a 192,685-byte bundle, 67 Rust tests in both profiles, fmt, release Clippy, linked host smoke, Java logic, codec routing and APK verifier tests. NDK r28 linked the API 24 module and smoke executable for both ARM ABIs. No engine patch changed in this follow-up.
+
+Device check pending. Confirm that a TV response offers both profiles and exposes the flag. Toggle stable volume under both bitrate extremes, verify playback, and compare the active format with the offers. Reopen Audio on another title and check that a newly discovered language persists after restart and applies only to a unique track.

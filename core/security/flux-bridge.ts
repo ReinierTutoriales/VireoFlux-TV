@@ -7,7 +7,7 @@ import {
   type BridgeGuardOptions,
   type BridgeValidationResult,
 } from './bridge-guard.js';
-import type { SmartSpeedSettings, VideoCodecPreference } from '../configuration/configuration-store.js';
+import { effectiveAudioCodec, type SmartSpeedSettings, type VideoCodecPreference } from '../configuration/configuration-store.js';
 
 export interface NativeBridgeTransport {
   invoke(
@@ -176,7 +176,8 @@ export class FluxBridgeClient {
   }
 
   public setAudioPreference(context: BridgeCallContext, settings: SmartSpeedSettings): Promise<BridgeInvokeResult<boolean>> {
-    const { audioChannels: channels, audioCodec: codec, audioBitrate: bitrate } = settings;
+    const { audioChannels: channels, audioBitrate: bitrate } = settings;
+    const codec = effectiveAudioCodec(settings);
     return this.invoke<boolean>(context, { operation: 'playback.setAudioPreference', payload: { channels, codec, bitrate } });
   }
 

@@ -1,7 +1,8 @@
 import {
   ALL_SPONSOR_CATEGORIES,
   AUDIO_CHANNELS,
-  AUDIO_CODECS,
+  effectiveAudioCodec,
+  CODECS_BY_CHANNELS,
   AUDIO_BITRATES,
   AUDIO_LANGUAGES,
   DIM_AFTER_MINUTES_STEPS,
@@ -279,6 +280,22 @@ export function stepItem(
   };
 }
 
+function languageItem(choices: () => readonly string[]): FluxUISettingItem {
+  return stepItem(
+    'smartSpeed.audioLanguage',
+    'Audio',
+    'Preferred language',
+    'On the next title, when a single matching track exists',
+    (s) => s.smartSpeed.audioLanguage !== 'auto',
+    (s) => s.smartSpeed.audioLanguage,
+    (s, dir) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, audioLanguage: cycleArray(choices(), s.smartSpeed.audioLanguage, dir, 'auto') },
+    }),
+    (s) => ({ values: choices(), current: s.smartSpeed.audioLanguage }),
+  );
+}
+
 const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   boolItem(
     'contentFilter.enabled',
@@ -477,13 +494,13 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'Audio',
     'Audio codec',
     'Within the selected channels, when available',
-    (s) => s.smartSpeed.audioCodec !== 'auto',
-    (s) => s.smartSpeed.audioCodec,
+    (s) => effectiveAudioCodec(s.smartSpeed) !== 'auto',
+    (s) => effectiveAudioCodec(s.smartSpeed),
     (s, dir) => ({
       ...s,
-      smartSpeed: { ...s.smartSpeed, audioCodec: cycleArray(AUDIO_CODECS, s.smartSpeed.audioCodec, dir, 'auto') },
+      smartSpeed: { ...s.smartSpeed, audioCodec: cycleArray(CODECS_BY_CHANNELS[s.smartSpeed.audioChannels], effectiveAudioCodec(s.smartSpeed), dir, 'auto') },
     }),
-    (s) => ({ values: AUDIO_CODECS, current: s.smartSpeed.audioCodec }),
+    (s) => ({ values: CODECS_BY_CHANNELS[s.smartSpeed.audioChannels], current: effectiveAudioCodec(s.smartSpeed) }),
   ),
   stepItem(
     'smartSpeed.audioBitrate',
@@ -497,19 +514,6 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       smartSpeed: { ...s.smartSpeed, audioBitrate: cycleArray(AUDIO_BITRATES, s.smartSpeed.audioBitrate, dir, 'auto') },
     }),
     (s) => ({ values: AUDIO_BITRATES, current: s.smartSpeed.audioBitrate }),
-  ),
-  stepItem(
-    'smartSpeed.audioLanguage',
-    'Audio',
-    'Preferred language',
-    'On the next title, when a single matching track exists',
-    (s) => s.smartSpeed.audioLanguage !== 'auto',
-    (s) => s.smartSpeed.audioLanguage,
-    (s, dir) => ({
-      ...s,
-      smartSpeed: { ...s.smartSpeed, audioLanguage: cycleArray(AUDIO_LANGUAGES, s.smartSpeed.audioLanguage, dir, 'auto') },
-    }),
-    (s) => ({ values: AUDIO_LANGUAGES, current: s.smartSpeed.audioLanguage }),
   ),
   boolItem(
     'smartSpeed.preferOriginalAudio',
@@ -782,6 +786,8 @@ export class FluxUIModule implements FeatureModule {
   private readonly bridge: FluxBridgeClient | undefined;
   private readonly getContext: (() => BridgeCallContext) | undefined;
   private readonly doc: Document | null;
+  private audioLanguages: readonly string[] = AUDIO_LANGUAGES;
+  private readonly getAudioLanguages: (() => readonly string[]) | undefined;
   private readonly items: readonly FluxUISettingItem[];
   private readonly pages: readonly FluxUIPage[];
   private readonly inflightWork = new Set<Promise<void>>();
@@ -829,6 +835,7 @@ export class FluxUIModule implements FeatureModule {
     readonly document?: Document | null;
     readonly items?: readonly FluxUISettingItem[];
     readonly isInputBlocked?: () => boolean;
+    readonly getAudioLanguages?: () => readonly string[];
     readonly extraItems?: readonly FluxUISettingItem[];
   }) {
     this.isInputBlocked = deps.isInputBlocked;
@@ -841,7 +848,10 @@ export class FluxUIModule implements FeatureModule {
         : typeof document !== 'undefined'
           ? document
           : null;
-    this.items = mergeItems(deps.items ?? DEFAULT_SETTINGS_ITEMS, deps.extraItems ?? []);
+    this.getAudioLanguages = deps.getAudioLanguages;
+    const extra = deps.extraItems ?? [];
+    this.items = deps.items ? mergeItems(deps.items, extra)
+      : mergeItems(DEFAULT_SETTINGS_ITEMS, [languageItem(() => this.audioLanguages), ...extra]);
     this.pages = buildPages(this.items);
   }
 
@@ -1339,6 +1349,10 @@ export class FluxUIModule implements FeatureModule {
   /** Switches between the main menu (null) and a technology page, then focuses `cursor`. */
   private showView(pageIndex: number | null, cursor: number): void {
     if (this.pageIndex !== pageIndex) this.cancelPageActions();
+    if (pageIndex !== null && this.pages[pageIndex]?.category === 'Audio') {
+      this.audioLanguages = [...new Set([...AUDIO_LANGUAGES, ...(this.getAudioLanguages?.() ?? []),
+        this.config.get().smartSpeed.audioLanguage])];
+    }
     this.pageIndex = pageIndex;
     this.cursor = cursor;
     if (this.doc && this.overlayEl) {

@@ -23,10 +23,28 @@ export type SponsorCategory =
 export type PreferredVideoQuality = 'auto' | '2160p' | '1440p' | '1080p' | '720p' | '480p';
 
 export const AUDIO_CHANNELS = ['auto', 'stereo', '5.1'] as const;
-export const AUDIO_CODECS = ['auto', 'opus', 'aac', 'ac3', 'eac3'] as const;
+const AUDIO_CODECS = ['auto', 'opus', 'aac', 'ac3', 'eac3'] as const;
 export const AUDIO_BITRATES = ['auto', 'highest', 'lowest'] as const;
 export const AUDIO_LANGUAGES = ['auto', 'es', 'en', 'pt', 'fr', 'de', 'it', 'ja'] as const;
 export type AudioChannels = (typeof AUDIO_CHANNELS)[number];
+
+// Only expose combinations recognized by Format::audio. Keep the saved codec
+// dormant when channels change so switching back restores the user's choice.
+type AudioCodec = (typeof AUDIO_CODECS)[number];
+export const CODECS_BY_CHANNELS: Readonly<Record<AudioChannels, readonly AudioCodec[]>> = {
+  auto: AUDIO_CODECS,
+  stereo: ['auto', 'opus', 'aac'],
+  '5.1': ['auto', 'ac3', 'eac3'],
+};
+
+export function effectiveAudioCodec(settings: SmartSpeedSettings): AudioCodec {
+  return CODECS_BY_CHANNELS[settings.audioChannels].includes(settings.audioCodec) ? settings.audioCodec : 'auto';
+}
+
+export function audioLanguageCode(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[a-z]{2,3}$/.test(value) &&
+    value !== 'und' && value !== 'mul' && value !== 'zxx' ? value : undefined;
+}
 
 /** Video codec the user prefers; native applies it only where this TV decodes it in hardware. */
 export const VIDEO_CODEC_PREFERENCES = ['auto', 'av1', 'vp9', 'avc'] as const;
@@ -41,9 +59,9 @@ export interface SmartSpeedSettings {
   readonly preferredQuality?: PreferredVideoQuality;
   readonly preferHdr: boolean;
   readonly audioChannels: AudioChannels;
-  readonly audioCodec: (typeof AUDIO_CODECS)[number];
+  readonly audioCodec: AudioCodec;
   readonly audioBitrate: (typeof AUDIO_BITRATES)[number];
-  readonly audioLanguage: (typeof AUDIO_LANGUAGES)[number];
+  readonly audioLanguage: string;
   readonly preferredCodec: VideoCodecPreference;
   /** Replace an automatically dubbed audio track with the original one. */
   readonly preferOriginalAudio: boolean;
@@ -576,7 +594,7 @@ function migrateSettings(raw: unknown): {
       audioChannels: AUDIO_CHANNELS.find((c) => c === smartSpeedRaw['audioChannels']) ?? 'auto',
       audioCodec: AUDIO_CODECS.find((c) => c === smartSpeedRaw['audioCodec']) ?? 'auto',
       audioBitrate: AUDIO_BITRATES.find((c) => c === smartSpeedRaw['audioBitrate']) ?? 'auto',
-      audioLanguage: AUDIO_LANGUAGES.find((c) => c === smartSpeedRaw['audioLanguage']) ?? 'auto',
+      audioLanguage: audioLanguageCode(smartSpeedRaw['audioLanguage']) ?? 'auto',
       preferredCodec: VIDEO_CODEC_PREFERENCES.find((c) => c === smartSpeedRaw['preferredCodec']) ?? 'auto',
       preferOriginalAudio: readBoolean(
         smartSpeedRaw['preferOriginalAudio'],

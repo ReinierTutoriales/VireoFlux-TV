@@ -1,5 +1,7 @@
+import { FluxUIModule } from '../../modules/interface/flux-ui.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  effectiveAudioCodec,
   ConfigurationStore,
   CURRENT_SETTINGS_SCHEMA_VERSION,
   InMemoryStorageAdapter,
@@ -475,13 +477,14 @@ describe('audio channel preference', () => {
     const guard = new BridgeGuard();
     const operation = 'playback.setAudioPreference';
     for (const channels of ['auto', 'stereo', '5.1']) {
-      const call = { operation, payload: { channels, codec: 'opus', bitrate: 'highest' } };
+      const call = { operation, payload: { channels, codec: channels === '5.1' ? 'eac3' : 'opus', bitrate: 'highest' } };
       expect(guard.validate(CTX, call).ok).toBe(true);
       expect(guard.validate({ ...CTX, isTopFrame: false }, call).ok).toBe(false);
     }
     expect(guard.validate(CTX, { operation }).ok).toBe(false);
     const valid = { channels: 'auto', codec: 'auto', bitrate: 'auto' };
     for (const payload of [{}, { ...valid, channels: 6 }, { ...valid, channels: '7.1' },
+      { ...valid, channels: 'stereo', codec: 'ac3' }, { ...valid, channels: '5.1', codec: 'opus' },
       { ...valid, extra: true }, { ...valid, bitrate: '320' }, { ...valid, codec: 'aac:lowest' }]) {
       expect(guard.validate(CTX, { operation, payload }).ok).toBe(false);
     }
@@ -490,14 +493,30 @@ describe('audio channel preference', () => {
   it('reports only valid audio channel counts and ignores video and duplicate levels', () => {
     const track = { mimeType: 'audio/mp4', audioChannels: 6 };
     expect(availableAudioFormats({ adaptiveFormats: [
-      track, track, { ...track, audioChannels: 2 }, { ...track, audioChannels: '8' },
+      track, track, { ...track, isDrc: true }, { ...track, audioChannels: 2 }, { ...track, audioChannels: '8' },
       { mimeType: 'video/webm', audioChannels: 4 }, null,
-    ] })).toEqual(['6', '2']);
+    ] })).toEqual(['6', '6 · DRC', '2']);
     expect(availableAudioFormats({ adaptiveFormats: [
       { ...track, mimeType: 'audio/mp4; codecs="ec-3"', bitrate: 384000, audioSampleRate: '48000' },
     ] })).toEqual(['E-AC-3 · 6 · 384 kbps · 48 kHz']);
     expect(availableAudioFormats({ adaptiveFormats: Array(129).fill(track) })).toEqual([]);
     expect(availableAudioFormats(undefined)).toEqual([]);
+  });
+
+  it('cycles only codec profiles recognized for each channel layout', async () => {
+    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    try {
+      await runtime.start();
+      for (const choices of [['opus', 'aac', 'auto'], ['ac3', 'eac3', 'auto']]) {
+        await runtime.ui.stepRow(runtime.ui.getItemIndex('smartSpeed.audioChannels'), 1);
+        for (const codec of choices) {
+          await runtime.ui.stepRow(runtime.ui.getItemIndex('smartSpeed.audioCodec'), 1);
+          expect(runtime.config.get().smartSpeed.audioCodec).toBe(codec);
+        }
+      }
+    } finally {
+      await runtime.dispose();
+    }
   });
 
   it('remembers audio separately from custom speed and video codec', async () => {
@@ -513,6 +532,7 @@ describe('audio channel preference', () => {
       expect(row).toBeGreaterThanOrEqual(0);
       for (const channels of ['stereo', '5.1', 'auto']) {
         await runtime.ui.stepRow(row, 1);
+        expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe(channels === '5.1' ? 'auto' : 'opus');
         expect((await new ConfigurationStore(storage).load()).smartSpeed).toMatchObject({
           audioChannels: channels, audioCodec: 'opus', audioBitrate: 'highest', audioLanguage: 'es', preferredCodec: 'auto', enabled: false,
         });
@@ -521,4 +541,29 @@ describe('audio channel preference', () => {
       await runtime.dispose();
     }
   });
+});
+
+it('reads languages on opening Audio and remembers the choice across titles and restarts', async () => {
+  const storage = new InMemoryStorageAdapter();
+  const config = new ConfigurationStore(storage);
+  await config.load();
+  const languages = vi.fn(() => ['hi']);
+  const ui = new FluxUIModule({ config, getAudioLanguages: languages, document: null });
+  ui.initialize();
+  ui.enable();
+  try {
+    ui.open();
+    expect(languages).not.toHaveBeenCalled();
+    expect(ui.openPage('Audio')).toBe(true);
+    const row = ui.getItemIndex('smartSpeed.audioLanguage');
+    await ui.stepRow(row, -1);
+    expect(languages).toHaveBeenCalledTimes(1);
+    expect((await new ConfigurationStore(storage).load()).smartSpeed.audioLanguage).toBe('hi');
+    languages.mockReturnValue([]);
+    ui.openPage('Audio');
+    await ui.stepRow(row, 1);
+    expect(config.get().smartSpeed.audioLanguage).toBe('auto');
+  } finally {
+    ui.dispose();
+  }
 });

@@ -18,3 +18,5 @@ For codec preferences, test a title offering only a different codec and one wher
 For hostname anchors, test a later valid label and a valid middle label followed by a partial suffix. Include an allowed path on the repeated domain.
 
 When adding stored settings, match the key order of the defaults and the sanitized object. Their serialized forms are compared for changes. Test that a no-op update does not schedule a backup.
+
+For audio selection, test normal and stable-volume variants of the same track together. Vary bitrate, codec and channels independently. Assert that both profiles survive and that ranking still works within each profile.
