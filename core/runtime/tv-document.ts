@@ -157,6 +157,8 @@ function displayModeLines(value: unknown): number | undefined {
 
 /** Player quality labels by the lines they carry, largest first. */
 const QUALITY_BY_LINES: readonly (readonly [number, string])[] = [
+  [4320, 'highres'],
+  [2880, 'hd2880'],
   [2160, 'hd2160'],
   [1440, 'hd1440'],
   [1080, 'hd1080'],
@@ -268,12 +270,16 @@ interface PlayerStatsElement extends Element {
 const MAX_RECENT_ROUTE_IDS = 8;
 
 const QUALITY_API_MAP: Readonly<Record<string, string>> = {
-  '2160p-hdr': 'hd2160',
+  '4320p': 'highres',
+  '2880p': 'hd2880',
   '2160p': 'hd2160',
   '1440p': 'hd1440',
   '1080p': 'hd1080',
   '720p': 'hd720',
   '480p': 'large',
+  '360p': 'medium',
+  '240p': 'small',
+  '144p': 'tiny',
 };
 
 /** Start only inside the service's top-level TV surface. */
@@ -945,8 +951,9 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           () => {
             const settings = runtime.config.get().smartSpeed;
             const codec = effectiveVideoCodec(settings.preferredCodec, startup.hardwareVideoCodecs);
-            // Native drops SDR video only where this TV decodes an HDR format of the same size.
-            return settings.preferredQuality === '2160p-hdr' && supportsHdr ? `${codec}:hdr` : codec;
+            // Native drops SDR video only where this TV decodes an HDR format of the same size and
+            // rate, so Prefer HDR keeps the chosen quality, or Auto's range, and adds HDR to it.
+            return settings.preferHdr && supportsHdr ? `${codec}:hdr` : codec;
           },
           async (value) => {
             const [codec = 'auto', hdr] = value.split(':') as [VideoCodecPreference, string | undefined];

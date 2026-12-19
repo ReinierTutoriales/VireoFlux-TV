@@ -20,7 +20,8 @@ export type SponsorCategory =
   | 'music_offtopic'
   | 'filler';
 
-export type PreferredVideoQuality = 'auto' | 'screen' | '2160p-hdr' | '2160p' | '1440p' | '1080p' | '720p' | '480p';
+export type PreferredVideoQuality =
+  | 'auto' | 'screen' | '4320p' | '2880p' | '2160p' | '1440p' | '1080p' | '720p' | '480p' | '360p' | '240p' | '144p';
 
 export const AUDIO_CHANNELS = ['auto', 'stereo', '5.1'] as const;
 const AUDIO_CODECS = ['auto', 'opus', 'aac', 'ac3', 'eac3'] as const;
@@ -936,12 +937,16 @@ function sanitizePreferredQuality(value: unknown): PreferredVideoQuality {
   if (
     value === 'auto' ||
     value === 'screen' ||
-    value === '2160p-hdr' ||
+    value === '4320p' ||
+    value === '2880p' ||
     value === '2160p' ||
     value === '1440p' ||
     value === '1080p' ||
     value === '720p' ||
-    value === '480p'
+    value === '480p' ||
+    value === '360p' ||
+    value === '240p' ||
+    value === '144p'
   ) {
     return value;
   }

@@ -13,10 +13,10 @@ describe('FluxUI menu audit 2026-12-19', () => {
       expect(disabledDependency(id, { ...s, smartSpeed: { ...s.smartSpeed, enabled: false } })).toBe('dependency.speed');
       expect(disabledDependency(id, { ...s, smartSpeed: { ...s.smartSpeed, enabled: true } })).toBeNull();
     }
-    // Prefer HDR acts only in Auto quality.
-    expect(disabledDependency('smartSpeed.preferHdr', { ...s, smartSpeed: { ...s.smartSpeed, preferredQuality: '2160p' } }))
-      .toBe('dependency.autoQuality');
-    expect(disabledDependency('smartSpeed.preferHdr', { ...s, smartSpeed: { ...s.smartSpeed, preferredQuality: 'auto' } })).toBeNull();
+    // Prefer HDR acts at every quality.
+    for (const preferredQuality of ['auto', 'screen', '2160p', '1080p'] as const) {
+      expect(disabledDependency('smartSpeed.preferHdr', { ...s, smartSpeed: { ...s.smartSpeed, preferredQuality } })).toBeNull();
+    }
     expect(disabledDependency('ui.discoveryDays', { ...s, ui: { ...s.ui, discoveryEnabled: false } })).toBe('dependency.discovery');
     for (const id of ['captions.textColor', 'captions.backgroundColor', 'captions.edgeStyle']) {
       expect(disabledDependency(id, { ...s, captions: { ...s.captions, enabled: false } })).toBe('dependency.captions');

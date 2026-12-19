@@ -21,7 +21,7 @@ import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import { FluxUIModule, formatClockText, stepperAriaValues } from '../../modules/interface/flux-ui.js';
 
 /** Quality choices the stepper cycles through: Auto and the fixed resolutions. */
-const QUALITY_CHOICES = 8;
+const QUALITY_CHOICES = 12;
 import {
   formatMessage,
   localizeSkipCategory,
@@ -882,15 +882,17 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     // Holding the key that entered FluxVideo must not select a fixed resolution.
     expect(await ui.handleKeyDown('ArrowRight', { repeat: true })).toBe(true);
     expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
+    // Every level of the TV player's ladder is offered, from 8K to 144p; HDR is its own switch.
     await ui.handleKeyDown('ArrowLeft');
+    expect(store.get().smartSpeed.preferredQuality).toBe('144p');
+    await ui.handleKeyDown('ArrowRight');
+    await ui.handleKeyDown('ArrowRight');
     expect(store.get().smartSpeed.preferredQuality).toBe('screen');
     expect(qualityRow?.getAttribute('aria-valuetext')).toBe('Screen max');
     await ui.handleKeyDown('ArrowRight');
+    expect(textOf(qualityRow, 'vf-value')).toBe('8K (4320p)');
     await ui.handleKeyDown('ArrowRight');
-    // 2160p HDR is a choice of its own, right after Auto.
-    expect(store.get().smartSpeed.preferredQuality).toBe('2160p-hdr');
-    expect(textOf(qualityRow, 'vf-value')).toBe('4K HDR (2160p)');
-    expect(qualityRow?.getAttribute('aria-valuenow')).toBe('2');
+    expect(textOf(qualityRow, 'vf-value')).toBe('5K (2880p)');
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
     // 4K and 2K are named, so the highest choice is recognizable on the TV.
@@ -900,7 +902,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(textOf(qualityRow, 'vf-value')).toBe('2K (1440p)');
     await ui.handleKeyDown('ArrowLeft');
     // Named choices expose their position, with the name as aria-valuetext.
-    expect(qualityRow?.getAttribute('aria-valuenow')).toBe('3');
+    expect(qualityRow?.getAttribute('aria-valuenow')).toBe('5');
     expect(qualityRow?.getAttribute('aria-valuemin')).toBe('1');
     expect(qualityRow?.getAttribute('aria-valuemax')).toBe(String(QUALITY_CHOICES));
     await ui.handleKeyDown('ArrowDown');

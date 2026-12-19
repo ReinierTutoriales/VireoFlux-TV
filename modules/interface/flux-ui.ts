@@ -146,15 +146,20 @@ export interface FluxPlayerHudState {
   readonly audioLabel?: string | null;
 }
 
+// Every level of the TV player's quality ladder (tv-player-es6, player 32ecd6ef: tiny to highres).
 const QUALITY_CYCLE: readonly PreferredVideoQuality[] = [
   'auto',
-  '2160p-hdr',
+  'screen',
+  '4320p',
+  '2880p',
   '2160p',
   '1440p',
   '1080p',
   '720p',
   '480p',
-  'screen',
+  '360p',
+  '240p',
+  '144p',
 ];
 
 const CAPTION_SIZE_CYCLE: readonly number[] = [75, 100, 125, 150, 175, 200];
@@ -253,7 +258,6 @@ export function disabledDependency(id: string, settings: VireoFluxSettings): Flu
   // Pitch and channel speeds apply only through the speed module.
   if ((id === 'smartSpeed.defaultRate' || id === 'smartSpeed.preservesPitch' || id === 'smartSpeed.channelRate') &&
       !settings.smartSpeed.enabled) return 'dependency.speed';
-  if (id === 'smartSpeed.preferHdr' && (settings.smartSpeed.preferredQuality ?? 'auto') !== 'auto') return 'dependency.autoQuality';
   if (id === 'ui.discoveryDays' && !settings.ui.discoveryEnabled) return 'dependency.discovery';
   if ((id === 'display.seamlessOnly' || id === 'display.switchHoldMs') &&
       !(settings.display.enabled && settings.display.autoFrameRate)) return 'dependency.display';
@@ -464,7 +468,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Preferred quality',
-    '4K HDR prefers HDR at 4K when the TV supports it. Screen max fits the output',
+    'Highest available up to this level. Screen max fits the TV output',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
     (s) => s.smartSpeed.preferredQuality ?? 'auto',
     (s, dir) => ({
@@ -484,8 +488,8 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   boolItem(
     'smartSpeed.preferHdr',
     'Video',
-    'Prefer HDR in Auto',
-    'May lower resolution for an HDR-only level. Mixed levels keep Auto',
+    'Prefer HDR',
+    'Uses the HDR version when the TV and the video have it, at any quality. Auto can go one level lower to keep HDR',
     (s) => s.smartSpeed.preferHdr,
     (s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferHdr: !s.smartSpeed.preferHdr } }),
   ),

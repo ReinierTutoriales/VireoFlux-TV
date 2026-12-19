@@ -70,7 +70,7 @@ it('applies quality to a late or replaced player and restores automatic selectio
   const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const getConfig = ConfigurationStore.prototype.get;
-  let preferredQuality: '720p' | 'auto' = '720p';
+  let preferredQuality: '720p' | 'auto' | '4320p' | '2880p' | '360p' | '144p' = '720p';
   const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
     this: InstanceType<typeof ConfigurationStore>,
   ) {
@@ -126,6 +126,15 @@ it('applies quality to a late or replaced player and restores automatic selectio
     preferredQuality = 'auto';
     doc.dispatchEvent(new Event('playing'));
     expect(second.setPlaybackQualityRange).toHaveBeenCalledTimes(4);
+
+    // The ends of the ladder reach the player's own level names (tv-player-es6, player 32ecd6ef).
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=abcDEF12345';
+    view.dispatchEvent(new Event('hashchange'));
+    for (const [choice, level] of [['4320p', 'highres'], ['2880p', 'hd2880'], ['360p', 'medium'], ['144p', 'tiny']] as const) {
+      preferredQuality = choice;
+      doc.dispatchEvent(new Event('playing'));
+      expect(second.setPlaybackQualityRange.mock.calls.at(-1)).toEqual([level, level]);
+    }
   } finally {
     view.dispatchEvent(new Event('pagehide'));
     config.mockRestore();
@@ -959,12 +968,12 @@ it('sends the restored channel choice once through the document bridge', async (
   }
 });
 
-it('sends 2160p HDR to native only when the TV supports HDR', async () => {
+it('sends Prefer HDR to native at any quality only when the TV supports HDR', async () => {
   const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   for (const [supportsHdr, expected] of [[true, 'vp9:hdr'], [false, 'vp9']] as const) {
     const config = new ConfigurationStore();
-    await config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredQuality: '2160p-hdr', preferredCodec: 'vp9' } }));
+    await config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredQuality: '1080p', preferHdr: true, preferredCodec: 'vp9' } }));
     const setVideoCodecPreference = vi.fn(() => true);
     const doc = Object.assign(new EventTarget(), {
       visibilityState: 'visible', getElementsByTagName: () => ({ length: 0 }), querySelector: () => null,
