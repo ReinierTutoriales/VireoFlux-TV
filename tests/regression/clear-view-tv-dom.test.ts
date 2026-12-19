@@ -753,6 +753,21 @@ describe('channel playback order', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps individually wrapped cards together within their semantic section', () => {
+    const wrapped = parseHtmlFragment('<section><div>' + readFixture('tile-search.html') +
+      '</div><div>' + readFixture('tile-watch-next.html') + '</div></section>' +
+      '<section>' + readFixture('tile-home.html') + '</section>');
+    const sequence = new ChannelSequence();
+    const open = vi.fn(() => true);
+    sequence.capture(channel, wrapped.querySelector('yt-lockup-view-model') as unknown as Element);
+    sequence.follow(watch, 'K3_qRceb8u0');
+    expect(sequence.finish('K3_qRceb8u0', open)).toBe(true);
+    expect(open).toHaveBeenCalledExactlyOnceWith('ANxg71I37yQ');
+    sequence.follow(watch, 'ANxg71I37yQ');
+    expect(sequence.finish('ANxg71I37yQ', open)).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves Home, explicit playlists and replacement navigation to the host', () => {
     const sequence = new ChannelSequence();
     const open = vi.fn(() => true);
