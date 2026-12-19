@@ -92,7 +92,7 @@ Device gates, in this order:
   - "Play next" and "Add to queue", injected by `TvCommandAdapter` (`core/commands/tv-command-adapter.ts`).
   - "Go to channel": the TV client's own long-press menu has it. Signed-out capture, 2026-12-05.
 - **Not interested.** Absent from the signed-out menu. It is probably an account feature (**hypothesis**). No VireoFlux entry is added: it would need a feedback request that VireoFlux does not send.
-- **Device gate.** Check the signed-in long-press menu on home, search and watch-next tiles, and the playback-settings menu. The entries now follow the client's overlay panel format (`compactLinkRenderer`, 2026-12-13, see [VALIDATION.md](VALIDATION.md#menu-entries-in-the-tv-client-format-2026-12-13)); the uniqueId `playback-settings` that selects the playback entries is not yet confirmed on the TV client.
+- **Device gate.** Check the signed-in long-press menu on home, search and watch-next tiles, and the playback-settings menu. The entries now follow the client's overlay panel format (`compactLinkRenderer`, 2026-12-13, see [VALIDATION.md](VALIDATION.md#menu-entries-in-the-tv-client-format-2026-12-13)); the uniqueId `playback-settings` was confirmed by an owner photo on 2026-12-19, and the entries now carry the client's icons ([VALIDATION.md](VALIDATION.md#player-settings-entries-with-the-clients-icons-2026-12-19)).
 
 ### FluxVault: settings carried to a new or reset TV (Android backup)
 - **Implemented 2026-12-06, host-verified only** (patch 0006, [ADR 0007](adr/0007-native-services.md)). Platform Auto Backup and device transfer, not a custom export ([Auto Backup](https://developer.android.com/identity/data/autobackup)).

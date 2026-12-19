@@ -1289,6 +1289,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       serviceEndpoint: Record<string, unknown>;
     };
     expect(enqueue.title.simpleText).toBe(formatMessage('es', 'menu.enqueue'));
+    expect(cardItems.slice(1).map((i) => (i['compactLinkRenderer'] as { icon: unknown }).icon)).toEqual([
+      { iconType: 'SKIP_NEXT' },
+      { iconType: 'ADD_TO_PLAYLIST' },
+    ]);
 
     // Pressing the item twice dispatches twice and forwards only CLOSE_POPUP to the client.
     resolve(enqueue.serviceEndpoint);
@@ -1326,6 +1330,18 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'vireoflux.settings.open',
     ]);
     expect(panelItems.every((i) => 'compactLinkRenderer' in i)).toBe(true);
+    // Owner device photo (0.1.16): "Next in queue" was the only row in the client's settings panel
+    // without an icon, so its text sat in the icon column. Each entry now carries the client's own
+    // icon field; only the entry that opens the VireoFlux panel has the trailing chevron.
+    const looks = panelItems.map((i) => {
+      const r = i['compactLinkRenderer'] as Record<string, unknown>;
+      return [r['icon'], r['secondaryIcon']];
+    });
+    expect(looks).toEqual([
+      [{ iconType: 'SKIP_NEXT' }, undefined],
+      [{ iconType: 'UNDO' }, undefined],
+      [{ iconType: 'SETTINGS' }, { iconType: 'CHEVRON_RIGHT' }],
+    ]);
     adapter.dispose();
   });
 

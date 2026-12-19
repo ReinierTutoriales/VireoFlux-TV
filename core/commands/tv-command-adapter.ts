@@ -302,11 +302,22 @@ function overlayPanel(popup: Record<string, unknown>): Record<string, unknown> |
   return isRecord(panel) ? panel : null;
 }
 
+/**
+ * Leading icon and trailing chevron of a TV overlay item, as the client's own `compactLinkRenderer`
+ * items carry them (`icon.iconType`, `secondaryIcon.iconType`); an item without them renders with
+ * no icon column and is misaligned with the client's rows.
+ */
+interface MenuItemLook {
+  readonly icon: string;
+  readonly opensPanel: boolean;
+}
+
 function makeMenuActionItem(
   overlay: boolean,
   vireofluxId: string,
   label: string,
   action: string,
+  look: MenuItemLook,
   parameters?: Record<string, unknown>,
 ): Record<string, unknown> {
   const flux = {
@@ -324,6 +335,8 @@ function makeMenuActionItem(
       vireofluxId,
       compactLinkRenderer: {
         title: { simpleText: label },
+        icon: { iconType: look.icon },
+        ...(look.opensPanel ? { secondaryIcon: { iconType: 'CHEVRON_RIGHT' } } : {}),
         serviceEndpoint: {
           commandExecutorCommand: { commands: [{ signalAction: { signal: 'CLOSE_POPUP' } }, flux] },
         },
@@ -339,14 +352,15 @@ function makeMenuActionItem(
   };
 }
 
+// Icon names from the TV client's own icon table (kabuki 20261216).
 const PLAYBACK_ENTRIES = [
-  ['vireoflux.playback.next', 'menu.next', 'flux.playback.next'],
-  ['vireoflux.skip.undo', 'menu.undoSkip', 'flux.skip.undo'],
-  ['vireoflux.settings.open', 'menu.settings', 'flux.ui.toggleSettings'],
+  ['vireoflux.playback.next', 'menu.next', 'flux.playback.next', { icon: 'SKIP_NEXT', opensPanel: false }],
+  ['vireoflux.skip.undo', 'menu.undoSkip', 'flux.skip.undo', { icon: 'UNDO', opensPanel: false }],
+  ['vireoflux.settings.open', 'menu.settings', 'flux.ui.toggleSettings', { icon: 'SETTINGS', opensPanel: true }],
 ] as const;
 const QUEUE_ENTRIES = [
-  ['vireoflux.queue.playNext', 'menu.playNext', 'flux.queue.playNext'],
-  ['vireoflux.queue.enqueue', 'menu.enqueue', 'flux.queue.enqueue'],
+  ['vireoflux.queue.playNext', 'menu.playNext', 'flux.queue.playNext', { icon: 'SKIP_NEXT', opensPanel: false }],
+  ['vireoflux.queue.enqueue', 'menu.enqueue', 'flux.queue.enqueue', { icon: 'ADD_TO_PLAYLIST', opensPanel: false }],
 ] as const;
 const MENU_IDS = new Set<string>([...PLAYBACK_ENTRIES, ...QUEUE_ENTRIES].map(([id]) => id));
 
@@ -365,8 +379,8 @@ function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel): 
   const videoId = playback ? null : extractContextVideoId(items);
   if (!playback && !videoId) return;
   const parameters = videoId ? { videoId } : undefined;
-  for (const [id, key, action] of playback ? PLAYBACK_ENTRIES : QUEUE_ENTRIES) {
-    items.push(makeMenuActionItem(overlay, id, label(key), action, parameters));
+  for (const [id, key, action, look] of playback ? PLAYBACK_ENTRIES : QUEUE_ENTRIES) {
+    items.push(makeMenuActionItem(overlay, id, label(key), action, look, parameters));
   }
 }
 
