@@ -77,6 +77,12 @@ export interface VireoFluxRuntimeOptions {
   readonly onDiagnosticError?: (message: string) => void;
 }
 
+/**
+ * Rest after remote input before the HUD returns: a VireoFlux choice, not a value read from the
+ * TV client, long enough for a short browse of the controls to pass without the HUD on top.
+ */
+export const PLAYER_HUD_REST_MS = 5000;
+
 const DEFAULT_BRIDGE_CONTEXT: BridgeCallContext = {
   origin: 'https://www.youtube.com',
   isTopFrame: true,
@@ -120,6 +126,11 @@ export class VireoFluxRuntime {
 
   private configSub: DisposeFn | null = null;
   private hudSub: DisposeFn | null = null;
+  // The HUD stays clear of the TV client's own screens: it shows only on the watch route, while
+  // the video plays, and after the remote has rested (the client's controls and shelves are shown
+  // by remote input). A host that never reports its route keeps the earlier behavior.
+  private hudOnWatch = true;
+  private hudInputTimer: ReturnType<typeof setTimeout> | null = null;
   private startup: Promise<void> | undefined;
   private shutdown: Promise<void> | undefined;
   private settingsQueue = Promise.resolve();
@@ -716,6 +727,24 @@ export class VireoFluxRuntime {
     return result;
   }
 
+  /** Reports whether the host shows the watch route; the HUD is hidden elsewhere. */
+  public setPlayerHudRoute(onWatch: boolean): void {
+    if (this.hudOnWatch === onWatch) return;
+    this.hudOnWatch = onWatch;
+    this.syncPlayerHud();
+  }
+
+  /** Remote input: hide the HUD until the remote has rested for PLAYER_HUD_REST_MS. */
+  public notePlayerHudInput(): void {
+    const resting = this.hudInputTimer === null;
+    if (this.hudInputTimer !== null) clearTimeout(this.hudInputTimer);
+    this.hudInputTimer = setTimeout(() => {
+      this.hudInputTimer = null;
+      this.syncPlayerHud();
+    }, PLAYER_HUD_REST_MS);
+    if (resting) this.syncPlayerHud();
+  }
+
   public syncPlayerHud(): void {
     const snap = this.playback.getSnapshot();
     const queueItems = this.queue.getItems();
@@ -723,7 +752,8 @@ export class VireoFluxRuntime {
     const video = showResolution || showAudio ? this.player.getActiveVideo() : null;
     const videoId = snap.videoId;
     this.ui.updatePlayerHud({
-      active: snap.sessionId > 0 && snap.phase !== 'idle' && snap.phase !== 'ended',
+      active: this.hudOnWatch && this.hudInputTimer === null && snap.sessionId > 0 &&
+        snap.phase !== 'idle' && snap.phase !== 'ended' && snap.phase !== 'paused',
       playbackRate: snap.playbackRate,
       queueIndex: this.queue.getCurrentIndex(),
       queueTotal: queueItems.length,
@@ -777,6 +807,8 @@ export class VireoFluxRuntime {
     this.player.unbind();
     this.hudSub?.();
     this.hudSub = null;
+    if (this.hudInputTimer !== null) clearTimeout(this.hudInputTimer);
+    this.hudInputTimer = null;
     this.configSub?.();
     this.configSub = null;
     await this.startup?.catch(() => undefined);

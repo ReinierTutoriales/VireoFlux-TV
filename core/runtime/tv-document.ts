@@ -748,6 +748,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     const current = new URL(view.location.href);
     const id = current.pathname === '/tv' || current.pathname.startsWith('/tv/')
       ? watchId(current) : null;
+    runtime.setPlayerHudRoute(id !== null);
     if (id) {
       channel.follow(tvRoute(current), id);
       noteRouteId(id);
@@ -1050,6 +1051,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       if (event.key === 'Enter' && !event.repeat) selectCard(event);
     }, { capture: true, signal });
     doc.addEventListener('click', selectCard, { capture: true, signal });
+    // The client shows its controls, shelves and menus on remote input; the HUD steps aside.
+    doc.addEventListener('keydown', () => runtime.notePlayerHudInput(), { capture: true, signal });
     doc.addEventListener('ended', (event) => {
       const video = runtime.player.getActiveVideo();
       if (!video || event.target !== video || !video.ended ||

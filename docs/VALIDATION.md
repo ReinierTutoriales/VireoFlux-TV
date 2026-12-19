@@ -1477,3 +1477,12 @@ Owner device photo, 0.1.16 on a Samsung 4K TV: the TV client's playback settings
 - **Checks.** `tests/unit/flux-architecture.test.ts` asserts the icons in the playback-settings and long-press overlays; it fails on the previous adapter and passes now.
 - **Not changed: "Audio: No disponible".** This row is drawn by the client's player settings module, which was not available here, so its exact condition is unverified. VireoFlux does not remove audio tracks: the native format filter replaces an audio format only with another of the same `audioTrack` descriptor (`Audio::replaces` returns false when the tracks differ, `engine/content-filter/src/codec.rs`), and FluxAudio only selects among the player's tracks. The likely reading is that the video has a single audio track (**hypothesis**); compare on the TV with a video that has several languages, with and without VireoFlux audio preferences.
 - **Pending on TV.** The three entries with icons in the player settings panel, and the long-press entries on a signed-in account.
+
+## On-screen playback info clear of the client screens (2026-12-19)
+
+Owner device photos, 0.1.16: the "3840×2160" playback info stayed on screen over the home rows while the home preview played, and over the watch-next shelf while the player controls were open.
+
+- **Cause (static).** `syncPlayerHud` showed the HUD whenever a playback session was not idle or ended, on any route and whatever the client was showing.
+- **Change.** The HUD (speed, queue position, frame rate, resolution and audio) now shows only on the watch route (`tv-document.ts` reports it on every route sync), only while the video is not paused, and only after the remote has rested for 5 s (`PLAYER_HUD_REST_MS`). Remote input brings up the client's controls, shelves and menus, so each key press hides the HUD and restarts the 5 s. The 5 s is a VireoFlux choice, not a value read from the client. Hosts that never report a route keep the earlier behavior.
+- **Checks.** `tests/unit/media-session-binding.test.ts` covers route, input rest, a repeated key restarting the rest and pause; it fails on the previous runtime and passes now.
+- **Pending on TV.** The HUD leaves when the controls appear and returns after they hide during playback; it no longer shows on home previews.

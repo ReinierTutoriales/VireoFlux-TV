@@ -1008,6 +1008,45 @@ it('shows the playing audio only while its switch is on', async () => {
   }
 });
 
+it('keeps the HUD clear of the client screens: watch route, playing and a resting remote', async () => {
+  // Owner device photos (0.1.16): the resolution HUD stayed over the home rows while a preview
+  // played and over the watch-next shelf while the player controls were open.
+  vi.useFakeTimers();
+  const { PLAYER_HUD_REST_MS } = await import('../../core/runtime/vireoflux-runtime.js');
+  const runtime = new VireoFluxRuntime({ document: null });
+  await runtime.start();
+  try {
+    await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, showResolution: true } }));
+    const hud = vi.spyOn(runtime.ui, 'updatePlayerHud');
+    const active = (): boolean | undefined => hud.mock.calls.at(-1)?.[0].active;
+    const video = Object.assign(videoFixture(), { videoWidth: 3840, videoHeight: 2160 });
+    runtime.player.bind(video, { videoId: 'first' });
+    video.dispatchEvent(new Event('playing'));
+    expect(active()).toBe(true);
+
+    runtime.setPlayerHudRoute(false);
+    expect(active()).toBe(false);
+    runtime.setPlayerHudRoute(true);
+    expect(active()).toBe(true);
+
+    runtime.notePlayerHudInput();
+    expect(active()).toBe(false);
+    vi.advanceTimersByTime(PLAYER_HUD_REST_MS - 1);
+    runtime.notePlayerHudInput();
+    vi.advanceTimersByTime(PLAYER_HUD_REST_MS - 1);
+    expect(active()).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(active()).toBe(true);
+
+    video.dispatchEvent(new Event('pause'));
+    expect(runtime.playback.getSnapshot().phase).toBe('paused');
+    expect(active()).toBe(false);
+  } finally {
+    await runtime.dispose();
+    vi.useRealTimers();
+  }
+});
+
 it('shows intrinsic video dimensions on resize, never the requested quality or stale video', async () => {
   const runtime = new VireoFluxRuntime({ document: null });
   await runtime.start();
