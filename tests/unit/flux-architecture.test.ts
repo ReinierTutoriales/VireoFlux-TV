@@ -21,7 +21,7 @@ import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import { FluxUIModule, formatClockText, stepperAriaValues } from '../../modules/interface/flux-ui.js';
 
 /** Quality choices the stepper cycles through: Auto and the fixed resolutions. */
-const QUALITY_CHOICES = 6;
+const QUALITY_CHOICES = 7;
 import {
   formatMessage,
   localizeSkipCategory,
@@ -884,6 +884,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     // Holding the key that entered FluxVideo must not select a fixed resolution.
     expect(await ui.handleKeyDown('ArrowRight', { repeat: true })).toBe(true);
     expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
+    await ui.handleKeyDown('ArrowLeft');
+    expect(store.get().smartSpeed.preferredQuality).toBe('screen');
+    expect(qualityRow?.getAttribute('aria-valuetext')).toBe('Screen max');
+    await ui.handleKeyDown('ArrowRight');
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
     expect(textOf(qualityRow, 'vf-value')).toBe('2160p');

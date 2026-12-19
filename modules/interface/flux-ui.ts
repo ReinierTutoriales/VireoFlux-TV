@@ -149,6 +149,7 @@ const QUALITY_CYCLE: readonly PreferredVideoQuality[] = [
   '1080p',
   '720p',
   '480p',
+  'screen',
 ];
 
 const CAPTION_SIZE_CYCLE: readonly number[] = [75, 100, 125, 150, 175, 200];
@@ -432,7 +433,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Preferred quality',
-    'Fixed quality is requested for every video',
+    'Screen max requests the highest available level that fits the output',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
     (s) => s.smartSpeed.preferredQuality ?? 'auto',
     (s, dir) => ({
@@ -453,7 +454,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferHdr',
     'Video',
     'Prefer HDR in Auto',
-    'Targets the highest HDR level on compatible TVs. Fixed quality takes priority',
+    'May lower resolution for an HDR-only level. Mixed levels keep Auto',
     (s) => s.smartSpeed.preferHdr,
     (s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferHdr: !s.smartSpeed.preferHdr } }),
   ),

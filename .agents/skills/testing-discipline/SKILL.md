@@ -20,3 +20,5 @@ For hostname anchors, test a later valid label and a valid middle label followed
 When adding stored settings, match the key order of the defaults and the sanitized object. Their serialized forms are compared for changes. Test that a no-op update does not schedule a backup.
 
 For audio selection, test normal and stable-volume variants of the same track together. Vary bitrate, codec and channels independently. Assert that both profiles survive and that ranking still works within each profile.
+
+For video quality, vary the requested range, intrinsic video dimensions and output mode independently. Test mixed HDR and SDR at one level, then replace the video and dispatch a resize on the old element.

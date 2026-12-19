@@ -196,21 +196,28 @@ export function availableAudioFormats(streams: unknown): string[] {
   return [...offered];
 }
 
-// A level can carry both SDR and HDR. Only bound Auto, leaving transfer and decoding to the player.
-function hdrCeiling(response: Record<string, unknown> | undefined, lines: number | undefined): string | undefined {
+// The range API can choose a level, never a transfer function within that level.
+function offeredLevel(response: Record<string, unknown> | undefined, lines: number | undefined, hdr: boolean): string | undefined {
+  if (lines === undefined) return undefined;
   const streams = response?.['streamingData'];
   const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
   if (!Array.isArray(formats) || formats.length > 128) return undefined;
   const levels = new Set<string>();
+  const ambiguous = new Set<string>();
   for (const format of formats) {
     if (!isRecord(format)) continue;
     const label = format['qualityLabel'];
     const level = format['quality'];
-    if (typeof level === 'string' && typeof label === 'string' && label.length <= 32 && /\bHDR\b/.test(label)) {
+    if (typeof level !== 'string') continue;
+    if (!hdr || (typeof label === 'string' && label.length <= 32 && /\bHDR\b/.test(label))) {
       levels.add(level);
+    } else {
+      ambiguous.add(level);
     }
   }
-  return QUALITY_BY_LINES.find(([height, level]) => (lines === undefined || height <= lines) && levels.has(level))?.[1];
+  const best = QUALITY_BY_LINES.find(([height, level]) => height <= lines && levels.has(level))?.[1];
+  // Never drop to an even lower level when the best HDR offer is mixed.
+  return best && !ambiguous.has(best) ? best : undefined;
 }
 
 function snapshotMirror(bridge: NativeBridgeObject | undefined): SettingsSnapshotMirror | undefined {
@@ -509,16 +516,16 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (!player || typeof setter !== 'function') return;
 
     const { preferredQuality: pref = 'auto', preferHdr } = runtime.config.get().smartSpeed;
-    const fixed = QUALITY_API_MAP[pref];
-    // A fixed choice is applied as is. Auto stays automatic, bounded above by the output mode
-    // when the TV shows fewer than 2160 lines; the player still picks among the formats it has.
+    let fixed = QUALITY_API_MAP[pref];
     let ceiling = autoCeiling;
-    if (!fixed && supportsHdr && preferHdr) {
-      try {
-        ceiling = hdrCeiling(response, outputLines) ?? ceiling;
-      } catch {
-        // Optional player metadata can disappear during a transition. Keep normal Auto.
+    try {
+      if (pref === 'screen') {
+        fixed = offeredLevel(response, outputLines, false);
+      } else if (pref === 'auto' && supportsHdr && preferHdr) {
+        ceiling = offeredLevel(response, outputLines, true) ?? ceiling;
       }
+    } catch {
+      // Metadata can disappear during transitions. Keep the normal adaptive range.
     }
     const [min, max] = fixed ? [fixed, fixed] : ceiling ? ['tiny', ceiling] : ['auto', 'auto'];
     const quality = `${min}..${max}`;

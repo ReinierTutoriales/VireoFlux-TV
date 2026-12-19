@@ -33,6 +33,7 @@ const EN = {
   'page.Updates': 'Official releases',
   'page.Support': 'Donate and source code',
   'value.auto': 'Auto',
+  'value.screen': 'Screen max',
   'value.stereo': 'Stereo',
   'value.highest': 'Highest',
   'value.lowest': 'Lowest',
@@ -143,6 +144,7 @@ const ES: Record<FluxMessageKey, string> = {
   'page.Updates': 'Versiones oficiales',
   'page.Support': 'Donar y código fuente',
   'value.auto': 'Automático',
+  'value.screen': 'Máxima de pantalla',
   'value.stereo': 'Estéreo',
   'value.highest': 'Máximo',
   'value.lowest': 'Mínimo',
@@ -292,11 +294,11 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredQuality': {
     label: 'Calidad preferida',
-    description: 'La calidad fija se solicita en cada vídeo',
+    description: 'Máxima de pantalla pide la mayor resolución disponible que cabe en la salida',
   },
   'smartSpeed.preferHdr': {
     label: 'Preferir HDR en Auto',
-    description: 'Busca la mayor resolución HDR en TV compatibles. La calidad fija tiene prioridad',
+    description: 'Puede bajar la resolución por un nivel solo HDR. Si mezcla HDR y SDR, mantiene Auto',
   },
   'smartSpeed.preservesPitch': {
     label: 'Mantener el tono',

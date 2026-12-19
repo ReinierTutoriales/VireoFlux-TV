@@ -151,7 +151,7 @@ export class VireoFluxRuntime {
       },
       holdSpeed: (held) => this.smartSpeed.setHeld(held),
     });
-    this.player = new MediaSessionBinding(this.playback, this.smartSpeed, this.stitchedAds);
+    this.player = new MediaSessionBinding(this.playback, this.smartSpeed, this.stitchedAds, () => this.syncPlayerHud());
     this.smartSkip = new SmartSkipModule({
       config: this.config,
       playback: this.playback,
@@ -664,14 +664,16 @@ export class VireoFluxRuntime {
   public syncPlayerHud(): void {
     const snap = this.playback.getSnapshot();
     const queueItems = this.queue.getItems();
-    const prefQuality = this.config.get().smartSpeed.preferredQuality ?? 'auto';
+    const { preferredQuality = 'auto', preferHdr } = this.config.get().smartSpeed;
+    const video = preferredQuality !== 'auto' || preferHdr ? this.player.getActiveVideo() : null;
     this.ui.updatePlayerHud({
       active: snap.sessionId > 0 && snap.phase !== 'idle' && snap.phase !== 'ended',
       playbackRate: snap.playbackRate,
       queueIndex: this.queue.getCurrentIndex(),
       queueTotal: queueItems.length,
       requestedFrameRate: this.display.getRequestedFps(),
-      qualityLabel: prefQuality !== 'auto' ? prefQuality : null,
+      qualityLabel: video && video.videoWidth > 0 && video.videoHeight > 0
+        ? `${video.videoWidth}×${video.videoHeight}` : null,
     });
   }
 
@@ -697,7 +699,8 @@ export class VireoFluxRuntime {
       if (changed.length > 0) {
         this.queueModuleEnablement(current, changed);
       }
-      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) {
+      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality ||
+          previous.smartSpeed.preferHdr !== current.smartSpeed.preferHdr) {
         this.syncPlayerHud();
       }
       if (previous.display.dimAfterMinutes !== current.display.dimAfterMinutes) {
