@@ -28,6 +28,33 @@ assert versions.open_proposals("ajayyy/SponsorBlock") == "[#2557](https://github
 versions.fetch = lambda _: b'invalid'
 assert versions.open_proposals("ajayyy/DeArrow").startswith("Unavailable")
 
+def proposals(url):
+    start = 101 if url.endswith("&page=2") else 1
+    return json.dumps([{"number": i} for i in range(start, min(start + 100, 102))])
+
+
+versions.fetch = proposals
+assert "[#101]" in versions.open_proposals("ajayyy/DeArrow")
+head = "b" * 40
+versions.fetch = lambda _: json.dumps([{"name": n, "commit": {"sha": head}}
+                                       for n in ("master", "dependabot/test", "thumbnail-cache")])
+assert versions.provider_branches("ajayyy/DeArrow") == (
+    f"[thumbnail-cache](https://github.com/ajayyy/DeArrow/compare/master...{head})")
+entry = ("ajayyy/DeArrow", "master", "a" * 40, "FluxClarity")
+versions.fetch = lambda url: json.dumps({"sha": head} if "/commits/" in url else {
+    "ahead_by": 8, "behind_by": 1,
+    "commits": [{"sha": str(i) * 40, "commit": {"message": "title <untrusted>"}} for i in range(7)],
+})
+row = versions.compare_source(entry)
+assert "8 ahead, 1 behind" in row and "title 0000000" in row and "partial list" in row
+assert "<untrusted>" not in row
+versions.fetch = lambda _: json.dumps([{"id": head}])
+sea = ("redox-os/seahash", None, "a" * 40, "cargo")
+assert "gitlab.redox-os.org/redox-os/seahash/-/compare/" in versions.compare_source(sea)
+versions.fetch = lambda _: b"invalid"
+assert "Unavailable" in versions.compare_source(sea)
+assert "Unavailable" in versions.compare_source(entry)
+
 entries = watch.series()
 names = [name for name, _ in entries]
 assert names[0].startswith("0001-") and len(names) == len(set(names))
@@ -56,6 +83,13 @@ def fake_pages(endpoint, **params):
     if params.get("sha") == "lts":
         return iter([commit("l1", "2026-12-10", "Update version.h for 27.lts.30 (#14593)"),
                      commit("l2", "2026-11-04", "Cherry pick PR #13156: android: Support 10-bit SDR video")])
+    # Recorded on 2026-12-18: playback commits on main; #14601 is carried by patch 0010, #13156 is
+    # in the LTS branch and m1 already appears under the patched files.
+    if params.get("path") == "starboard/android/shared":
+        return iter([commit("p1", "2026-12-18", "android: Init video color_metadata_ in ctor (#14152)"),
+                     commit("p2", "2026-12-15", "android: Skip non-advancing frames in frame rates (#14601)"),
+                     commit("m2", "2026-11-03", "android: Support 10-bit SDR video (#13156)"),
+                     commit("m1", "2026-12-02", "cobalt/browser: Make startup origin preconnect default on Android (#14372)")])
     if params.get("path") == "cobalt/browser/cobalt_browser_main_parts.cc":
         return iter([commit("m1", "2026-12-02", "cobalt/browser: Make startup origin preconnect default on Android (#14372)"),
                      commit("m2", "2026-11-03", "android: Support 10-bit SDR video (#13156)")])
@@ -79,6 +113,9 @@ assert watch.removal_status(pair, lts_prs | {"14372"})[0][1] == "met"
 
 # The report renders from recorded answers without network access.
 def fake_api(endpoint, **params):
+    if endpoint == "compare/pin...lts":
+        return {"commits": [commit("c1", "2026-12-09", "Cherry pick PR #14553: android: Report session closed for unprovisioned DRM sessions"),
+                            commit("c2", "2026-12-14", "Update version.h for 27.lts.31 (#14619)")]}
     if endpoint.startswith("compare/"):
         return {"merge_base_commit": {"commit": {"committer": {"date": "2026-03-11T00:00:00Z"}}}}
     return {"sha": "lts" if endpoint.endswith(".lts") else "main"}
@@ -94,4 +131,11 @@ assert "| `0003-package-local-modules.patch` | yes | - | yes |" in text
 assert "[#14372](https://github.com/youtube/cobalt/pull/14372)" in text
 assert "| `0002-tv-launcher-identity.patch` | manual | - | Upstream exposes" in text
 assert "## Series against 27.lts" in text  # the LTS head moved past the pin
+# Every LTS commit after the pin is listed, newest first.
+lts_section = text.split("## 27.lts commits after the pin (2)")[1]
+assert lts_section.index("27.lts.31") < lts_section.index("unprovisioned DRM sessions")
+# Playback commits on main: only the one not in the LTS branch, a patch or the patched-files table.
+playback = text.split("## Main commits on Android TV playback code, not in 27.lts or a patch (1)")[1]
+assert "[#14152](https://github.com/youtube/cobalt/pull/14152)" in playback
+assert "#14601" not in playback and "#13156" not in playback and "#14372" not in playback
 print("Upstream fix watch: host checks passed")

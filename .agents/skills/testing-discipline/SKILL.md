@@ -13,6 +13,18 @@ Cobalt compiles patch C++ with `-Wshadow -Werror`: a lambda parameter must not r
 
 Advance the media clock independently of wall time in skip tests. Check a silent stall and recovery, then a changed playback rate. For asynchronous display hints, delay the first reply until the next session has sent its hint. Check both acceptance and rejection of the second hint and count restores on exit.
 
-For codec preferences, test a title offering only a different codec and one where the preferred format exists but the platform rejects its actual mode or bitrate. A device-only MIME test missed both cases. Keep Starboard support and its cache independent of preference. Verify audio, unmatched resolutions and fallback with ad filtering off as well as on.
+For codec preferences, test a title offering only a different codec and one where the preferred format exists but the platform rejects its actual mode or bitrate. A device-only MIME test missed both cases. Keep Starboard support and its cache independent of preference. Verify audio, unmatched resolutions and fallback with ad filtering off as well as on. For audio replacements, test two identical but malformed track descriptors as well as different languages. A malformed pair must never displace a fallback.
 
 For hostname anchors, test a later valid label and a valid middle label followed by a partial suffix. Include an allowed path on the repeated domain.
+
+When adding stored settings, match the key order of the defaults and the sanitized object. Their serialized forms are compared for changes. Test that a no-op update does not schedule a backup.
+
+For audio selection, test normal and stable-volume variants of the same track together. Vary bitrate, codec and channels independently. Assert that both profiles survive and that ranking still works within each profile.
+
+For video quality, vary the requested range, intrinsic video dimensions and output mode independently. Test mixed HDR and SDR at one level, then replace the video and dispatch a resize on the old element.
+
+For a remote action that removes its own overlay, dispatch a second key-down without the repeat flag, then release and press again. Verify which events reach the underlying page. Also close the panel with a different key while a direction is held.
+
+For feed changes, mutate an offscreen tile before intersection, delay a second lookup and verify the focused result is visible immediately. Move a card out of view before its response arrives and check that it cannot write stale metadata.
+
+For opt-in local history, assert the disabled startup read count before testing persistence. Exercise the enabled action with captured cards and an existing queue entry.

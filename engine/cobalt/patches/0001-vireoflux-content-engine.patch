@@ -640,7 +640,7 @@ diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltConte
 index 9e4cefe..cd9b2ec 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-@@ -31,6 +31,24 @@ public class CobaltContentBrowserClient {
+@@ -31,6 +31,25 @@ public class CobaltContentBrowserClient {
      boolean isFreezeOnBackgroundEnabled();
 
      int getFreezeOnBackgroundDelayMs();
@@ -650,6 +650,7 @@ index 9e4cefe..cd9b2ec 100644
 +    void setContentEngineEnabled(boolean enabled);
 +
 +    void setVideoCodecPreference(String preference);
++    void setAudioPreference(String preference);
 +
 +    void setContentEngineResponseOptions(String options);
 +
@@ -665,7 +666,7 @@ index 9e4cefe..cd9b2ec 100644
    }
 
    public static void flushCookiesAndLocalStorage() {
-@@ -60,4 +78,46 @@ public class CobaltContentBrowserClient {
+@@ -60,4 +79,50 @@ public class CobaltContentBrowserClient {
    public static int getFreezeOnBackgroundDelayMs() {
      return CobaltContentBrowserClientJni.get().getFreezeOnBackgroundDelayMs();
    }
@@ -680,6 +681,10 @@ index 9e4cefe..cd9b2ec 100644
 +
 +  public static void setVideoCodecPreference(String preference) {
 +    CobaltContentBrowserClientJni.get().setVideoCodecPreference(preference);
++  }
++
++  public static void setAudioPreference(String preference) {
++    CobaltContentBrowserClientJni.get().setAudioPreference(preference);
 +  }
 +
 +  public static boolean isContentEngineEnabled() {
@@ -767,7 +772,7 @@ index 7326022..ad06f77 100644
  #include "cobalt/build/configs/buildflags.h"
  #include "cobalt/common/features/starboard_features_initialization.h"
  #include "cobalt/media/service/platform_window_provider_service.h"
-@@ -238,6 +243,89 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
+@@ -238,6 +243,96 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
      JNIEnv*) {
    return std::max(0, features::kCobaltFreezeOnBackgroundDelayMs.Get());
  }
@@ -787,6 +792,13 @@ index 7326022..ad06f77 100644
 +    JNIEnv* env,
 +    const jni_zero::JavaParamRef<jstring>& j_preference) {
 +  vireoflux::ContentEngineService::GetInstance()->SetVideoCodecPreference(
++      base::android::ConvertJavaStringToUTF8(env, j_preference));
++}
++
++static void JNI_CobaltContentBrowserClient_SetAudioPreference(
++    JNIEnv* env,
++    const jni_zero::JavaParamRef<jstring>& j_preference) {
++  vireoflux::ContentEngineService::GetInstance()->SetAudioPreference(
 +      base::android::ConvertJavaStringToUTF8(env, j_preference));
 +}
 +
@@ -857,7 +869,7 @@ index 7326022..ad06f77 100644
  #endif  // BUILDFLAG(IS_ANDROID)
 
  std::string GetCobaltUserAgent() {
-@@ -800,6 +888,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
+@@ -800,6 +895,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
      bool* disable_secure_dns,
      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner) {
@@ -912,7 +924,7 @@ index 0000000..4174966
 +  "vireoflux_content_filter_rewrite_request",
 +  "vireoflux_content_filter_stream_applies",
 +  "vireoflux_content_filter_stream_rewrite",
-+  "vireoflux_prefer_video_codec",
++  "vireoflux_prefer_formats",
 +  "vireoflux_request_max_bytes",
 +  "vireoflux_request_max_growth",
 +  "vireoflux_response_max_bytes",
@@ -1083,7 +1095,7 @@ new file mode 100644
 index 0000000..9e71bd2
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
-@@ -0,0 +1,520 @@
+@@ -0,0 +1,545 @@
 +#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
 +
 +#include <optional>
@@ -1380,7 +1392,7 @@ index 0000000..9e71bd2
 +
 +#if !BUILDFLAG(IS_ANDROID)
 +// Host tests have no platform decoder. Preserve every alternative.
-+bool ContentEngineService::SupportsClearVideo(const char*) {
++bool ContentEngineService::SupportsClearFormat(const char*) {
 +  return false;
 +}
 +#endif
@@ -1388,6 +1400,28 @@ index 0000000..9e71bd2
 +void ContentEngineService::SetVideoCodecPreference(const std::string& preference) {
 +  const uint8_t codec = preference == "vp9" ? 1 : preference == "avc" ? 2 : 0;
 +  video_codec_.store(codec, std::memory_order_relaxed);
++}
++
++void ContentEngineService::SetAudioPreference(const std::string& preference) {
++  // One atomic snapshot of the three preferences (content_filter.h).
++  const std::string_view value(preference);
++  const auto first = value.find(':');
++  const auto mode = value.substr(0, first);
++  uint8_t bits = mode == "stereo" ? 2 : mode == "5.1" ? 6 : 0;
++  if (first != std::string_view::npos) {
++    const auto rest = value.substr(first + 1);
++    const auto separator = rest.find(':');
++    if (separator == std::string_view::npos) return;
++    const auto codec = rest.substr(0, separator);
++    const auto rate = rest.substr(separator + 1);
++    if (codec == "opus") bits |= 8;
++    if (codec == "aac") bits |= 16;
++    if (codec == "ac3") bits |= 24;
++    if (codec == "eac3") bits |= 32;
++    if (rate == "highest") bits |= 64;
++    if (rate == "lowest") bits |= 128;
++  }
++  audio_preference_.store(bits, std::memory_order_relaxed);
 +}
 +
 +bool ContentEngineService::IsSettingsEntryRequest(const GURL& url) {
@@ -1404,7 +1438,8 @@ index 0000000..9e71bd2
 +  // Keep codec-only buffering within the Rust selector's own budget.
 +  constexpr size_t kCodecMaxBytes = 512 * 1024;
 +  const size_t codec_limit =
-+      video_codec_.load(std::memory_order_relaxed) && IsPlayerResponse(url.spec())
++      (video_codec_.load(std::memory_order_relaxed) ||
++       audio_preference_.load(std::memory_order_relaxed)) && IsPlayerResponse(url.spec())
 +          ? kCodecMaxBytes
 +          : 0;
 +  if (!enabled_.load(std::memory_order_acquire)) {
@@ -1507,10 +1542,11 @@ index 0000000..9e71bd2
 +    }
 +  }
 +  const uint8_t codec = video_codec_.load(std::memory_order_relaxed);
-+  if (codec && IsPlayerResponse(url)) {
-+    const size_t length = vireoflux_prefer_video_codec(
++  const uint8_t audio = audio_preference_.load(std::memory_order_relaxed);
++  if ((codec || audio) && IsPlayerResponse(url)) {
++    const size_t length = vireoflux_prefer_formats(
 +        reinterpret_cast<uint8_t*>(body.data()), body.size(), codec,
-+        &SupportsClearVideo);
++        audio, &SupportsClearFormat);
 +    if (length > 0 && length < body.size()) {
 +      body.resize(length);
 +    }
@@ -1600,6 +1636,7 @@ index 0000000..9e71bd2
 +  }
 +  enabled_.store(true, std::memory_order_release);
 +  video_codec_.store(0, std::memory_order_relaxed);
++  audio_preference_.store(0, std::memory_order_relaxed);
 +  async_init_scheduled_.store(false, std::memory_order_release);
 +}
 +
@@ -1609,7 +1646,7 @@ new file mode 100644
 index 0000000..b0f5950
 --- /dev/null
 +++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,151 @@
 +#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1694,6 +1731,7 @@ index 0000000..b0f5950
 +  void SetResponseOptions(std::string options);
 +
 +  void SetVideoCodecPreference(const std::string& preference);
++  void SetAudioPreference(const std::string& preference);
 +
 +  // Settings and manual codec selection work independently of the ad switch.
 +  // Other responses require an enabled snapshot with an applicable rule.
@@ -1743,9 +1781,10 @@ index 0000000..b0f5950
 +  ContentEngineService();
 +  ~ContentEngineService();
 +
-+  static bool SupportsClearVideo(const char* mime);
++  static bool SupportsClearFormat(const char* mime);
 +
 +  std::atomic<uint8_t> video_codec_{0};
++  std::atomic<uint8_t> audio_preference_{0};
 +  std::atomic<bool> enabled_{true};
 +  std::atomic<bool> async_init_scheduled_{false};
 +
@@ -1771,7 +1810,7 @@ index 0000000..641def6
 +
 +namespace cobalt::vireoflux {
 +
-+bool ContentEngineService::SupportsClearVideo(const char* mime) {
++bool ContentEngineService::SupportsClearFormat(const char* mime) {
 +  return SbMediaCanPlayMimeAndKeySystem(mime, "") == kSbMediaSupportTypeProbably;
 +}
 +

@@ -1294,3 +1294,134 @@ Includes video-only frame-rate estimation, live thumbnail and title reference re
 After merging this version change, build `android-arm`, `gold`, `full-apk` once from the final main SHA. Verify the final package, code 115, release certificate and SHA-256 before publication. Device follow-ups include settings retention over 0.1.14, D-pad menus, AFR, segment skipping and filtering with and without an account. No APK or device result is claimed for this candidate. The perceived image-quality difference remains unmeasured and is outside this version preparation.
 
 Preparation checks passed with 306 runtime tests, strict types, lint, documentation validation and bundle build (183503 bytes). The APK verifier's three host tests passed. Dependency versions and the bundle digest remain unchanged by this version bump. The prior merged native checks are recorded above; no new native build was run for version metadata alone.
+
+### Maintenance audit 2026-12-18
+
+After the [0.1.15 release](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.15) (tag `64e8d4f`, asset SHA-256 `977c9dd9…58f7`), the owner asked for a full pass over every component for updates, unused code and simplification.
+
+Dependencies: the [upstream freshness run](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/50310736486) of 2026-12-18 listed three stable updates, all applied with lock regeneration: `oxlint-tsgolint` 7.0.2009 → 7.1.2000 (published 2026-12-17, the npm `latest` tag; `oxlint` 1.98.0 requires `>=7.0.2008`), and in `Cargo.lock` `block-buffer` 0.12.2 → 0.12.3 and `psl` 2.1.280 → 2.1.281 (`cargo update`, Rust 1.100.1). Afterwards `npm outdated` is empty and `cargo update --dry-run` locks 0 packages. Cobalt 27.lts.30, Rust, SDK 36, Node.js 26.15.0, npm 12.2.3, the direct npm and Cargo dependencies and the pinned Actions are current; Build Tools 37.0.0 and NDK 30 stay coupled to the next Cobalt update, as recorded for [0.1.13](#0113-release-candidate). No yanked crate in the lockfile and no update PR open.
+
+Unused code, checked rather than assumed:
+
+- TypeScript: `tsc --noUnusedLocals --noUnusedParameters` reports nothing. A scan of every export in `core` and `modules` found no symbol without a use; exports referenced only by tests are also used inside their own module.
+- Tooling: every file in `tooling/` is referenced by a workflow, `package.json`, a test or the documentation; the two `.d.mts` files type the `.mjs` modules imported by tests.
+- Rust (`engine/content-filter`): all five dependencies are used. `clippy::pedantic` and `clippy::nursery` report style only; the truncating casts it flags are bounded (`extra ≤ 4`) or in tests.
+- Native patches: every method added by patches 0001–0010 has a caller, or is a JavaScript bridge method, an Android callback or a test.
+
+Nothing was removed: no dead code was found. Checks after the updates: `npm run typecheck`, `npm run lint` (with `oxlint-tsgolint` 7.1.2000), `npm run check` (306 tests, documentation validation, bundle 183,503 bytes), `cargo fmt --check`, `cargo clippy --locked --release --all-targets -- -D warnings` and `cargo test --locked --release` (64 tests). The `Cargo.lock` change is an engine input; it ships with the next build, which the owner requests.
+
+### Upstream development branch review 2026-12-18
+
+The owner pointed out that development branches were watched but not reviewed: the [freshness run](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/50310736486) shows only the newest five commits per branch, and the fix watch covered only files our patches change. Each commit was reviewed against the APK (Android TV `cobalt/android`, ARMv7, non-Evergreen, default features), with the owner's TV B capture of 0.1.13 as runtime evidence.
+
+`youtube/cobalt` `27.lts`, 15 commits after the pin `bfcce9d` (27.lts.30); `version.h` says 27.lts.31, which is not released, so nothing is adopted early:
+
+| Commit | Applies | Reason |
+|---|---|---|
+| #14553 report session closed for unprovisioned DRM sessions | yes, narrow | Shared Android DRM; only devices without Widevine provisioning. Ships with 27.lts.31. |
+| #14401 map legacy time zone aliases to IANA | yes, narrow | Shared `BaseStarboardBridge`; a TV set to an alias such as `US/Pacific`. Ships with 27.lts.31. |
+| #14332 low-quality image interpolation | no change | Android TV already gets it from Blink's Android default (stated in the commit). |
+| #14483 audio focus crash on Android 7 | no | `cobalt/aosp` APK only. |
+| #14402 `AT_HWCAP2` on older arm64 kernels, #14481 AOSP device name, #14375 PAC proxy in non-release builds | no | arm64 Evergreen, AOSP and non-release only. |
+| #14259, #14013, #13841, #14405, #13889, #14612, #14686, #14619 | no | Tests, filters, documentation and the version number. |
+
+`youtube/cobalt` `main`, commits since 2026-11-01 on `starboard/android/shared`, `cobalt/android` and `media/starboard`:
+
+- Already carried: #14601 and #14460 (patch 0010); #13803 and #14191 are in 27.lts.
+- Behind experiments that are off by default, so no behavior change without enabling them: #14152 color metadata at codec creation, #13848 codec creation retries, #14554 preroll deadline at codec creation, #14353 H.264 1080p size cap.
+- Not reproduced on our TVs: #13848 targets transient codec creation failures; the TV B capture has none (its 38 `IllegalStateException` lines are from `AppSearchManagerService`).
+- Not used by the APK: ExoPlayer (#14114, #14376), AAudio sizing (#14636; `ndk_audio_mode` is disabled), tvOS and RDK changes, UMA-only changes.
+- Candidate for the next LTS: #14701 skips JNI asset calls for missing files (font setup about 100 ms faster at launch, upstream measurement). Not backported: a startup gain measured upstream is not a demonstrated need here.
+
+`brave/adblock-rust` after `v0.13.7`: `master` has one commit (yanked dependency updates; our lockfile has no yanked crate). `0.14.x` is the unreleased next major: API removals and renames, `$popup` as a request type and benchmark fixes; nothing corrects a path the matcher uses. The SponsorBlock and DeArrow repositories are API contracts; the category check in the freshness run reports no change.
+
+Process change: `tooling/check-upstream-fixes.py` now lists every `27.lts` commit after the pin and the `main` commits on the Android TV playback paths that are not in the LTS branch or named by a patch's removal condition. `tooling/test-check-upstream-fixes.py` covers both sections with recorded data and fails on the previous script. The live report runs in the scheduled upstream freshness workflow; it was not run here because this session reaches only this repository through the GitHub API. The `build-audit` skill now requires a per-commit review of the whole watch.
+
+
+### Provider and dependency maintenance
+
+The [0.1.15 release](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.15) was built from 64e8d4f. These changes follow that release.
+
+On 6901bbd the captured Home tile lost its community title when the player replaced the title node **after** lookup while retaining the same video ID. The new test failed in that case alone. The observer reuses the applied title once per stored replacement, saves the new node's original text and restores it on cleanup. The four cases cover replacement enabled and disabled, during and after lookup, and require one lookup. The title must still have a verifiable video identity. On TV check a redraw, navigation to a different video and disabling FluxClarity. No device gain measured.
+
+The [development report](BUILD.md) now covers the matcher, provider APIs, toolchain and locked transitive sources. Live checks found 30 top-level provider side branches plus namespaced branches, 76 Rust package versions with none withdrawn, and no newer compatible Cargo update. GitLab denied access to seahash (HTTP 403). Four DefinitelyTyped packages expose path history only. Repository-wide counts include unrelated changes. No experimental fixes or additional dependencies adopted.
+
+Host verification passed with 308 tests, type checking, lint, the offline audit fixtures, APK verifier tests and native Java logic. Bundle size changed from 183503 to 183816 bytes. No new APK built.
+
+### FluxVideo resolution and HDR preference
+
+The TV [player response](evidence/2026-12-05-tv-client-cloud.md) is read once per sync and matched to the current title. Patch 0004 supplies the display capability via [Android HDR capabilities](https://developer.android.com/media/grow/hdr-playback). FluxVideo stores both choices through the existing settings store and native snapshot. Fixed quality is requested again on resume. Prefer HDR in Auto is off by default. It bounds Auto at the highest recognized HDR-labelled adaptive level within the active output mode and leaves lower levels available. Missing metadata, a stale video ID or an SDR display uses normal Auto. Switching the preference off restores normal Auto, which can itself play HDR.
+
+Screen max requests the highest advertised level up to 2160p that fits the shorter dimension of the [active display mode](https://developer.android.com/reference/android/view/Display.Mode). It uses a fixed range and may buffer on a slow connection. Missing output dimensions or missing matching formats fall back to Auto. Test a 4K output with a 1080p UI, a 1440p output with only 2160p and 1080p offers, and a switch to 1080p on resume.
+
+The HUD uses the active video's intrinsic dimensions and listens for [resize](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/resize_event) until session abort. Unknown dimensions are omitted. This measures neither HDMI output nor HDR transfer.
+
+The range API selects resolution only. If the highest matching HDR level also advertises SDR or lacks complete labels, keep normal Auto instead of lowering the ceiling. An HDR-labelled level may be lower than the highest SDR level. No formats are removed and the app never changes the HDMI mode for this preference. The [earlier physical HDR10 run](evidence/2026-12-15-device-tests.md) predates this change.
+
+- Host regression cases in media-session-binding and flux-architecture cover D-pad selection, restore from primary and simulated backup, fixed quality after resume, stale metadata and HDR capability changes. The HDR labels are synthetic. Two tests reproduced the mixed-level cap and the requested resolution appearing as actual size before correction. Both pass after the change, including resize and stale session events.
+- Pending on TV with the same APK, title, network and output mode. Compare Auto with preference off/on, verify the actual adaptive labels, decoder transfer and resolution, then switch to SDR content and back. On both displays request fixed 2160p, play a 1080p-only title, return Home, restart and open a 2160p title. Check saved settings, actual resolution, dropped frames and buffering. A stored choice or display capability alone cannot certify HDR output.
+
+### FluxPlayback audio channels
+
+Cobalt [Android audio sink](https://github.com/youtube/cobalt/blob/bfcce9d91fc7c9da5083a071314d27be49874031/starboard/android/shared/audio_sink_get_max_channels.cc) declares six channels. The [MIME check](https://github.com/youtube/cobalt/blob/bfcce9d91fc7c9da5083a071314d27be49874031/starboard/shared/starboard/media/mime_util.cc) and [Android audio probe](https://github.com/youtube/cobalt/blob/bfcce9d91fc7c9da5083a071314d27be49874031/starboard/android/shared/media_is_audio_supported.cc) remain authoritative for selection. Channel count alone does not prove speaker layout. No mixer, spatial effects, new dependency or global capability override. See [ADR 0007](adr/0007-native-services.md).
+
+Host fixtures are synthetic. Cover fallback on a failed probe, malformed or mismatched descriptors, mixed audio and video preferences, original audio, persistence, translated speech, allowed bridge values and the linked C ABI. Independent review found that equal malformed track descriptors could match. Added ID validation and regression cases.
+
+Pending on the same APK with filtering both off and on, signed out and signed in. Compare Auto, Stereo and 5.1 on a dual-format title, a stereo-only title, language changes, a live stream and a protected stream. Reopen after each choice and restart to check persistence. Verify selected decoder, HDMI receiver output, audible dialogue, A/V sync and buffering. Repeat after switching HDMI to Bluetooth during playback. The menu reports offered counts after selection, never actual speaker output. The probe is evaluated when the response arrives. If a route changes or playback fails, return to Auto and reopen. No device result or performance gain claimed.
+
+Local checks for this change passed. `npm run check` ran 314 tests and produced a 187,389-byte bundle. Rust formatting, release Clippy and 65 release tests passed. The linked x86_64 smoke test exercised acceptance and rejection of six channels. Both Android API 24 modules and smoke executables linked with NDK r28 (22 exported functions each, not executed on device). All ten patches applied in order to the pinned upstream files. Java logic, codec routing, Node scope and APK verifier checks passed. The integrated Cobalt build and hardware tests remain open.
+
+### FluxAudio menu and native format priorities
+
+FluxAudio replaces the earlier FluxPlayback audio rows. All settings use the existing serialized store and Android snapshot. The player tries a single matching language ID (for example es.3 or es-MX.3) once per session. Multiple matches leave the player's choice alone. Without a match, the optional original-track fallback only replaces automatic dubbing. The language ID pattern is based on fixtures and remains a device check.
+
+The native format selector uses the same track and an accepted Starboard probe. Channel preference takes priority, codec preference compares equal channel counts, and highest or lowest advertised bitrate compares only the same codec and sample rate. Supported profiles are Opus stereo at 48 kHz, AAC-LC stereo at 44.1 or 48 kHz and six-channel AC-3 or E-AC-3 at 48 kHz. Auto leaves each criterion open. This is a preference among declared variants, with no transcoding or guaranteed bitrate. Repeated OK on Audio in this video cycles through distinct offers remaining in the response, not measured playback.
+
+- Local checks passed. 315 tests with type checking, lint and bundle generation (191,741 bytes). The backup test caught a spurious write from different default and sanitized key orders. The corrected order passes the original test. Rust fmt, release Clippy, 66 debug and release tests, linked host smoke, Java logic, C++ preference routing, APK verifier and all ten pinned patches passed. NDK r28 linked both Android modules and smoke executables. Independent native review noted that Starboard's MIME probe does not verify sample rate separately.
+- Device gates remain open. Build the integrated APK. Test a bilingual title with automatic dubbing and an ambiguous regional pair, including manual override after startup. Compare Auto, maximum and minimum for a single track with multiple bitrates. Check AAC 44.1 kHz and Opus separately. Verify actual decoder format and HDMI output, restart persistence, unsupported combinations, missing tracks, protected content and a switch to Bluetooth. Restore Auto and reopen the title if the route changes.
+
+#### Stable volume and channel choices
+
+A synthetic pair on the same track reproduced loss of the lower bitrate DRC variant under Highest. The Rust regression `drc_is_independent_of_bitrate_codec_and_channels` failed before the change and passed after it. Normal and stable-volume formats now rank separately before channel, codec or bitrate selection. Missing `isDrc` means normal. A malformed flag leaves the response unfiltered. Independent static review found no blocking issue.
+
+The Audio page reads at most 128 tracks on entry. The same bounded ID parser drives selection and discovery. Tests cover ambiguous IDs, malformed IDs, unavailable APIs, additional languages after restart and the return to Auto. Channel changes temporarily suspend an incompatible stored codec. Menu and bridge tests cover the supported pairs. The list of formats identifies DRC offers independently of actual output.
+
+Local checks passed with 318 runtime tests, types, lint, a 192,685-byte bundle, 67 Rust tests in both profiles, fmt, release Clippy, linked host smoke, Java logic, codec routing and APK verifier tests. NDK r28 linked the API 24 module and smoke executable for both ARM ABIs. No engine patch changed in this follow-up.
+
+Device check pending. Confirm that a TV response offers both profiles and exposes the flag. Toggle stable volume under both bitrate extremes, verify playback, and compare the active format with the offers. Reopen Audio on another title and check that a newly discovered language persists after restart and applies only to a unique track.
+
+### Remote input across overlay dismissal
+
+On `1c843a6`, a second key-down without release reached the underlying page after Back closed the panel, OK accepted a skip, or a directional key woke the screen. A regression also reproduced a repeated OK after closing Share. The shared window tracker now consumes the rest of each handled press, including release. Arrows and Tab can repeat while the original panel signal is active. Closing the panel stops those repeats, including when another key closed it. A new press after release goes to the active surface. Lost releases use the existing timeout and lifecycle resets.
+
+The panel restores connected focus with preventScroll. D-pad focus already at the cursor skips a linear row lookup. Panel construction announces the row after focus instead of checking for speech twice. The underlying TV controls and Android Menu/Settings trigger remain unchanged. See [remote navigation](#repeated-remote-navigation-2026-12-14) and [Android TV navigation](https://developer.android.com/training/tv/get-started/navigation).
+
+- Host checks passed on 34 suites with 321 tests, including regressions in flux-ui-speech, playback-efficiency and player-tools. Type checking, lint, docs and bundle generation passed (193,524 bytes).
+- An isolated runtime in headless Chromium 156 with reduced motion traversed 11 pages and 77 focus positions per pass in English and Spanish on an RTL host at 960×540, 1280×720, 1920×1080 and 3840×2160. Default settings and Screen max with 5.1 audio both passed. Focused bounds fit the list, row text did not overflow horizontally and Back returned to the originating page row. Synthetic key events confirmed release isolation for close, skip and wake.
+- On a TV, hold OK to enter Screen off, release and wake, dismiss Share and Skip, and close the panel while holding Down. Verify one effect per press, playback controls after release and speech with TalkBack. Hardware latency and live TV client behavior remain unmeasured.
+
+### Visible content and focus priority
+
+On `fe6993b` a metadata mutation could start a lookup before a card intersected the viewport. The first result also waited for the entire batch. The observer now uses [Intersection Observer](https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API) to maintain a queue of up to 24 distinct pending elements. It checks current focus and identity before each lookup and applies each verified result immediately. Leaving the viewport or removing a card drops its pending work and signals cancellation for active work. Cancellation prevents late DOM writes even if transport shutdown takes longer. Original titles and artwork remain the fallback.
+
+An isolated Chromium 156 comparison at 1280×720 used the same Home, Watch Next and Search fixtures, a delayed second result, and an offscreen Search mutation followed by scrolling to Search. With a simulated provider, card resolutions fell from three to two before scrolling and from four to three overall. The focused title updated before the delayed result only in the revised implementation. These are resolver invocations, not measured network traffic or TV latency. The production bundle grew from 193,524 to 193,675 bytes. All 322 host tests, types, lint and bundle checks passed. Regression coverage includes teardown with pending work, cancellation, recycled cards and restoration when a data URL obscures the original video ID.
+
+On device compare the same feed, account, network and remote sequence with FluxClarity enabled and disabled. Verify title and thumbnail identity after fast scrolling and back navigation, unchanged playlist and duration badges, and restoration on disable. Measure requests, focus-to-update time and memory separately.
+
+## FluxDiscovery
+
+Repeated recommendations prompted an opt-in local selection from the current screen. The bundle reuses playback events, the card ID reader and the existing watch command. No new provider, permission, timer or background scan is needed. The first 100 matching tiles are inspected on request. Cards without layout boxes and recognized collections are skipped. Unplayed IDs rank first, followed by older plays. A first pass spreads suggestions across channel labels before filling spare slots. An empty selection leaves playback and the queue alone.
+
+The first action or qualifying play lazily loads [Web Storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) on the TV origin. This history is shared across accounts and accessible to that origin. Only IDs and timestamps are stored under a separate key outside the native settings backup. The limit is 500 IDs. Entries older than 90 days are ignored on load and evicted on the next recorded play. A session counts once after 30 seconds of media progress between playing samples, ignoring jumps over five seconds and seeking states. Storage failure can limit history to the session. Disabling preserves history until cleared.
+
+Host checks on the 0.1.15 source line passed 328 tests, types, lint and bundle generation. The discovery tests cover opt-in, short plays, seeks, persistence, clearing, cooldown, ordering, duplicates and captured TV cards. In isolated Chromium, the menu traversal covered 12 pages in English and Spanish at widths 960, 1280, 1920 and 3840. The action check with captured cards and a simulated watch handler opened one ID and appended two others once, preserving the existing queue entry.
+
+Find new music uses the search command shape in the [captured guide](../tests/fixtures/tv-client/guide.json). The current channel comes only from matching player metadata. Search sends the query to the TV service on explicit request. No listening history is uploaded by FluxDiscovery. Start a mix checks pending entries before opening the first video. Only an accepted command can append the remaining picks. Host tests cover command shape, refusal, duplicate activation with pending items and advancement on the ended event.
+
+On TV, verify that a nonempty search opens results with and without a playing video. Check that a mix advances once per title and leaves pending entries alone. Open the panel over Music and watch recommendations with the remote. Verify playback, queue advance and Back with and without a session. Replay for over 30 seconds, restart and check exclusion, disable and clear. Check a screen with only repeats and an explicit playlist. Physical playback, live card availability and recommendation quality remain unverified.
+
+## Channel playback
+
+Opening a standalone video previously lost the originating shelf. On channel selection the document now retains up to 100 contiguous video IDs from the selected card, stopping at a duplicate, unrecognized card or section boundary. The first watch route must match within 15 seconds. Replacement navigation, playlist commands and pending queue entries release the sequence. The bound video's [ended event](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/ended_event) is handled in capture for matched sessions and forwarded to the local playback state. A rejected watch command or exhausted row ends the sequence.
+
+Host regression tests use captured video cards inside synthetic shelves. An isolated browser run with simulated media and TV command resolution opened the third card after selecting the second and stopped at the last. On hardware, verify the route and section selectors, player cleanup, Back, replay, the autoplay countdown and transitions across tracks. Check Home, search, a playlist and a pending manual queue as controls. Later pages and cards virtualized out of the document require separate evidence.

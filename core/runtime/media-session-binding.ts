@@ -15,6 +15,7 @@ export class MediaSessionBinding {
     private readonly playback: PlaybackStateMachine,
     private readonly speed: SmartSpeedModule,
     private readonly adSkipper: StitchedAdSkipper | null = null,
+    private readonly onVideoResize?: () => void,
   ) {}
 
   public bind(video: HTMLVideoElement, identity: Pick<StartSessionInput, 'videoId' | 'channelId'>): void {
@@ -62,6 +63,7 @@ export class MediaSessionBinding {
     for (const event of ['timeupdate', 'durationchange', 'ratechange']) {
       video.addEventListener(event, () => update(), { signal });
     }
+    if (this.onVideoResize) video.addEventListener('resize', this.onVideoResize, { signal });
     video.addEventListener('emptied', () => this.unbind(), { signal });
     update(mediaPhase());
   }

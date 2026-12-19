@@ -16,12 +16,16 @@ export const HELD_KEY_GAP_MS = 1600;
 export interface KeyRepeatTracker {
   /** True when `event` repeats a key that is still held; the same event always gets the same answer. */
   isRepeat(event: KeyboardEvent): boolean;
+  /** Own the press through release, even when this key dismisses its overlay. */
+  consume(event: KeyboardEvent, repeatUntil?: AbortSignal): void;
 }
 
 const trackers = new WeakMap<EventTarget, KeyRepeatTracker>();
 
 function createTracker(target: EventTarget): KeyRepeatTracker {
   const held = new Map<string, number>();
+  // A held arrow can repeat inside its panel, but never into the player after close.
+  const owned = new Map<string, AbortSignal | null>();
   const decided = new WeakMap<Event, boolean>();
   const isRepeat = (event: KeyboardEvent): boolean => {
     let repeat = decided.get(event);
@@ -34,14 +38,38 @@ function createTracker(target: EventTarget): KeyRepeatTracker {
     return repeat;
   };
   const options = { capture: true } as const;
-  target.addEventListener('keydown', (event) => void isRepeat(event as KeyboardEvent), options);
-  target.addEventListener('keyup', (event) => held.delete((event as KeyboardEvent).key), options);
-  const clear = (): void => held.clear();
+  const stop = (event: Event): void => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  target.addEventListener('keydown', (event) => {
+    const input = event as KeyboardEvent;
+    if (!isRepeat(input)) owned.delete(input.key);
+    else {
+      const owner = owned.get(input.key);
+      if (owner === null || owner?.aborted) stop(event);
+    }
+  }, options);
+  target.addEventListener('keyup', (event) => {
+    const { key } = event as KeyboardEvent;
+    held.delete(key);
+    if (owned.delete(key)) stop(event);
+  }, options);
+  const clear = (): void => {
+    held.clear();
+    owned.clear();
+  };
   // Capture also sees every element's blur as focus moves between rows; only the window's counts.
   target.addEventListener('blur', (event) => event.target === target && clear(), options);
   target.addEventListener('pagehide', clear, options);
   target.addEventListener('visibilitychange', clear, options);
-  return { isRepeat };
+  return {
+    isRepeat,
+    consume(event, repeatUntil) {
+      owned.set(event.key, repeatUntil ?? null);
+      stop(event);
+    },
+  };
 }
 
 /** The window's tracker, created and attached on first use; it lives as long as the window. */

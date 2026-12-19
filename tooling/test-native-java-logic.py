@@ -74,6 +74,7 @@ CODEC_HARNESS = r"""
   }
   static class CobaltContentBrowserClient {
     static final java.util.List<String> calls = new java.util.ArrayList<>();
+    static void setAudioPreference(String value) { calls.add(value); }
     static void setVideoCodecPreference(String value) { calls.add(value); }
   }
 
@@ -87,6 +88,17 @@ CODEC_HARNESS = r"""
     check(context.prefs.writes == 2 && CobaltContentBrowserClient.calls.equals(
         Arrays.asList("vp9", "avc", "avc", "auto")), "restore, deduplicate and update codec");
 
+    CobaltContentBrowserClient.calls.clear();
+    syncAudioPreference(context, "stereo");
+    syncAudioPreference(context, "5.1");
+    syncAudioPreference(context, "5.1");
+    syncAudioPreference(context, null);
+    check(CobaltContentBrowserClient.calls.equals(Arrays.asList("stereo", "5.1", "5.1")), "audio restore");
+    check(validAudioPreference("stereo:opus:highest") && validAudioPreference("5.1:eac3:lowest")
+        && !validAudioPreference("auto:bad:highest") && !validAudioPreference("5x1:auto:auto")
+        && !validAudioPreference("auto:aac:highest:1"), "bounded audio preferences");
+    check(validAudioPreference("auto") && validAudioPreference("5.1") &&
+        validAudioPreference("stereo") && !validAudioPreference("7.1") && !validAudioPreference(null), "audio values");
     NativeLogicTest activity = new NativeLogicTest();
     MediaCodecInfo avc = new MediaCodecInfo("vendor", false, true, "video/AVC");
     MediaCodecInfo software = new MediaCodecInfo("OMX.google.test", false, false, "video/av01");
@@ -489,7 +501,8 @@ def main() -> None:
     source = added_source(PATCHES, TARGET)
     body = "\n".join(extract_constant(source, c) for c in CONSTANTS)
     body += "\n" + "\n".join(extract_method(source, m) for m in METHODS)
-    body += "\n" + extract_method(source, "syncVideoCodecPreference")
+    for method in ("validAudioPreference", "syncAudioPreference", "syncVideoCodecPreference"):
+        body += "\n" + extract_method(source, method)
     body += "\n  private JSONArray mHardwareVideoCodecs;\n" + CODEC_HARNESS
     body += "\n".join(extract_method(source, m) for m in ("queryHardwareVideoCodecs", "isHardwareDecoder"))
     body = body.replace("@VisibleForTesting", "").replace("@Nullable", "")

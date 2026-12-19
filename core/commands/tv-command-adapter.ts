@@ -48,6 +48,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     doc: Document,
     private readonly dispatcher: FluxCommandDispatcher,
     private readonly label: FluxMenuLabel = ENGLISH_LABEL,
+    private readonly onPlaylist?: () => void,
   ) {
     const view = doc.defaultView as TvWindowShape | null;
     if (!view) {
@@ -88,12 +89,18 @@ export class TvCommandAdapter implements CompatibilityAdapter {
   }
 
   public dispatchWatchVideo(videoId: string): boolean {
-    if (!this.originalResolve || !this.target || !VIDEO_ID.test(videoId)) {
-      return false;
-    }
+    return VIDEO_ID.test(videoId) && this.navigate({ watchEndpoint: { videoId } });
+  }
+
+  public dispatchSearch(query: string): boolean {
+    return query.trim().length > 0 && query.length <= 150 && this.navigate({ searchEndpoint: { query } });
+  }
+
+  private navigate(command: Record<string, unknown>): boolean {
+    if (!this.originalResolve || !this.target) return false;
     // The client answers false when it refuses the command; the queue then keeps its position.
     try {
-      return this.originalResolve.call(this.target, { watchEndpoint: { videoId } }) !== false;
+      return this.originalResolve.call(this.target, command) !== false;
     } catch {
       return false;
     }
@@ -104,17 +111,12 @@ export class TvCommandAdapter implements CompatibilityAdapter {
    * side menu sends (`SOFT_RELOAD_PAGE` with target `left_nav`), so responses are fetched again.
    */
   public refreshPage(): boolean {
-    if (!this.originalResolve || !this.target) return false;
-    try {
-      return this.originalResolve.call(this.target, {
-        signalServiceEndpoint: {
-          signal: 'CLIENT_SIGNAL',
-          actions: [{ signalAction: { signal: 'SOFT_RELOAD_PAGE', targetId: 'left_nav' } }],
-        },
-      }) !== false;
-    } catch {
-      return false;
-    }
+    return this.navigate({
+      signalServiceEndpoint: {
+        signal: 'CLIENT_SIGNAL',
+        actions: [{ signalAction: { signal: 'SOFT_RELOAD_PAGE', targetId: 'left_nav' } }],
+      },
+    });
   }
 
   public dispose(): void {
@@ -179,6 +181,8 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     let inDispatch = false;
 
     const handleSingleCommand = (candidate: Record<string, unknown>): boolean => {
+      const watch = candidate['watchEndpoint'];
+      if (isRecord(watch) && watch['playlistId']) this.onPlaylist?.();
       const action = extractMenuCommand(candidate);
       if (action && dispatcher.hasCommand(action.id)) {
         void dispatcher.execute(action.id, action.args, {

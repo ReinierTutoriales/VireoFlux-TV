@@ -1,5 +1,5 @@
-//! Manual video preference. Only drop a higher-ranked rendition with a matching
-//! clear SDR replacement accepted by Starboard. Keep all other bytes verbatim.
+//! Per-title preferences. Require a Starboard-approved replacement at the
+//! same SDR mode for video or on the same audio track for channel selection.
 
 use crate::{response::Removals, stream_policy};
 use serde::Deserialize;
@@ -48,6 +48,11 @@ struct Format<'a> {
     itag: u32,
     url: Option<String>,
     mime_type: String,
+    #[serde(default)]
+    is_drc: bool,
+    audio_channels: Option<u8>,
+    audio_sample_rate: Option<&'a str>,
+    audio_track: Option<&'a RawValue>,
     width: Option<u32>,
     height: Option<u32>,
     fps: Option<u32>,
@@ -72,6 +77,37 @@ enum Codec {
     Avc,
     Vp9,
     Av1,
+}
+
+#[derive(Clone, Copy)]
+struct Audio<'a> {
+    is_drc: bool,
+    track: &'a str,
+    channels: u8,
+    codec: u8,
+    rate: &'a str,
+    bitrate: u32,
+}
+
+impl Audio<'_> {
+    // Never compare bitrate across languages, codecs or sample rates.
+    fn replaces(self, other: Self, preference: u8) -> bool {
+        if self.track != other.track || self.is_drc != other.is_drc {
+            return false;
+        }
+        if self.channels != other.channels {
+            return self.channels == preference & 7;
+        }
+        if self.codec != other.codec {
+            return self.codec == preference & 0x38;
+        }
+        self.rate == other.rate
+            && match preference & 0xc0 {
+                64 => self.bitrate > other.bitrate,
+                128 => self.bitrate < other.bitrate,
+                _ => false,
+            }
+    }
 }
 
 impl Format<'_> {
@@ -130,6 +166,48 @@ impl Format<'_> {
         }
     }
 
+    // Match only understood clear audio profiles. No channel synthesis.
+    fn audio(&self) -> Option<Audio<'_>> {
+        if self.itag == 0 || !(1..=i32::MAX as u32).contains(&self.bitrate?) {
+            return None;
+        }
+        let channels = self.audio_channels?;
+        let rate = self.audio_sample_rate?;
+        let codec = match (channels, self.mime_type.as_str(), rate) {
+            (2, r#"audio/webm; codecs="opus""#, "48000") => 8,
+            (2, r#"audio/mp4; codecs="mp4a.40.2""#, "44100" | "48000") => 16,
+            (6, r#"audio/mp4; codecs="ac-3""#, "48000") => 24,
+            (6, r#"audio/mp4; codecs="ec-3""#, "48000") => 32,
+            _ => return None,
+        };
+        // Identical descriptors also preserve language, dubbing and accessibility roles.
+        // Missing descriptors denote the default single track only in an untagged set.
+        let track = self.audio_track.map_or("", RawValue::get);
+        if !track.is_empty() {
+            #[derive(Deserialize)]
+            struct Track<'a> {
+                id: &'a str,
+            }
+            if track.len() > 2048
+                || serde_json::from_str::<Track>(track)
+                    .ok()?
+                    .id
+                    .trim()
+                    .is_empty()
+            {
+                return None;
+            }
+        }
+        Some(Audio {
+            is_drc: self.is_drc,
+            channels,
+            track,
+            rate,
+            codec,
+            bitrate: self.bitrate?,
+        })
+    }
+
     fn mode(&self) -> Option<(u32, u32, u32)> {
         if self.itag == 0
             || self.projection_type != Some("RECTANGULAR")
@@ -149,7 +227,12 @@ impl Format<'_> {
     }
 }
 
-fn plan(body: &[u8], preferred: Codec, supported: impl Fn(&str) -> bool) -> Option<Removals> {
+fn plan(
+    body: &[u8],
+    preferred: Option<Codec>,
+    audio_pref: u8,
+    supported: impl Fn(&str) -> bool,
+) -> Option<Removals> {
     let player: Player = serde_json::from_slice(body).ok()?;
     let data = player.streaming_data;
     if player.playability_status.status != "OK"
@@ -190,14 +273,31 @@ fn plan(body: &[u8], preferred: Codec, supported: impl Fn(&str) -> bool) -> Opti
         .as_deref()
         .is_some_and(stream_policy::is_stream_url);
     let mut modes = Vec::new();
+    let mut tracks = Vec::new();
+    let tagged = audio_pref != 0 && formats.iter().any(|f| f.audio_track.is_some());
     for f in &formats {
-        if f.codec() != Some(preferred)
-            || !sabr
-                && f.url
-                    .as_deref()
-                    .and_then(stream_policy::playback_query)
-                    .is_none()
+        if !sabr
+            && f.url
+                .as_deref()
+                .and_then(stream_policy::playback_query)
+                .is_none()
         {
+            continue;
+        }
+        if audio_pref != 0
+            && let Some(audio) = f.audio()
+        {
+            if (!tagged || !audio.track.is_empty())
+                && supported(&format!(
+                    "{}; channels={}; bitrate={}",
+                    f.mime_type, audio.channels, audio.bitrate
+                ))
+            {
+                tracks.push(audio);
+            }
+            continue;
+        }
+        if preferred.is_none() || f.codec() != preferred {
             continue;
         }
         let Some(mode @ (width, height, fps)) = f.mode() else {
@@ -212,7 +312,7 @@ fn plan(body: &[u8], preferred: Codec, supported: impl Fn(&str) -> bool) -> Opti
             modes.push(mode);
         }
     }
-    if modes.is_empty() {
+    if modes.is_empty() && tracks.is_empty() {
         return None;
     }
 
@@ -223,8 +323,14 @@ fn plan(body: &[u8], preferred: Codec, supported: impl Fn(&str) -> bool) -> Opti
     let mut start = None;
     for (i, f) in formats.iter().enumerate() {
         let earlier = matches!(f.codec(), Some(Codec::Av1))
-            || preferred == Codec::Avc && f.codec() == Some(Codec::Vp9);
-        if earlier && f.mode().is_some_and(|mode| modes.contains(&mode)) {
+            || preferred == Some(Codec::Avc) && f.codec() == Some(Codec::Vp9);
+        let replace_audio = !tracks.is_empty()
+            && f.audio().is_some_and(|current| {
+                tracks
+                    .iter()
+                    .any(|candidate| candidate.replaces(current, audio_pref))
+            });
+        if replace_audio || earlier && f.mode().is_some_and(|mode| modes.contains(&mode)) {
             start.get_or_insert(i);
         } else if let Some(first) = start.take() {
             ranges.push((offset(first)?, offset(i)?));
@@ -240,25 +346,34 @@ fn plan(body: &[u8], preferred: Codec, supported: impl Fn(&str) -> bool) -> Opti
 /// The caller owns length writable bytes for the call. The synchronous probe
 /// must neither retain its string nor access the response.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_prefer_video_codec(
+pub unsafe extern "C" fn vireoflux_prefer_formats(
     body: *mut u8,
     length: usize,
     preference: u8,
+    audio_pref: u8,
     probe: Option<extern "C" fn(*const c_char) -> bool>,
 ) -> usize {
     if body.is_null() || length == 0 || length > MAX_PLAYER_BYTES {
         return length;
     }
     let preferred = match preference {
-        1 => Codec::Vp9,
-        2 => Codec::Avc,
+        0 => None,
+        1 => Some(Codec::Vp9),
+        2 => Some(Codec::Avc),
         _ => return length,
     };
+    if !matches!(audio_pref & 7, 0 | 2 | 6)
+        || audio_pref & 0x38 > 32
+        || audio_pref & 0xc0 == 0xc0
+        || (audio_pref == 0 && preferred.is_none())
+    {
+        return length;
+    }
     let Some(probe) = probe else { return length };
     // SAFETY: exclusive slice under the caller's contract; planning only borrows it.
     let buf = unsafe { std::slice::from_raw_parts_mut(body, length) };
     let Ok(Some(removals)) = catch_unwind(|| {
-        plan(buf, preferred, |mime| {
+        plan(buf, preferred, audio_pref, |mime| {
             CString::new(mime).is_ok_and(|s| probe(s.as_ptr()))
         })
     }) else {
@@ -270,6 +385,10 @@ pub unsafe extern "C" fn vireoflux_prefer_video_codec(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plan(body: &[u8], preferred: Codec, supported: impl Fn(&str) -> bool) -> Option<Removals> {
+        super::plan(body, Some(preferred), 0, supported)
+    }
 
     const VP9: &str = r#"{"itag":248,"mimeType":"video/webm; codecs=\"vp9\"","width":1920,"height":1080,"fps":30,"bitrate":2000000,"projectionType":"RECTANGULAR","qualityLabel":"1080p"}"#;
     const AVC: &str = r#"{"itag":137,"mimeType":"video/mp4; codecs=\"avc1.640028\"","width":1920,"height":1080,"fps":30,"bitrate":4000000,"projectionType":"RECTANGULAR","qualityLabel":"1080p"}"#;
@@ -378,5 +497,93 @@ mod tests {
         ] {
             assert!(plan(input.as_bytes(), Codec::Avc, |_| true).is_none());
         }
+    }
+
+    const STEREO: &str = r#"{"itag":251,"mimeType":"audio/webm; codecs=\"opus\"","audioSampleRate":"48000","audioChannels":2,"bitrate":128000}"#;
+    const SURROUND: &str = r#"{"itag":328,"mimeType":"audio/mp4; codecs=\"ec-3\"","audioSampleRate":"48000","audioChannels":6,"bitrate":384000}"#;
+
+    #[test]
+    fn channels_require_a_supported_alternative_on_the_same_track() {
+        let body = player(&[STEREO, VP9, SURROUND, AVC]);
+        for (count, keep) in [(2, vec![STEREO, AVC]), (6, vec![SURROUND, AVC])] {
+            let mut bytes = body.clone().into_bytes();
+            let edits = super::plan(&bytes, Some(Codec::Avc), count, |mime| {
+                mime.starts_with("video/")
+                    || mime.contains(&format!("; channels={count}; bitrate="))
+            })
+            .unwrap();
+            let len = edits.compact(&mut bytes).unwrap();
+            assert_eq!(&bytes[..len], player(&keep).as_bytes());
+        }
+        assert!(super::plan(body.as_bytes(), None, 6, |_| false).is_none());
+        let english = STEREO.replace("{", r#"{"audioTrack":{"id":"en"},"#);
+        let spanish = SURROUND.replace("{", r#"{"audioTrack":{"id":"es"},"#);
+        for input in [
+            player(&[&english, &spanish]),
+            body.replace(r#""audioChannels""#, r#""audioTrack":{},"audioChannels""#),
+            body.replace(
+                r#""audioChannels""#,
+                r#""audioTrack":false,"audioChannels""#,
+            ),
+            player(&[&english, SURROUND]),
+            player(&[STEREO, VP9]),
+            body.replace("false", "true"),
+            body.replace("ec-3", "unknown"),
+            body.replace("48000", "44100"),
+            body.replace("serverAbrStreamingUrl", "missing"),
+            body.replace("serverAbrStreamingUrl", "drmParams"),
+        ] {
+            assert!(super::plan(input.as_bytes(), None, 6, |_| true).is_none());
+        }
+    }
+
+    #[test]
+    fn audio_bitrate_and_codec_are_independent_and_require_a_playable_replacement() {
+        let low = STEREO.replace("251", "250").replace("128000", "64000");
+        let aac = STEREO
+            .replace("251", "140")
+            .replace("webm", "mp4")
+            .replace("opus", "mp4a.40.2")
+            .replace("48000", "44100")
+            .replace("128000", "192000");
+        let body = player(&[STEREO, &low, &aac, SURROUND]);
+        for (pref, expected) in [
+            (64, vec![STEREO, aac.as_str(), SURROUND]),
+            (128, vec![low.as_str(), aac.as_str(), SURROUND]),
+            (2 | 8 | 64, vec![STEREO]),
+            (2 | 16, vec![aac.as_str()]),
+            (6 | 8 | 64, vec![SURROUND]),
+        ] {
+            let mut bytes = body.clone().into_bytes();
+            let edits = super::plan(&bytes, None, pref, |_| true).unwrap();
+            let len = edits.compact(&mut bytes).unwrap();
+            assert_eq!(&bytes[..len], player(&expected).as_bytes());
+        }
+        assert!(super::plan(body.as_bytes(), None, 64, |m| !m.contains("128000")).is_none());
+        assert!(super::plan(body.as_bytes(), None, 16, |m| !m.contains("mp4a")).is_none());
+    }
+
+    #[test]
+    fn drc_is_independent_of_bitrate_codec_and_channels() {
+        let drc = STEREO
+            .replace("{", r#"{"isDrc":true,"#)
+            .replace("128000", "96000");
+        let aac = STEREO.replace("webm", "mp4").replace("opus", "mp4a.40.2");
+        for (preference, other) in [
+            (64, STEREO),
+            (128, STEREO),
+            (16, aac.as_str()),
+            (6, SURROUND),
+        ] {
+            let body = player(&[other, &drc]);
+            assert!(super::plan(body.as_bytes(), None, preference, |_| true).is_none());
+        }
+        let low = drc.replace("96000", "64000");
+        let mut bytes = player(&[&low, STEREO, &drc]).into_bytes();
+        let edits = super::plan(&bytes, None, 64, |_| true).unwrap();
+        let len = edits.compact(&mut bytes).unwrap();
+        assert_eq!(&bytes[..len], player(&[STEREO, &drc]).as_bytes());
+        let bad = drc.replace("true", "123");
+        assert!(super::plan(player(&[STEREO, &bad]).as_bytes(), None, 64, |_| true).is_none());
     }
 }

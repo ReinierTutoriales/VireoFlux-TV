@@ -21,7 +21,7 @@ import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import { FluxUIModule, formatClockText, stepperAriaValues } from '../../modules/interface/flux-ui.js';
 
 /** Quality choices the stepper cycles through: Auto and the fixed resolutions. */
-const QUALITY_CHOICES = 6;
+const QUALITY_CHOICES = 7;
 import {
   formatMessage,
   localizeSkipCategory,
@@ -760,29 +760,33 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'Protection',
       'Playback',
       'Video',
+      'Audio',
       'Skip',
       'Clarity',
       'Display',
       'Captions',
       'Interface',
       'Updates',
+      'Discovery',
     ]);
     expect(menuRows.map((r) => textOf(r, 'vf-row-label'))).toEqual([
       'FluxShield',
       'FluxPlayback',
       'FluxVideo',
+      'FluxAudio',
       'FluxSkip',
       'FluxClarity',
       'FluxDisplay',
       'FluxCaptions',
       'FluxUI',
       'FluxUpdate',
+      'FluxDiscovery',
     ]);
     expect(walk(menuRows[0]).find((c) => c.className === 'vf-icon')?.dataset['icon']).toBe('shield');
     expect(textOf(menuRows[0], 'vf-row-desc')).toBe('Ad blocking');
     expect(textOf(menuRows[0], 'vf-state')).toBe('Off');
     expect(textOf(menuRows[2], 'vf-state')).toBeUndefined();
-    expect(textOf(menuRows[7], 'vf-state')).toBeUndefined();
+    expect(textOf(menuRows[8], 'vf-state')).toBeUndefined();
     // The FluxShield state is shown once, on its row; the header carries only the product name.
     expect(textOf(livePanel(), 'vf-title')).toBe('VireoFlux TV');
     expect(walk(livePanel()).some((c) => c.className === 'vf-status')).toBe(false);
@@ -882,6 +886,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     // Holding the key that entered FluxVideo must not select a fixed resolution.
     expect(await ui.handleKeyDown('ArrowRight', { repeat: true })).toBe(true);
     expect(textOf(qualityRow, 'vf-value')).toBe('Auto');
+    await ui.handleKeyDown('ArrowLeft');
+    expect(store.get().smartSpeed.preferredQuality).toBe('screen');
+    expect(qualityRow?.getAttribute('aria-valuetext')).toBe('Screen max');
+    await ui.handleKeyDown('ArrowRight');
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
     expect(textOf(qualityRow, 'vf-value')).toBe('2160p');
@@ -890,6 +898,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(qualityRow?.getAttribute('aria-valuenow')).toBe('2');
     expect(qualityRow?.getAttribute('aria-valuemin')).toBe('1');
     expect(qualityRow?.getAttribute('aria-valuemax')).toBe(String(QUALITY_CHOICES));
+    await ui.handleKeyDown('ArrowDown');
+    expect(videoIds[ui.getFocusedIndex()]).toBe('smartSpeed.preferHdr');
+    expect(store.get().smartSpeed.preferHdr).toBe(false);
+    await ui.handleKeyDown('Enter');
+    expect(store.get().smartSpeed.preferHdr).toBe(true);
     await ui.handleKeyDown('BrowserBack');
     expect(ui.getView()).toBe('menu');
     expect(ui.getFocusedIndex()).toBe(2);
@@ -902,6 +915,13 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(ui.getView()).toBe('Video');
     expect(hintText()).toBe('OK to change  ·  ◀ ▶ to adjust  ·  Back to return');
     await ui.handleKeyDown('BrowserBack');
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowRight');
+    expect(ui.getView()).toBe('Audio');
+    await ui.handleKeyDown('ArrowRight');
+    expect(store.get().smartSpeed.audioChannels).toBe('stereo');
+    await ui.handleKeyDown('BrowserBack');
+    expect(ui.getFocusedIndex()).toBe(3);
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
@@ -1050,6 +1070,18 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(toggled).toHaveBeenCalledTimes(1);
     adapter.dispose();
+  });
+
+  it('sends only a bounded, nonempty search to the TV command resolver', () => {
+    const resolveCommand = vi.fn(() => true);
+    const doc = { defaultView: { _yttv: { main: { instance: { resolveCommand } } } } } as unknown as Document;
+    const adapter = new TvCommandAdapter(doc, new FluxCommandDispatcher(), (key) => key);
+    expect(adapter.dispatchSearch('  ')).toBe(false);
+    expect(adapter.dispatchSearch('a'.repeat(151))).toBe(false);
+    expect(adapter.dispatchSearch('new music releases')).toBe(true);
+    expect(resolveCommand).toHaveBeenCalledExactlyOnceWith({ searchEndpoint: { query: 'new music releases' } });
+    adapter.dispose();
+    expect(adapter.dispatchSearch('music')).toBe(false);
   });
 
   it('reports a watch command the client refuses or throws on as not opened', () => {

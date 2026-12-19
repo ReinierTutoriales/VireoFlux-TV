@@ -1,7 +1,9 @@
+import { discoveryCards, FluxDiscovery } from '../../modules/interface/flux-discovery.js';
 import { VIDEO_ID } from '../validation/media-input.js';
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
+  InMemoryStorageAdapter,
   MAX_HIDDEN_CHANNELS,
   MAX_SKIP_EXEMPTIONS,
   type StorageAdapter,
@@ -34,7 +36,7 @@ import { StitchedAdSkipper } from '../../modules/playback/stitched-ad-skipper.js
 import { FluxUpdateModule, type SupportedAbi } from '../../modules/update/flux-update.js';
 
 import { MediaSessionBinding } from './media-session-binding.js';
-import { findPlayerApi, selectOriginalAudio, togglePlaybackInfo, type OriginalAudioResult } from './player-api.js';
+import { findPlayerApi, selectOriginalAudio, uniqueAudioLanguages, togglePlaybackInfo, type OriginalAudioResult } from './player-api.js';
 
 const featureKeys = [
   'smartSpeed',
@@ -63,10 +65,12 @@ export interface VireoFluxRuntimeOptions {
   readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
+  readonly getAudioFormats?: (videoId: string) => string[];
   readonly getOutputLines?: () => number | undefined;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   /** Opens a queued video; returns false when it could not be opened. */
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
+  readonly onSearchMusic?: (videoId: string | null, query: string) => boolean;
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
   readonly onDiagnosticError?: (message: string) => void;
 }
@@ -94,6 +98,7 @@ export class VireoFluxRuntime {
   public readonly bridge: FluxBridgeClient;
   public readonly commands: FluxCommandDispatcher;
   public readonly playback: PlaybackStateMachine;
+  private readonly discovery: FluxDiscovery;
   public readonly queue: FluxPlaybackQueue;
   public readonly player: MediaSessionBinding;
   public readonly registry: ModuleRegistry;
@@ -119,7 +124,9 @@ export class VireoFluxRuntime {
   public constructor(options?: VireoFluxRuntimeOptions) {
     const getContext = options?.getBridgeContext ?? (() => DEFAULT_BRIDGE_CONTEXT);
 
-    this.config = new ConfigurationStore(options?.storage);
+    const storage = options?.storage ?? new InMemoryStorageAdapter();
+    this.config = new ConfigurationStore(storage);
+    this.discovery = new FluxDiscovery(storage);
     this.bridge = new FluxBridgeClient({
       ...(options?.allowedOrigins !== undefined ? { allowedOrigins: options.allowedOrigins } : {}),
       ...(options?.bridgeTransport !== undefined ? { transport: options.bridgeTransport } : {}),
@@ -150,7 +157,7 @@ export class VireoFluxRuntime {
       },
       holdSpeed: (held) => this.smartSpeed.setHeld(held),
     });
-    this.player = new MediaSessionBinding(this.playback, this.smartSpeed, this.stitchedAds);
+    this.player = new MediaSessionBinding(this.playback, this.smartSpeed, this.stitchedAds, () => this.syncPlayerHud());
     this.smartSkip = new SmartSkipModule({
       config: this.config,
       playback: this.playback,
@@ -199,15 +206,90 @@ export class VireoFluxRuntime {
       playback: this.playback,
       getDimAfterMinutes: () => this.config.get().display.dimAfterMinutes,
     });
+    const discover = async (mode: 'play' | 'mix' | 'queue'): Promise<string | null> => {
+      const { discoveryEnabled } = this.config.get().ui;
+      const session = this.playback.getSnapshot().sessionId;
+      if (!discoveryEnabled) return this.ui.text('discover.disabled');
+      await this.discovery.load();
+      const { discoveryDays, discoveryEnabled: enabled } = this.config.get().ui;
+      if (this.shutdown || !enabled || session !== this.playback.getSnapshot().sessionId) return null;
+      if (mode === 'mix' && this.queue.getCurrentIndex() + 1 < this.queue.getItems().length) {
+        return this.ui.text('discover.pending');
+      }
+      const excluded = this.queue.getItems().map((item) => item.videoId);
+      const current = this.playback.getSnapshot().videoId;
+      if (current) excluded.push(current);
+      const picks = this.discovery.select(doc ? discoveryCards(doc) : [], excluded, discoveryDays);
+      const first = picks[0];
+      if (!first) return this.ui.text('discover.empty');
+      let count = 0;
+      if (mode !== 'queue') {
+        if (!options?.onOpenQueuedVideo?.({ videoId: first })) return this.ui.text('discover.failed');
+        if (mode === 'play') return this.ui.text('discover.playing');
+        picks.shift();
+        count++;
+      }
+      for (const videoId of picks) {
+        if (!this.queue.add({ videoId })) break;
+        count++;
+      }
+      if (!count) return this.ui.text('discover.full');
+      this.syncPlayerHud();
+      return this.ui.text(mode === 'mix' ? 'discover.started' : 'discover.added', { count });
+    };
+    let audioInfoSession = 0;
+    let audioInfoIndex = 0;
     this.share = new FluxShareOverlay(doc);
     this.ui = new FluxUIModule({
+      getAudioLanguages: () => uniqueAudioLanguages(findPlayerApi(this.player.getActiveVideo())),
       isInputBlocked: () => this.share.isOpen() || this.dim.getState() !== 'off',
       config: this.config,
       bridge: this.bridge,
       getContext,
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
+        actionItem('discover.search', 'Discovery', 'Find new music',
+          'Opens search with the current channel when available. Leaves playback', async () => {
+            const videoId = this.playback.getSnapshot().videoId;
+            return options?.onSearchMusic?.(videoId, this.ui.text('discover.query'))
+              ? null : this.ui.text('discover.searchFailed');
+          }),
+        actionItem('discover.mix', 'Discovery', 'Start a mix',
+          'Play up to five videos from these results in sequence', () => discover('mix'), { exclusive: true }),
+        actionItem('discover.play', 'Discovery', 'Play a discovery',
+          'Open a video from this screen now. Try it in Music', () => discover('play')),
+        actionItem('discover.queue', 'Discovery', 'Add discoveries',
+          'Append up to five videos from this screen, varying channels', () => discover('queue')),
+        actionItem('discover.clear', 'Discovery', 'Clear discovery history',
+          'Forget all local plays on this TV', async () => {
+            try {
+              await this.discovery.clear();
+              return this.ui.text('discover.cleared');
+            } catch {
+              return this.ui.text('discover.clearFailed');
+            }
+          }, { keepOpen: true, exclusive: true }),
         ...codecItems(options?.hardwareVideoCodecs ?? []),
+        actionItem(
+          'playback.audioInfo',
+          'Audio',
+          'Audio in this video',
+          'Press OK to cycle offered formats, channels, bitrate and sample rate',
+          async () => {
+            const { videoId, sessionId } = this.playback.getSnapshot();
+            const formats = videoId && options?.getAudioFormats?.(videoId);
+            if (!formats?.length) return this.ui.text('audio.unknown');
+            if (sessionId !== audioInfoSession) {
+              audioInfoSession = sessionId;
+              audioInfoIndex = 0;
+            }
+            const index = audioInfoIndex % formats.length;
+            audioInfoIndex = index + 1;
+            return this.ui.text('audio.available', {
+              position: index + 1, total: formats.length, format: formats[index] ?? '',
+            });
+          },
+        ),
         actionItem(
           'playback.info',
           'Video',
@@ -623,30 +705,33 @@ export class VireoFluxRuntime {
   }
 
   /**
-   * Replaces automatic dubbing with the original audio, at most once per playback session, so a
+   * Applies track preferences at most once per playback session, so a
    * track the user then chooses in the player is kept. Returns null when there is nothing to do.
    */
   public applyOriginalAudio(): OriginalAudioResult | null {
-    if (!this.config.get().smartSpeed.preferOriginalAudio) return null;
+    const { audioLanguage, preferOriginalAudio } = this.config.get().smartSpeed;
+    if (!preferOriginalAudio && audioLanguage === 'auto') return null;
     const sessionId = this.playback.getSnapshot().sessionId;
     if (sessionId === 0 || sessionId === this.originalAudioSessionId) return null;
-    const result = selectOriginalAudio(findPlayerApi(this.player.getActiveVideo()));
+    const result = selectOriginalAudio(findPlayerApi(this.player.getActiveVideo()), audioLanguage, preferOriginalAudio);
     if (result !== 'pending') this.originalAudioSessionId = sessionId;
-    if (result === 'switched') this.ui.showActionToast(this.ui.text('toast.originalAudio'));
+    if (result === 'switched' && audioLanguage === 'auto') this.ui.showActionToast(this.ui.text('toast.originalAudio'));
     return result;
   }
 
   public syncPlayerHud(): void {
     const snap = this.playback.getSnapshot();
     const queueItems = this.queue.getItems();
-    const prefQuality = this.config.get().smartSpeed.preferredQuality ?? 'auto';
+    const { preferredQuality = 'auto', preferHdr } = this.config.get().smartSpeed;
+    const video = preferredQuality !== 'auto' || preferHdr ? this.player.getActiveVideo() : null;
     this.ui.updatePlayerHud({
       active: snap.sessionId > 0 && snap.phase !== 'idle' && snap.phase !== 'ended',
       playbackRate: snap.playbackRate,
       queueIndex: this.queue.getCurrentIndex(),
       queueTotal: queueItems.length,
       requestedFrameRate: this.display.getRequestedFps(),
-      qualityLabel: prefQuality !== 'auto' ? prefQuality : null,
+      qualityLabel: video && video.videoWidth > 0 && video.videoHeight > 0
+        ? `${video.videoWidth}×${video.videoHeight}` : null,
     });
   }
 
@@ -661,6 +746,7 @@ export class VireoFluxRuntime {
     }
 
     this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
+      if (this.config.get().ui.discoveryEnabled) this.discovery.observe(previous, current);
       if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
           previous.playbackRate !== current.playbackRate) {
         this.syncPlayerHud();
@@ -672,7 +758,8 @@ export class VireoFluxRuntime {
       if (changed.length > 0) {
         this.queueModuleEnablement(current, changed);
       }
-      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) {
+      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality ||
+          previous.smartSpeed.preferHdr !== current.smartSpeed.preferHdr) {
         this.syncPlayerHud();
       }
       if (previous.display.dimAfterMinutes !== current.display.dimAfterMinutes) {

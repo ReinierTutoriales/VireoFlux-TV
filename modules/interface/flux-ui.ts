@@ -1,5 +1,11 @@
 import {
   ALL_SPONSOR_CATEGORIES,
+  DISCOVERY_DAYS,
+  AUDIO_CHANNELS,
+  effectiveAudioCodec,
+  CODECS_BY_CHANNELS,
+  AUDIO_BITRATES,
+  AUDIO_LANGUAGES,
   DIM_AFTER_MINUTES_STEPS,
   SWITCH_HOLD_MS_STEPS,
   WATCHED_PERCENT_STEPS,
@@ -32,6 +38,8 @@ export type FluxUISettingCategory =
   | 'Protection'
   | 'Playback'
   | 'Video'
+  | 'Discovery'
+  | 'Audio'
   | 'Skip'
   | 'Clarity'
   | 'Display'
@@ -143,6 +151,7 @@ const QUALITY_CYCLE: readonly PreferredVideoQuality[] = [
   '1080p',
   '720p',
   '480p',
+  'screen',
 ];
 
 const CAPTION_SIZE_CYCLE: readonly number[] = [75, 100, 125, 150, 175, 200];
@@ -272,6 +281,22 @@ export function stepItem(
     toggle: (s) => step(s, 1),
     step,
   };
+}
+
+function languageItem(choices: () => readonly string[]): FluxUISettingItem {
+  return stepItem(
+    'smartSpeed.audioLanguage',
+    'Audio',
+    'Preferred language',
+    'On the next title, when a single matching track exists',
+    (s) => s.smartSpeed.audioLanguage !== 'auto',
+    (s) => s.smartSpeed.audioLanguage,
+    (s, dir) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, audioLanguage: cycleArray(choices(), s.smartSpeed.audioLanguage, dir, 'auto') },
+    }),
+    (s) => ({ values: choices(), current: s.smartSpeed.audioLanguage }),
+  );
 }
 
 const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
@@ -410,7 +435,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Preferred quality',
-    'Auto adapts to the stream and TV output',
+    'Screen max requests the highest available level that fits the output',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
     (s) => s.smartSpeed.preferredQuality ?? 'auto',
     (s, dir) => ({
@@ -426,6 +451,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       },
     }),
     (s) => ({ values: QUALITY_CYCLE, current: s.smartSpeed.preferredQuality ?? 'auto' }),
+  ),
+  boolItem(
+    'smartSpeed.preferHdr',
+    'Video',
+    'Prefer HDR in Auto',
+    'May lower resolution for an HDR-only level. Mixed levels keep Auto',
+    (s) => s.smartSpeed.preferHdr,
+    (s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferHdr: !s.smartSpeed.preferHdr } }),
   ),
   boolItem(
     'ui.numberKeySeek',
@@ -446,11 +479,50 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       smartSpeed: { ...s.smartSpeed, preservesPitch: !s.smartSpeed.preservesPitch },
     }),
   ),
+  stepItem(
+    'smartSpeed.audioChannels',
+    'Audio',
+    'Channels',
+    'Next video, when the track and output support it',
+    (s) => s.smartSpeed.audioChannels !== 'auto',
+    (s) => s.smartSpeed.audioChannels,
+    (s, dir) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, audioChannels: cycleArray(AUDIO_CHANNELS, s.smartSpeed.audioChannels, dir, 'auto') },
+    }),
+    (s) => ({ values: AUDIO_CHANNELS, current: s.smartSpeed.audioChannels }),
+  ),
+  stepItem(
+    'smartSpeed.audioCodec',
+    'Audio',
+    'Audio codec',
+    'Within the selected channels, when available',
+    (s) => effectiveAudioCodec(s.smartSpeed) !== 'auto',
+    (s) => effectiveAudioCodec(s.smartSpeed),
+    (s, dir) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, audioCodec: cycleArray(CODECS_BY_CHANNELS[s.smartSpeed.audioChannels], effectiveAudioCodec(s.smartSpeed), dir, 'auto') },
+    }),
+    (s) => ({ values: CODECS_BY_CHANNELS[s.smartSpeed.audioChannels], current: effectiveAudioCodec(s.smartSpeed) }),
+  ),
+  stepItem(
+    'smartSpeed.audioBitrate',
+    'Audio',
+    'Bitrate',
+    'Compare only the same codec, channels and sample rate',
+    (s) => s.smartSpeed.audioBitrate !== 'auto',
+    (s) => s.smartSpeed.audioBitrate,
+    (s, dir) => ({
+      ...s,
+      smartSpeed: { ...s.smartSpeed, audioBitrate: cycleArray(AUDIO_BITRATES, s.smartSpeed.audioBitrate, dir, 'auto') },
+    }),
+    (s) => ({ values: AUDIO_BITRATES, current: s.smartSpeed.audioBitrate }),
+  ),
   boolItem(
     'smartSpeed.preferOriginalAudio',
-    'Playback',
+    'Audio',
     'Original audio',
-    'Plays the original voice instead of automatic dubbing',
+    'Avoid automatic dubbing when no preferred language matches',
     (s) => s.smartSpeed.preferOriginalAudio,
     (s) => ({
       ...s,
@@ -628,6 +700,19 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       update: { ...s.update, enabled: true, autoCheck: !(s.update.enabled && s.update.autoCheck) },
     }),
   ),
+  boolItem(
+    'ui.discoveryEnabled', 'Discovery', 'Local playback history',
+    'Remember videos after 30 seconds on this TV across accounts',
+    (s) => s.ui.discoveryEnabled,
+    (s) => ({ ...s, ui: { ...s.ui, discoveryEnabled: !s.ui.discoveryEnabled } }),
+  ),
+  stepItem(
+    'ui.discoveryDays', 'Discovery', 'Avoid repeats', 'Skip recently played videos in discoveries',
+    (s) => s.ui.discoveryEnabled,
+    (s) => s.ui.discoveryDays === 1 ? '24 h' : `${s.ui.discoveryDays} d`,
+    (s, dir) => ({ ...s, ui: { ...s.ui, discoveryDays: stepNumber(DISCOVERY_DAYS, s.ui.discoveryDays, dir, 7) } }),
+    (s) => ({ values: DISCOVERY_DAYS, current: s.ui.discoveryDays }),
+  ),
 ];
 const OVERLAY_ID = 'vireoflux-tv-settings-overlay';
 const CLOCK_ID = 'vireoflux-tv-clock';
@@ -649,6 +734,8 @@ interface FluxUIPageInfo {
 const PAGE_INFO: Readonly<Record<FluxUISettingCategory, FluxUIPageInfo>> = {
   Protection: { title: 'FluxShield', icon: 'shield', primaryId: 'contentFilter.enabled' },
   Playback: { title: 'FluxPlayback', icon: 'speed', primaryId: 'smartSpeed.enabled' },
+  Discovery: { title: 'FluxDiscovery', icon: 'generic', primaryId: 'ui.discoveryEnabled' },
+  Audio: { title: 'FluxAudio', icon: 'audio' },
   Video: { title: 'FluxVideo', icon: 'quality' },
   Skip: { title: 'FluxSkip', icon: 'skip', primaryId: 'smartSkip.enabled' },
   Clarity: { title: 'FluxClarity', icon: 'clarity', primaryId: 'clearView.enabled' },
@@ -716,6 +803,8 @@ export class FluxUIModule implements FeatureModule {
   private readonly bridge: FluxBridgeClient | undefined;
   private readonly getContext: (() => BridgeCallContext) | undefined;
   private readonly doc: Document | null;
+  private audioLanguages: readonly string[] = AUDIO_LANGUAGES;
+  private readonly getAudioLanguages: (() => readonly string[]) | undefined;
   private readonly items: readonly FluxUISettingItem[];
   private readonly pages: readonly FluxUIPage[];
   private readonly inflightWork = new Set<Promise<void>>();
@@ -763,6 +852,7 @@ export class FluxUIModule implements FeatureModule {
     readonly document?: Document | null;
     readonly items?: readonly FluxUISettingItem[];
     readonly isInputBlocked?: () => boolean;
+    readonly getAudioLanguages?: () => readonly string[];
     readonly extraItems?: readonly FluxUISettingItem[];
   }) {
     this.isInputBlocked = deps.isInputBlocked;
@@ -775,7 +865,10 @@ export class FluxUIModule implements FeatureModule {
         : typeof document !== 'undefined'
           ? document
           : null;
-    this.items = mergeItems(deps.items ?? DEFAULT_SETTINGS_ITEMS, deps.extraItems ?? []);
+    this.getAudioLanguages = deps.getAudioLanguages;
+    const extra = deps.extraItems ?? [];
+    this.items = deps.items ? mergeItems(deps.items, extra)
+      : mergeItems(DEFAULT_SETTINGS_ITEMS, [languageItem(() => this.audioLanguages), ...extra]);
     this.pages = buildPages(this.items);
   }
 
@@ -912,7 +1005,7 @@ export class FluxUIModule implements FeatureModule {
     const previousFocus = this.previousFocus as HTMLElement | null;
     this.previousFocus = null;
     if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') {
-      previousFocus.focus();
+      previousFocus.focus({ preventScroll: true });
     }
     for (const listener of [...this.closeListeners]) listener();
   }
@@ -1273,6 +1366,10 @@ export class FluxUIModule implements FeatureModule {
   /** Switches between the main menu (null) and a technology page, then focuses `cursor`. */
   private showView(pageIndex: number | null, cursor: number): void {
     if (this.pageIndex !== pageIndex) this.cancelPageActions();
+    if (pageIndex !== null && this.pages[pageIndex]?.category === 'Audio') {
+      this.audioLanguages = [...new Set([...AUDIO_LANGUAGES, ...(this.getAudioLanguages?.() ?? []),
+        this.config.get().smartSpeed.audioLanguage])];
+    }
     this.pageIndex = pageIndex;
     this.cursor = cursor;
     if (this.doc && this.overlayEl) {
@@ -1415,7 +1512,7 @@ export class FluxUIModule implements FeatureModule {
     this.panelEl = panel;
     this.listObserver?.observe(list);
     this.listObserver?.observe(track);
-    this.refreshRows();
+    this.refreshRows(false);
     this.focusCursor();
   }
 
@@ -1424,8 +1521,9 @@ export class FluxUIModule implements FeatureModule {
     row.type = 'button';
     row.tabIndex = -1;
     row.addEventListener('focus', () => {
+      if (this.rows[this.cursor]?.row === row) return;
       const position = this.rows.findIndex((view) => view.row === row);
-      if (position < 0 || position === this.cursor) return;
+      if (position < 0) return;
       this.cursor = position;
       this.keepRowVisible(row);
       this.announceFocused();
@@ -1514,7 +1612,7 @@ export class FluxUIModule implements FeatureModule {
   }
 
   /** Updates rows in place and reports whether the visible text changed. */
-  private refreshRows(): boolean {
+  private refreshRows(announce = true): boolean {
     if (!this.panelEl) return false;
     let textChanged = false;
     const settings = this.config.get();
@@ -1565,7 +1663,7 @@ export class FluxUIModule implements FeatureModule {
         setAttr(view.row, 'aria-checked', String(checked));
       }
     }
-    this.announceFocused();
+    if (announce) this.announceFocused();
     return textChanged;
   }
 
@@ -1593,11 +1691,12 @@ export class FluxUIModule implements FeatureModule {
 
   private readonly handleRemoteKey = (event: Event): void => {
     const input = event as KeyboardEvent;
-    const repeat = this.keyRepeat ? this.keyRepeat.isRepeat(input) : input.repeat;
+    if (!this.keyRepeat) return;
+    const repeat = this.keyRepeat.isRepeat(input);
     if (this.isOpenState) {
       if (this.routeKey(input.key, { repeat, shiftKey: input.shiftKey })) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
+        const canRepeat = input.key.startsWith('Arrow') || input.key === 'Tab';
+        this.keyRepeat.consume(input, canRepeat ? this.panelController?.signal : undefined);
       }
       return;
     }
@@ -1605,8 +1704,7 @@ export class FluxUIModule implements FeatureModule {
     if (!toast || this.doc?.activeElement !== toast) return;
     const { key } = input;
     if (!ACTIVATE_KEYS.has(key) && !CLOSE_KEYS.has(key)) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
+    this.keyRepeat.consume(input);
     if (CLOSE_KEYS.has(key)) this.clearSkipPrompt();
     else if (!repeat) toast.click();
   };

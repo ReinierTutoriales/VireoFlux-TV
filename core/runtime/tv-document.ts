@@ -1,8 +1,11 @@
+import { ChannelSequence } from './channel-sequence.js';
+import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
 import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { brandingSourceChanged } from '../../modules/interface/clear-view.js';
 import { ClearViewDomObserver } from '../../modules/interface/clear-view-observer.js';
 import {
+  effectiveAudioCodec,
   createSettingsStorage,
   MirroredSettingsStorage,
   type SettingsSnapshotMirror,
@@ -26,10 +29,14 @@ import {
 } from './client-environment.js';
 import { createDiagnosticLog, type DiagnosticLog, type DiagnosticValue } from './diagnostics.js';
 
-function watchId(url: URL): string | null {
-  const route = url.hash.startsWith('#/')
+function tvRoute(url: URL): URL {
+  return url.hash.startsWith('#/')
     ? new URL(url.hash.slice(1), url.origin)
     : url;
+}
+
+function watchId(url: URL): string | null {
+  const route = tvRoute(url);
   if (route.origin !== url.origin || !['/watch', '/tv/watch'].includes(route.pathname)) return null;
   const id = route.searchParams.get('v');
   return id && VIDEO_ID.test(id) ? id : null;
@@ -46,25 +53,22 @@ function showsPlaybackRoute(href: string): boolean {
 /** Element id of the TV client's player; it exposes the client's own player API. */
 const TV_PLAYER_ELEMENT_ID = 'ytlr-player__player-container-player';
 
-/**
- * Channel of the video that is playing, read from the TV player's own response object. The
- * page calls no API for this and patches nothing; a missing or mismatched response gives null.
- */
-export function readPlayerChannelId(doc: Pick<Document, 'getElementById'>, videoId: string): string | null {
+// During navigation the player can still expose the preceding title's response.
+export function readPlayerMetadata(doc: Pick<Document, 'getElementById'>, videoId: string) {
   try {
     const player = doc.getElementById(TV_PLAYER_ELEMENT_ID) as unknown as
       | { getPlayerResponse?: () => unknown }
       | null;
     const response = typeof player?.getPlayerResponse === 'function' ? player.getPlayerResponse() : null;
-    const details = isRecord(response) ? response['videoDetails'] : null;
+    if (!isRecord(response)) return null;
+    const details = response['videoDetails'];
     if (!isRecord(details) || details['videoId'] !== videoId) return null;
-    const channelId = details['channelId'];
-    return typeof channelId === 'string' && CHANNEL_ID.test(channelId) ? channelId : null;
+    const id = details['channelId'];
+    return { channelId: typeof id === 'string' && CHANNEL_ID.test(id) ? id : null, response };
   } catch {
     return null;
   }
 }
-
 
 /**
  * Marks a document as owned by one runtime. The bundle can be evaluated twice in the same
@@ -97,6 +101,7 @@ interface WindowWithNativeBridge extends Window {
     showUpdateDialog?: () => boolean;
     requestCommunityData?: (token: string, url: string, etag: string) => boolean;
     cancelCommunityData?: (token: string) => boolean;
+    setAudioPreference?: (preference: string) => boolean;
     setVideoCodecPreference?: (preference: string) => boolean;
     storeSettingsSnapshot?: (json: string) => boolean;
     readSettingsSnapshot?: () => string;
@@ -118,6 +123,7 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
   readonly hardwareVideoCodecs: readonly VideoCodecPreference[];
   /** Short edge of the display mode the TV outputs now, in pixels (patch 0007). */
   readonly displayModeLines?: number;
+  readonly supportsHdr?: boolean;
   /** The TV's "match content frame rate" setting, as patch 0007 reports it. */
   readonly matchContentFrameRate?: string;
 } {
@@ -130,6 +136,7 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
     const lines = displayModeLines(raw['displayMode']);
     const match = raw['matchContentFrameRate'];
     return {
+      ...(raw['supportsHdr'] === true ? { supportsHdr: true } : {}),
       ...(typeof match === 'string' && /^(never|seamless|always|unknown)$/.test(match) ? { matchContentFrameRate: match } : {}),
       ...(typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? { appVersion: version } : {}),
       ...(abi ? { abi } : {}),
@@ -167,6 +174,56 @@ const QUALITY_BY_LINES: readonly (readonly [number, string])[] = [
 export function autoQualityCeiling(lines: number | undefined): string | undefined {
   if (lines === undefined || lines >= 2160) return undefined;
   return QUALITY_BY_LINES.find(([minLines]) => minLines <= lines)?.[1] ?? 'tiny';
+}
+
+// Only report bounded technical metadata, never the playback URL or a script-provided label.
+export function availableAudioFormats(streams: unknown): string[] {
+  const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
+  if (!Array.isArray(formats) || formats.length > 128) return [];
+  const offered = new Set<string>();
+  for (const format of formats) {
+    if (!isRecord(format)) continue;
+    const mime = format['mimeType'];
+    const count = format['audioChannels'];
+    if (typeof mime !== 'string' || !mime.startsWith('audio/') ||
+        typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 32) continue;
+    const codec = /codecs="(opus|mp4a\.40\.2|ac-3|ec-3)"/.exec(mime.slice(0, 100))?.[1];
+    const name = codec === 'mp4a.40.2' ? 'AAC' : codec === 'ec-3' ? 'E-AC-3' : codec?.toUpperCase();
+    const bitrate = format['bitrate'];
+    const rate = format['audioSampleRate'];
+    const parts = [name, String(count)];
+    if (typeof bitrate === 'number' && Number.isInteger(bitrate) && bitrate >= 1000 && bitrate <= 10000000) {
+      parts.push(`${Math.round(bitrate / 1000)} kbps`);
+    }
+    if (typeof rate === 'string' && /^\d{4,6}$/.test(rate)) parts.push(`${Number(rate) / 1000} kHz`);
+    if (format['isDrc'] === true) parts.push('DRC');
+    offered.add(parts.filter(Boolean).join(' · '));
+  }
+  return [...offered];
+}
+
+// The range API can choose a level, never a transfer function within that level.
+function offeredLevel(response: Record<string, unknown> | undefined, lines: number | undefined, hdr: boolean): string | undefined {
+  if (lines === undefined) return undefined;
+  const streams = response?.['streamingData'];
+  const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
+  if (!Array.isArray(formats) || formats.length > 128) return undefined;
+  const levels = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const format of formats) {
+    if (!isRecord(format)) continue;
+    const label = format['qualityLabel'];
+    const level = format['quality'];
+    if (typeof level !== 'string') continue;
+    if (!hdr || (typeof label === 'string' && label.length <= 32 && /\bHDR\b/.test(label))) {
+      levels.add(level);
+    } else {
+      ambiguous.add(level);
+    }
+  }
+  const best = QUALITY_BY_LINES.find(([height, level]) => height <= lines && levels.has(level))?.[1];
+  // Never drop to an even lower level when the best HDR offer is mixed.
+  return best && !ambiguous.has(best) ? best : undefined;
 }
 
 function snapshotMirror(bridge: NativeBridgeObject | undefined): SettingsSnapshotMirror | undefined {
@@ -320,7 +377,9 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   // The output mode can change while the app is stopped (a resolution change in system settings,
   // another TV). The native side recomputes it after onStop, so it is read again on return.
   let outputLines = startup.displayModeLines;
+  let supportsHdr = startup.supportsHdr;
   let autoCeiling = autoQualityCeiling(outputLines);
+  let outputGeneration = 0;
   const communityFetch =
     nativeBridge && typeof nativeBridge.requestCommunityData === 'function'
       ? createNativeCommunityFetch(view, nativeBridge, signal)
@@ -338,6 +397,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
     getOutputLines: () => outputLines,
+    getAudioFormats: (id) => availableAudioFormats(readPlayerMetadata(doc, id)?.response['streamingData']),
     ...(nativeBridge?.resumePendingUpdate
       ? { resumePendingUpdate: () => nativeBridge.resumePendingUpdate?.() === true }
       : {}),
@@ -353,6 +413,12 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       : {}),
     getBridgeContext: bridgeContext,
     onDiagnosticError: (message) => log('module.error', { message }),
+    onSearchMusic: (videoId, query) => {
+      const details = videoId ? readPlayerMetadata(doc, videoId)?.response['videoDetails'] : null;
+      const author = isRecord(details) ? details['author'] : null;
+      const channel = typeof author === 'string' ? author.replace(/\s+/gu, ' ').trim().slice(0, 80) : '';
+      return tvAdapter?.dispatchSearch(channel ? `${channel} ${query}` : query) ?? false;
+    },
     onOpenQueuedVideo: (item) => tvAdapter?.dispatchWatchVideo(item.videoId) ?? false,
     onManualSkipPrompt: (prompt) => {
       const category = localizeSkipCategory(runtime.ui.getLocale(), prompt.segment.category);
@@ -411,6 +477,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
                 }
                 return JSON.parse(raw) as Record<string, unknown>;
               }
+              if (operation === 'playback.setAudioPreference') {
+                const { channels, codec, bitrate } = JSON.parse(payloadJson) as Record<string, string>;
+                return nativeBridge.setAudioPreference?.(`${channels}:${codec}:${bitrate}`) === true;
+              }
               if (operation === 'playback.setVideoCodecPreference') {
                 const parsed = JSON.parse(payloadJson) as { codec?: unknown };
                 if (typeof parsed.codec === 'string') {
@@ -436,7 +506,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     setter: NonNullable<PlayerStatsElement['setPlaybackQualityRange']>;
     sessionId: number;
     quality: string;
-    hasFixedQuality: boolean;
+    outputGeneration: number;
   }>();
 
   /**
@@ -450,20 +520,31 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     return findPlayerWith(video, method) as PlayerStatsElement | null;
   };
 
-  const applyPreferredVideoQuality = (video: HTMLVideoElement, sessionId: number): void => {
+  const applyPreferredVideoQuality = (
+    video: HTMLVideoElement, sessionId: number, response: Record<string, unknown> | undefined,
+  ): void => {
     const player = findPlayer(video, 'setPlaybackQualityRange');
     const setter = player?.setPlaybackQualityRange;
     if (!player || typeof setter !== 'function') return;
 
-    const pref = runtime.config.get().smartSpeed.preferredQuality ?? 'auto';
-    const fixed = QUALITY_API_MAP[pref];
-    // A fixed choice is applied as is. Auto stays automatic, bounded above by the output mode
-    // when the TV shows fewer than 2160 lines; the player still picks among the formats it has.
-    const [min, max] = fixed ? [fixed, fixed] : autoCeiling ? ['tiny', autoCeiling] : ['auto', 'auto'];
+    const { preferredQuality: pref = 'auto', preferHdr } = runtime.config.get().smartSpeed;
+    let fixed = QUALITY_API_MAP[pref];
+    let ceiling = autoCeiling;
+    try {
+      if (pref === 'screen') {
+        fixed = offeredLevel(response, outputLines, false);
+      } else if (pref === 'auto' && supportsHdr && preferHdr) {
+        ceiling = offeredLevel(response, outputLines, true) ?? ceiling;
+      }
+    } catch {
+      // Metadata can disappear during transitions. Keep the normal adaptive range.
+    }
+    const [min, max] = fixed ? [fixed, fixed] : ceiling ? ['tiny', ceiling] : ['auto', 'auto'];
     const quality = `${min}..${max}`;
     const previous = qualityByPlayer.get(player);
-    if (quality === 'auto..auto' && !previous?.hasFixedQuality) return;
-    if (previous?.sessionId === sessionId && previous.quality === quality && previous.setter === setter) return;
+    if (quality === 'auto..auto' && (!previous || previous.quality === quality)) return;
+    if (previous?.sessionId === sessionId && previous.quality === quality &&
+        previous.setter === setter && previous.outputGeneration === outputGeneration) return;
 
     try {
       setter.call(player, min, max);
@@ -472,7 +553,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       // on, and nothing is cached, so the next loadedmetadata or playing event tries again.
       return;
     }
-    qualityByPlayer.set(player, { setter, sessionId, quality, hasFixedQuality: quality !== 'auto..auto' });
+    qualityByPlayer.set(player, { setter, sessionId, quality, outputGeneration });
     log('playback.quality', { session: sessionId, preference: pref, range: quality, outputLines });
   };
 
@@ -637,11 +718,15 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     }
   };
 
+  const channel = new ChannelSequence();
   const syncVideo = (): void => {
     const current = new URL(view.location.href);
     const id = current.pathname === '/tv' || current.pathname.startsWith('/tv/')
       ? watchId(current) : null;
-    if (id) noteRouteId(id);
+    if (id) {
+      channel.follow(tvRoute(current), id);
+      noteRouteId(id);
+    }
     const videos = doc.getElementsByTagName('video');
     let video = videos.length === 1 ? videos.item(0) : null;
     if (id && videos.length > 1) {
@@ -664,7 +749,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     }
     if (id && video && holdsEarlierVideo(video, id)) video = null;
     if (id && video && (video.readyState > 0 || video.error !== null)) {
-      runtime.player.bind(video, { videoId: id, channelId: readPlayerChannelId(doc, id) });
+      const metadata = readPlayerMetadata(doc, id);
+      runtime.player.bind(video, { videoId: id, channelId: metadata?.channelId ?? null });
       const nextSession = runtime.playback.getSnapshot().sessionId;
       if (nextSession !== lastLoggedSession) {
         lastLoggedSession = nextSession;
@@ -675,7 +761,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           playerChildTransition: transition?.child,
         });
       }
-      applyPreferredVideoQuality(video, nextSession);
+      applyPreferredVideoQuality(video, nextSession, metadata?.response);
       // Retried on later loadedmetadata and playing events until the tracks are known.
       runtime.applyOriginalAudio();
       probeVideoFps(video, nextSession);
@@ -785,7 +871,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (signal.aborted) return;
     runtime.commands.resolveAdapter(doc, 'document', (d) => new DocumentCommandAdapter(d as Document, runtime.commands));
     tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) =>
-      new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key)),
+      new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key),
+        () => channel.clear()),
     );
     syncClearViewObserver();
     // Each sends only changed values, and the latest one even if it changes while native answers.
@@ -814,6 +901,19 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       }
     });
     signal.addEventListener('abort', refreshOnClose, { once: true });
+    const syncAudio = nativeBridge?.setAudioPreference
+      ? latestValueSync(
+          () => {
+            const settings = runtime.config.get().smartSpeed;
+            return `${settings.audioChannels}:${effectiveAudioCodec(settings)}:${settings.audioBitrate}`;
+          },
+          async () => {
+            const result = await runtime.bridge.setAudioPreference(bridgeContext(), runtime.config.get().smartSpeed);
+            return result.ok && result.data === true;
+          },
+          signal,
+        )
+      : noSync;
     const syncVideoCodec = nativeBridge?.setVideoCodecPreference
       ? latestValueSync(
           () => effectiveVideoCodec(runtime.config.get().smartSpeed.preferredCodec, startup.hardwareVideoCodecs),
@@ -825,6 +925,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         )
       : noSync;
     syncVideoCodec();
+    syncAudio();
     runtime.config.onChange(({ previous, current }) => {
       syncClearViewObserver(
         brandingSourceChanged(previous.clearView, current.clearView) ||
@@ -841,7 +942,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         fpsProbeController = null;
         lastFpsSessionId = 0;
       }
-      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality) {
+      if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality ||
+          previous.smartSpeed.preferHdr !== current.smartSpeed.preferHdr) {
         sync();
       }
       if (matchingIs && !matchingWas) {
@@ -860,6 +962,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       // Deduplicated by value; unrelated changes send nothing.
       syncResponseOptions();
       syncVideoCodec();
+      syncAudio();
     });
     // One automatic update check per document; FluxUpdate itself caches results for hours.
     const updateTimer = setTimeout(() => {
@@ -886,19 +989,56 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         runtime.ui.syncClock();
         if (doc.visibilityState === 'hidden') flushSettingsCopy();
         if (doc.visibilityState === 'visible') {
-          outputLines = readStartupCapabilities(nativeBridge).displayModeLines;
+          const capabilities = readStartupCapabilities(nativeBridge);
+          outputLines = capabilities.displayModeLines;
           const ceiling = autoQualityCeiling(outputLines);
-          if (ceiling !== autoCeiling) {
-            autoCeiling = ceiling;
-            sync();
-          }
+          const { preferredQuality = 'auto', preferHdr } = runtime.config.get().smartSpeed;
+          // A resumed surface can lose the requested range without starting a new session.
+          const restore = preferredQuality !== 'auto' || (preferHdr && capabilities.supportsHdr);
+          const changed = ceiling !== autoCeiling || supportsHdr !== capabilities.supportsHdr;
+          supportsHdr = capabilities.supportsHdr;
+          autoCeiling = ceiling;
+          if (restore) outputGeneration += 1;
+          if (restore || changed) sync();
           syncClearViewObserver();
           void runtime.display.reapplyAfterResume();
         }
       },
       { signal },
     );
+    const selectCard = (event: Event): void => {
+      const target = event.target as Element | null;
+      const url = new URL(view.location.href);
+      const route = tvRoute(url);
+      if (route.origin !== url.origin) return;
+      const focused = target?.closest && target !== doc.body ? target : doc.activeElement;
+      channel.capture(route, focused);
+    };
+    doc.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.repeat) selectCard(event);
+    }, { capture: true, signal });
+    doc.addEventListener('click', selectCard, { capture: true, signal });
+    doc.addEventListener('ended', (event) => {
+      const video = runtime.player.getActiveVideo();
+      if (!video || event.target !== video || !video.ended ||
+          findAdStateElement(video)?.classList.contains('ad-showing')) return;
+      const { videoId, sessionId } = runtime.playback.getSnapshot();
+      const url = new URL(view.location.href);
+      if (!videoId || watchId(url) !== videoId) return;
+      channel.follow(tvRoute(url), videoId);
+      if (runtime.queue.getCurrentIndex() + 1 < runtime.queue.getItems().length) {
+        channel.clear();
+        return;
+      }
+      if (!channel.finish(videoId, (id) => tvAdapter?.dispatchWatchVideo(id) ?? false)) return;
+      // The host's ended listener would start an unrelated recommendation. Deliver the
+      // consumed event to our session explicitly, including the final card of the row.
+      event.stopPropagation();
+      runtime.playback.updateSession({ sessionId, phase: 'ended', currentTimeSec: video.currentTime });
+    }, { capture: true, signal });
     const onRouteChange = (): void => {
+      const url = new URL(view.location.href);
+      channel.follow(tvRoute(url), watchId(url));
       sync();
       syncClearViewObserver();
     };

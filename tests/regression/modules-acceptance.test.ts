@@ -508,7 +508,7 @@ describe('ClearViewModule acceptance', () => {
       const cards = ['first', 'second'].map((originalTitle) => ({
         videoId: 'abcDEF12345', originalTitle, originalThumbnailUrl: originalTitle,
       }));
-      const results = await runtime.clearView.resolveBatch(cards);
+      const results = await Promise.all(cards.map((card) => runtime.clearView.resolveCard(card)));
       expect(results.map((card) => card.title)).toEqual(['first', 'second']);
     } finally {
       await runtime.dispose();

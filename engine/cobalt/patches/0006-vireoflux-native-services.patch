@@ -83,15 +83,16 @@ index 1145ba1..ff38ce9 100644
    private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
    @Nullable private android.view.SurfaceHolder mVireoFluxPendingHolder;
    @Nullable private android.view.SurfaceHolder.Callback mVireoFluxPendingCallback;
-@@ -658,6 +704,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -658,6 +704,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
          CobaltJavaScriptInterface.class,
          /* originAllowlist= */ List.of(VIREOFLUX_ALLOWED_ORIGIN));
  
 +    syncVideoCodecPreference(this, null);
++    syncAudioPreference(this, null);
      CobaltContentBrowserClient.setContentEngineResponseOptions(
          sanitizeResponseOptions(
              getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE)
-@@ -1101,12 +1148,375 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1101,12 +1149,393 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
        caps.put("contentEngineAvailable", contentEngineAvailable);
@@ -135,6 +136,24 @@ index 1145ba1..ff38ce9 100644
 +    if (avc) codecs.put("avc");
 +    mHardwareVideoCodecs = codecs;
 +    return codecs;
++  }
++
++  static boolean validAudioPreference(@Nullable String value) {
++    return value != null && value.length() <= 24
++        && value.matches("(auto|stereo|5[.]1)(:(auto|opus|aac|ac3|eac3):(auto|highest|lowest))?");
++  }
++
++  static synchronized void syncAudioPreference(Context context, @Nullable String requested) {
++    SharedPreferences prefs = context.getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE);
++    String key = "audio_channel_preference";
++    String stored = prefs.getString(key, "auto");
++    if (requested != null) {
++      if (requested.equals(stored)) return;
++      prefs.edit().putString(key, requested).apply();
++      stored = requested;
++    }
++    CobaltContentBrowserClient.setAudioPreference(
++        stored != null && validAudioPreference(stored) ? stored : "auto");
 +  }
 +
 +  static synchronized void syncVideoCodecPreference(Context context, @Nullable String requested) {
@@ -467,7 +486,7 @@ index 1145ba1..ff38ce9 100644
    private static final class VireoFluxBridgeObject implements CobaltJavaScriptAndroidObject {
      private final CobaltActivity mActivity;
      private final Context mContext;
-@@ -1219,6 +1629,72 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1219,6 +1648,81 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        }
        return CobaltContentBrowserClient.getCosmeticSelectors(committed.getSpec());
      }
@@ -507,6 +526,15 @@ index 1145ba1..ff38ce9 100644
 +    }
 +
 +    @CobaltJavaScriptInterface
++    public boolean setAudioPreference(String preference) {
++      if (!isCallerAuthorized() || !validAudioPreference(preference)) {
++        return false;
++      }
++      syncAudioPreference(mContext, preference);
++      return true;
++    }
++
++    @CobaltJavaScriptInterface
 +    public boolean storeSettingsSnapshot(String json) {
 +      if (!isCallerAuthorized()
 +          || json == null
@@ -540,7 +568,7 @@ index 1145ba1..ff38ce9 100644
    }
  
    /**
-@@ -1356,6 +1832,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -1356,6 +1860,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      }
      mVireoFluxDisplayGeneration.incrementAndGet();
      clearVireoFluxPendingFrameRate();

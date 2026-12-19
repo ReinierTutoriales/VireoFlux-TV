@@ -31,7 +31,7 @@ async function resolveWith(entry: Record<string, unknown>): Promise<{ title: str
 }
 
 describe('community titles and thumbnails follow the official client contract', () => {
-  it('cancels the remaining cards in an obsolete batch and lets its replacement resolve the same video', async () => {
+  it('cancels an obsolete request and lets its replacement resolve the same video', async () => {
     const config = new ConfigurationStore();
     await config.load();
     await config.update((s) => ({ ...s, clearView: { ...s.clearView, enabled: true, replaceTitles: true } }));
@@ -50,13 +50,13 @@ describe('community titles and thumbnails follow the official client contract', 
     const card = { videoId: VIDEO, originalTitle: 'Original', originalThumbnailUrl: '' };
     module.enable();
     try {
-      const pending = module.resolveBatch([card, { ...card, videoId: 'other000001' }], obsolete.signal);
+      const pending = module.resolveCard(card, obsolete.signal);
       const firstSignal = await entered.promise;
       obsolete.abort();
       expect(firstSignal.aborted).toBe(true);
       expect((await module.resolveCard(card)).title).toBe('Replacement');
       response.resolve(new Response(null, { status: 404 }));
-      expect((await pending).map(({ title }) => title)).toEqual(['Original', 'Original']);
+      expect((await pending).title).toBe('Original');
       expect(fetchFn).toHaveBeenCalledTimes(2);
     } finally {
       module.dispose();

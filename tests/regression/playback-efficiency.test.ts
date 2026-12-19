@@ -316,6 +316,8 @@ describe('FluxShare focus', () => {
 
     view.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' }));
     expect(doc.activeElement).toBe(previous);
+    const repeat = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' });
+    expect(view.dispatchEvent(repeat)).toBe(false);
     share.dispose();
   });
 });

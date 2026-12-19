@@ -9,7 +9,6 @@ export interface OriginalCardMetadata {
   readonly videoId: string;
   readonly originalTitle: string;
   readonly originalThumbnailUrl: string;
-  readonly priority?: 'focused' | 'visible';
 }
 
 export interface ResolvedCardPresentation {
@@ -113,30 +112,6 @@ export class ClearViewModule implements FeatureModule {
 
   public dispose(): void {
     this.disable();
-  }
-
-  public async resolveBatch(
-    items: readonly OriginalCardMetadata[],
-    callerSignal?: AbortSignal,
-  ): Promise<readonly ResolvedCardPresentation[]> {
-    const settings = this.config.get().clearView;
-    if (!this.enabled || !settings.enabled || callerSignal?.aborted ||
-        (!settings.replaceTitles && !settings.replaceThumbnails)) {
-      return items.map(passthroughPresentation);
-    }
-
-    const results = new Array<ResolvedCardPresentation>(items.length);
-    // Visit focused cards first, preserving input order and metadata for repeated video IDs.
-    for (const focused of [true, false]) {
-      for (const [index, item] of items.entries()) {
-        if ((item.priority === 'focused') === focused) {
-          results[index] = callerSignal?.aborted
-            ? passthroughPresentation(item)
-            : await this.resolveCard(item, callerSignal);
-        }
-      }
-    }
-    return results;
   }
 
   public async resolveCard(

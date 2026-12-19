@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Read-only upstream fix watch for the Cobalt patch series.
 
-Lists Cobalt main commits that touch files our patches change and are not in the pinned LTS
-branch, applies the series to candidate upstream revisions, and reports patches upstream
-already contains or whose removal condition names a PR the LTS branch now has.
+Lists Cobalt main commits that touch files our patches change, or the Android TV playback
+code, and are not in the pinned LTS branch; lists every LTS commit after the pin; applies the
+series to candidate upstream revisions, and reports patches upstream already contains or whose
+removal condition names a PR the LTS branch now has.
 Findings are advisory: nothing here changes a pin or a patch.
 """
 import json
@@ -21,6 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "engine/cobalt/patches"
 REPO = "youtube/cobalt"
 MAX_ROWS = 60
+# Upstream code the APK runs for playback on Android TV, watched beyond the patched files.
+PLAYBACK_PATHS = (
+    "starboard/android/shared",
+    "cobalt/android/apk/app/src/main/java/dev/cobalt/media",
+    "media/starboard",
+)
 
 
 def fetch(url):
@@ -191,6 +198,14 @@ def report(lock):
         lines += ["", "A patch is checked after the earlier ones that apply, so it can also fail because "
                   "an earlier patch did not apply."]
 
+    if lts_head != pin:
+        after = api(f"compare/{pin}...{lts_head}").get("commits", [])
+        lines += ["", f"## {lts} commits after the pin ({len(after)})", "",
+                  "They ship with the next LTS release; adopt that release rather than single commits.", ""]
+        for commit in reversed(after[-MAX_ROWS:]):
+            subject = commit["commit"]["message"].splitlines()[0].replace("|", "\\|")
+            lines.append(f"- [{commit['sha'][:10]}](https://github.com/{REPO}/commit/{commit['sha']}) {subject}")
+
     candidates = fix_candidates(files, since, lts_prs, main)
     lines += ["", f"## Main commits on patched files, not in {lts} ({len(candidates)})", "",
               "Review each for fixes to adopt and conflicts to prepare.", "",
@@ -204,6 +219,22 @@ def report(lock):
                      + ", ".join(p.split("-", 1)[0] for p in patches) + " |")
     if len(candidates) > MAX_ROWS:
         lines.append(f"| | {len(candidates) - MAX_ROWS} older commits not shown | | |")
+
+    # PRs a removal condition names are already carried by a patch.
+    adopted = set().union(*(pr_numbers(text) for _, text in entries))
+    seen = {sha for sha, _ in candidates}
+    playback = [(sha, entry) for sha, entry in fix_candidates(dict.fromkeys(PLAYBACK_PATHS), since, lts_prs, main)
+                if sha not in seen and entry["pr"] not in adopted]
+    lines += ["", f"## Main commits on Android TV playback code, not in {lts} or a patch ({len(playback)})", "",
+              "Check whether each fixes behavior the APK shows; most experiments are off by default.", "",
+              "| Date | Change | Paths |", "|---|---|---|"]
+    for sha, entry in playback[:MAX_ROWS]:
+        link = (f"[#{entry['pr']}](https://github.com/{REPO}/pull/{entry['pr']})" if entry["pr"]
+                else f"[{sha[:10]}](https://github.com/{REPO}/commit/{sha})")
+        subject = entry["subject"].replace("|", "\\|")
+        lines.append(f"| {entry['date']} | {link} {subject} | {', '.join(f'`{p}`' for p in sorted(entry['files']))} |")
+    if len(playback) > MAX_ROWS:
+        lines.append(f"| | {len(playback) - MAX_ROWS} older commits not shown | |")
     return "\n".join(lines)
 
 

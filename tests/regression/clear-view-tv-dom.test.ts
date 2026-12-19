@@ -1,3 +1,5 @@
+import { ChannelSequence } from '../../core/runtime/channel-sequence.js';
+import { discoveryCards } from '../../modules/interface/flux-discovery.js';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
@@ -347,24 +349,25 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     const observer = new ClearViewDomObserver(fakeDoc, clearView);
     expect(observedTargets).toHaveLength(3);
 
-    const firstBatch = Promise.withResolvers<undefined>();
-    const resolveBatch = clearView.resolveBatch.bind(clearView);
-    const batches = vi.spyOn(clearView, 'resolveBatch').mockImplementationOnce(async (...args) => {
-      await firstBatch.promise;
-      return resolveBatch(...args);
+    const firstCard = Promise.withResolvers<undefined>();
+    const resolveCard = clearView.resolveCard.bind(clearView);
+    const lookups = vi.spyOn(clearView, 'resolveCard').mockImplementationOnce(async (...args) => {
+      await firstCard.promise;
+      return resolveCard(...args);
     });
     ioState.cb?.(observedTargets.slice(0, 1).map((target) => ({ isIntersecting: true, target })));
     await Promise.resolve();
-    expect(batches).toHaveBeenCalledTimes(1);
+    expect(lookups).toHaveBeenCalledTimes(1);
     ioState.cb?.(observedTargets.slice(1).map((target) => ({ isIntersecting: true, target })));
     await Promise.resolve();
-    expect(batches).toHaveBeenCalledTimes(1);
-    firstBatch.resolve(undefined);
+    expect(lookups).toHaveBeenCalledTimes(1);
+    firstCard.resolve(undefined);
     await vi.waitFor(() => {
       expect(cards[2]?.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string')?.textContent)
         .toBe('Clean Watch-Next Title');
     });
-    expect(batches).toHaveBeenCalledTimes(2);
+    expect(lookups).toHaveBeenCalledTimes(3);
+    expect(lookups.mock.calls.map(([item]) => item.videoId)).toEqual(['YJ6MBae2ODE', 'K3_qRceb8u0', 'ANxg71I37yQ']);
 
     const [homeCard, searchCard, watchNextCard] = cards;
     if (!homeCard || !searchCard || !watchNextCard) {
@@ -405,9 +408,20 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
         ?.textContent,
     ).toBe('2:05:39');
 
-    // Disposing restores every card's original title and original CSS background-image URL.
+    // Start a new lookup before teardown so the abort assertion exercises live work.
+    const unfinished = Promise.withResolvers<undefined>();
+    lookups.mockImplementationOnce(async (...args) => {
+      await unfinished.promise;
+      return resolveCard(...args);
+    });
+    ioState.cb?.(observedTargets.map((target) => ({ target, isIntersecting: true })));
+    await Promise.resolve();
+    expect(lookups).toHaveBeenCalledTimes(4);
     observer.dispose();
-    expect(batches.mock.calls.at(-1)?.[1]?.aborted).toBe(true);
+    unfinished.resolve(undefined);
+    await Promise.resolve();
+    expect(lookups).toHaveBeenCalledTimes(4);
+    expect(lookups.mock.calls.at(-1)?.[1]?.aborted).toBe(true);
     expect(
       homeCard.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string')?.textContent,
     ).toBe('GTA 6 Without Breaking Any Laws!');
@@ -428,7 +442,12 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     clearView.dispose();
   });
 
-  it.each([true, false])('keeps the live tile title after lookup and cleanup (replacement %s)', async (replace) => {
+  it.each([
+    { replace: true, after: false },
+    { replace: false, after: false },
+    { replace: true, after: true },
+    { replace: false, after: true },
+  ])('keeps the live tile title and restores it (replace $replace, after lookup $after)', async ({ replace, after }) => {
     const root = parseHtmlFragment(readFixture('tile-home.html'));
     const [card] = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
     const title = card?.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string');
@@ -440,7 +459,11 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
       public observe(): void {}
       public disconnect(): void {}
     } as unknown as typeof IntersectionObserver;
+    vi.stubGlobal('Node', { ELEMENT_NODE: 1 });
+    vi.stubGlobal('Element', MiniElement);
+    let mutate = (_records: unknown[]): void => undefined;
     globalThis.MutationObserver = class {
+      public constructor(callback: typeof mutate) { mutate = callback; }
       public observe(): void {}
       public disconnect(): void {}
     } as unknown as typeof MutationObserver;
@@ -449,17 +472,20 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     live.textContent = 'Updated by the player';
     const original = title.textContent;
     const clearView = new ClearViewModule({ config: new ConfigurationStore() });
-    const resolve = vi.spyOn(clearView, 'resolveBatch').mockImplementation(async (items) => {
+    const swapTitle = () => {
       if (title.parentElement) {
         parent.children.splice(parent.children.indexOf(title), 1);
         title.parentElement = null;
         title.setConnected(false);
         parent.appendChild(live);
       }
-      return items.map((item) => ({
+    };
+    const resolve = vi.spyOn(clearView, 'resolveCard').mockImplementation(async (item) => {
+      if (!after) swapTitle();
+      return {
         ...item, title: replace ? 'Community title' : item.originalTitle, thumbnailUrl: item.originalThumbnailUrl,
         isTitleReplaced: replace, isThumbnailReplaced: false,
-      }));
+      };
     });
     const observer = new ClearViewDomObserver(
       { body: root, activeElement: card, querySelector: () => root } as unknown as Document,
@@ -468,8 +494,14 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     try {
       visible?.([{ target: card as unknown as Element, isIntersecting: true }]);
       await vi.waitFor(() => expect(resolve).toHaveBeenCalled());
+      if (after) {
+        expect(title.textContent).toBe(replace ? 'Community title' : original);
+        swapTitle();
+        mutate([{ type: 'childList', target: parent, addedNodes: [live], removedNodes: [title] }]);
+        mutate([{ type: 'childList', target: live, addedNodes: [], removedNodes: [] }]);
+      }
       expect(live.textContent).toBe(replace ? 'Community title' : 'Updated by the player');
-      expect(title.textContent).toBe(original);
+      if (!after) expect(title.textContent).toBe(original);
       expect(resolve).toHaveBeenCalledTimes(1);
     } finally {
       observer.dispose();
@@ -495,14 +527,14 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     } as unknown as typeof MutationObserver;
 
     const clearView = new ClearViewModule({ config: new ConfigurationStore() });
-    const resolve = vi.spyOn(clearView, 'resolveBatch').mockImplementation(async (items) =>
-      items.map((item) => ({
+    const resolve = vi.spyOn(clearView, 'resolveCard').mockImplementation(async (item) =>
+      ({
         ...item,
         title: item.videoId === 'YJ6MBae2ODE' ? 'Title from first video' : item.originalTitle,
         thumbnailUrl: item.originalThumbnailUrl,
         isTitleReplaced: item.videoId === 'YJ6MBae2ODE',
         isThumbnailReplaced: false,
-      })),
+      }),
     );
     const observer = new ClearViewDomObserver(
       { body: root, activeElement: card, querySelector: () => root } as unknown as Document,
@@ -519,7 +551,7 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
       title.textContent = 'Title from second video';
       reportVisible();
       await vi.waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
-      expect(resolve.mock.calls[1]?.[0][0]?.originalTitle).toBe('Title from second video');
+      expect(resolve.mock.calls[1]?.[0].originalTitle).toBe('Title from second video');
     } finally {
       observer.dispose();
       clearView.dispose();
@@ -548,13 +580,13 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
       public disconnect(): void {}
     } as unknown as typeof MutationObserver;
     const clearView = new ClearViewModule({ config: new ConfigurationStore() });
-    const lookup = vi.spyOn(clearView, 'resolveBatch').mockImplementation(async (items) => items.map((item) => ({
+    const lookup = vi.spyOn(clearView, 'resolveCard').mockImplementation(async (item) => ({
       ...item,
       title: 'Community title',
       thumbnailUrl: 'data:image/png;base64,AAAA',
       isTitleReplaced: true,
       isThumbnailReplaced: true,
-    })));
+    }));
     const observer = new ClearViewDomObserver(
       { body: root, activeElement: card, querySelector: () => root } as unknown as Document,
       clearView,
@@ -581,6 +613,57 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     } finally {
       observer.dispose();
       clearView.dispose();
+    }
+  });
+
+  it('keeps offscreen mutations out of the queue and presents the focused result before the next lookup finishes', async () => {
+    const root = parseHtmlFragment(readFixture('tile-home.html') + readFixture('tile-watch-next.html'));
+    const [home, next] = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
+    if (!home || !next) throw new Error('Expected two cards');
+    vi.stubGlobal('Node', { ELEMENT_NODE: 1 });
+    vi.stubGlobal('Element', MiniElement);
+    let report = (_entries: { target: MiniElement; isIntersecting: boolean }[]): void => undefined;
+    let mutate = (_records: unknown[]): void => undefined;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: typeof report) { report = callback; }
+      observe(): void {}
+      disconnect(): void {}
+    });
+    vi.stubGlobal('MutationObserver', class {
+      constructor(callback: typeof mutate) { mutate = callback; }
+      observe(): void {}
+      disconnect(): void {}
+    });
+    const config = new ConfigurationStore();
+    const module = new ClearViewModule({ config });
+    module.enable();
+    await config.update((s) => ({ ...s, clearView: { ...s.clearView, enabled: true, replaceTitles: true } }));
+    const waiting = Promise.withResolvers<undefined>();
+    const resolve = vi.spyOn(module, 'resolveCard').mockImplementation(async (item) => {
+      if (item.videoId === 'YJ6MBae2ODE') await waiting.promise;
+      return { ...item, title: 'Resolved', isTitleReplaced: true,
+        thumbnailUrl: item.originalThumbnailUrl, isThumbnailReplaced: false };
+    });
+    const observer = new ClearViewDomObserver(
+      { body: root, activeElement: next, querySelector: () => root } as unknown as Document, module,
+    );
+    try {
+      mutate([{ type: 'attributes', target: home, attributeName: 'data-video-id', removedNodes: [] }]);
+      await Promise.resolve();
+      expect(resolve).not.toHaveBeenCalled();
+      report([home, next].map((target) => ({ target, isIntersecting: true })));
+      await vi.waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
+      expect(resolve.mock.calls[0]?.[0].videoId).toBe('ANxg71I37yQ');
+      expect(next.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string')?.textContent).toBe('Resolved');
+      report([{ target: home, isIntersecting: false }]);
+      expect(resolve.mock.calls[1]?.[1]?.aborted).toBe(true);
+      waiting.resolve(undefined);
+      await Promise.resolve();
+      expect(home.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string')?.textContent).not.toBe('Resolved');
+    } finally {
+      waiting.resolve(undefined);
+      observer.dispose();
+      module.dispose();
     }
   });
 
@@ -632,5 +715,57 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     const [mixCard] = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
     if (!mixCard) throw new Error('Expected the mix card');
     expect(extractVideoIdFromElement(mixCard as unknown as Element)).toBeNull();
+  });
+});
+
+it('reads channel labels for discoveries on TV cards and skips mixes', () => {
+  const root = parseHtmlFragment(['home', 'search', 'watch-next', 'search-mix']
+    .map((name) => readFixture(`tile-${name}.html`)).join(''));
+  for (const card of root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR)) {
+    Object.assign(card, { getClientRects: () => [{}] });
+  }
+  expect(discoveryCards(root as unknown as Document)).toEqual([
+    { videoId: 'YJ6MBae2ODE', channel: 'samplegamingchannel' },
+    { videoId: 'K3_qRceb8u0', channel: 'samplesearchchannel' },
+    { videoId: 'ANxg71I37yQ', channel: 'samplewatchnextchannel' },
+  ]);
+});
+
+describe('channel playback order', () => {
+  const channel = new URL('https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv');
+  const watch = new URL('https://www.youtube.com/watch?v=K3_qRceb8u0');
+  const root = parseHtmlFragment(
+    '<ytlr-shelf-renderer>' + readFixture('tile-home.html') + readFixture('tile-search.html') +
+    readFixture('tile-watch-next.html') + '</ytlr-shelf-renderer>' +
+    '<ytlr-shelf-renderer>' + readFixture('tile-home.html') + '</ytlr-shelf-renderer>',
+  );
+  const tile = root.querySelector('yt-lockup-view-model') as unknown as Element;
+
+  it('continues from the selected card and stops at the section boundary', () => {
+    const sequence = new ChannelSequence();
+    const open = vi.fn(() => true);
+    sequence.capture(channel, tile);
+    sequence.follow(watch, 'K3_qRceb8u0');
+    expect(sequence.finish('K3_qRceb8u0', open)).toBe(true);
+    expect(open).toHaveBeenCalledExactlyOnceWith('ANxg71I37yQ');
+    sequence.follow(watch, 'ANxg71I37yQ');
+    expect(sequence.finish('ANxg71I37yQ', open)).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Home, explicit playlists and replacement navigation to the host', () => {
+    const sequence = new ChannelSequence();
+    const open = vi.fn(() => true);
+    for (const [origin, destination, id] of [
+      [new URL('/home', channel), watch, 'K3_qRceb8u0'],
+      [channel, new URL('?list=PL123', watch), 'K3_qRceb8u0'],
+      [channel, watch, 'YJ6MBae2ODE'],
+      [channel, channel, null],
+    ] as const) {
+      sequence.capture(origin, tile);
+      sequence.follow(destination, id);
+      expect(sequence.finish('K3_qRceb8u0', open)).toBe(false);
+    }
+    expect(open).not.toHaveBeenCalled();
   });
 });

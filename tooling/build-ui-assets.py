@@ -23,6 +23,7 @@ ICONS = {
     "shield": "shield",
     "speed": "speed",
     "quality": "high_quality",
+    "audio": "volume_up",
     "skip": "skip_next",
     "clarity": "visibility",
     "display": "tv",

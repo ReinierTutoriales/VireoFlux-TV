@@ -20,7 +20,31 @@ export type SponsorCategory =
   | 'music_offtopic'
   | 'filler';
 
-export type PreferredVideoQuality = 'auto' | '2160p' | '1440p' | '1080p' | '720p' | '480p';
+export type PreferredVideoQuality = 'auto' | 'screen' | '2160p' | '1440p' | '1080p' | '720p' | '480p';
+
+export const AUDIO_CHANNELS = ['auto', 'stereo', '5.1'] as const;
+const AUDIO_CODECS = ['auto', 'opus', 'aac', 'ac3', 'eac3'] as const;
+export const AUDIO_BITRATES = ['auto', 'highest', 'lowest'] as const;
+export const AUDIO_LANGUAGES = ['auto', 'es', 'en', 'pt', 'fr', 'de', 'it', 'ja'] as const;
+export type AudioChannels = (typeof AUDIO_CHANNELS)[number];
+
+// Only expose combinations recognized by Format::audio. Keep the saved codec
+// dormant when channels change so switching back restores the user's choice.
+type AudioCodec = (typeof AUDIO_CODECS)[number];
+export const CODECS_BY_CHANNELS: Readonly<Record<AudioChannels, readonly AudioCodec[]>> = {
+  auto: AUDIO_CODECS,
+  stereo: ['auto', 'opus', 'aac'],
+  '5.1': ['auto', 'ac3', 'eac3'],
+};
+
+export function effectiveAudioCodec(settings: SmartSpeedSettings): AudioCodec {
+  return CODECS_BY_CHANNELS[settings.audioChannels].includes(settings.audioCodec) ? settings.audioCodec : 'auto';
+}
+
+export function audioLanguageCode(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[a-z]{2,3}$/.test(value) &&
+    value !== 'und' && value !== 'mul' && value !== 'zxx' ? value : undefined;
+}
 
 /** Video codec the user prefers; native applies it only where this TV decodes it in hardware. */
 export const VIDEO_CODEC_PREFERENCES = ['auto', 'av1', 'vp9', 'avc'] as const;
@@ -33,6 +57,11 @@ export interface SmartSpeedSettings {
   readonly presets: readonly number[];
   readonly channelRates: Readonly<Record<string, number>>;
   readonly preferredQuality?: PreferredVideoQuality;
+  readonly preferHdr: boolean;
+  readonly audioChannels: AudioChannels;
+  readonly audioCodec: AudioCodec;
+  readonly audioBitrate: (typeof AUDIO_BITRATES)[number];
+  readonly audioLanguage: string;
   readonly preferredCodec: VideoCodecPreference;
   /** Replace an automatically dubbed audio track with the original one. */
   readonly preferOriginalAudio: boolean;
@@ -122,7 +151,11 @@ export interface FluxCaptionsSettings {
 
 export type FluxUITheme = 'amoled' | 'standard';
 
+export const DISCOVERY_DAYS = [1, 7, 30, 90] as const;
+
 export interface FluxUISettings {
+  readonly discoveryEnabled: boolean;
+  readonly discoveryDays: number;
   readonly enabled: boolean;
   /** `amoled`: pure black VireoFlux surfaces; TV client surfaces are never painted (they would hide the video). */
   readonly theme: FluxUITheme;
@@ -286,6 +319,11 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     presets: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
     channelRates: {},
     preferredQuality: 'auto',
+    preferHdr: false,
+    audioChannels: 'auto',
+    audioCodec: 'auto',
+    audioBitrate: 'auto',
+    audioLanguage: 'auto',
     preferredCodec: 'auto',
     preferOriginalAudio: true,
   },
@@ -350,6 +388,8 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     clock24Hour: false,
     reduceMotion: false,
     locale: 'auto',
+    discoveryEnabled: false,
+    discoveryDays: 7,
     numberKeySeek: false,
   },
   update: {
@@ -556,6 +596,11 @@ function migrateSettings(raw: unknown): {
       presets: sanitizePresets(smartSpeedRaw['presets'], DEFAULT_SETTINGS.smartSpeed.presets),
       channelRates: sanitizeChannelRates(smartSpeedRaw['channelRates']),
       preferredQuality: sanitizePreferredQuality(smartSpeedRaw['preferredQuality']),
+      preferHdr: readBoolean(smartSpeedRaw['preferHdr'], DEFAULT_SETTINGS.smartSpeed.preferHdr),
+      audioChannels: AUDIO_CHANNELS.find((c) => c === smartSpeedRaw['audioChannels']) ?? 'auto',
+      audioCodec: AUDIO_CODECS.find((c) => c === smartSpeedRaw['audioCodec']) ?? 'auto',
+      audioBitrate: AUDIO_BITRATES.find((c) => c === smartSpeedRaw['audioBitrate']) ?? 'auto',
+      audioLanguage: audioLanguageCode(smartSpeedRaw['audioLanguage']) ?? 'auto',
       preferredCodec: VIDEO_CODEC_PREFERENCES.find((c) => c === smartSpeedRaw['preferredCodec']) ?? 'auto',
       preferOriginalAudio: readBoolean(
         smartSpeedRaw['preferOriginalAudio'],
@@ -691,6 +736,8 @@ function migrateSettings(raw: unknown): {
       clock24Hour: readBoolean(uiRaw['clock24Hour'], DEFAULT_SETTINGS.ui.clock24Hour),
       reduceMotion: readBoolean(uiRaw['reduceMotion'], DEFAULT_SETTINGS.ui.reduceMotion),
       locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
+      discoveryEnabled: readBoolean(uiRaw['discoveryEnabled'], false),
+      discoveryDays: DISCOVERY_DAYS.find((days) => days === uiRaw['discoveryDays']) ?? DEFAULT_SETTINGS.ui.discoveryDays,
       numberKeySeek: readBoolean(uiRaw['numberKeySeek'], DEFAULT_SETTINGS.ui.numberKeySeek),
     },
     update: {
@@ -880,6 +927,7 @@ function sanitizeEdgeStyle(value: unknown, fallback: CaptionEdgeStyle): CaptionE
 function sanitizePreferredQuality(value: unknown): PreferredVideoQuality {
   if (
     value === 'auto' ||
+    value === 'screen' ||
     value === '2160p' ||
     value === '1440p' ||
     value === '1080p' ||

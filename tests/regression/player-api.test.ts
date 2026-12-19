@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  uniqueAudioLanguages,
   findPlayerApi,
   selectOriginalAudio,
   togglePlaybackInfo,
@@ -157,4 +158,29 @@ describe('original audio in the runtime', () => {
       await runtime.dispose();
     }
   });
+});
+
+it('selects a unique preferred language and never guesses between regional tracks', () => {
+  const spanish = track('es-MX.3', false, true);
+  const api = playerApi(ORIGINAL, [ORIGINAL, spanish]);
+  expect(selectOriginalAudio(api, 'es')).toBe('switched');
+  expect(api.setAudioTrack).toHaveBeenCalledWith(spanish);
+  const ambiguous = playerApi(ORIGINAL, [ORIGINAL, DUBBED, spanish]);
+  expect(selectOriginalAudio(ambiguous, 'es')).toBe('unavailable');
+  expect(ambiguous.setAudioTrack).not.toHaveBeenCalled();
+  const missing = playerApi(DUBBED, [ORIGINAL, DUBBED]);
+  expect(selectOriginalAudio(missing, 'pt', false)).toBe('original');
+  expect(missing.setAudioTrack).not.toHaveBeenCalled();
+  expect(selectOriginalAudio(missing, 'pt', true)).toBe('switched');
+});
+
+it('offers only unambiguous extra languages and selects the same base code', () => {
+  const hindi = track('hi-IN.4', false, false);
+  const api = playerApi(ORIGINAL, [ORIGINAL, hindi, track('nl.1', false, false),
+    track('nl.2', false, true), track('und.1', false, false), track('bad id', false, false)]);
+  expect(uniqueAudioLanguages(api)).toEqual(['en', 'hi']);
+  expect(selectOriginalAudio(api, 'hi')).toBe('switched');
+  expect(api.setAudioTrack).toHaveBeenCalledWith(hindi);
+  expect(uniqueAudioLanguages(playerApi(ORIGINAL, Array(129).fill(hindi)))).toEqual([]);
+  expect(uniqueAudioLanguages({ getAvailableAudioTracks: () => { throw new Error('unloaded'); } })).toEqual([]);
 });

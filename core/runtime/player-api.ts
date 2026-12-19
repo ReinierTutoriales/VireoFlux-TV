@@ -1,3 +1,4 @@
+import { audioLanguageCode } from '../configuration/configuration-store.js';
 /**
  * Typed access to the TV player's own public API.
  *
@@ -61,24 +62,42 @@ function isPlayerAudioTrack(value: unknown): value is PlayerAudioTrack {
   );
 }
 
+function trackLanguage(track: PlayerAudioTrack): string | undefined {
+  const id = track.getId();
+  if (typeof id !== 'string' || id.length > 40) return undefined;
+  return audioLanguageCode(/^([a-z]{2,3})(?:-[a-zA-Z0-9]{2,8})*\.\d+$/.exec(id)?.[1]);
+}
+
+// Offer only languages that selection can resolve without guessing a track role.
+export function uniqueAudioLanguages(api: Partial<TvPlayerApi> | null): string[] {
+  try {
+    const tracks = api?.getAvailableAudioTracks?.();
+    if (!Array.isArray(tracks) || tracks.length > 128) return [];
+    const seen = new Map<string, boolean>();
+    for (const track of tracks) {
+      const code = isPlayerAudioTrack(track) && trackLanguage(track);
+      if (code) seen.set(code, !seen.has(code));
+    }
+    return [...seen.keys()].filter((code) => seen.get(code) === true);
+  } catch {
+    return [];
+  }
+}
+
 export type OriginalAudioResult =
-  /** The automatically dubbed track was replaced by the original track. */
+  /** The player confirmed the requested track. */
   | 'switched'
   /** The player accepted a request but has not confirmed the selected track. */
   | 'requested'
-  /** The current track is not automatically dubbed; nothing to do for this session. */
+  /** Keep the current track for this session. */
   | 'original'
   /** The tracks are not known yet; try again later in the same session. */
   | 'pending'
   /** The player offers no usable API or no original track; nothing can be done. */
   | 'unavailable';
 
-/**
- * Replaces an automatically dubbed audio track with the original one. Only acts when the current
- * track is reported as dubbed and exactly the original track is identified, so a language the
- * user picked that is not a dub is never changed.
- */
-export function selectOriginalAudio(api: Partial<TvPlayerApi> | null): OriginalAudioResult {
+/** Select a unique language first, otherwise optionally undo automatic dubbing. */
+export function selectOriginalAudio(api: Partial<TvPlayerApi> | null, language = 'auto', preferOriginal = true): OriginalAudioResult {
   if (
     !api ||
     typeof api.getAudioTrack !== 'function' ||
@@ -93,22 +112,26 @@ export function selectOriginalAudio(api: Partial<TvPlayerApi> | null): OriginalA
     if (!isPlayerAudioTrack(current) || !Array.isArray(available) || available.length === 0) {
       return 'pending';
     }
-    if (current.getIsAutoDubbed() !== true) {
-      return 'original';
+    if (available.length > 128) return 'unavailable';
+    const tracks = available.filter(isPlayerAudioTrack);
+    let target: PlayerAudioTrack | undefined;
+    if (language !== 'auto') {
+      const matches = tracks.filter((track) => trackLanguage(track) === language);
+      if (matches.length > 1) return 'unavailable';
+      target = matches[0];
     }
-    const originals = available.filter(
-      (track): track is PlayerAudioTrack =>
-        isPlayerAudioTrack(track) && track.getIsDefault() === true && track.getIsAutoDubbed() !== true,
-    );
-    const original = originals.length === 1 ? originals[0] : undefined;
-    if (!original || original.getId() === current.getId()) {
-      return 'unavailable';
+    if (!target) {
+      if (!preferOriginal || current.getIsAutoDubbed() !== true) return 'original';
+      const originals = tracks.filter((track) => track.getIsDefault() === true && track.getIsAutoDubbed() !== true);
+      if (originals.length !== 1) return 'unavailable';
+      target = originals[0];
     }
+    if (!target || target.getId() === current.getId()) return 'unavailable';
     // Called with the track only: the meaning of the player's optional second argument is not
     // documented, so it is left at the player's default.
-    if (api.setAudioTrack(original) === false) return 'unavailable';
+    if (api.setAudioTrack(target) === false) return 'unavailable';
     const selected: unknown = api.getAudioTrack();
-    return isPlayerAudioTrack(selected) && selected.getId() === original.getId()
+    return isPlayerAudioTrack(selected) && selected.getId() === target.getId()
       ? 'switched'
       : 'requested';
   } catch {
