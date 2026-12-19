@@ -1,3 +1,4 @@
+import { ChannelSequence } from '../../core/runtime/channel-sequence.js';
 import { discoveryCards } from '../../modules/interface/flux-discovery.js';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -728,4 +729,43 @@ it('reads channel labels for discoveries on TV cards and skips mixes', () => {
     { videoId: 'K3_qRceb8u0', channel: 'samplesearchchannel' },
     { videoId: 'ANxg71I37yQ', channel: 'samplewatchnextchannel' },
   ]);
+});
+
+describe('channel playback order', () => {
+  const channel = new URL('https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv');
+  const watch = new URL('https://www.youtube.com/watch?v=K3_qRceb8u0');
+  const root = parseHtmlFragment(
+    '<ytlr-shelf-renderer>' + readFixture('tile-home.html') + readFixture('tile-search.html') +
+    readFixture('tile-watch-next.html') + '</ytlr-shelf-renderer>' +
+    '<ytlr-shelf-renderer>' + readFixture('tile-home.html') + '</ytlr-shelf-renderer>',
+  );
+  const tile = root.querySelector('yt-lockup-view-model') as unknown as Element;
+
+  it('continues from the selected card and stops at the section boundary', () => {
+    const sequence = new ChannelSequence();
+    const open = vi.fn(() => true);
+    sequence.capture(channel, tile);
+    sequence.follow(watch, 'K3_qRceb8u0');
+    expect(sequence.finish('K3_qRceb8u0', open)).toBe(true);
+    expect(open).toHaveBeenCalledExactlyOnceWith('ANxg71I37yQ');
+    sequence.follow(watch, 'ANxg71I37yQ');
+    expect(sequence.finish('ANxg71I37yQ', open)).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Home, explicit playlists and replacement navigation to the host', () => {
+    const sequence = new ChannelSequence();
+    const open = vi.fn(() => true);
+    for (const [origin, destination, id] of [
+      [new URL('/home', channel), watch, 'K3_qRceb8u0'],
+      [channel, new URL('?list=PL123', watch), 'K3_qRceb8u0'],
+      [channel, watch, 'YJ6MBae2ODE'],
+      [channel, channel, null],
+    ] as const) {
+      sequence.capture(origin, tile);
+      sequence.follow(destination, id);
+      expect(sequence.finish('K3_qRceb8u0', open)).toBe(false);
+    }
+    expect(open).not.toHaveBeenCalled();
+  });
 });

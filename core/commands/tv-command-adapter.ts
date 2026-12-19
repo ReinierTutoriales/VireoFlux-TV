@@ -48,6 +48,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     doc: Document,
     private readonly dispatcher: FluxCommandDispatcher,
     private readonly label: FluxMenuLabel = ENGLISH_LABEL,
+    private readonly onPlaylist?: () => void,
   ) {
     const view = doc.defaultView as TvWindowShape | null;
     if (!view) {
@@ -180,6 +181,8 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     let inDispatch = false;
 
     const handleSingleCommand = (candidate: Record<string, unknown>): boolean => {
+      const watch = candidate['watchEndpoint'];
+      if (isRecord(watch) && watch['playlistId']) this.onPlaylist?.();
       const action = extractMenuCommand(candidate);
       if (action && dispatcher.hasCommand(action.id)) {
         void dispatcher.execute(action.id, action.args, {

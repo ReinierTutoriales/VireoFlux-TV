@@ -1,3 +1,5 @@
+import { ChannelSequence } from './channel-sequence.js';
+import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
 import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { brandingSourceChanged } from '../../modules/interface/clear-view.js';
@@ -27,10 +29,14 @@ import {
 } from './client-environment.js';
 import { createDiagnosticLog, type DiagnosticLog, type DiagnosticValue } from './diagnostics.js';
 
-function watchId(url: URL): string | null {
-  const route = url.hash.startsWith('#/')
+function tvRoute(url: URL): URL {
+  return url.hash.startsWith('#/')
     ? new URL(url.hash.slice(1), url.origin)
     : url;
+}
+
+function watchId(url: URL): string | null {
+  const route = tvRoute(url);
   if (route.origin !== url.origin || !['/watch', '/tv/watch'].includes(route.pathname)) return null;
   const id = route.searchParams.get('v');
   return id && VIDEO_ID.test(id) ? id : null;
@@ -712,11 +718,15 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     }
   };
 
+  const channel = new ChannelSequence();
   const syncVideo = (): void => {
     const current = new URL(view.location.href);
     const id = current.pathname === '/tv' || current.pathname.startsWith('/tv/')
       ? watchId(current) : null;
-    if (id) noteRouteId(id);
+    if (id) {
+      channel.follow(tvRoute(current), id);
+      noteRouteId(id);
+    }
     const videos = doc.getElementsByTagName('video');
     let video = videos.length === 1 ? videos.item(0) : null;
     if (id && videos.length > 1) {
@@ -861,7 +871,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (signal.aborted) return;
     runtime.commands.resolveAdapter(doc, 'document', (d) => new DocumentCommandAdapter(d as Document, runtime.commands));
     tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) =>
-      new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key)),
+      new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key),
+        () => channel.clear()),
     );
     syncClearViewObserver();
     // Each sends only changed values, and the latest one even if it changes while native answers.
@@ -995,7 +1006,39 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       },
       { signal },
     );
+    const selectCard = (event: Event): void => {
+      const target = event.target as Element | null;
+      const url = new URL(view.location.href);
+      const route = tvRoute(url);
+      if (route.origin !== url.origin) return;
+      const focused = target?.closest && target !== doc.body ? target : doc.activeElement;
+      channel.capture(route, focused);
+    };
+    doc.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.repeat) selectCard(event);
+    }, { capture: true, signal });
+    doc.addEventListener('click', selectCard, { capture: true, signal });
+    doc.addEventListener('ended', (event) => {
+      const video = runtime.player.getActiveVideo();
+      if (!video || event.target !== video || !video.ended ||
+          findAdStateElement(video)?.classList.contains('ad-showing')) return;
+      const { videoId, sessionId } = runtime.playback.getSnapshot();
+      const url = new URL(view.location.href);
+      if (!videoId || watchId(url) !== videoId) return;
+      channel.follow(tvRoute(url), videoId);
+      if (runtime.queue.getCurrentIndex() + 1 < runtime.queue.getItems().length) {
+        channel.clear();
+        return;
+      }
+      if (!channel.finish(videoId, (id) => tvAdapter?.dispatchWatchVideo(id) ?? false)) return;
+      // The host's ended listener would start an unrelated recommendation. Deliver the
+      // consumed event to our session explicitly, including the final card of the row.
+      event.stopPropagation();
+      runtime.playback.updateSession({ sessionId, phase: 'ended', currentTimeSec: video.currentTime });
+    }, { capture: true, signal });
     const onRouteChange = (): void => {
+      const url = new URL(view.location.href);
+      channel.follow(tvRoute(url), watchId(url));
       sync();
       syncClearViewObserver();
     };

@@ -60,6 +60,10 @@ Optional DeArrow provider using documented branding API after attribution, licen
 ## Player tools (owner-approved 2026-12-05)
 FluxSeek (number-key percentage jumps), FluxDim (idle dimming and screen off), FluxShare (local QR of the canonical video link) and FluxVault (consistent settings writes, backup, restore and reset). Bundle only, off by default, and event driven. No network request, and no new native privilege. Native screen brightness and settings export and import are not part of this scope. The playback queue already exists as FluxQueue. Contracts and evidence: [VALIDATION.md](VALIDATION.md#player-tools-fluxseek-fluxdim-fluxshare-and-fluxvault).
 
+## Channel playback
+
+Selecting a video with OK or a click on a recognized channel page follows the rendered order of that section. Explicit playlists and pending queue entries take priority. The sequence ends at the last recognized card. [Validation](VALIDATION.md#channel-playback)
+
 ## FluxDiscovery
 
 From Music, search or recommendations, open the panel to play one suggestion or append up to five to FluxQueue. Only rendered video cards are considered. Recent plays, duplicate IDs, the current title and queued IDs are excluded. Different channel labels get priority within a batch. A label may represent several artists. Find new music opens a TV search for new releases, using the current channel when available. This explicit search can leave playback and appear in search history. It works with local history off. Start a mix then plays up to five eligible videos from the results through FluxQueue when there are no pending entries. The host controls search results and may include nonmusic or older titles.
