@@ -1,3 +1,4 @@
+import { keyRepeatTracker } from '../../core/runtime/key-repeat.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { PlaybackPhase, PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import {
@@ -54,15 +55,17 @@ export class FluxDim {
       if (previous.phase !== current.phase) this.onPhase(current.phase);
     });
     if (this.phase === 'playing') this.arm();
-    options.document?.defaultView?.addEventListener(
+    const view = options.document?.defaultView;
+    if (!view) return;
+    const keys = keyRepeatTracker(view);
+    view.addEventListener(
       'keydown',
       (event: KeyboardEvent) => {
         if (this.state === 'off') {
           if (this.timer !== null) this.arm();
           return;
         }
-        event.preventDefault();
-        event.stopImmediatePropagation();
+        keys.consume(event);
         this.wake();
       },
       { capture: true, signal: this.controller.signal },

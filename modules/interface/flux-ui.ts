@@ -989,7 +989,7 @@ export class FluxUIModule implements FeatureModule {
     const previousFocus = this.previousFocus as HTMLElement | null;
     this.previousFocus = null;
     if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') {
-      previousFocus.focus();
+      previousFocus.focus({ preventScroll: true });
     }
     for (const listener of [...this.closeListeners]) listener();
   }
@@ -1496,7 +1496,7 @@ export class FluxUIModule implements FeatureModule {
     this.panelEl = panel;
     this.listObserver?.observe(list);
     this.listObserver?.observe(track);
-    this.refreshRows();
+    this.refreshRows(false);
     this.focusCursor();
   }
 
@@ -1505,8 +1505,9 @@ export class FluxUIModule implements FeatureModule {
     row.type = 'button';
     row.tabIndex = -1;
     row.addEventListener('focus', () => {
+      if (this.rows[this.cursor]?.row === row) return;
       const position = this.rows.findIndex((view) => view.row === row);
-      if (position < 0 || position === this.cursor) return;
+      if (position < 0) return;
       this.cursor = position;
       this.keepRowVisible(row);
       this.announceFocused();
@@ -1595,7 +1596,7 @@ export class FluxUIModule implements FeatureModule {
   }
 
   /** Updates rows in place and reports whether the visible text changed. */
-  private refreshRows(): boolean {
+  private refreshRows(announce = true): boolean {
     if (!this.panelEl) return false;
     let textChanged = false;
     const settings = this.config.get();
@@ -1646,7 +1647,7 @@ export class FluxUIModule implements FeatureModule {
         setAttr(view.row, 'aria-checked', String(checked));
       }
     }
-    this.announceFocused();
+    if (announce) this.announceFocused();
     return textChanged;
   }
 
@@ -1674,11 +1675,12 @@ export class FluxUIModule implements FeatureModule {
 
   private readonly handleRemoteKey = (event: Event): void => {
     const input = event as KeyboardEvent;
-    const repeat = this.keyRepeat ? this.keyRepeat.isRepeat(input) : input.repeat;
+    if (!this.keyRepeat) return;
+    const repeat = this.keyRepeat.isRepeat(input);
     if (this.isOpenState) {
       if (this.routeKey(input.key, { repeat, shiftKey: input.shiftKey })) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
+        const canRepeat = input.key.startsWith('Arrow') || input.key === 'Tab';
+        this.keyRepeat.consume(input, canRepeat ? this.panelController?.signal : undefined);
       }
       return;
     }
@@ -1686,8 +1688,7 @@ export class FluxUIModule implements FeatureModule {
     if (!toast || this.doc?.activeElement !== toast) return;
     const { key } = input;
     if (!ACTIVATE_KEYS.has(key) && !CLOSE_KEYS.has(key)) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
+    this.keyRepeat.consume(input);
     if (CLOSE_KEYS.has(key)) this.clearSkipPrompt();
     else if (!repeat) toast.click();
   };

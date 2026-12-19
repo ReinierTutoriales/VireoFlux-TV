@@ -312,6 +312,9 @@ describe('FluxDim', () => {
       expect(later).toHaveBeenCalledTimes(1); // only the earlier ArrowUp reached the page
       expect(dim.getState()).toBe('off');
       expect(children[0]?.removed).toBe(true);
+      expect(key(view, 'Enter').defaultPrevented).toBe(true);
+      view.dispatchEvent(Object.assign(new Event('keyup'), { key: 'Enter' }));
+      expect(key(view, 'Enter').defaultPrevented).toBe(false);
 
       // Pausing cancels dimming; the black screen survives pauses but not the end of playback.
       playback.updateSession({ sessionId, phase: 'paused' });

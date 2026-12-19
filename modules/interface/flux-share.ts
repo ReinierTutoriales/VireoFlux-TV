@@ -117,12 +117,11 @@ export class FluxShareOverlay {
     this.keyController = new AbortController();
     // The key that chose Share may still be held; the engine never marks its repeats.
     const keyRepeat = this.keyRepeat;
-    doc.defaultView?.addEventListener(
+    if (keyRepeat) doc.defaultView?.addEventListener(
       'keydown',
       (event: KeyboardEvent) => {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (!(keyRepeat ? keyRepeat.isRepeat(event) : event.repeat)) this.close();
+        keyRepeat.consume(event);
+        if (!keyRepeat.isRepeat(event)) this.close();
       },
       { capture: true, signal: this.keyController.signal },
     );

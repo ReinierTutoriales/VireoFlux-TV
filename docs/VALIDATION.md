@@ -1389,3 +1389,13 @@ The Audio page reads at most 128 tracks on entry. The same bounded ID parser dri
 Local checks passed with 318 runtime tests, types, lint, a 192,685-byte bundle, 67 Rust tests in both profiles, fmt, release Clippy, linked host smoke, Java logic, codec routing and APK verifier tests. NDK r28 linked the API 24 module and smoke executable for both ARM ABIs. No engine patch changed in this follow-up.
 
 Device check pending. Confirm that a TV response offers both profiles and exposes the flag. Toggle stable volume under both bitrate extremes, verify playback, and compare the active format with the offers. Reopen Audio on another title and check that a newly discovered language persists after restart and applies only to a unique track.
+
+### Remote input across overlay dismissal
+
+On `1c843a6`, a second key-down without release reached the underlying page after Back closed the panel, OK accepted a skip, or a directional key woke the screen. A regression also reproduced a repeated OK after closing Share. The shared window tracker now consumes the rest of each handled press, including release. Arrows and Tab can repeat while the original panel signal is active. Closing the panel stops those repeats, including when another key closed it. A new press after release goes to the active surface. Lost releases use the existing timeout and lifecycle resets.
+
+The panel restores connected focus with preventScroll. D-pad focus already at the cursor skips a linear row lookup. Panel construction announces the row after focus instead of checking for speech twice. The underlying TV controls and Android Menu/Settings trigger remain unchanged. See [remote navigation](#repeated-remote-navigation-2026-12-14) and [Android TV navigation](https://developer.android.com/training/tv/get-started/navigation).
+
+- Host checks passed on 34 suites with 321 tests, including regressions in flux-ui-speech, playback-efficiency and player-tools. Type checking, lint, docs and bundle generation passed (193,524 bytes).
+- An isolated runtime in headless Chromium 156 with reduced motion traversed 11 pages and 77 focus positions per pass in English and Spanish on an RTL host at 960×540, 1280×720, 1920×1080 and 3840×2160. Default settings and Screen max with 5.1 audio both passed. Focused bounds fit the list, row text did not overflow horizontally and Back returned to the originating page row. Synthetic key events confirmed release isolation for close, skip and wake.
+- On a TV, hold OK to enter Screen off, release and wake, dismiss Share and Skip, and close the panel while holding Down. Verify one effect per press, playback controls after release and speech with TalkBack. Hardware latency and live TV client behavior remain unmeasured.

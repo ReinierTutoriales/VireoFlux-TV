@@ -123,7 +123,7 @@ describe('FluxUI speech with the system screen reader', () => {
     const { doc, keyListeners, press } = harness(false);
     const ui = new FluxUIModule({ config: store, document: doc });
     ui.enable();
-    // The panel's listener plus the shared held-key tracker, which only observes.
+    // The panel's listener plus the shared held-key tracker.
     expect(keyListeners).toHaveLength(2);
     expect(press('ArrowDown').defaultPrevented).toBe(false);
     ui.open();
@@ -137,6 +137,30 @@ describe('FluxUI speech with the system screen reader', () => {
     }
     expect(later).toEqual(['MediaPlayPause']);
     expect(press('MediaPlayPause').defaultPrevented).toBe(false);
+    ui.dispose();
+  });
+
+  it('keeps Back repeats and release away from the player after closing', () => {
+    const { doc } = harness(false);
+    const view = Object.assign(new EventTarget(), { navigator: { language: 'en' } });
+    Object.assign(doc, { defaultView: view });
+    const ui = new FluxUIModule({ config: new ConfigurationStore(), document: doc });
+    ui.enable();
+    ui.open();
+    const send = (type: string, key = 'BrowserBack') =>
+      view.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { key, repeat: false }));
+    expect(send('keydown', 'ArrowDown')).toBe(false);
+    expect(send('keydown', 'ArrowDown')).toBe(false);
+    expect(ui.getFocusedIndex()).toBe(2);
+    expect(send('keydown')).toBe(false);
+    expect(ui.isOpen()).toBe(false);
+    expect(send('keydown', 'ArrowDown')).toBe(false);
+    expect(send('keyup', 'ArrowDown')).toBe(false);
+    expect(send('keydown', 'ArrowDown')).toBe(true);
+    expect(send('keydown')).toBe(false);
+    expect(send('keydown', 'MediaPlayPause')).toBe(true);
+    expect(send('keyup')).toBe(false);
+    expect(send('keydown')).toBe(true);
     ui.dispose();
   });
 
