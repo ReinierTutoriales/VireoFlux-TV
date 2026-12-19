@@ -1940,7 +1940,9 @@ const O = `#${OVERLAY_ID}`;
 
 /**
  * Only VireoFlux elements are styled; AMOLED only changes VireoFlux surface colors. Sizes derive
- * from one viewport-relative base (24px at 1920 wide) so 720p, 1080p and 4K keep proportions.
+ * from one viewport-relative base: 1em is 16dp of the 960 x 540 dp Android TV layout (32px at
+ * 1920 x 1080, 64px at 3840 x 2160), so 720p, 1080p and 4K keep the same proportions. Surfaces sit
+ * inside the 5% overscan margins of the Android TV layout guide (48dp sides, 27dp top and bottom).
  * Material 3 for TV: the system typeface (Roboto on Android TV, nothing bundled or downloaded),
  * Material Symbols Rounded icons (filled when focused),
  * tonal surfaces, a 1.03 focus scale and Material 3 switches. Colors are the Material 3 dark
@@ -1953,7 +1955,7 @@ const O = `#${OVERLAY_ID}`;
  * vertically to retain the same single-line row height. Entry and focus animate separately.
  */
 export const FLUX_UI_CSS = [
-  `:root{--vf-base:clamp(14px,1.25vw,40px);--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-card:#252b2c;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:max(48px,4.5vw);--vf-safe-y:max(27px,4.5vh)}`,
+  `:root{--vf-base:max(14px,min(calc(100vw / 60),calc(100vh / 33.75)));--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-card:#252b2c;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
   // AMOLED: pure black VireoFlux surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
   `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-card:#161d1e;--vf-line:#252b2c;--vf-track:#252b2c}`,
@@ -2011,7 +2013,7 @@ export const FLUX_UI_CSS = [
   `${O} .vf-page-row[data-state="on"] .vf-state{background:var(--vf-accent-soft);color:var(--vf-accent)}`,
   `${O} .vf-page-row:focus[data-state="on"] .vf-state{background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
   `${O} .vf-chevron{width:1.1em;height:1.1em;opacity:.65}`,
-  `${O} .vf-control-stepper .vf-chevron{opacity:0}`,
+  `${O} .vf-control-stepper .vf-chevron{opacity:.4}`,
   `${O} .vireoflux-setting-row:focus .vf-control-stepper .vf-chevron{opacity:.85}`,
   // Material 3 switch: outlined track with a small handle off, filled track with a large handle on.
   `${O} .vf-switch{position:relative;display:inline-block;box-sizing:border-box;width:2.6em;height:1.6em;border-radius:1em;border:.12em solid var(--vf-outline);background:var(--vf-track);transition:background-color .15s var(--vf-ease),border-color .15s var(--vf-ease)}`,
@@ -2029,9 +2031,10 @@ export const FLUX_UI_CSS = [
   `#${HUD_ID}{inset-block-end:var(--vf-safe-y);inset-inline-start:var(--vf-safe-x);color:var(--vf-muted);pointer-events:none}`,
   // Action messages are Material 3 snackbars: inverse surface, centered. Over the page they sit at
   // the top, clear of the clock and the player controls; with the panel open they sit at the bottom
-  // and stay clear of it: the panel is 24em (30vw on TV widths) wide from the right safe margin.
+  // and are centered in the free area left of it: the panel is at most 40vw wide from the 5vw right
+  // safe margin, so its left edge is at 55vw or more.
   `#${ACTION_TOAST_ID}{inset:calc(var(--vf-safe-y) + 2.2em) auto auto 50%;box-sizing:border-box;transform:translateX(-50%);max-width:45vw;font-size:var(--vf-base);text-align:center;background:var(--vf-focus-bg);color:var(--vf-focus-text);pointer-events:none}`,
-  `${O} #${ACTION_TOAST_ID}{inset:auto auto var(--vf-safe-y) 50%;max-width:28vw}`,
+  `${O} #${ACTION_TOAST_ID}{inset:auto auto var(--vf-safe-y) 30vw;max-width:46vw}`,
   `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;outline:none;transition:transform .15s var(--vf-ease)}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}`,
   // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoFlux surfaces.
