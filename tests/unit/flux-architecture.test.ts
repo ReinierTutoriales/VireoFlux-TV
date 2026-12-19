@@ -889,12 +889,16 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.handleKeyDown('ArrowRight');
     // 2160p HDR is a choice of its own, right after Auto.
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p-hdr');
-    expect(textOf(qualityRow, 'vf-value')).toBe('2160p HDR');
+    expect(textOf(qualityRow, 'vf-value')).toBe('4K HDR (2160p)');
     expect(qualityRow?.getAttribute('aria-valuenow')).toBe('2');
     await ui.handleKeyDown('ArrowRight');
     expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
-    expect(textOf(qualityRow, 'vf-value')).toBe('2160p');
-    expect(qualityRow?.getAttribute('aria-valuetext')).toBe('2160p');
+    // 4K and 2K are named, so the highest choice is recognizable on the TV.
+    expect(textOf(qualityRow, 'vf-value')).toBe('4K (2160p)');
+    expect(qualityRow?.getAttribute('aria-valuetext')).toBe('4K (2160p)');
+    await ui.handleKeyDown('ArrowRight');
+    expect(textOf(qualityRow, 'vf-value')).toBe('2K (1440p)');
+    await ui.handleKeyDown('ArrowLeft');
     // Named choices expose their position, with the name as aria-valuetext.
     expect(qualityRow?.getAttribute('aria-valuenow')).toBe('3');
     expect(qualityRow?.getAttribute('aria-valuemin')).toBe('1');

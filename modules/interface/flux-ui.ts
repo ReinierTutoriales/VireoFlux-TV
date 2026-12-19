@@ -437,7 +437,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Preferred quality',
-    '2160p HDR prefers HDR at 2160p when the TV supports it. Screen max fits the output',
+    '4K HDR prefers HDR at 4K when the TV supports it. Screen max fits the output',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
     (s) => s.smartSpeed.preferredQuality ?? 'auto',
     (s, dir) => ({
