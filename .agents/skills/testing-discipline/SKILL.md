@@ -24,3 +24,5 @@ For audio selection, test normal and stable-volume variants of the same track to
 For video quality, vary the requested range, intrinsic video dimensions and output mode independently. Test mixed HDR and SDR at one level, then replace the video and dispatch a resize on the old element.
 
 For a remote action that removes its own overlay, dispatch a second key-down without the repeat flag, then release and press again. Verify which events reach the underlying page. Also close the panel with a different key while a direction is held.
+
+For feed changes, mutate an offscreen tile before intersection, delay a second lookup and verify the focused result is visible immediately. Move a card out of view before its response arrives and check that it cannot write stale metadata.

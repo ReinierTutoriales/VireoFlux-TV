@@ -2,6 +2,7 @@ import { VIDEO_ID } from '../../core/validation/media-input.js';
 import type {
   ClearViewModule,
   OriginalCardMetadata,
+  ResolvedCardPresentation,
 } from './clear-view.js';
 
 interface StoredCardState {
@@ -47,12 +48,12 @@ const CSS_URL_RE = /url\(\s*(['"]?)(.*?)\1\s*\)/i;
 export class ClearViewDomObserver {
   private readonly originals = new WeakMap<Element, StoredCardState>();
   private readonly modifiedElements = new Set<Element>();
-  private readonly observedCards = new Set<Element>();
-  private readonly pending = new Map<Element, OriginalCardMetadata>();
+  private readonly observedCards = new Map<Element, boolean>();
+  private readonly pending = new Set<Element>();
   private readonly intersection: IntersectionObserver | null = null;
   private readonly mutations: MutationObserver | null = null;
-  private readonly controller = new AbortController();
-  private processingBatch = false;
+  private active: { card: Element; videoId: string; controller: AbortController } | null = null;
+  private processingQueue = false;
   private disposed = false;
 
   public constructor(
@@ -65,9 +66,10 @@ export class ClearViewDomObserver {
         (entries) => {
           if (this.disposed) return;
           for (const entry of entries) {
-            if (entry.isIntersecting && this.observedCards.has(entry.target)) {
-              this.enqueueCard(entry.target);
-            }
+            if (!this.observedCards.has(entry.target)) continue;
+            this.observedCards.set(entry.target, entry.isIntersecting);
+            if (entry.isIntersecting) this.enqueueCard(entry.target);
+            else this.cancelCard(entry.target);
           }
         },
         { threshold: 0.1 },
@@ -96,8 +98,13 @@ export class ClearViewDomObserver {
             const card = record.target.closest(CLEAR_VIEW_CARD_SELECTOR);
             if (card && root.contains(card)) {
               this.observeCard(card);
+              if (!this.observedCards.get(card)) continue;
               const prev = this.originals.get(card);
-              if (!this.modifiedElements.has(card) || !prev || extractVideoIdFromElement(card) !== prev.videoId) {
+              const id = extractVideoIdFromElement(card);
+              // Our data URL may temporarily be the only image on the card.
+              if (!id) {
+                this.cancelCard(card);
+              } else if (!this.modifiedElements.has(card) || !prev || id !== prev.videoId) {
                 this.enqueueCard(card);
               } else if (record.target === prev.imgEl || record.target === prev.bgThumbEl) {
                 restoreHostReset(prev);
@@ -107,7 +114,7 @@ export class ClearViewDomObserver {
           }
           const target = record.target instanceof Element ? record.target : record.target.parentElement;
           const card = target?.closest(CLEAR_VIEW_CARD_SELECTOR);
-          if (card && root.contains(card)) {
+          if (card && this.observedCards.get(card) && root.contains(card)) {
             const stored = this.originals.get(card);
             if (!stored || stored.videoId !== extractVideoIdFromElement(card)) {
               this.enqueueCard(card);
@@ -146,7 +153,7 @@ export class ClearViewDomObserver {
       return;
     }
     this.disposed = true;
-    this.controller.abort();
+    this.active?.controller.abort();
     this.intersection?.disconnect();
     this.observedCards.clear();
     this.mutations?.disconnect();
@@ -178,11 +185,11 @@ export class ClearViewDomObserver {
   }
 
   private pruneRemovedCards(root: Element): void {
-    for (const card of this.observedCards) {
+    for (const card of this.observedCards.keys()) {
       if (root.contains(card)) continue;
       this.intersection?.unobserve(card);
       this.observedCards.delete(card);
-      this.pending.delete(card);
+      this.cancelCard(card);
     }
     for (const card of this.modifiedElements) {
       if (!card.isConnected) this.modifiedElements.delete(card);
@@ -198,20 +205,24 @@ export class ClearViewDomObserver {
   private observeCard(card: Element): void {
     if (!this.intersection || this.observedCards.has(card)) return;
     this.intersection.observe(card);
-    this.observedCards.add(card);
+    this.observedCards.set(card, false);
+  }
+
+  private cancelCard(card: Element): void {
+    this.pending.delete(card);
+    if (this.active?.card === card) this.active.controller.abort();
   }
 
   private enqueueCard(el: Element): void {
-    if (!el.isConnected || this.pending.size >= MAX_PENDING_CARDS) {
-      return;
+    if (!el.isConnected || !this.observedCards.get(el)) return;
+    if (this.active?.card === el && !this.active.controller.signal.aborted) {
+      if (extractVideoIdFromElement(el) === this.active.videoId) return;
+      this.active.controller.abort();
     }
-    const meta = this.extractMetadata(el);
-    if (!meta) {
-      return;
-    }
-    this.pending.set(el, meta);
-    if (this.processingBatch) return;
-    this.processingBatch = true;
+    if (this.pending.size >= MAX_PENDING_CARDS) return;
+    this.pending.add(el);
+    if (this.processingQueue) return;
+    this.processingQueue = true;
     queueMicrotask(() => {
       void this.drainPendingCards();
     });
@@ -257,72 +268,77 @@ export class ClearViewDomObserver {
       });
     }
 
-    const isFocused = el === this.doc.activeElement || el.contains(this.doc.activeElement);
     return {
       videoId,
       originalTitle,
       originalThumbnailUrl: originalSrc,
-      priority: isFocused ? 'focused' : 'visible',
     };
   }
 
   private async drainPendingCards(): Promise<void> {
     try {
       while (!this.disposed && this.pending.size > 0) {
-        await this.flushBatch();
+        // Recheck focus and identity when work starts, not when the feed first rendered.
+        const focused = this.doc.activeElement?.closest?.(CLEAR_VIEW_CARD_SELECTOR);
+        const el = focused && this.pending.has(focused) ? focused : this.pending.values().next().value;
+        if (!el) break;
+        this.pending.delete(el);
+        if (!el.isConnected || !this.observedCards.get(el)) continue;
+        const meta = this.extractMetadata(el);
+        if (!meta) continue;
+        const controller = new AbortController();
+        this.active = { card: el, videoId: meta.videoId, controller };
+        try {
+          const resolved = await this.clearView.resolveCard(meta, controller.signal);
+          if (!controller.signal.aborted && el.isConnected) this.applyCard(el, resolved);
+        } catch {
+          // One failed lookup must not prevent the remaining visible cards from loading.
+          continue;
+        } finally {
+          this.active = null;
+        }
       }
     } finally {
-      this.processingBatch = false;
+      this.processingQueue = false;
     }
   }
 
-  private async flushBatch(): Promise<void> {
-    const entries = Array.from(this.pending.entries());
-    this.pending.clear();
-
-    const results = await this.clearView.resolveBatch(entries.map(([, meta]) => meta), this.controller.signal);
-    if (this.disposed) {
+  private applyCard(el: Element, resolved: ResolvedCardPresentation): void {
+    let stored = this.originals.get(el);
+    if (!stored) return;
+    // Verify the DOM card has not been recycled to a different videoId while awaiting network.
+    if (stored.videoId !== resolved.videoId || extractVideoIdFromElement(el) !== resolved.videoId) {
       return;
     }
-
-    entries.forEach(([el], index) => {
-      const resolved = results[index];
-      let stored = this.originals.get(el);
-      if (!el.isConnected || (this.intersection && !this.observedCards.has(el)) || !resolved || !stored) return;
-      // Verify the DOM card has not been recycled to a different videoId while awaiting network.
-      if (stored.videoId !== resolved.videoId || extractVideoIdFromElement(el) !== resolved.videoId) {
-        return;
-      }
-      // A tile can keep its video id while the host replaces its children during lookup.
-      const thumb = stored.imgEl ?? stored.bgThumbEl;
-      if (!el.contains(stored.titleEl) || (thumb && !el.contains(thumb))) {
-        if (!this.extractMetadata(el)) return;
-        stored = this.originals.get(el);
-        if (!stored) return;
-      }
-      const title = resolved.isTitleReplaced ? resolved.title : stored.originalTitle;
-      const currentTitle = stored.titleEl.textContent;
-      if ((resolved.isTitleReplaced || currentTitle === stored.appliedTitle) && currentTitle !== title) {
-        stored.appliedTitle = title;
-        stored.titleEl.textContent = title;
-        this.modifiedElements.add(el);
-      }
-      const url = resolved.isThumbnailReplaced ? resolved.thumbnailUrl : stored.originalSrc;
-      if (!url) return;
-      const current = stored.imgEl?.src ?? (stored.bgThumbEl
-        ? extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl)) : '');
-      if (current === url || (!resolved.isThumbnailReplaced && current !== stored.appliedThumb)) return;
-      stored.thumbRestored = false;
-      if (stored.imgEl) {
-        stored.imgEl.src = url;
-        stored.appliedThumb = stored.imgEl.src;
-      } else if (stored.bgThumbEl) {
-        stored.bgThumbEl.style.backgroundImage = resolved.isThumbnailReplaced
-          ? thumbnailCss(url) : stored.originalBgImage;
-        stored.appliedThumb = extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl));
-      } else return;
+    // A tile can keep its video id while the host replaces its children during lookup.
+    const thumb = stored.imgEl ?? stored.bgThumbEl;
+    if (!el.contains(stored.titleEl) || (thumb && !el.contains(thumb))) {
+      if (!this.extractMetadata(el)) return;
+      stored = this.originals.get(el);
+      if (!stored) return;
+    }
+    const title = resolved.isTitleReplaced ? resolved.title : stored.originalTitle;
+    const currentTitle = stored.titleEl.textContent;
+    if ((resolved.isTitleReplaced || currentTitle === stored.appliedTitle) && currentTitle !== title) {
+      stored.appliedTitle = title;
+      stored.titleEl.textContent = title;
       this.modifiedElements.add(el);
-    });
+    }
+    const url = resolved.isThumbnailReplaced ? resolved.thumbnailUrl : stored.originalSrc;
+    if (!url) return;
+    const current = stored.imgEl?.src ?? (stored.bgThumbEl
+      ? extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl)) : '');
+    if (current === url || (!resolved.isThumbnailReplaced && current !== stored.appliedThumb)) return;
+    stored.thumbRestored = false;
+    if (stored.imgEl) {
+      stored.imgEl.src = url;
+      stored.appliedThumb = stored.imgEl.src;
+    } else if (stored.bgThumbEl) {
+      stored.bgThumbEl.style.backgroundImage = resolved.isThumbnailReplaced
+        ? thumbnailCss(url) : stored.originalBgImage;
+      stored.appliedThumb = extractCssUrl(readBackgroundImageProperty(stored.bgThumbEl));
+    } else return;
+    this.modifiedElements.add(el);
   }
 }
 
