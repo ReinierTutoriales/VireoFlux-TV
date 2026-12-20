@@ -1630,3 +1630,18 @@ The owner asked for one quality and one audio state, whether changed in VireoFlu
 
 **Not verified.** Device behavior needs an engine build: the Quality row opening the list over the video, the player list's check marks, and the surround toggle on a 5.1 video. Independent review was not available; this is self-review.
 
+### 0.1.18 release candidate
+
+Version 0.1.18 maps to Android version code 118. Source changes since 0.1.17:
+- The player settings panel shows the quality and audio format with their values ([panel rows](#quality-and-audio-format-in-the-player-settings-panel-2026-12-20)).
+- The descriptions say which choices apply from the next video.
+- Choices stay stable across display changes and the lists open directly ([output changes](#output-changes-and-playback-shortcuts-after-0117)).
+- The quality list has numbered levels only ([no Automatic entry](#quality-list-without-an-automatic-entry-2026-12-20)).
+- The player's quality and surround controls and the VireoFlux choices stay in step ([sync](#player-quality-and-audio-controls-synchronized-2026-12-20)).
+
+Release validation requires a gold ARMv7 APK and verification of its signature and version, followed by device checks on TV:
+- the player's Quality row opening the VireoFlux list over the video;
+- the check marks in the player's own quality list;
+- the surround toggle on a 5.1 video;
+- the quality ceiling on a slow network;
+- the HDR entries on HDR and SDR displays.
