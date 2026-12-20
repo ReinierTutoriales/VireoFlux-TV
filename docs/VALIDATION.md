@@ -1737,3 +1737,13 @@ Owner review of `b6a319d` and `2a14eb3` found three changes against earlier owne
   - `npm run check`, with two new tests in `tests/unit/flux-ui-css.test.ts`. Both fail on the previous stylesheet.
   - Headless Chromium at 1920 × 1080: menu, FluxShield, the HUD with the skip prompt, and the share dialog. No console errors.
 - **Pending on the TV.** Row spacing and focus scale seen from a distance; frame cost of the focus animation is not measured.
+
+## Device ABI check on onn 4K Pro (2026-12-20)
+
+- **Why.** Owner report: on the onn 4K Pro, apps packaged only for `arm64-v8a` fail to install with "device not compatible". Question: is a 64-bit VireoFlux TV APK missing?
+- **Evidence.** Owner ADB on the onn 4K Pro (Amlogic S905X5M, Android 14, the TV B of [the 2026-12-15 device tests](evidence/2026-12-15-device-tests.md)):
+  - `getprop ro.product.cpu.abilist`: `armeabi-v7a,armeabi`;
+  - `ro.product.cpu.abi`: `armeabi-v7a`;
+  - installed `com.reiniertutoriales.vireofluxtv` 0.1.18 (versionCode 118, minSdk 24, targetSdk 36): `primaryCpuAbi=armeabi-v7a`.
+- **Result.** The 64-bit chip runs a 32-bit-only Android user space, so the device rejects arm64-v8a APKs. The published ARMv7 APK is the one this device can install. An ARM64 APK matters only for devices whose user space is 64-bit only. The update check already keeps the installed ABI (patch 0004 `vireofluxPackagedAbi`).
+- **Checks.** Documentation only: `npm run verify:docs`. No engine build.
