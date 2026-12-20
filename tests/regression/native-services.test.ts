@@ -561,12 +561,13 @@ describe('audio channel preference', () => {
       expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe('aac');
       expect(await runtime.ui.applyChoice('smartSpeed.audioChannels', '5.1')).toBe(true);
       expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe('auto');
+      // The surround toggle stores channels only; separate codec and bitrate rows do not exist.
       expect(await runtime.ui.applyChoice('smartSpeed.audioCodec', 'opus')).toBe(false);
-      expect(await runtime.ui.applyChoice('smartSpeed.audioBitrate', 'lowest')).toBe(true);
+      expect(await runtime.ui.applyChoice('smartSpeed.audioChannels', 'auto')).toBe(false);
       expect(await runtime.ui.applyChoice('smartSpeed.audioChannels', 'stereo')).toBe(true);
       expect(await runtime.ui.applyChoice('smartSpeed.videoFpsLimit', '30')).toBe(true);
       expect((await new ConfigurationStore(storage).load()).smartSpeed).toMatchObject({
-        audioCodec: 'aac', audioBitrate: 'lowest', audioChannels: 'stereo', videoFpsLimit: '30',
+        audioCodec: 'aac', audioBitrate: 'highest', audioChannels: 'stereo', videoFpsLimit: '30',
       });
     } finally {
       await runtime.dispose();

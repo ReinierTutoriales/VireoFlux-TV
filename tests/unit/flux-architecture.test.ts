@@ -875,7 +875,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     // FluxVideo follows FluxShield; its settings open the page, in a fixed order.
     expect(ui.getView()).toBe('Video');
     const videoIds = liveRows().map((r) => r.dataset['id']);
-    expect(videoIds).toEqual(['smartSpeed.preferredQuality', 'ui.showResolution', 'smartSpeed.qualityPolicy', 'smartSpeed.videoFpsLimit']);
+    expect(videoIds).toEqual(['smartSpeed.preferredQuality', 'ui.showResolution', 'smartSpeed.videoFpsLimit']);
     const hintText = (): string | undefined => textOf(livePanel(), 'vf-hint');
 
     // Quality is a ceiling. With none chosen it shows the highest level the 2160-line mode shows.
@@ -940,8 +940,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(ui.getView()).toBe('Audio');
     // One format list leads FluxAudio, then language and original audio.
     expect(liveRows().map((r) => r.dataset['id'])).toEqual([
-      'smartSpeed.audioFormat', 'smartSpeed.audioLanguage', 'smartSpeed.preferOriginalAudio',
-      'smartSpeed.audioChannels', 'smartSpeed.audioCodec', 'smartSpeed.audioBitrate', 'ui.showAudio',
+      'smartSpeed.audioFormat', 'smartSpeed.audioLanguage', 'smartSpeed.preferOriginalAudio', 'ui.showAudio',
     ]);
     expect(textOf(liveRows()[0], 'vf-value')).toBe("Video's original");
     await ui.handleKeyDown('Enter');
@@ -1477,18 +1476,22 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const adapter = new TvCommandAdapter(doc, runtime.commands, (key) => runtime.ui.text(key), undefined, {
       value: (item) => runtime.ui.choiceValue(item),
       text: (item) => runtime.ui.choiceValueText(item),
+      surround: () => {
+        const { audioChannels } = runtime.config.get().smartSpeed;
+        return audioChannels === 'auto' ? null : audioChannels === '5.1';
+      },
     });
     return { adapter, resolve: (cmd: unknown) => instance.resolveCommand(cmd) };
   };
 
-  it("keeps native quality controls intact and remembers portable levels", async () => {
+  it("keeps one quality between the VireoFlux list and the player's own quality controls", async () => {
     const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
     const forwarded: unknown[] = [];
     try {
       await runtime.start();
       await runtime.config.update((c) => ({ ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: '2160p' } }));
       const { adapter, resolve } = syncedAdapter(runtime, forwarded);
-      // Stored preference and player state can differ.
+      // The player's Quality row shows the saved quality and opens the VireoFlux list; no second row.
       const clientRow = { compactLinkRenderer: {
         title: { simpleText: 'Quality' }, icon: { iconType: 'VIDEO_QUALITY_4K' }, subtitle: { simpleText: '1080p60' },
         secondaryIcon: { iconType: 'CHEVRON_RIGHT' },
@@ -1497,18 +1500,15 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       const settings = overlayPopup('playback-settings', [clientRow]);
       resolve(settings);
       const items = listOf(settings).items as Array<Record<string, unknown>>;
-      expect(items.map((i) => i['vireofluxId'])).toContain('vireoflux.choice.quality');
+      expect(items.map((i) => i['vireofluxId'])).not.toContain('vireoflux.choice.quality');
       expect(items.map((i) => i['vireofluxId'])).toContain('vireoflux.choice.audio');
       const row = clientRow['compactLinkRenderer'] as Record<string, unknown>;
-      expect(row['subtitle']).toEqual({ simpleText: '1080p60' });
-      expect(row['serviceEndpoint']).toEqual({ openClientOverlayAction: { type: 'CLIENT_OVERLAY_TYPE_VIDEO_QUALITY' } });
-      const shortcut = items.find((i) => i['vireofluxId'] === 'vireoflux.choice.quality')?.['compactLinkRenderer'] as Record<string, unknown>;
-      expect(shortcut['subtitle']).toEqual({ simpleText: '4K (2160p)' });
-      resolve(shortcut['serviceEndpoint']);
+      expect(row['subtitle']).toEqual({ simpleText: '4K (2160p)' });
+      resolve(row['serviceEndpoint']);
       await vi.waitFor(() => expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.preferredQuality'));
       runtime.ui.routeKey('BrowserBack');
 
-      // The native list keeps Auto and the original selection.
+      // The player's own list: no Automatic entry, the level requested under the saved one checked.
       const level = (title: string, quality: string) => ({ compactLinkRenderer: {
         title: { simpleText: title }, secondaryIcon: { iconType: 'RADIO_BUTTON_UNCHECKED' },
         serviceEndpoint: { commandExecutorCommand: { commands: [
@@ -1517,35 +1517,64 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
         ] } },
       } });
       const selector = overlayPopup('quality-selector', [level('Auto • 1080p', 'auto'), level('1080p', 'hd1080'), level('720p', 'hd720')]);
-      const original = structuredClone(selector);
       resolve(selector);
-      expect(selector).toEqual(original);
       const rows = listOf(selector).items as Array<{ compactLinkRenderer: Record<string, unknown> }>;
+      expect(rows.map((r) => [(r.compactLinkRenderer['title'] as { simpleText: string }).simpleText, r.compactLinkRenderer['secondaryIcon']]))
+        .toEqual([['1080p', { iconType: 'CHECK' }], ['720p', { iconType: 'RADIO_BUTTON_UNCHECKED' }]]);
+      expect(listOf(selector).selectedIndex).toBe(0);
+      // Choosing there keeps the player's own command, with its exact format, and saves the level.
       forwarded.length = 0;
-      resolve(rows[2]?.compactLinkRenderer['serviceEndpoint']);
+      resolve(rows[1]?.compactLinkRenderer['serviceEndpoint']);
       expect(forwarded).toEqual([level('720p', 'hd720').compactLinkRenderer.serviceEndpoint]);
       const stored = (quality: string) =>
         vi.waitFor(() => expect(runtime.config.get().smartSpeed.preferredQuality).toBe(quality));
       await stored('720p');
-      // A level sent as a bare name (remote control) or as JSON also becomes the maximum.
-      forwarded.length = 0;
+      // A level sent as a bare name (remote control) or as JSON is saved the same way.
       resolve(clientSetting('PLAYBACK_QUALITY', { stringValue: 'hd1080' }));
       await stored('1080p');
       resolve(clientSetting('PLAYBACK_QUALITY', { stringValue: JSON.stringify({ quality: 'large', formatId: '135' }) }));
       await stored('480p');
-      expect(forwarded).toHaveLength(2);
+      // Auto from a remote control stays with the player and changes nothing saved.
       forwarded.length = 0;
       const auto = clientSetting('PLAYBACK_QUALITY', { stringValue: 'auto' });
       resolve(auto);
       expect(forwarded).toEqual([auto]);
-      await stored('auto');
+      await new Promise((done) => setTimeout(done, 0));
+      expect(runtime.config.get().smartSpeed.preferredQuality).toBe('480p');
       adapter.dispose();
     } finally {
       await runtime.dispose();
     }
   });
 
-  it("keeps the player's surround toggle and the VireoFlux audio format in step", async () => {
+  it('saves the HDR form a player list row names', async () => {
+    const runtime = new VireoFluxRuntime({
+      storage: new InMemoryStorageAdapter(), getSupportsHdr: () => true, getOutputLines: () => 2160,
+    });
+    const forwarded: unknown[] = [];
+    try {
+      await runtime.start();
+      const { adapter, resolve } = syncedAdapter(runtime, forwarded);
+      const level = (title: string) => ({ compactLinkRenderer: {
+        title: { simpleText: title },
+        serviceEndpoint: { commandExecutorCommand: { commands: [
+          clientSetting('PLAYBACK_QUALITY', { stringValue: JSON.stringify({ quality: 'hd2160', formatId: '337' }) }),
+        ] } },
+      } });
+      const selector = overlayPopup('quality-selector', [level('2160p60 HDR'), level('2160p60')]);
+      resolve(selector);
+      const rows = listOf(selector).items as Array<{ compactLinkRenderer: Record<string, unknown> }>;
+      resolve(rows[0]?.compactLinkRenderer['serviceEndpoint']);
+      await vi.waitFor(() => expect(runtime.ui.choiceValue('smartSpeed.preferredQuality')).toBe('2160p-hdr'));
+      resolve(rows[1]?.compactLinkRenderer['serviceEndpoint']);
+      await vi.waitFor(() => expect(runtime.ui.choiceValue('smartSpeed.preferredQuality')).toBe('2160p'));
+      adapter.dispose();
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("keeps the player's surround toggle and the saved channels in step", async () => {
     const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
     const forwarded: unknown[] = [];
     try {
@@ -1561,20 +1590,27 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
           clientSetting('USER_AUDIO_51_PREFERENCE', { boolValue: true }), reopen,
         ] } },
       } });
-      // With the video's original audio, the player's toggle shows its own state.
+      // Turning it on saves 5.1 and still tells the player; the panel reopens once it is saved.
       const first = overlayPopup('audio-overlay', [surround()]);
       resolve(first);
       const firstRow = (listOf(first).items[0] as ReturnType<typeof surround>).compactLinkRenderer;
       expect(firstRow.secondaryIcon).toEqual({ iconType: 'CHECK_BOX_OUTLINE_BLANK' });
       forwarded.length = 0;
       resolve(firstRow.serviceEndpoint);
-      expect(forwarded).toEqual([surround().compactLinkRenderer.serviceEndpoint]);
-      await vi.waitFor(() => expect(runtime.config.get().smartSpeed).toMatchObject({ audioChannels: '5.1', audioCodec: 'aac', audioBitrate: 'highest' }));
+      expect(forwarded).toEqual([{ commandExecutorCommand: { commands: [clientSetting('USER_AUDIO_51_PREFERENCE', { boolValue: true })] } }]);
+      await vi.waitFor(() => expect(forwarded).toContainEqual(reopen));
+      // Channels only: the saved codec and bitrate stay for when stereo returns.
+      expect(runtime.config.get().smartSpeed).toMatchObject({ audioChannels: '5.1', audioCodec: 'aac', audioBitrate: 'highest' });
+      // Reopened, the toggle follows the saved channels even though the player still says off.
       const second = overlayPopup('audio-overlay', [surround()]);
       resolve(second);
-      expect(listOf(second).items[0]).toEqual(surround());
-      resolve(clientSetting('USER_AUDIO_51_PREFERENCE', { boolValue: false }));
+      const secondRow = (listOf(second).items[0] as ReturnType<typeof surround>).compactLinkRenderer;
+      expect(secondRow.secondaryIcon).toEqual({ iconType: 'CHECK_BOX' });
+      expect(secondRow.serviceEndpoint.commandExecutorCommand.commands[0]).toEqual(
+        clientSetting('USER_AUDIO_51_PREFERENCE', { boolValue: false }));
+      resolve(secondRow.serviceEndpoint);
       await vi.waitFor(() => expect(runtime.config.get().smartSpeed).toMatchObject({ audioChannels: 'stereo', audioCodec: 'aac', audioBitrate: 'highest' }));
+      expect(runtime.ui.choiceValue('smartSpeed.audioFormat')).toBe('audio-aac');
       adapter.dispose();
     } finally {
       await runtime.dispose();
@@ -1587,19 +1623,17 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       await runtime.start();
       const set = (args: unknown) => runtime.commands.execute('ui.setChoice', args, { source: 'ui' });
       expect(await set({ item: 'ui.showResolution', value: '1080p' })).toEqual({ handled: false, reason: 'INVALID_ARGS' });
+      expect(await set({ item: 'smartSpeed.qualityPolicy', value: 'auto' })).toEqual({ handled: false, reason: 'INVALID_ARGS' });
       // This TV reports no HDR, so the HDR form is not an option.
       expect(await set({ item: 'smartSpeed.preferredQuality', value: '2160p-hdr' })).toEqual({ handled: true, result: false });
+      expect(await set({ item: 'smartSpeed.preferredQuality', value: 'maximum' })).toEqual({ handled: true, result: false });
       expect(runtime.config.get().smartSpeed).toMatchObject({ preferredQuality: 'auto', preferHdr: false });
       expect(await set({ item: 'smartSpeed.preferredQuality', value: '1440p' })).toEqual({ handled: true, result: true });
       expect(runtime.ui.choiceValue('smartSpeed.preferredQuality')).toBe('1440p');
-      expect(await runtime.ui.applyChoice('smartSpeed.qualityPolicy', 'maximum')).toBe(true);
-      expect(runtime.config.get().smartSpeed.preferredQuality).toBe('maximum');
-      expect(runtime.ui.openChoiceList('smartSpeed.qualityPolicy')).toBe(true);
-      runtime.ui.routeKey('ArrowDown');
-      runtime.ui.routeKey('Enter');
-      await runtime.ui.settled();
-      expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.preferredQuality');
-      expect(runtime.config.get().smartSpeed.preferredQuality).toBe('maximum');
+      expect(await set({ item: 'smartSpeed.audioChannels', value: 'auto' })).toEqual({ handled: true, result: false });
+      // Channels are not a list of their own.
+      expect(await runtime.commands.execute('ui.openChoice', { item: 'smartSpeed.audioChannels' }, { source: 'ui' }))
+        .toEqual({ handled: false, reason: 'INVALID_ARGS' });
     } finally {
       await runtime.dispose();
     }

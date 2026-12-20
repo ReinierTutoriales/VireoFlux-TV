@@ -1,6 +1,6 @@
 import { discoveryCards, FluxDiscovery } from '../../modules/interface/flux-discovery.js';
 import { VIDEO_ID, isRecord } from '../validation/media-input.js';
-import { PLAYER_MENU_CHOICES } from '../commands/tv-command-adapter.js';
+import { PLAYER_MENU_CHOICES, PLAYER_SETTING_CHOICES } from '../commands/tv-command-adapter.js';
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
@@ -303,7 +303,7 @@ export class VireoFluxRuntime {
           'playback.videoState',
           'Video',
           'Playing video',
-          'Current stream, decoder, offered levels and display output',
+          'What plays now: resolution, HDR and the qualities in this video',
           async () => {
             const video = this.player.getActiveVideo();
             const { videoId } = this.playback.getSnapshot();
@@ -315,7 +315,7 @@ export class VireoFluxRuntime {
           'playback.audioInfo',
           'Audio',
           'Audio in this video',
-          'Lists the formats this video offers: codec, channels and DRC',
+          'What plays now, how the sound goes out and the formats in this video',
           () => {
             const { videoId } = this.playback.getSnapshot();
             const formats = videoId ? options?.getAudioFormats?.(videoId) : undefined;
@@ -675,7 +675,7 @@ export class VireoFluxRuntime {
       id: 'ui.setChoice',
       description: "Store a quality or audio format chosen in the player's own settings",
       validateArgs: (args): args is { readonly item: string; readonly value: string } =>
-        isRecord(args) && typeof args['item'] === 'string' && PLAYER_MENU_CHOICES.has(args['item']) &&
+        isRecord(args) && typeof args['item'] === 'string' && PLAYER_SETTING_CHOICES.has(args['item']) &&
         typeof args['value'] === 'string' && args['value'].length <= 32,
       execute: ({ item, value }) => this.ui.applyChoice(item, value),
     });

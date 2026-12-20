@@ -1667,3 +1667,19 @@ Follow-up to [playback output](#playback-output-and-quality-policies), after 0.1
 - A fixed app request gets a single 8-second observation. On no progress, no reported frames with low readiness, or over 10% drops across at least 120 frames, request adaptation for the session. Later play, stall or rate changes can arm another observation while fixed. A waiting event after progress still releases the range directly. Pause, seek, background, unbind and teardown cancel observation. Thresholds are provisional. No periodic polling or stream reload. Native manual selections remain with the player.
 - At [Cobalt 27.lts.30](https://github.com/youtube/cobalt/tree/bfcce9d91fc7c9da5083a071314d27be49874031/starboard/android/shared), media_codec_decoder.cc ignores transient codec error callbacks and reports non-transient failures. media_get_video_buffer_budget.cc already budgets by resolution and bit depth with a runtime cap. Keep ownership there. The signed stream backoff rule is separate from transport retry. No CDN substitution, codec recreation or heap overrides in the bundle. See [MediaCodec exceptions](https://developer.android.com/reference/android/media/MediaCodec.CodecException) and [frame counters](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/getVideoPlaybackQuality).
 - Host validation uses npm run check, Rust release tests, release Clippy with warnings denied, formatting and a browser focus traversal at 960, 1280, 1920 and 3840 pixels in English and Spanish. Hardware pending. Compare the same titles, ABI, build flavor, output, speed and network against 0.1.18 on both TVs. Record first frame, drops, buffering, peak PSS and A/V sync at 1× and 2×. Repeat with and without sign-in and filtering. Verify recovery preserves position, audio and the next title preference.
+
+## One quality and one audio list restored (2026-12-20)
+
+Owner review of `b6a319d` and `2a14eb3` found three changes against earlier owner decisions. The other session's re-audit confirmed them. The owner kept the technical work: recovery, FPS limit, HDR by transfer, channel-only surround, playback report and patch 0011.
+
+- **One quality.** The separate "Quality mode" row and its Best available value are removed. A stored `maximum` from an unreleased build reads as Auto.
+  - The player's Quality row again shows the saved level and opens the VireoFlux list.
+  - The player's own list has no Automatic entry and checks the saved level, or the highest listed level below it.
+  - Unlike 0.1.18, a row keeps the player's own command, so `b6a319d`'s format-ID handling stays. The level a row names, with HDR from its title, is saved through `ui.setChoice`.
+- **One audio list.** The separate Channels, Codec and Bitrate rows are removed. The surround toggle still saves channels only, through `ui.setChoice` with `smartSpeed.audioChannels` (stereo or 5.1). Channels have no list of their own. The toggle again shows the saved channels and reopens after the value is saved.
+- **Plain text.** The playback report reads "Se reproduce · Imagen · En este vídeo · TV" and "Se reproduce · Sale · En este vídeo", without decoder or AudioTrack terms.
+- **Checks.**
+  - Rewritten sync tests cover: the Quality row, the list without Automatic, exact-format forwarding, remote levels, HDR from a row title, the surround toggle keeping the codec, and refused values.
+  - `npm run check` exit 0 with 355 tests. Rust release 70 tests, Clippy and format passed. `tooling/test-native-java-logic.py` passed.
+  - Patch 0011 is still not compiled. Independent review was not available.
+

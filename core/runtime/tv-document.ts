@@ -637,7 +637,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (playerSelection?.session === sessionId && playerSelection.level === pref) return;
     playerSelection = undefined;
     const chosen = QUALITY_API_MAP.get(pref);
-    let ceiling = pref === 'maximum' ? undefined : chosen ?? autoCeiling;
+    let ceiling = chosen ?? autoCeiling;
     let requested: string | undefined;
     if (sessionId === adaptiveSession && adaptiveCeiling) ceiling = adaptiveCeiling;
     try {
@@ -1053,6 +1053,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           },
           value: (item) => runtime.ui.choiceValue(item),
           text: (item) => runtime.ui.choiceValueText(item),
+          surround: () => {
+            const { audioChannels } = runtime.config.get().smartSpeed;
+            return audioChannels === 'auto' ? null : audioChannels === '5.1';
+          },
         }),
     );
     syncClearViewObserver();

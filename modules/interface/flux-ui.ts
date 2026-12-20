@@ -4,9 +4,6 @@ import {
   DISCOVERY_DAYS,
   effectiveAudioCodec,
   AUDIO_LANGUAGES,
-  AUDIO_CHANNELS,
-  AUDIO_BITRATES,
-  CODECS_BY_CHANNELS,
   VIDEO_FPS_LIMITS,
   DIM_AFTER_MINUTES_STEPS,
   SWITCH_HOLD_MS_STEPS,
@@ -179,14 +176,8 @@ export interface FluxPlayerHudState {
 
 export function shownQuality(s: VireoFluxSettings, env: FluxChoiceEnv): string {
   const stored = s.smartSpeed.preferredQuality ?? 'auto';
-  if (stored === 'maximum') return 'maximum';
   const level = stored === 'auto' ? outputLevel(env.outputLines)?.[1] ?? 'auto' : stored;
   return level !== 'auto' && s.smartSpeed.preferHdr && env.supportsHdr ? `${level}-hdr` : level;
-}
-
-function qualityPolicy(s: VireoFluxSettings): string {
-  const value = s.smartSpeed.preferredQuality ?? 'auto';
-  return value === 'auto' || value === 'maximum' ? value : 'preferred';
 }
 
 function qualityChoices(s: VireoFluxSettings, env: FluxChoiceEnv): readonly FluxChoice[] {
@@ -547,23 +538,10 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Preferred quality',
-    'Plays up to this quality and lowers it on a slow network. HDR from the next video, when the TV and the video have it',
+    'Plays this quality, or the highest the video offers below it, and adapts if playback stalls. HDR from the next video, when the TV and the video have it',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto' || s.smartSpeed.preferHdr,
     shownQuality,
     qualityChoices,
-  ),
-  choiceItem(
-    'smartSpeed.qualityPolicy',
-    'Video',
-    'Quality mode',
-    'Follow the display, request the best available level or use your chosen resolution',
-    (s) => qualityPolicy(s) !== 'auto',
-    qualityPolicy,
-    (s) => (['auto', 'maximum', 'preferred'] as const).map((value) => ({
-      value,
-      selected: value === qualityPolicy(s),
-      apply: (c) => value === 'preferred' ? c : { ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: value } },
-    })),
   ),
   choiceItem(
     'smartSpeed.videoFpsLimit', 'Video', 'Preferred frame rate limit',
@@ -621,30 +599,6 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       smartSpeed: { ...s.smartSpeed, preferOriginalAudio: !s.smartSpeed.preferOriginalAudio },
     }),
-  ),
-  choiceItem(
-    'smartSpeed.audioChannels', 'Audio', 'Channels', 'Keep your codec preference when changing channels',
-    (s) => s.smartSpeed.audioChannels !== 'auto', (s) => s.smartSpeed.audioChannels,
-    (s) => AUDIO_CHANNELS.map((value) => ({
-      value, selected: value === s.smartSpeed.audioChannels,
-      apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, audioChannels: value } }),
-    })),
-  ),
-  choiceItem(
-    'smartSpeed.audioCodec', 'Audio', 'Audio codec', 'Available combinations depend on the channel setting',
-    (s) => effectiveAudioCodec(s.smartSpeed) !== 'auto', (s) => effectiveAudioCodec(s.smartSpeed),
-    (s) => CODECS_BY_CHANNELS[s.smartSpeed.audioChannels].map((value) => ({
-      value, selected: value === effectiveAudioCodec(s.smartSpeed),
-      apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, audioCodec: value } }),
-    })),
-  ),
-  choiceItem(
-    'smartSpeed.audioBitrate', 'Audio', 'Audio bitrate', 'Compare equivalent formats of the same track',
-    (s) => s.smartSpeed.audioBitrate !== 'auto', (s) => s.smartSpeed.audioBitrate,
-    (s) => AUDIO_BITRATES.map((value) => ({
-      value, selected: value === s.smartSpeed.audioBitrate,
-      apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, audioBitrate: value } }),
-    })),
   ),
   boolItem(
     'ui.showAudio',
@@ -1170,10 +1124,6 @@ export class FluxUIModule implements FeatureModule {
     if (!visible) return;
     const choice = this.currentChoices().find((entry) => entry.value === visible.value);
     if (!choice) return this.refreshDisplayChoices();
-    if (this.getOpenChoice() === 'smartSpeed.qualityPolicy' && choice.value === 'preferred') {
-      this.openChoice(this.getItemIndex('smartSpeed.preferredQuality'));
-      return;
-    }
     this.closeChoice();
     await this.config.update((current) => choice.apply(current));
   }
@@ -1202,9 +1152,16 @@ export class FluxUIModule implements FeatureModule {
 
   /** Stores an option of a `choice` row's list; false when the list has no such option. */
   public async applyChoice(id: string, value: string): Promise<boolean> {
+    if (id === 'smartSpeed.audioChannels') {
+      // The player's surround toggle: channels only, so the saved codec and bitrate return later.
+      if (value !== 'stereo' && value !== '5.1') return false;
+      await this.config.update((c) => ({ ...c, smartSpeed: { ...c.smartSpeed, audioChannels: value } }));
+      if (this.isOpenState) this.refreshDisplayChoices();
+      return true;
+    }
     const item = this.items[this.getItemIndex(id)];
     const choice = item?.getChoices?.(this.config.get(), this.choiceEnv()).find((entry) => entry.value === value);
-    if (!choice || (id === 'smartSpeed.qualityPolicy' && value === 'preferred')) return false;
+    if (!choice) return false;
     await this.config.update((current) => choice.apply(current));
     if (this.isOpenState) this.refreshDisplayChoices();
     return true;

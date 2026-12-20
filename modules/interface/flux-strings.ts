@@ -47,10 +47,8 @@ const EN = {
   'page.Updates': 'Official releases',
   'page.Support': 'Donate and source code',
   'value.auto': 'Auto',
-  'value.maximum': 'Best available',
-  'value.preferred': 'Preferred',
-  'playback.videoState': 'Video {video} · Decoder {decoder} · Offered {offered} · Display {display}',
-  'playback.audioState': 'Stream {audio} · AudioTrack {output} · Offered {offered}',
+  'playback.videoState': 'Playing {video} · Picture {decoder} · In this video {offered} · TV {display}',
+  'playback.audioState': 'Playing {audio} · Sound out {output} · In this video {offered}',
   'value.white': 'White',
   'value.yellow': 'Yellow',
   'value.cyan': 'Cyan',
@@ -214,10 +212,8 @@ const ES: Record<FluxMessageKey, string> = {
   'page.Updates': 'Versiones oficiales',
   'page.Support': 'Donar y código fuente',
   'value.auto': 'Automático',
-  'value.maximum': 'Máxima disponible',
-  'value.preferred': 'Preferida',
-  'playback.videoState': 'Vídeo {video} · Decodificador {decoder} · Oferta {offered} · Pantalla {display}',
-  'playback.audioState': 'Pista {audio} · AudioTrack {output} · Oferta {offered}',
+  'playback.videoState': 'Se reproduce {video} · Imagen {decoder} · En este vídeo {offered} · TV {display}',
+  'playback.audioState': 'Se reproduce {audio} · Sale {output} · En este vídeo {offered}',
   'value.white': 'Blanco',
   'value.yellow': 'Amarillo',
   'value.cyan': 'Cian',
@@ -408,26 +404,13 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
     label: 'Límite preferido de FPS',
     description: 'Prioriza niveles dentro de ese límite cuando el vídeo los ofrece',
   },
-  'smartSpeed.audioChannels': {
-    label: 'Canales', description: 'Conserva el códec preferido al cambiar de canales',
-  },
-  'smartSpeed.audioCodec': {
-    label: 'Códec de audio', description: 'Las combinaciones dependen de los canales elegidos',
-  },
-  'smartSpeed.audioBitrate': {
-    label: 'Tasa de bits de audio', description: 'Compara formatos equivalentes de la misma pista',
-  },
-  'smartSpeed.qualityPolicy': {
-    label: 'Modo de calidad',
-    description: 'Seguir la pantalla, pedir la máxima disponible o usar la resolución elegida',
-  },
   'playback.videoState': {
     label: 'Vídeo en reproducción',
-    description: 'Formato actual, decodificador, niveles ofrecidos y salida de pantalla',
+    description: 'Lo que se reproduce ahora: resolución, HDR y calidades del vídeo',
   },
   'smartSpeed.preferredQuality': {
     label: 'Calidad preferida',
-    description: 'Llega hasta esta calidad y baja sola si la red no da. HDR desde el próximo vídeo, si la TV y el vídeo lo tienen',
+    description: 'Pone esta calidad o la más alta que tenga el vídeo por debajo, y se adapta si se traba. HDR desde el próximo vídeo, si la TV y el vídeo lo tienen',
   },
   'smartSpeed.preservesPitch': {
     label: 'Mantener el tono',
@@ -443,7 +426,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'playback.audioInfo': {
     label: 'Audio de este vídeo',
-    description: 'Pista actual, salida de audio y formatos disponibles',
+    description: 'Lo que se reproduce ahora, cómo sale el sonido y los formatos del vídeo',
   },
   'smartSpeed.preferOriginalAudio': {
     label: 'Audio original',

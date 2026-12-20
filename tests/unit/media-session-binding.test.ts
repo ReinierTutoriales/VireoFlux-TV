@@ -200,7 +200,7 @@ it('bounds Auto quality by the display mode and keeps a chosen maximum as chosen
   const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const getConfig = ConfigurationStore.prototype.get;
-  let preferredQuality: '2160p' | 'auto' | 'maximum' | '4320p' = 'auto';
+  let preferredQuality: '2160p' | 'auto' | '4320p' = 'auto';
   const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
     this: InstanceType<typeof ConfigurationStore>,
   ) {
@@ -239,9 +239,6 @@ it('bounds Auto quality by the display mode and keeps a chosen maximum as chosen
     expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'hd1080']);
 
     levels.push('hd1080', 'hd2160', 'medium');
-    preferredQuality = 'maximum';
-    doc.dispatchEvent(new Event('playing'));
-    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['hd2160', 'hd2160']);
     preferredQuality = '4320p';
     doc.dispatchEvent(new Event('playing'));
     expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['hd2160', 'hd2160']);
@@ -1109,7 +1106,7 @@ it.each(['stall', 'drops', 'progress', 'pause', 'dispose', 'seek'] as const)(
       this: InstanceType<typeof ConfigurationStore>,
     ) {
       const current = read.call(this);
-      return { ...current, smartSpeed: { ...current.smartSpeed, preferredQuality: 'maximum', videoFpsLimit: '30' } };
+      return { ...current, smartSpeed: { ...current.smartSpeed, preferredQuality: '4320p', videoFpsLimit: '30' } };
     });
     const video = videoFixture();
     const player = {
