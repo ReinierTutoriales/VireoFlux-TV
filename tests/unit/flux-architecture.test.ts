@@ -891,16 +891,19 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(livePanel()?.dataset['view']).toBe('choice');
     const choiceValues = (): (string | undefined)[] => liveRows().map((r) => r.dataset['value']);
     expect(choiceValues()).toEqual([
-      'auto', '4320p-hdr', '4320p', '2880p-hdr', '2880p', '2160p-hdr', '2160p', '1440p-hdr', '1440p',
+      '4320p-hdr', '4320p', '2880p-hdr', '2880p', '2160p-hdr', '2160p', '1440p-hdr', '1440p',
       '1080p-hdr', '1080p', '720p-hdr', '720p', '480p-hdr', '480p', '360p-hdr', '360p',
       '240p-hdr', '240p', '144p-hdr', '144p',
     ]);
     expect(walk(livePanel()).find((c) => c.className === 'vf-track')?.getAttribute('role')).toBe('listbox');
-    expect(liveRows().map((r) => textOf(r, 'vf-row-label')).slice(5, 7)).toEqual(['4K HDR (2160p)', '4K (2160p)']);
-    expect(choiceValues()[ui.getFocusedIndex()]).toBe('auto');
-    expect(textOf(liveRows()[0], 'vf-row-label')).toBe('Auto · 2160p');
-    expect(liveRows()[0]?.getAttribute('role')).toBe('option');
-    expect(liveRows()[0]?.getAttribute('aria-selected')).toBe('true');
+    // Owner decision (2026-12-20): numbers only, no separate Automatic entry. With no choice the
+    // list marks the level the row shows, so the row, the player menu and the list agree.
+    expect(choiceValues()).not.toContain('auto');
+    expect(liveRows().map((r) => textOf(r, 'vf-row-label')).slice(4, 6)).toEqual(['4K HDR (2160p)', '4K (2160p)']);
+    expect(choiceValues()[ui.getFocusedIndex()]).toBe('2160p');
+    expect(liveRows()[5]?.getAttribute('role')).toBe('option');
+    expect(liveRows()[5]?.getAttribute('aria-selected')).toBe('true');
+    expect(liveRows().filter((r) => r.getAttribute('aria-selected') === 'true')).toHaveLength(1);
     expect(hintText()).toBe('OK to choose  ·  Back to return');
     // Back leaves the list without a change.
     await ui.handleKeyDown('BrowserBack');
@@ -908,9 +911,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(ui.getView()).toBe('Video');
     expect(ui.getFocusedIndex()).toBe(0);
     expect(store.get().smartSpeed.preferredQuality).toBe('auto');
-    // Right opens it too; Down and OK pick 4K HDR, which stores the level and Prefer HDR together.
+    // Right opens it too; Up and OK pick 4K HDR, which stores the level and Prefer HDR together.
     await ui.handleKeyDown('ArrowRight');
-    for (let step = 0; step < 5; step += 1) await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowUp');
     await ui.handleKeyDown('Enter');
     await ui.settled();
     expect(ui.getOpenChoice()).toBeNull();

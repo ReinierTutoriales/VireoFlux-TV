@@ -182,20 +182,15 @@ export function shownQuality(s: VireoFluxSettings, env: FluxChoiceEnv): string {
 /** Each level from 8K down, its HDR form first when this TV shows HDR. */
 function qualityChoices(s: VireoFluxSettings, env: FluxChoiceEnv): readonly FluxChoice[] {
   const current = shownQuality(s, env);
-  const follow: FluxChoice = {
-    value: 'auto',
-    selected: (s.smartSpeed.preferredQuality ?? 'auto') === 'auto',
-    apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: 'auto', preferHdr: false } }),
-  };
-  return [follow, ...VIDEO_LEVELS.flatMap(([, level]) =>
+  return VIDEO_LEVELS.flatMap(([, level]) =>
     (env.supportsHdr ? [true, false] : [false]).map((hdr): FluxChoice => {
       const value = hdr ? `${level}-hdr` : level;
       return {
         value,
-        selected: !follow.selected && value === current,
+        selected: value === current,
         apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: level, preferHdr: hdr } }),
       };
-    }))];
+    }));
 }
 
 /**
@@ -1874,10 +1869,7 @@ export class FluxUIModule implements FeatureModule {
     row.className = 'vireoflux-setting-row vf-choice-row';
     row.dataset['value'] = choice.value;
     row.setAttribute('role', 'option');
-    const lines = choice.value === 'auto' ? outputLevel(this.choiceEnv().outputLines)?.[1] : undefined;
-    const label = lines
-      ? `${formatMessage(locale, 'value.auto')} · ${lines}`
-      : this.valueText(choice.value, locale);
+    const label = this.valueText(choice.value, locale);
     const textBox = this.span(doc, 'vf-row-text');
     textBox.appendChild(this.span(doc, 'vf-row-label', label));
     row.appendChild(textBox);

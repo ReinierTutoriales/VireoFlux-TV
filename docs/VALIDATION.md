@@ -1580,10 +1580,25 @@ Owner device photos on 0.1.17 show two mismatches. FluxVideo showed "4K HDR (216
 
 Base `fbbe917`, same Cobalt pin as 0.1.17. This supersedes the previous list and automatic ceiling behavior.
 
-- With the quality list open, removing HDR used to save 720p for the visible 2160p row. Keep the rendered values, reconcile focus by value on resume and require a fresh selection if the HDR variant disappeared before OK. The numbered rows keep their manual ceilings. The first row restores automatic tracking of the physical output, including 2160, 2880 and 4320 lines. Unknown output leaves the adaptive range to the player. See [Display.Mode](https://developer.android.com/reference/android/view/Display.Mode).
+- With the quality list open, removing HDR used to save 720p for the visible 2160p row. Keep the rendered values, reconcile focus by value on resume and require a fresh selection if the HDR variant disappeared before OK. The numbered rows keep their manual ceilings. With no level chosen, the range tracks the physical output, including 2160, 2880 and 4320 lines. Unknown output leaves the adaptive range to the player. See [Display.Mode](https://developer.android.com/reference/android/view/Display.Mode).
 - The direct shortcut builds the requested list immediately. In desktop Chromium the measured focus events and panel constructions each went from three to one. Quality and audio use a named [listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) with selected options. Preserve [TV directional navigation](https://developer.android.com/training/tv/get-started/navigation) and return focus on Back.
 - HDR substitution requires equal width, height and frame rate after the native capability check. An SDR stream with a different width stays available.
 - The mirror contract runs only the two successful publication paths with local substitutes. The standalone promotion suite retains all negative cases. The tile test awaits the last lookup rather than polling the DOM against a one-second deadline.
 - Host evidence: simulated HDR loss kept 2160p. The menu sweep checked 88 focus positions at each of 960, 1280, 1920 and 3840 pixels wide in English and Spanish. No focused row overflow was observed.
 - Device checks pending: resume after changing display mode with a list open, verify saved selection after restart, confirm audio and quality shortcuts return to video, screen reader speech, manual override, UHD adaptation and actual HDR output. Host checks do not establish TV latency or decoder support.
 - Checks on the maintenance branch: `npm run check` passed 343 tests, type checks, lint, documentation and bundle generation (217,476 bytes). The manual skip test now waits for the prompt instead of sleeping for 10 ms. `python3 tooling/test-release-promotion.py` passed the full scenario set. Rust formatting, release Clippy with warnings denied and all 68 tests in both debug and release passed. No APK build or ARM device run in this pass.
+
+### Quality list without an Automatic entry (2026-12-20)
+
+`c116f0f` put a first "Automatic · 2160p" entry back into the quality list. The owner had decided on numbers only. With no level chosen, the quality row and the player menu read "4K (2160p)" while the list checked "Automatic · 2160p", which was reproduced in headless Chromium.
+
+- **Owner decision.** Remove the entry.
+- **Display.** With no level chosen, the range still follows the physical output. The row, the player menu subtitle and the list all show that output level, and the list checks it.
+- **Unknown output mode.** The row reads Automatic and the list has no check.
+- **Trade-off.** Once a level is chosen, it stays the ceiling even if the TV later changes its output mode. The player still adapts below it.
+- **Kept from `c116f0f`.** Output tracking including 4K and 8K, width-equal HDR substitution, focus reconciliation when HDR availability changes, the listbox semantics, the direct list shortcut and the promotion test split.
+- **Checks.**
+  - The navigation test expects twenty numbered entries with exactly one selected, the one the row shows.
+  - The audit test covers SDR and HDR lists and the old `screen` value.
+  - The HDR-change test keeps focus and the stored value across HDR loss and return, without an Automatic step.
+  - `npm run check` exit 0.
