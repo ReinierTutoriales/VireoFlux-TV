@@ -398,7 +398,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredQuality': {
     label: 'Calidad máxima',
-    description: 'Llega hasta esta calidad y baja sola si la red no da. HDR cuando la TV y el vídeo lo tienen',
+    description: 'Llega hasta esta calidad y baja sola si la red no da. HDR desde el próximo vídeo, si la TV y el vídeo lo tienen',
   },
   'smartSpeed.preservesPitch': {
     label: 'Mantener el tono',
@@ -565,7 +565,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredCodec': {
     label: 'Códec preferido',
-    description: 'Prefiere un formato compatible a igual resolución y fotogramas por segundo',
+    description: 'Desde el próximo vídeo, prefiere un formato compatible a igual resolución y fotogramas por segundo',
   },
   'smartSkip.savedTime': {
     label: 'Tiempo ahorrado',

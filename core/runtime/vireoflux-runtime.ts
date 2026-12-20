@@ -900,7 +900,7 @@ function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeo
       'smartSpeed.preferredCodec',
       'Video',
       'Preferred codec',
-      'Prefer a compatible format at the same resolution and frame rate',
+      'From the next video, prefer a compatible format at the same resolution and frame rate',
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) !== 'auto',
       (s) => CODEC_LABELS[effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware)],
       (s, dir) => ({

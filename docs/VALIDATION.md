@@ -1567,7 +1567,11 @@ Owner device photos on 0.1.17 show two mismatches. FluxVideo showed "4K HDR (216
   - **Adapter test.** It checks the two rows, their labels, icons, subtitles and chevrons, that the subtitle refreshes on reopen without duplicate rows, and the dispatched argument with `CLOSE_POPUP` forwarded to the client.
   - **Runtime test.** It checks that the command rejects other rows, that choosing from a directly opened list closes the panel and stores the format, that Back closes it, and that the list opened from the VireoFlux menu still returns to its page.
   - **Old code.** Both tests fail on the previous code, which added no such rows and had no such command.
+- **Review (static, same branch).**
+  - **Subtitle and icons.** The client builds its own overlay items with `compactLinkRenderer.subtitle.simpleText` next to an icon and a chevron; one example is the account lock row with On or Off as its subtitle (kabuki 20261216). `VIDEO_QUALITY` and `AUDIOTRACK` are in its icon table.
+  - **Timing in the descriptions.** The HDR part of a quality entry and the preferred codec both act through the native format filter, so they apply from the next video. Only the quality ceiling applies at once. The descriptions now say "from the next video", as the audio format already did.
+  - **Layout.** Headless Chromium shows 76 rows, no overflow and no page errors in English and Spanish at three resolutions.
 - **Pending on TV.**
-  - **Rendering.** Do the client's overlay items render the subtitle? It is the same field the client's own rows use, but this is not verified on a device.
+  - **Rendering.** Do our overlay items render the subtitle on the TV? The client's code above uses the same field, but this is not verified on a device.
   - **Behaviour.** The list opens over the video and closes back to it.
   - **HDR label.** On a video that offers HDR, the client's Calidad row should read HDR.

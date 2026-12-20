@@ -560,7 +560,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Maximum quality',
-    'Plays up to this quality and lowers it on a slow network. HDR when the TV and the video have it',
+    'Plays up to this quality and lowers it on a slow network. HDR from the next video, when the TV and the video have it',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto' || s.smartSpeed.preferHdr,
     shownQuality,
     qualityChoices,
