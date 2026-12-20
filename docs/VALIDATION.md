@@ -1549,3 +1549,25 @@ Release validation requires a gold ARMv7 APK and verification of its signature a
 - the HDR entries on HDR and SDR displays;
 - the audio formats;
 - the on-screen playback info.
+
+## Quality and audio format in the player settings panel (2026-12-20)
+
+Owner device photos on 0.1.17 show two mismatches. FluxVideo showed "4K HDR (2160p)" and FluxAudio showed "Opus 2.0 · máxima". The player's own Configuración panel showed "Calidad 2160p60" and "Audio: No disponible", and gave no way to see or change either VireoFlux choice.
+
+- **Cause (static).** The two panels report different things, and the player panel had nothing that reflects the VireoFlux choices.
+  - **Calidad row.** The client's row shows the level that is playing, read from the player (`getPlaybackQuality`, or `getPlaybackQualityLabel` with the HBR flag, kabuki 20261216). The VireoFlux value is a ceiling.
+  - **Missing HDR in that row.** Is the photographed video SDR, or did no HDR format pass the native probe? This is a **hypothesis** that has not been checked on that video. In either case, the HDR entry only lets HDR play when the video has it.
+  - **Audio row.** The client's row lists language tracks (`getAvailableAudioTracks`, matched by language name), not formats. "No disponible" means the video has a single track. The FluxAudio format filter keeps every language track.
+- **Change.** The playback settings panel now carries two more VireoFlux rows:
+  - **Rows.** "Calidad máxima" uses the client's `VIDEO_QUALITY` icon and "Formato de audio" uses `AUDIOTRACK`. Each shows the current VireoFlux value as its subtitle, the way the client's rows show theirs. The value is read each time the panel opens.
+  - **Selection.** Choosing a row closes the client's panel and opens the VireoFlux list for that setting directly (`flux.ui.openChoice`). The command only accepts those two rows.
+  - **Closing the list.** When the list was opened this way, choosing an option or pressing Back closes the VireoFlux panel and returns to the video. Opened from the VireoFlux menu, the list still returns to its page.
+  - **Scope.** The rows are added only to the overlay panel form of the playback settings popup.
+- **Checks.**
+  - **Adapter test.** It checks the two rows, their labels, icons, subtitles and chevrons, that the subtitle refreshes on reopen without duplicate rows, and the dispatched argument with `CLOSE_POPUP` forwarded to the client.
+  - **Runtime test.** It checks that the command rejects other rows, that choosing from a directly opened list closes the panel and stores the format, that Back closes it, and that the list opened from the VireoFlux menu still returns to its page.
+  - **Old code.** Both tests fail on the previous code, which added no such rows and had no such command.
+- **Pending on TV.**
+  - **Rendering.** Do the client's overlay items render the subtitle? It is the same field the client's own rows use, but this is not verified on a device.
+  - **Behaviour.** The list opens over the video and closes back to it.
+  - **HDR label.** On a video that offers HDR, the client's Calidad row should read HDR.

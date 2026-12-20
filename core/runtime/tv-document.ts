@@ -905,7 +905,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     runtime.commands.resolveAdapter(doc, 'document', (d) => new DocumentCommandAdapter(d as Document, runtime.commands));
     tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) =>
       new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key),
-        () => channel.clear()),
+        () => channel.clear(), (item) => runtime.ui.choiceValueText(item)),
     );
     syncClearViewObserver();
     // Each sends only changed values, and the latest one even if it changes while native answers.

@@ -952,6 +952,8 @@ export class FluxUIModule implements FeatureModule {
   /** null: main menu; otherwise the index of the open technology page. */
   private pageIndex: number | null = null;
   /** null, or the item whose list of options is open over its page. */
+  /** The open list came from the player's own menu: choosing or Back closes the panel. */
+  private choiceDirect = false;
   private choiceIndex: number | null = null;
   private cursor = 0;
   private previousFocus: Element | null = null;
@@ -1102,6 +1104,10 @@ export class FluxUIModule implements FeatureModule {
 
   /** Back to the page, focused on the row that opened the list. */
   private closeChoice(): void {
+    if (this.choiceDirect) {
+      this.close();
+      return;
+    }
     const itemIndex = this.choiceIndex;
     const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
     if (itemIndex === null || !page) return;
@@ -1117,6 +1123,32 @@ export class FluxUIModule implements FeatureModule {
 
   public getItemIndex(id: string): number {
     return this.items.findIndex((item) => item.id === id);
+  }
+
+  /** Opens the panel on the list of a `choice` row, for the player's own settings menu. */
+  public openChoiceList(id: string): boolean {
+    const itemIndex = this.getItemIndex(id);
+    const pageIndex = this.pages.findIndex((page) => page.itemIndexes.includes(itemIndex));
+    const page = this.pages[pageIndex];
+    if (!this.enabled || !page || !this.items[itemIndex]?.getChoices) return false;
+    this.open();
+    if (!this.isOpenState) return false;
+    this.showView(pageIndex, page.itemIndexes.indexOf(itemIndex));
+    this.openChoice(itemIndex);
+    this.choiceDirect = true;
+    return true;
+  }
+
+  /** The value a `choice` row shows, in the menu language, or null for another row. */
+  public choiceValueText(id: string): string | null {
+    const item = this.items[this.getItemIndex(id)];
+    if (item?.kind !== 'choice' || !item.getDisplayValue) return null;
+    return this.valueText(item.getDisplayValue(this.config.get(), this.choiceEnv()), this.getLocale());
+  }
+
+  private valueText(raw: string, locale: FluxLocale): string {
+    const key = `value.${raw}`;
+    return hasMessage(key) ? formatMessage(locale, key) : raw;
   }
 
   /** Active text language: an explicit `ui.locale` of en/es, otherwise the TV system language. */
@@ -1140,6 +1172,7 @@ export class FluxUIModule implements FeatureModule {
     this.isOpenState = true;
     this.pageIndex = null;
     this.choiceIndex = null;
+    this.choiceDirect = false;
     this.cursor = 0;
     this.overlayConfigSub = this.config.onChange(({ previous, current }) => {
       if (previous.ui.locale !== current.ui.locale && this.doc && this.overlayEl) {
@@ -1164,6 +1197,7 @@ export class FluxUIModule implements FeatureModule {
     this.isOpenState = false;
     this.pageIndex = null;
     this.choiceIndex = null;
+    this.choiceDirect = false;
     this.overlayConfigSub?.();
     this.overlayConfigSub = null;
     this.panelController?.abort();
@@ -1573,6 +1607,7 @@ export class FluxUIModule implements FeatureModule {
   private showView(pageIndex: number | null, cursor: number): void {
     if (this.pageIndex !== pageIndex) this.cancelPageActions();
     this.choiceIndex = null;
+    this.choiceDirect = false;
     if (pageIndex !== null && this.pages[pageIndex]?.category === 'Audio') {
       this.audioLanguages = [...new Set([...AUDIO_LANGUAGES, ...(this.getAudioLanguages?.() ?? []),
         this.config.get().smartSpeed.audioLanguage])];
@@ -1892,9 +1927,7 @@ export class FluxUIModule implements FeatureModule {
       const checked = item.getValue(settings);
       setAttr(view.row, 'data-state', checked ? 'on' : 'off');
       if ((item.kind === 'stepper' || item.kind === 'choice') && item.getDisplayValue && view.value) {
-        const raw = item.getDisplayValue(settings, env);
-        const valueKey = `value.${raw}`;
-        const shown = hasMessage(valueKey) ? formatMessage(locale, valueKey) : raw;
+        const shown = this.valueText(item.getDisplayValue(settings, env), locale);
         if (setText(view.value, shown)) textChanged = true;
         // A choice row is a button that opens a list; only steppers carry spinbutton values.
         if (item.kind === 'choice') {

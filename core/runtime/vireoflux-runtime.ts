@@ -1,5 +1,6 @@
 import { discoveryCards, FluxDiscovery } from '../../modules/interface/flux-discovery.js';
-import { VIDEO_ID } from '../validation/media-input.js';
+import { VIDEO_ID, isRecord } from '../validation/media-input.js';
+import { PLAYER_MENU_CHOICES } from '../commands/tv-command-adapter.js';
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
@@ -640,6 +641,14 @@ export class VireoFluxRuntime {
         this.ui.toggle();
         return this.ui.isOpen();
       },
+    });
+
+    this.commands.register<{ readonly item: string }, boolean>({
+      id: 'ui.openChoice',
+      description: 'Open the VireoFlux TV list of a quality or audio format row',
+      validateArgs: (args): args is { readonly item: string } =>
+        isRecord(args) && typeof args['item'] === 'string' && PLAYER_MENU_CHOICES.has(args['item']),
+      execute: ({ item }) => this.ui.openChoiceList(item),
     });
 
     this.commands.register<undefined, boolean>({

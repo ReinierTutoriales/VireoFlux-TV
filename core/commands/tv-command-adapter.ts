@@ -5,6 +5,15 @@ import { formatMessage, type FluxMessageKey } from '../../modules/interface/flux
 /** Resolves menu labels in the active UI language. */
 export type FluxMenuLabel = (key: FluxMessageKey) => string;
 
+/** The value a VireoFlux choice row shows now, in the active UI language, or null. */
+export type FluxMenuValue = (itemId: string) => string | null;
+
+/** VireoFlux rows the player's settings menu opens as lists, each with its current value. */
+export const PLAYER_MENU_CHOICES: ReadonlySet<string> = new Set([
+  'smartSpeed.preferredQuality',
+  'smartSpeed.audioFormat',
+]);
+
 const ENGLISH_LABEL: FluxMenuLabel = (key) => formatMessage('en', key);
 
 interface TvResolveTarget {
@@ -22,6 +31,7 @@ const MENU_COMMANDS = new Set([
   'playback.next',
   'skip.undo',
   'ui.toggleSettings',
+  'ui.openChoice',
   'queue.playNext',
   'queue.enqueue',
 ]);
@@ -49,6 +59,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     private readonly dispatcher: FluxCommandDispatcher,
     private readonly label: FluxMenuLabel = ENGLISH_LABEL,
     private readonly onPlaylist?: () => void,
+    private readonly value?: FluxMenuValue,
   ) {
     const view = doc.defaultView as TvWindowShape | null;
     if (!view) {
@@ -178,6 +189,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     const orig = this.originalResolve;
     const dispatcher = this.dispatcher;
     const label = this.label;
+    const value = this.value;
     let inDispatch = false;
 
     const handleSingleCommand = (candidate: Record<string, unknown>): boolean => {
@@ -190,7 +202,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
         });
         return true;
       }
-      if (candidate['openPopupAction']) injectMenuEntries(candidate, label);
+      if (candidate['openPopupAction']) injectMenuEntries(candidate, label, value);
       return false;
     };
 
@@ -310,6 +322,8 @@ function overlayPanel(popup: Record<string, unknown>): Record<string, unknown> |
 interface MenuItemLook {
   readonly icon: string;
   readonly opensPanel: boolean;
+  /** Second line under the title, as the client's Quality and Speed rows show their value. */
+  readonly subtitle?: string;
 }
 
 function makeMenuActionItem(
@@ -335,6 +349,7 @@ function makeMenuActionItem(
       vireofluxId,
       compactLinkRenderer: {
         title: { simpleText: label },
+        ...(look.subtitle ? { subtitle: { simpleText: look.subtitle } } : {}),
         icon: { iconType: look.icon },
         ...(look.opensPanel ? { secondaryIcon: { iconType: 'CHEVRON_RIGHT' } } : {}),
         serviceEndpoint: {
@@ -354,6 +369,8 @@ function makeMenuActionItem(
 
 // Icon names from the TV client's own icon table (kabuki 20261216).
 const PLAYBACK_ENTRIES = [
+  ['vireoflux.choice.quality', 'menu.maxQuality', 'flux.ui.openChoice', { icon: 'VIDEO_QUALITY', opensPanel: true }],
+  ['vireoflux.choice.audio', 'menu.audioFormat', 'flux.ui.openChoice', { icon: 'AUDIOTRACK', opensPanel: true }],
   ['vireoflux.playback.next', 'menu.next', 'flux.playback.next', { icon: 'SKIP_NEXT', opensPanel: false }],
   ['vireoflux.skip.undo', 'menu.undoSkip', 'flux.skip.undo', { icon: 'UNDO', opensPanel: false }],
   ['vireoflux.settings.open', 'menu.settings', 'flux.ui.toggleSettings', { icon: 'SETTINGS', opensPanel: true }],
@@ -363,8 +380,12 @@ const QUEUE_ENTRIES = [
   ['vireoflux.queue.enqueue', 'menu.enqueue', 'flux.queue.enqueue', { icon: 'ADD_TO_PLAYLIST', opensPanel: false }],
 ] as const;
 const MENU_IDS = new Set<string>([...PLAYBACK_ENTRIES, ...QUEUE_ENTRIES].map(([id]) => id));
+const CHOICE_ROWS: Readonly<Record<string, string>> = {
+  'vireoflux.choice.quality': 'smartSpeed.preferredQuality',
+  'vireoflux.choice.audio': 'smartSpeed.audioFormat',
+};
 
-function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel): void {
+function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel, value?: FluxMenuValue): void {
   const popup = getPopupMenuItems(cmd);
   if (!popup || !Object.isExtensible(popup.items)) return;
   const { items, overlay } = popup;
@@ -380,6 +401,14 @@ function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel): 
   if (!playback && !videoId) return;
   const parameters = videoId ? { videoId } : undefined;
   for (const [id, key, action, look] of playback ? PLAYBACK_ENTRIES : QUEUE_ENTRIES) {
+    const item = CHOICE_ROWS[id];
+    if (item) {
+      // The list rows exist only in the overlay panel; the value is read each time the menu opens.
+      if (!overlay || !value) continue;
+      const subtitle = value(item);
+      items.push(makeMenuActionItem(overlay, id, label(key), action, subtitle ? { ...look, subtitle } : look, { item }));
+      continue;
+    }
     items.push(makeMenuActionItem(overlay, id, label(key), action, look, parameters));
   }
 }

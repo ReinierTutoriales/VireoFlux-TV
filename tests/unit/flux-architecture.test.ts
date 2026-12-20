@@ -1355,6 +1355,93 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     adapter.dispose();
   });
 
+  it('adds quality and audio format rows with their values to the player settings panel', async () => {
+    const dispatcher = new FluxCommandDispatcher();
+    const calls: unknown[] = [];
+    dispatcher.register({ id: 'ui.openChoice', description: 'choice', execute: (args) => { calls.push(args); return true; } });
+    const forwarded: unknown[] = [];
+    const instance = { resolveCommand: (cmd: unknown) => { forwarded.push(cmd); return true; } };
+    const doc = { defaultView: { _yttv: { main: { instance } } } } as unknown as Document;
+    const values: Record<string, string> = {
+      'smartSpeed.preferredQuality': '4K HDR (2160p)',
+      'smartSpeed.audioFormat': 'Opus 2.0 · máxima',
+    };
+    const adapter = new TvCommandAdapter(doc, dispatcher, (key) => formatMessage('es', key), undefined,
+      (item) => values[item] ?? null);
+    const resolve = (cmd: Record<string, unknown>): unknown => instance.resolveCommand(cmd);
+    const panelItems: Array<Record<string, unknown>> = [{ compactLinkRenderer: { title: { simpleText: 'Calidad' } } }];
+    const popup = {
+      openPopupAction: {
+        uniqueId: 'playback-settings',
+        popup: { overlayPanelRenderer: { content: { overlayPanelItemListRenderer: { items: panelItems } } } },
+      },
+    };
+    resolve(popup);
+    expect(panelItems.map((i) => i['vireofluxId'])).toEqual([
+      undefined, 'vireoflux.choice.quality', 'vireoflux.choice.audio',
+      'vireoflux.playback.next', 'vireoflux.skip.undo', 'vireoflux.settings.open',
+    ]);
+    const row = (index: number): Record<string, unknown> => panelItems[index]?.['compactLinkRenderer'] as Record<string, unknown>;
+    expect([1, 2].map((i) => [
+      (row(i)['title'] as { simpleText: string }).simpleText,
+      (row(i)['subtitle'] as { simpleText: string }).simpleText,
+      row(i)['icon'],
+      row(i)['secondaryIcon'],
+    ])).toEqual([
+      ['Calidad máxima', '4K HDR (2160p)', { iconType: 'VIDEO_QUALITY' }, { iconType: 'CHEVRON_RIGHT' }],
+      ['Formato de audio', 'Opus 2.0 · máxima', { iconType: 'AUDIOTRACK' }, { iconType: 'CHEVRON_RIGHT' }],
+    ]);
+    // The value is read again each time the menu opens.
+    values['smartSpeed.audioFormat'] = 'AAC 2.0';
+    resolve(popup);
+    expect(panelItems.filter((i) => i['vireofluxId'] === 'vireoflux.choice.audio')).toHaveLength(1);
+    expect((row(2)['subtitle'] as { simpleText: string }).simpleText).toBe('AAC 2.0');
+    // Choosing a row closes the client's panel and opens the VireoFlux list for that setting.
+    resolve(row(1)['serviceEndpoint'] as Record<string, unknown>);
+    await Promise.resolve();
+    expect(calls).toEqual([{ item: 'smartSpeed.preferredQuality' }]);
+    expect(forwarded.at(-1)).toEqual({ commandExecutorCommand: { commands: [{ signalAction: { signal: 'CLOSE_POPUP' } }] } });
+    // A menu renderer (not the overlay panel) gets no list rows.
+    const menuItems: Array<Record<string, unknown>> = [];
+    resolve({ openPopupAction: { uniqueId: 'playback-settings', popup: { menuRenderer: { items: menuItems } } } });
+    expect(menuItems.map((i) => i['vireofluxId'])).not.toContain('vireoflux.choice.quality');
+    adapter.dispose();
+  });
+
+  it('opens a quality or audio list straight from the player menu and closes the panel after a choice', async () => {
+    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    try {
+      await runtime.start();
+      expect(runtime.ui.choiceValueText('smartSpeed.audioFormat')).toBe("Video's original");
+      expect(runtime.ui.choiceValueText('ui.showResolution')).toBeNull();
+      const rejected = await runtime.commands.execute('ui.openChoice', { item: 'ui.showResolution' }, { source: 'ui' });
+      expect(rejected).toEqual({ handled: false, reason: 'INVALID_ARGS' });
+      const opened = await runtime.commands.execute('ui.openChoice', { item: 'smartSpeed.audioFormat' }, { source: 'ui' });
+      expect(opened).toEqual({ handled: true, result: true });
+      expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.audioFormat');
+      runtime.ui.routeKey('ArrowDown');
+      runtime.ui.routeKey('Enter');
+      await runtime.ui.settled();
+      expect(runtime.ui.isOpen()).toBe(false);
+      expect(runtime.config.get().smartSpeed).toMatchObject({ audioChannels: '5.1', audioCodec: 'eac3' });
+      expect(runtime.ui.choiceValueText('smartSpeed.audioFormat')).toBe('E-AC-3 5.1');
+      // Back from a list opened this way also closes the panel.
+      await runtime.commands.execute('ui.openChoice', { item: 'smartSpeed.preferredQuality' }, { source: 'ui' });
+      expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.preferredQuality');
+      runtime.ui.routeKey('BrowserBack');
+      expect(runtime.ui.isOpen()).toBe(false);
+      // Opened from the VireoFlux menu, the list still returns to its page.
+      runtime.ui.open();
+      runtime.ui.openPage('Audio');
+      await runtime.ui.activateRow(runtime.ui.getItemIndex('smartSpeed.audioFormat'));
+      runtime.ui.routeKey('BrowserBack');
+      expect(runtime.ui.isOpen()).toBe(true);
+      expect(runtime.ui.getView()).toBe('Audio');
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it('refreshes a reused TV card menu and rejects ambiguous or missing video targets', async () => {
     const dispatcher = new FluxCommandDispatcher();
     const execute = vi.fn(() => true);
