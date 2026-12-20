@@ -50,6 +50,11 @@ struct Format<'a> {
     mime_type: String,
     #[serde(default)]
     is_drc: bool,
+    #[serde(default)]
+    is_vb: bool,
+    #[serde(default)]
+    is_descriptive: bool,
+    xtags: Option<String>,
     audio_channels: Option<u8>,
     audio_sample_rate: Option<&'a str>,
     audio_track: Option<&'a RawValue>,
@@ -81,7 +86,7 @@ enum Codec {
 
 #[derive(Clone, Copy)]
 struct Audio<'a> {
-    is_drc: bool,
+    role: (bool, bool, bool, Option<&'a str>),
     track: &'a str,
     channels: u8,
     codec: u8,
@@ -92,7 +97,7 @@ struct Audio<'a> {
 impl Audio<'_> {
     // Never compare bitrate across languages, codecs or sample rates.
     fn replaces(self, other: Self, preference: u8) -> bool {
-        if self.track != other.track || self.is_drc != other.is_drc {
+        if self.track != other.track || self.role != other.role {
             return false;
         }
         if self.channels != other.channels {
@@ -199,7 +204,12 @@ impl Format<'_> {
             }
         }
         Some(Audio {
-            is_drc: self.is_drc,
+            role: (
+                self.is_drc,
+                self.is_vb,
+                self.is_descriptive,
+                self.xtags.as_deref(),
+            ),
             channels,
             track,
             rate,
@@ -217,7 +227,6 @@ impl Format<'_> {
         };
         if self.itag == 0
             || self.projection_type != Some("RECTANGULAR")
-            || !self.quality_label?.contains("HDR")
             || !self.mime_type.starts_with("video/")
             || !(1..=i32::MAX as u32).contains(&self.bitrate?)
         {
@@ -605,6 +614,33 @@ mod tests {
     }
 
     #[test]
+    fn distinct_audio_roles_are_never_bitrate_substitutes() {
+        for marker in [
+            r#""isVb":true"#,
+            r#""xtags":"alternate""#,
+            r#""isDescriptive":true"#,
+        ] {
+            let alternate = STEREO
+                .replace('{', &format!("{{{marker},"))
+                .replace("128000", "96000");
+            let body = player(&[STEREO, &alternate]);
+            assert!(super::plan(body.as_bytes(), None, false, 64, |_| true).is_none());
+        }
+    }
+
+    #[test]
+    fn equivalent_escaped_audio_tags_still_allow_bitrate_selection() {
+        let high = STEREO.replace('{', r#"{"xtags":"lang=en","#);
+        let low = high.replace('=', r"\u003d").replace("128000", "96000");
+        let mut bytes = player(&[&low, &high]).into_bytes();
+        let len = super::plan(&bytes, None, false, 64, |_| true)
+            .unwrap()
+            .compact(&mut bytes)
+            .unwrap();
+        assert_eq!(&bytes[..len], player(&[&high]).as_bytes());
+    }
+
+    #[test]
     fn drc_is_independent_of_bitrate_codec_and_channels() {
         let drc = STEREO
             .replace("{", r#"{"isDrc":true,"#)
@@ -642,6 +678,10 @@ mod tests {
         let edits = super::plan(&bytes, None, true, 0, probe).unwrap();
         let len = edits.compact(&mut bytes).unwrap();
         assert_eq!(&bytes[..len], player(&[hdr, VP9, AUDIO]).as_bytes());
+        let unlabeled = hdr.replace("2160p HDR", "2160p");
+        assert!(
+            super::plan(player(&[&sdr, &unlabeled]).as_bytes(), None, true, 0, probe).is_some()
+        );
         // The display or decoder refuses HDR, another rate, or an unknown transfer: SDR stays.
         assert!(super::plan(player(&[&sdr, hdr]).as_bytes(), None, true, 0, |_| false).is_none());
         let narrower = sdr.replace("3840", "2880");

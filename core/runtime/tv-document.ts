@@ -20,7 +20,7 @@ import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
 import { encodeResponseOptions } from '../../modules/content/response-options.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from './vireoflux-runtime.js';
-import { findPlayerWith } from './player-api.js';
+import { alternateAudioRole, findPlayerWith } from './player-api.js';
 import { latestValueSync } from './latest-value-sync.js';
 import {
   disablePlayerResizeAnimation,
@@ -176,7 +176,8 @@ function audioFormatLabel(format: unknown): string | null {
   const codec = /codecs="(opus|mp4a\.40\.2|ac-3|ec-3)"/.exec(mime.slice(0, 100))?.[1];
   const name = codec ? AUDIO_CODEC_NAMES[codec] : undefined;
   const layout = count === 2 ? '2.0' : count === 6 ? '5.1' : count === 1 ? '1.0' : `${count} ch`;
-  return [name, layout, format['isDrc'] === true ? 'DRC' : undefined].filter(Boolean).join(' ');
+  return [name, layout, format['isDrc'] === true ? 'DRC' : undefined,
+    alternateAudioRole(format)].filter(Boolean).join(' ');
 }
 
 function adaptiveFormats(streams: unknown): unknown[] {
@@ -266,9 +267,8 @@ export function playbackReport(video: Pick<HTMLVideoElement, 'videoWidth' | 'vid
 // up to the output whose video is all HDR, for Auto with Prefer HDR.
 function offeredHdrLevel(response: Record<string, unknown> | undefined, lines: number | undefined): string | undefined {
   if (lines === undefined) return undefined;
-  const streams = response?.['streamingData'];
-  const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
-  if (!Array.isArray(formats) || formats.length > 128) return undefined;
+  const formats = adaptiveFormats(response?.['streamingData']);
+  if (!formats.length) return undefined;
   const levels = new Set<string>();
   const ambiguous = new Set<string>();
   for (const format of formats) {
@@ -276,7 +276,11 @@ function offeredHdrLevel(response: Record<string, unknown> | undefined, lines: n
     const label = format['qualityLabel'];
     const level = format['quality'];
     if (typeof level !== 'string') continue;
-    if (typeof label === 'string' && label.length <= 32 && /\bHDR\b/.test(label)) {
+    const color = format['colorInfo'];
+    const transfer = isRecord(color) ? color['transferCharacteristics'] : undefined;
+    if (transfer === 'COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084' ||
+        transfer === 'COLOR_TRANSFER_CHARACTERISTICS_ARIB_STD_B67' ||
+        (transfer === undefined && typeof label === 'string' && label.length <= 32 && /\bHDR\b/.test(label))) {
       levels.add(level);
     } else {
       ambiguous.add(level);
@@ -309,6 +313,20 @@ interface PlayerStatsElement extends Element {
 
 /** Route video ids kept to recognize an element that still holds an earlier video. */
 const MAX_RECENT_ROUTE_IDS = 8;
+
+// Only a level whose known variants all fit can serve as an FPS ceiling.
+// Never filter the player's list or infer that a missing rate is compatible.
+function preferredFpsLevel(response: Record<string, unknown>, levels: unknown[], limit: number, cap: number) {
+  const rates = new Map<string, number>();
+  for (const format of adaptiveFormats(response['streamingData'])) {
+    if (!isRecord(format) || typeof format['quality'] !== 'string' ||
+        typeof format['mimeType'] !== 'string' || !format['mimeType'].startsWith('video/')) continue;
+    const key = format['quality'];
+    rates.set(key, Math.max(rates.get(key) ?? 0, bounded(format['fps'], 240) || Infinity));
+  }
+  return VIDEO_LEVELS.find(([height, , key]) => height <= cap && levels.includes(key) &&
+    (rates.get(key) ?? Infinity) <= limit)?.[2];
+}
 
 const QUALITY_API_MAP = new Map<string, string>(VIDEO_LEVELS.map(([, label, api]) => [label, api]));
 
@@ -580,7 +598,9 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     setter: NonNullable<PlayerStatsElement['setPlaybackQualityRange']>;
     sessionId: number;
     quality: string;
+    fixed: boolean;
     outputGeneration: number;
+    ceiling: string | undefined;
   }>();
 
   /**
@@ -595,6 +615,14 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   };
 
   let adaptiveSession = -1;
+  let adaptiveCeiling: string | undefined;
+  let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  const cancelRecovery = (): void => {
+    clearTimeout(recoveryTimer);
+    recoveryTimer = undefined;
+  };
+  signal.addEventListener('abort', cancelRecovery, { once: true });
+
   let playerSelection: { session: number; level: string } | undefined;
   const applyPreferredVideoQuality = (
     video: HTMLVideoElement, sessionId: number, response: Record<string, unknown> | undefined,
@@ -603,7 +631,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     const setter = player?.setPlaybackQualityRange;
     if (!player || typeof setter !== 'function') return;
 
-    const { preferredQuality: pref = 'auto', preferHdr } = runtime.config.get().smartSpeed;
+    const { preferredQuality: pref = 'auto', preferHdr, videoFpsLimit = 'auto' } = runtime.config.get().smartSpeed;
     // A native selection may specify a particular format at this level. Leave it in charge
     // for this title and apply only its portable resolution on subsequent titles.
     if (playerSelection?.session === sessionId && playerSelection.level === pref) return;
@@ -611,16 +639,22 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     const chosen = QUALITY_API_MAP.get(pref);
     let ceiling = pref === 'maximum' ? undefined : chosen ?? autoCeiling;
     let requested: string | undefined;
+    if (sessionId === adaptiveSession && adaptiveCeiling) ceiling = adaptiveCeiling;
     try {
-      if (pref !== 'auto' && sessionId !== adaptiveSession && response) {
-        const offered = player.getAvailableQualityLevels?.();
-        if (Array.isArray(offered) && offered.length <= 32) {
-          const cap = VIDEO_LEVELS.find(([, label]) => label === pref)?.[0] ?? Infinity;
-          requested = VIDEO_LEVELS.find(([height, , api]) => height <= cap && offered.includes(api))?.[2];
-        }
-      }
       if (pref === 'auto' && supportsHdr && preferHdr) {
         ceiling = offeredHdrLevel(response, outputLines) ?? ceiling;
+      }
+      if (response && (videoFpsLimit !== 'auto' || (pref !== 'auto' && sessionId !== adaptiveSession))) {
+        const offered = player.getAvailableQualityLevels?.();
+        if (Array.isArray(offered) && offered.length <= 32) {
+          const cap = VIDEO_LEVELS.find(([, , api]) => api === ceiling)?.[0] ?? Infinity;
+          const withinRate = videoFpsLimit === 'auto' ? undefined
+            : preferredFpsLevel(response, offered, Number(videoFpsLimit), cap);
+          ceiling = withinRate ?? ceiling;
+          if (pref !== 'auto' && sessionId !== adaptiveSession) {
+            requested = withinRate ?? VIDEO_LEVELS.find(([height, , api]) => height <= cap && offered.includes(api))?.[2];
+          }
+        }
       }
     } catch {
       // Metadata can disappear during transitions. Keep the normal adaptive range.
@@ -639,9 +673,53 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       // on, and nothing is cached, so the next loadedmetadata or playing event tries again.
       return;
     }
-    qualityByPlayer.set(player, { setter, sessionId, quality, outputGeneration });
+    cancelRecovery();
+    const fixed = requested !== undefined && min !== 'tiny';
+    qualityByPlayer.set(player, { setter, sessionId, quality, fixed, ceiling, outputGeneration });
+    if (fixed) watchFixedRange(video);
     log('playback.quality', { session: sessionId, preference: pref, range: quality, outputLines });
   };
+
+  function frameCounters(video: HTMLVideoElement): VideoPlaybackQuality | undefined {
+    try { return video.getVideoPlaybackQuality?.(); } catch { return undefined; }
+  }
+
+  // A single, session-bound observation per fixed request. No polling or stream restart.
+  function watchFixedRange(video: HTMLVideoElement): void {
+    if (recoveryTimer !== undefined || video.ended || video.paused || video.seeking || doc.visibilityState === 'hidden') return;
+    const player = findPlayer(video, 'setPlaybackQualityRange');
+    const range = player && qualityByPlayer.get(player);
+    if (!player || !range?.fixed || range.sessionId === adaptiveSession) return;
+    const time = video.currentTime;
+    const start = frameCounters(video);
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = undefined;
+      if (signal.aborted || doc.visibilityState === 'hidden' || video.paused || video.seeking || video.ended ||
+          runtime.player.getActiveVideo() !== video || qualityByPlayer.get(player) !== range ||
+          findPlayer(video, 'setPlaybackQualityRange') !== player ||
+          runtime.playback.getSnapshot().sessionId !== range.sessionId) return;
+      const now = frameCounters(video);
+      const frames = now && start ? now.totalVideoFrames - start.totalVideoFrames : 0;
+      const drops = now && start ? now.droppedVideoFrames - start.droppedVideoFrames : 0;
+      const stalled = video.currentTime === time ||
+        (start && now && now.totalVideoFrames === 0 && video.readyState < 3);
+      if (stalled || (frames >= 120 && drops > frames / 10)) {
+        relaxRange(video, stalled ? 'stall' : 'drops');
+      }
+    }, 8000);
+  }
+
+  function relaxRange(video: HTMLVideoElement, reason: string): void {
+    const player = findPlayer(video, 'setPlaybackQualityRange');
+    const range = player && qualityByPlayer.get(player);
+    if (!range?.fixed || range.sessionId !== runtime.playback.getSnapshot().sessionId ||
+        range.sessionId === adaptiveSession) return;
+    adaptiveSession = range.sessionId;
+    adaptiveCeiling = range.ceiling;
+    cancelRecovery();
+    log('playback.adaptiveRequested', { session: adaptiveSession, reason });
+    applyPreferredVideoQuality(video, adaptiveSession, undefined);
+  }
 
   /**
    * Calls an optional read of the player that owns `video` (not the first player in the document,
@@ -850,12 +928,13 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       }
       applyPreferredVideoQuality(video, nextSession, metadata?.response);
       // Retried on later loadedmetadata and playing events until the tracks are known.
-      runtime.applyOriginalAudio();
+      runtime.applyOriginalAudio(adaptiveFormats(metadata?.response['streamingData']));
       probeVideoFps(video, nextSession);
     } else {
       fpsProbeController?.abort();
       fpsProbeController = null;
       lastFpsSessionId = 0;
+      cancelRecovery();
       runtime.player.unbind();
       runtime.ui.clearSkipPrompt();
     }
@@ -969,6 +1048,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
               try { last.setter.call(player, 'auto', 'auto'); } catch { /* The native command still runs. */ }
               qualityByPlayer.delete(player);
             }
+            cancelRecovery();
             playerSelection = { session: runtime.playback.getSnapshot().sessionId, level };
           },
           value: (item) => runtime.ui.choiceValue(item),
@@ -1051,8 +1131,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         lastFpsSessionId = 0;
       }
       if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality ||
+          previous.smartSpeed.videoFpsLimit !== current.smartSpeed.videoFpsLimit ||
           previous.smartSpeed.preferHdr !== current.smartSpeed.preferHdr) {
         adaptiveSession = -1;
+        adaptiveCeiling = undefined;
         sync();
       }
       if (matchingIs && !matchingWas) {
@@ -1082,17 +1164,21 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
     }
-    // Release the fixed range once on rebuffering. Keep the preference for the next title.
-    doc.addEventListener('waiting', (event) => {
+    const handleBuffering = (event: Event): void => {
       const video = runtime.player.getActiveVideo();
-      if (!video || event.target !== video || video.seeking || video.currentTime <= 0) return;
-      const player = findPlayer(video, 'setPlaybackQualityRange');
-      const last = player && qualityByPlayer.get(player);
-      if (!last || last.quality.startsWith('tiny..') || last.quality === 'auto..auto' ||
-          last.sessionId !== runtime.playback.getSnapshot().sessionId || last.sessionId === adaptiveSession) return;
-      adaptiveSession = last.sessionId;
-      applyPreferredVideoQuality(video, adaptiveSession, undefined);
-    }, { capture: true, signal });
+      if (!video || event.target !== video || video.seeking || video.paused || video.ended ||
+          doc.visibilityState === 'hidden') return;
+      if (event.type === 'waiting' && video.currentTime > 0) relaxRange(video, 'waiting');
+      else watchFixedRange(video);
+    };
+    for (const event of ['waiting', 'stalled', 'play', 'ratechange']) {
+      doc.addEventListener(event, handleBuffering, { capture: true, signal });
+    }
+    for (const event of ['pause', 'seeking', 'ended']) {
+      doc.addEventListener(event, (e) => {
+        if (e.target === runtime.player.getActiveVideo()) cancelRecovery();
+      }, { capture: true, signal });
+    }
     // A load that fails before its metadata still reaches the playback state. Other elements'
     // errors (images, scripts) are ignored.
     doc.addEventListener(
@@ -1107,7 +1193,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       'visibilitychange',
       () => {
         runtime.ui.syncClock();
-        if (doc.visibilityState === 'hidden') flushSettingsCopy();
+        if (doc.visibilityState === 'hidden') {
+          cancelRecovery();
+          flushSettingsCopy();
+        }
         if (doc.visibilityState === 'visible') {
           const capabilities = readStartupCapabilities(nativeBridge);
           outputLines = capabilities.displayModeLines;

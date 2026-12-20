@@ -28,3 +28,5 @@ For a remote action that removes its own overlay, dispatch a second key-down wit
 For feed changes, mutate an offscreen tile before intersection, delay a second lookup and verify the focused result is visible immediately. Move a card out of view before its response arrives and check that it cannot write stale metadata.
 
 For opt-in local history, assert the disabled startup read count before testing persistence. Exercise the enabled action with captured cards and an existing queue entry.
+
+Exercise fixed playback at time zero, with a changing media clock and with stale callbacks after unbind. A channel toggle must preserve dormant codec and bitrate choices through a round trip.

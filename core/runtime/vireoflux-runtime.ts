@@ -763,12 +763,12 @@ export class VireoFluxRuntime {
    * Applies track preferences at most once per playback session, so a
    * track the user then chooses in the player is kept. Returns null when there is nothing to do.
    */
-  public applyOriginalAudio(): OriginalAudioResult | null {
+  public applyOriginalAudio(formats?: readonly unknown[]): OriginalAudioResult | null {
     const { audioLanguage, preferOriginalAudio } = this.config.get().smartSpeed;
     if (!preferOriginalAudio && audioLanguage === 'auto') return null;
     const sessionId = this.playback.getSnapshot().sessionId;
     if (sessionId === 0 || sessionId === this.originalAudioSessionId) return null;
-    const result = selectOriginalAudio(findPlayerApi(this.player.getActiveVideo()), audioLanguage, preferOriginalAudio);
+    const result = selectOriginalAudio(findPlayerApi(this.player.getActiveVideo()), audioLanguage, preferOriginalAudio, formats);
     if (result !== 'pending') this.originalAudioSessionId = sessionId;
     if (result === 'switched' && audioLanguage === 'auto') this.ui.showActionToast(this.ui.text('toast.originalAudio'));
     return result;

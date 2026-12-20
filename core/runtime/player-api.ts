@@ -1,3 +1,4 @@
+import { isRecord } from '../validation/media-input.js';
 import { audioLanguageCode } from '../configuration/configuration-store.js';
 /**
  * Typed access to the TV player's own public API.
@@ -68,6 +69,13 @@ function trackLanguage(track: PlayerAudioTrack): string | undefined {
   return audioLanguageCode(/^([a-z]{2,3})(?:-[a-zA-Z0-9]{2,8})*\.\d+$/.exec(id)?.[1]);
 }
 
+export function alternateAudioRole(format: Record<string, unknown>): 'AD' | 'VB' | undefined {
+  const track = isRecord(format['audioTrack']) ? format['audioTrack'] : undefined;
+  if (format['isDescriptive'] === true || track?.['isDescriptive'] === true) return 'AD';
+  if (format['isVb'] === true || track?.['isVb'] === true) return 'VB';
+  return undefined;
+}
+
 // Offer only languages that selection can resolve without guessing a track role.
 export function uniqueAudioLanguages(api: Partial<TvPlayerApi> | null): string[] {
   try {
@@ -97,7 +105,8 @@ export type OriginalAudioResult =
   | 'unavailable';
 
 /** Select a unique language first, otherwise optionally undo automatic dubbing. */
-export function selectOriginalAudio(api: Partial<TvPlayerApi> | null, language = 'auto', preferOriginal = true): OriginalAudioResult {
+export function selectOriginalAudio(api: Partial<TvPlayerApi> | null, language = 'auto', preferOriginal = true,
+  formats: readonly unknown[] = []): OriginalAudioResult {
   if (
     !api ||
     typeof api.getAudioTrack !== 'function' ||
@@ -113,7 +122,17 @@ export function selectOriginalAudio(api: Partial<TvPlayerApi> | null, language =
       return 'pending';
     }
     if (available.length > 128) return 'unavailable';
-    const tracks = available.filter(isPlayerAudioTrack);
+    // A descriptive or enhanced role can share its language with the main track.
+    // Do not auto-switch into or out of an explicitly marked role.
+    const special = new Set<string>();
+    for (const format of formats) {
+      if (!isRecord(format) || !isRecord(format['audioTrack'])) continue;
+      const id = format['audioTrack']['id'];
+      if (typeof id === 'string' && alternateAudioRole(format)) special.add(id);
+    }
+    if (special.has(current.getId())) return 'original';
+    const tracks = available.filter((track): track is PlayerAudioTrack =>
+      isPlayerAudioTrack(track) && !special.has(track.getId()));
     let target: PlayerAudioTrack | undefined;
     if (language !== 'auto') {
       const matches = tracks.filter((track) => trackLanguage(track) === language);

@@ -508,6 +508,10 @@ describe('audio channel preference', () => {
     ] })).toEqual(['E-AC-3 5.1', 'Opus 2.0 DRC']);
     expect(availableAudioFormats({ adaptiveFormats: Array(129).fill(track) })).toEqual([]);
     expect(availableAudioFormats(undefined)).toEqual([]);
+    expect(availableAudioFormats({ adaptiveFormats: [
+      { ...track, isVb: true }, { ...track, audioTrack: { isDescriptive: true } },
+      { mimeType: 'audio/mp4', audioChannels: 8 }, { mimeType: 'audio/mp4', bitrate: 512000 },
+    ] })).toEqual(['5.1 VB', '5.1 AD', '8 ch']);
   });
 
   it('names the playing audio from the player stats itag and this title\'s formats', () => {
@@ -541,7 +545,6 @@ describe('audio channel preference', () => {
       runtime.ui.open();
       expect(runtime.ui.openPage('Audio')).toBe(true);
       const row = runtime.ui.getItemIndex('smartSpeed.audioFormat');
-      expect(['smartSpeed.audioChannels', 'smartSpeed.audioCodec', 'smartSpeed.audioBitrate'].map((id) => runtime.ui.getItemIndex(id))).toEqual([-1, -1, -1]);
       for (const [position, [value, audioChannels, audioCodec, audioBitrate]] of expected.entries()) {
         expect(await runtime.ui.activateRow(row)).toBe(true);
         expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.audioFormat');
@@ -556,6 +559,15 @@ describe('audio channel preference', () => {
         });
       }
       expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe('aac');
+      expect(await runtime.ui.applyChoice('smartSpeed.audioChannels', '5.1')).toBe(true);
+      expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe('auto');
+      expect(await runtime.ui.applyChoice('smartSpeed.audioCodec', 'opus')).toBe(false);
+      expect(await runtime.ui.applyChoice('smartSpeed.audioBitrate', 'lowest')).toBe(true);
+      expect(await runtime.ui.applyChoice('smartSpeed.audioChannels', 'stereo')).toBe(true);
+      expect(await runtime.ui.applyChoice('smartSpeed.videoFpsLimit', '30')).toBe(true);
+      expect((await new ConfigurationStore(storage).load()).smartSpeed).toMatchObject({
+        audioCodec: 'aac', audioBitrate: 'lowest', audioChannels: 'stereo', videoFpsLimit: '30',
+      });
     } finally {
       await runtime.dispose();
     }

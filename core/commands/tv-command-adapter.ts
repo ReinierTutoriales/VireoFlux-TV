@@ -18,6 +18,7 @@ export const PLAYER_MENU_CHOICES: ReadonlySet<string> = new Set([
   'smartSpeed.preferredQuality',
   'smartSpeed.qualityPolicy',
   'smartSpeed.audioFormat',
+  'smartSpeed.audioChannels',
 ]);
 
 const ENGLISH_LABEL: FluxMenuLabel = (key) => formatMessage('en', key);
@@ -430,7 +431,6 @@ function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel, m
 }
 
 const QUALITY_ITEM = 'smartSpeed.preferredQuality';
-const AUDIO_ITEM = 'smartSpeed.audioFormat';
 const LEVEL_BY_API = new Map<string, string>(VIDEO_LEVELS.map(([, label, api]) => [api, label]));
 /** The `settingDatas` entry of a client setting command for `item`, or null. */
 function clientSetting(cmd: unknown, item: string): Record<string, unknown> | null {
@@ -472,7 +472,7 @@ function playerSettingChoice(
   }
   const surround = clientSetting(cmd, 'USER_AUDIO_51_PREFERENCE');
   if (surround && typeof surround['boolValue'] === 'boolean') {
-    return { item: AUDIO_ITEM, value: surround['boolValue'] ? 'audio-eac3' : 'audio-opus-high' };
+    return { item: 'smartSpeed.audioChannels', value: surround['boolValue'] ? '5.1' : 'stereo' };
   }
   return null;
 }

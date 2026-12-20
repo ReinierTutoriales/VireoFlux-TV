@@ -875,7 +875,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     // FluxVideo follows FluxShield; its settings open the page, in a fixed order.
     expect(ui.getView()).toBe('Video');
     const videoIds = liveRows().map((r) => r.dataset['id']);
-    expect(videoIds).toEqual(['smartSpeed.preferredQuality', 'ui.showResolution', 'smartSpeed.qualityPolicy']);
+    expect(videoIds).toEqual(['smartSpeed.preferredQuality', 'ui.showResolution', 'smartSpeed.qualityPolicy', 'smartSpeed.videoFpsLimit']);
     const hintText = (): string | undefined => textOf(livePanel(), 'vf-hint');
 
     // Quality is a ceiling. With none chosen it shows the highest level the 2160-line mode shows.
@@ -940,7 +940,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(ui.getView()).toBe('Audio');
     // One format list leads FluxAudio, then language and original audio.
     expect(liveRows().map((r) => r.dataset['id'])).toEqual([
-      'smartSpeed.audioFormat', 'smartSpeed.audioLanguage', 'smartSpeed.preferOriginalAudio', 'ui.showAudio',
+      'smartSpeed.audioFormat', 'smartSpeed.audioLanguage', 'smartSpeed.preferOriginalAudio',
+      'smartSpeed.audioChannels', 'smartSpeed.audioCodec', 'smartSpeed.audioBitrate', 'ui.showAudio',
     ]);
     expect(textOf(liveRows()[0], 'vf-value')).toBe("Video's original");
     await ui.handleKeyDown('Enter');
@@ -1550,6 +1551,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     try {
       await runtime.start();
       const { adapter, resolve } = syncedAdapter(runtime, forwarded);
+      await runtime.ui.applyChoice('smartSpeed.audioFormat', 'audio-aac');
       const reopen = { openClientOverlayAction: { type: 'CLIENT_OVERLAY_TYPE_AUDIO', updateAction: true } };
       // As the client builds it from the player's own preference (off).
       const surround = () => ({ compactLinkRenderer: {
@@ -1567,12 +1569,12 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       forwarded.length = 0;
       resolve(firstRow.serviceEndpoint);
       expect(forwarded).toEqual([surround().compactLinkRenderer.serviceEndpoint]);
-      await vi.waitFor(() => expect(runtime.config.get().smartSpeed).toMatchObject({ audioChannels: '5.1', audioCodec: 'eac3' }));
+      await vi.waitFor(() => expect(runtime.config.get().smartSpeed).toMatchObject({ audioChannels: '5.1', audioCodec: 'aac', audioBitrate: 'highest' }));
       const second = overlayPopup('audio-overlay', [surround()]);
       resolve(second);
       expect(listOf(second).items[0]).toEqual(surround());
       resolve(clientSetting('USER_AUDIO_51_PREFERENCE', { boolValue: false }));
-      await vi.waitFor(() => expect(runtime.config.get().smartSpeed).toMatchObject({ audioChannels: 'stereo', audioCodec: 'opus' }));
+      await vi.waitFor(() => expect(runtime.config.get().smartSpeed).toMatchObject({ audioChannels: 'stereo', audioCodec: 'aac', audioBitrate: 'highest' }));
       adapter.dispose();
     } finally {
       await runtime.dispose();

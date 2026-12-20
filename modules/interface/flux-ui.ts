@@ -4,6 +4,10 @@ import {
   DISCOVERY_DAYS,
   effectiveAudioCodec,
   AUDIO_LANGUAGES,
+  AUDIO_CHANNELS,
+  AUDIO_BITRATES,
+  CODECS_BY_CHANNELS,
+  VIDEO_FPS_LIMITS,
   DIM_AFTER_MINUTES_STEPS,
   SWITCH_HOLD_MS_STEPS,
   WATCHED_PERCENT_STEPS,
@@ -561,6 +565,16 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       apply: (c) => value === 'preferred' ? c : { ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: value } },
     })),
   ),
+  choiceItem(
+    'smartSpeed.videoFpsLimit', 'Video', 'Preferred frame rate limit',
+    'Prefer levels within this frame rate when the video lists them',
+    (s) => (s.smartSpeed.videoFpsLimit ?? 'auto') !== 'auto',
+    (s) => s.smartSpeed.videoFpsLimit ?? 'auto',
+    (s) => VIDEO_FPS_LIMITS.map((value) => ({
+      value, selected: value === (s.smartSpeed.videoFpsLimit ?? 'auto'),
+      apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, videoFpsLimit: value } }),
+    })),
+  ),
   boolItem(
     'ui.showResolution',
     'Video',
@@ -607,6 +621,30 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       smartSpeed: { ...s.smartSpeed, preferOriginalAudio: !s.smartSpeed.preferOriginalAudio },
     }),
+  ),
+  choiceItem(
+    'smartSpeed.audioChannels', 'Audio', 'Channels', 'Keep your codec preference when changing channels',
+    (s) => s.smartSpeed.audioChannels !== 'auto', (s) => s.smartSpeed.audioChannels,
+    (s) => AUDIO_CHANNELS.map((value) => ({
+      value, selected: value === s.smartSpeed.audioChannels,
+      apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, audioChannels: value } }),
+    })),
+  ),
+  choiceItem(
+    'smartSpeed.audioCodec', 'Audio', 'Audio codec', 'Available combinations depend on the channel setting',
+    (s) => effectiveAudioCodec(s.smartSpeed) !== 'auto', (s) => effectiveAudioCodec(s.smartSpeed),
+    (s) => CODECS_BY_CHANNELS[s.smartSpeed.audioChannels].map((value) => ({
+      value, selected: value === effectiveAudioCodec(s.smartSpeed),
+      apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, audioCodec: value } }),
+    })),
+  ),
+  choiceItem(
+    'smartSpeed.audioBitrate', 'Audio', 'Audio bitrate', 'Compare equivalent formats of the same track',
+    (s) => s.smartSpeed.audioBitrate !== 'auto', (s) => s.smartSpeed.audioBitrate,
+    (s) => AUDIO_BITRATES.map((value) => ({
+      value, selected: value === s.smartSpeed.audioBitrate,
+      apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, audioBitrate: value } }),
+    })),
   ),
   boolItem(
     'ui.showAudio',

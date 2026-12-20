@@ -404,6 +404,19 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
     label: 'Velocidad predeterminada',
     description: 'Se aplica al iniciar cada video',
   },
+  'smartSpeed.videoFpsLimit': {
+    label: 'Límite preferido de FPS',
+    description: 'Prioriza niveles dentro de ese límite cuando el vídeo los ofrece',
+  },
+  'smartSpeed.audioChannels': {
+    label: 'Canales', description: 'Conserva el códec preferido al cambiar de canales',
+  },
+  'smartSpeed.audioCodec': {
+    label: 'Códec de audio', description: 'Las combinaciones dependen de los canales elegidos',
+  },
+  'smartSpeed.audioBitrate': {
+    label: 'Tasa de bits de audio', description: 'Compara formatos equivalentes de la misma pista',
+  },
   'smartSpeed.qualityPolicy': {
     label: 'Modo de calidad',
     description: 'Seguir la pantalla, pedir la máxima disponible o usar la resolución elegida',

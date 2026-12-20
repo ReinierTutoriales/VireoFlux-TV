@@ -2,7 +2,7 @@
 
 Follow the [engineering guide](ENGINEERING-GUIDE.md) for sequencing and boundaries. [Pending work](PENDING-WORK.md#1-open-gates-on-delivered-work) tracks the current release and its open gates. [Validation](VALIDATION.md) preserves the build and device evidence.
 
-Source version: `0.1.18` ([candidate checks](VALIDATION.md#0118-release-candidate)). Published [0.1.17](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.17) for ARMv7. [Earlier TV audits](VALIDATION.md#0110-device-audits) and the [0.1.13 owner audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) cover short playback samples. Upgrade retention, sustained performance and automatic UHD selection remain open.
+Source version: `0.1.18` ([candidate checks](VALIDATION.md#0118-release-candidate)). Published [0.1.18](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.18). [Earlier TV audits](VALIDATION.md#0110-device-audits) and the [0.1.13 owner audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) cover short playback samples. Upgrade retention, sustained performance and automatic UHD selection remain open.
 
 ## P0 — foundation
 - [ ] Verify the [matcher changes](VALIDATION.md#network-matcher-regressions) on TV with filtering on and off. Retire the local override under [ADR 0003](adr/0003-fluxshield-shared-module.md).
@@ -14,6 +14,7 @@ Source version: `0.1.18` ([candidate checks](VALIDATION.md#0118-release-candidat
 - [x] Establish path-aware CI (`.github/workflows/ci.yml` with SHA-pinned Actions and aggregate `ci-gate`), manual Cobalt engine workflow (`.github/workflows/cobalt-engine.yml`), and automated regression test runner; Release signing has produced the published 0.1.2 APK. The full Chromium SBOM remains pending.
 
 ## P1 — reliable product
+- [ ] Validate [fixed-quality recovery and independent audio settings](VALIDATION.md#playback-recovery-and-format-preferences) on both TVs.
 - [ ] Verify [channel playback](VALIDATION.md#channel-playback) on the TV across music, videos, playlists and the end of a row.
 - [ ] Verify [FluxDiscovery](VALIDATION.md#fluxdiscovery) on TV with Music, mixed results, queue transitions and local history across restarts. Bundle implemented and host tested.
 - [x] Implement portable owned TypeScript core and functional module contracts from [FEATURES.md](FEATURES.md) and [DIRECTIVE.md](DIRECTIVE.md): `FluxCore` (`VireoFluxRuntime`, `activateTvDocument`), `FluxCommand`, `FluxSettings` (schema v5), `FluxBridge`, `FluxPlayback` (`PlaybackStateMachine`, `SmartSpeedModule`), `FluxSkip` (`SmartSkipModule`), `FluxClarity` (`ClearViewModule`), `FluxShield` (native Rust engine in `engine/content-filter`, `CosmeticShield` and response options in TypeScript), `FluxDisplay`, `FluxCaptions`, `FluxUI` (right-side D-pad settings panel over the unchanged TV client, English/Spanish), and `FluxUpdate`, compiled into deterministic `dist/modules/vireoflux-modules.js` (`chrome138` target) with unit and regression coverage.

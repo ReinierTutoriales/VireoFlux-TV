@@ -184,3 +184,16 @@ it('offers only unambiguous extra languages and selects the same base code', () 
   expect(uniqueAudioLanguages(playerApi(ORIGINAL, Array(129).fill(hindi)))).toEqual([]);
   expect(uniqueAudioLanguages({ getAvailableAudioTracks: () => { throw new Error('unloaded'); } })).toEqual([]);
 });
+
+it('respects explicit alternate roles during automatic language selection', () => {
+  const extra = track('es.6', false, false);
+  for (const flag of ['isVb', 'isDescriptive']) {
+    const formats = [{ audioTrack: { id: extra.getId() }, [flag]: true }];
+    const api = playerApi(ORIGINAL, [ORIGINAL, extra, DUBBED]);
+    expect(selectOriginalAudio(api, 'es', false, formats)).toBe('switched');
+    expect(api.setAudioTrack).toHaveBeenCalledWith(DUBBED);
+    const manual = playerApi(extra, [ORIGINAL, extra]);
+    expect(selectOriginalAudio(manual, 'en', true, formats)).toBe('original');
+    expect(manual.setAudioTrack).not.toHaveBeenCalled();
+  }
+});

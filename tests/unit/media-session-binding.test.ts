@@ -1099,3 +1099,77 @@ it('shows intrinsic video dimensions on resize, never the requested quality or s
     await runtime.dispose();
   }
 });
+
+it.each(['stall', 'drops', 'progress', 'pause', 'dispose', 'seek'] as const)(
+  'bounds fixed playback recovery on %s and keeps the FPS preference', async (scenario) => {
+    const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
+    const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+    const read = ConfigurationStore.prototype.get;
+    const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
+      this: InstanceType<typeof ConfigurationStore>,
+    ) {
+      const current = read.call(this);
+      return { ...current, smartSpeed: { ...current.smartSpeed, preferredQuality: 'maximum', videoFpsLimit: '30' } };
+    });
+    const video = videoFixture();
+    const player = {
+      setPlaybackQualityRange: vi.fn(),
+      getAvailableQualityLevels: () => ['hd1080', 'hd2160', 'hd720'],
+      getPlayerResponse: () => ({
+        videoDetails: { videoId: 'abcDEF12345' },
+        streamingData: { adaptiveFormats: [
+          { quality: 'hd2160', fps: 30, mimeType: 'video/webm' },
+          { quality: 'hd2160', fps: 60, mimeType: 'video/webm' },
+          { quality: 'hd1080', fps: 30, mimeType: 'video/webm' },
+        ] },
+      }),
+    };
+    let frames = 0;
+    let drops = 0;
+    Object.assign(video, {
+      closest: () => player,
+      getVideoPlaybackQuality: () => ({ totalVideoFrames: frames, droppedVideoFrames: drops }),
+    });
+    const doc = Object.assign(new EventTarget(), {
+      getElementsByTagName: () => ({ length: 1, item: () => video }),
+      getElementById: () => player, querySelector: () => player,
+    });
+    const view = Object.assign(new EventTarget(), {
+      location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+    });
+    Object.assign(view, { top: view });
+    const send = (name: string) => doc.dispatchEvent(Object.defineProperty(new Event(name), 'target', { value: video }));
+    vi.useFakeTimers();
+    try {
+      activateTvDocument(view as unknown as Window);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(player.setPlaybackQualityRange.mock.calls).toEqual([['hd1080', 'hd1080']]);
+      send('waiting');
+      send('stalled');
+      if (scenario === 'dispose') view.dispatchEvent(new Event('pagehide'));
+      if (scenario === 'pause') send('pause');
+      if (scenario === 'seek') send('seeking');
+      if (scenario === 'progress' || scenario === 'drops') {
+        frames = 200;
+        drops = scenario === 'drops' ? 40 : 1;
+        video.currentTime = 7;
+      }
+      await vi.advanceTimersByTimeAsync(7500);
+      expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      send('playing');
+      if (scenario === 'stall' || scenario === 'drops') {
+        expect(player.setPlaybackQualityRange.mock.calls).toEqual([['hd1080', 'hd1080'], ['tiny', 'hd1080']]);
+        send('waiting');
+        await vi.advanceTimersByTimeAsync(9000);
+        expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(2);
+      } else {
+        expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      view.dispatchEvent(new Event('pagehide'));
+      vi.useRealTimers();
+      config.mockRestore();
+    }
+  },
+);
