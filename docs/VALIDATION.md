@@ -1753,3 +1753,19 @@ Owner review of `b6a319d` and `2a14eb3` found three changes against earlier owne
 - **Owner report.** With the current APK on the owner's TVs, FluxShield blocks ads and videos start without a black screen.
 - **Effect.** The black-video device gate in [PENDING-WORK.md](PENDING-WORK.md) is closed. The hypotheses in [FluxShield TV coverage](evidence/2026-12-08-fluxshield-tv-coverage.md#3b-black-video-with-fluxshield-on-the-players-preroll-check) and the "Black video: cause open" note in this file are historical: they describe earlier builds, not the current one.
 - **Checks.** Documentation only: `npm run verify:docs`.
+
+### 0.1.19 release candidate
+
+Version 0.1.19 maps to Android version code 119. Source changes since 0.1.18:
+- Patch 0011 and playback recovery: native format selections are kept, playback recovers from stalls, and audio and frame rate choices stay independent.
+- One quality and one audio format list, shared with the player's own controls ([one quality and one audio list](#one-quality-and-one-audio-list-restored-2026-12-20)).
+- The settings menu is rebuilt as TV Material 3 settings lists: switches and lists of options only, sections, disabled dependent rows and confirmations ([settings lists](#tv-material-3-settings-lists-2026-12-20)).
+- Panel rows, the skip prompt and the share dialog follow TV Material 3 list item and button values ([list items](#tv-material-3-list-items-skip-button-and-share-dialog-2026-12-20)).
+
+Build review before dispatch (cobalt-engine runs on `main` from 2026-12-18 to 2026-12-20, `android-arm` gold `full-apk`):
+- Each finished in one segment: 65 to 96 minutes of build after about 8 minutes of dependency sync.
+- sccache served 29,041 to 29,056 of 29,056 compiler calls from the GitHub Actions cache (99.95 to 100%).
+- Siso ran up to 2,048 actions at once on the 4-CPU runner, so local parallelism is not the limit. About 28,000 cache reads took about 60 minutes (about 8 per second); linking `libchrobalt.so` took 8 to 10 minutes.
+- Possible later improvement, not applied: keep the build directory between commits so that unchanged objects are not read again from the cache. It needs its own change and measurement: cache size limits, invalidation when `upstream.lock` or a patch changes, and a clean-build fallback.
+
+Release validation requires a gold ARMv7 APK and verification of its signature and version. The owner then uses it on TV; problems found are reported and fixed.
