@@ -2282,20 +2282,20 @@ const O = `#${OVERLAY_ID}`;
  * inside the 5% overscan margins of the Android TV layout guide (48dp sides, 27dp top and bottom).
  * Material 3 for TV: the system typeface (Roboto on Android TV, nothing bundled or downloaded),
  * Material Symbols Rounded icons (filled when focused),
- * tonal surfaces, a 1.03 focus scale and Material 3 switches. Colors are the Material 3 dark
+ * tonal surfaces, TV Material 3 list items (1.05 focus scale) and switches. Colors are the Material 3 dark
  * Fidelity scheme of the logo cyan #15C3D3 (material-color-utilities 0.4.0); on the light focused
  * row, accents use its inverse primary. Text sizes follow the Material 3 type scale with 1em as
  * 16sp: title large, title medium labels, body small descriptions, label large values, label
  * medium chips and label small hints, with the weights (400 and 500, which every Android Roboto
  * has) and tracking of androidx tv-material TypeScaleTokens; chips keep no tracking so row text wraps
- * as before. A 24sp line for the label replaces 20sp, with 2sp less padding on each side
- * vertically to retain the same single-line row height. Entry and focus animate separately.
+ * as before. The 24sp label line and the 16sp description line fill a 64dp two-line list item
+ * with its 12dp padding. Entry and focus animate separately.
  */
 export const FLUX_UI_CSS = [
-  `:root{--vf-base:max(14px,min(calc(100vw / 60),calc(100vh / 33.75)));--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-card:#252b2c;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
+  `:root{--vf-base:max(14px,min(calc(100vw / 60),calc(100vh / 33.75)));--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
   // AMOLED: pure black VireoFlux surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
-  `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-card:#161d1e;--vf-line:#252b2c;--vf-track:#252b2c}`,
+  `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-line:#252b2c;--vf-track:#252b2c}`,
   // CSS containment keeps layout and paint of VireoFlux surfaces from invalidating the TV page.
   // Panel: Material 3 large shape and tonal surfaces. Per Cobalt's clients performance guide
   // (cobalt/doc/clients_performance_guide.md, 27.lts.22): no overflow clipping under rounded
@@ -2318,12 +2318,15 @@ export const FLUX_UI_CSS = [
   `${O} .vf-list::after{bottom:0;transform:rotate(180deg)}`,
   `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.35em;padding:.35em 1em .5em}`,
   `${O} .vf-list[data-glide="true"] .vf-track,${O} .vf-list[data-glide="true"] .vf-scroll-thumb{transition:transform .15s var(--vf-ease)}`,
-  `${O} .vf-scroll{position:absolute;inset-block:0;inset-inline-end:.3em;width:.22em;border-radius:.11em;background:var(--vf-line);pointer-events:none;opacity:0;transition:opacity .15s var(--vf-ease)}`,
+  `${O} .vf-scroll{position:absolute;inset-block:0;inset-inline-end:.2em;width:.22em;border-radius:.11em;background:var(--vf-line);pointer-events:none;opacity:0;transition:opacity .15s var(--vf-ease)}`,
   `${O} .vf-scroll[data-visible="true"]{opacity:1}`,
   `${O} .vf-scroll-thumb{width:100%;border-radius:.11em;background:var(--vf-accent)}`,
-  // Rows: focus scales and inverts like the TV client's own lists; only transform and colors change.
-  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.8em;width:100%;min-height:3.4em;flex-shrink:0;margin:0;padding:.45em .8em;border:0;border-radius:1em;background:var(--vf-card);color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
-  `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.03)}`,
+  // Rows are TV Material 3 list items (androidx tv-material ListItemDefaults): transparent at rest,
+  // inverse surface and a 1.05 scale on focus, 8dp corners, 16dp x 12dp padding, 8dp between leading,
+  // text and trailing content, 48dp one-line and 64dp two-line minimum heights. Only transform and
+  // colors change.
+  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.5em;width:100%;min-height:3em;flex-shrink:0;margin:0;padding:.75em 1em;border:0;border-radius:.5em;background:transparent;color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
+  `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}`,
   `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.2em;height:1.2em;background:currentColor;mask:var(--vf-icon) center/contain no-repeat}`,
   // Outline at rest, filled on focus and in the header (Material 3); one rule when both are equal.
   ...(Object.keys(FLUX_ICONS) as FluxIcon[]).map((name) => {
@@ -2337,7 +2340,7 @@ export const FLUX_UI_CSS = [
   `${O} .vireoflux-setting-row:focus .vf-icon-chip{background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
   `${O} .vf-header .vf-icon{width:1.35em;height:1.35em;color:var(--vf-accent)}`,
   `${O} .vf-header .vf-back{color:var(--vf-muted)}`,
-  `${O} .vf-row-text{display:flex;flex-direction:column;gap:.15em;flex:1;min-width:0}`,
+  `${O} .vf-row-text{display:flex;flex-direction:column;flex:1;min-width:0}`,
   `${O} .vf-row-label{font-size:1em;font-weight:500;line-height:1.5;letter-spacing:.0125em}`,
   `${O} .vf-row-desc{font-size:.75em;line-height:1.33;letter-spacing:.0167em;color:var(--vf-muted)}`,
   `${O} .vireoflux-setting-row:focus .vf-row-desc{color:var(--vf-focus-muted)}`,
@@ -2357,7 +2360,6 @@ export const FLUX_UI_CSS = [
   // Lists of options: one-line rows (48dp, TV one-line list item) led by a radio button, or a
   // checkbox where several options can be on (androidx tv-material RadioButtonTokens: 20dp icon,
   // 2dp ring; CheckboxTokens: 18dp box, 2dp outline, 2dp corners).
-  `${O} .vf-choice-row{min-height:3em}`,
   `${O} .vf-radio{position:relative;flex-shrink:0;box-sizing:border-box;width:1.25em;height:1.25em;border-radius:50%;border:.125em solid var(--vf-outline)}`,
   `${O} .vf-radio::after{content:"";position:absolute;inset:.1875em;border-radius:50%;background:currentColor;transform:scale(0);transition:transform .15s var(--vf-ease)}`,
   `${O} .vf-choice-row[data-state="on"] .vf-radio{border-color:var(--vf-accent);color:var(--vf-accent)}`,
@@ -2392,11 +2394,13 @@ export const FLUX_UI_CSS = [
   // safe margin, so its left edge is at 55vw or more.
   `#${ACTION_TOAST_ID}{inset:calc(var(--vf-safe-y) + 2.2em) auto auto 50%;box-sizing:border-box;transform:translateX(-50%);max-width:45vw;font-size:var(--vf-base);text-align:center;background:var(--vf-focus-bg);color:var(--vf-focus-text);pointer-events:none}`,
   `${O} #${ACTION_TOAST_ID}{inset:auto auto var(--vf-safe-y) 30vw;max-width:46vw}`,
-  `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;outline:none;transition:transform .15s var(--vf-ease)}`,
-  `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}`,
+  // The skip prompt is a TV Material 3 button (androidx tv-material ButtonDefaults): surface variant
+  // at 80% at rest, on surface with a 1.1 scale on focus.
+  `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;border:0;outline:none;background:rgba(60,73,75,.8);color:rgba(221,228,228,.8);transition:transform .15s var(--vf-ease)}`,
+  `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.1)}`,
   // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoFlux surfaces.
   `html[data-vireoflux-reduce-motion="true"] *{transition:none!important;animation:none!important}`,
-  `@media (prefers-reduced-motion:reduce){${O} *,${O} .vf-panel{transition:none!important;animation:none!important}}`,
+  `@media (prefers-reduced-motion:reduce){${O} *,#${SKIP_TOAST_ID}{transition:none!important;animation:none!important}}`,
 ].join('');
 
 export function formatClockText(date: Date, use24Hour: boolean, locale: FluxLocale = 'en'): string {

@@ -11,11 +11,14 @@ const STYLE_ID = 'vireoflux-share-styles';
 const MODULE_PX = 8;
 const QUIET_ZONE = 4;
 const AUTO_CLOSE_MS = 60_000;
-const CSS =
+// Sized from the FluxUI base unit (1em = 16dp of the 960 x 540 dp TV layout), so the code reads the
+// same at 720p, 1080p and 4K. The fallback repeats FluxUI's definition for a page without its sheet.
+export const FLUX_SHARE_CSS =
   `#${OVERLAY_ID}{position:fixed;inset:0;z-index:2147483646;display:flex;flex-direction:column;` +
-  'align-items:center;justify-content:center;gap:24px;background:rgba(0,0,0,.85);color:#fff;' +
-  'font:500 28px/1.3 Roboto,"Noto Sans",sans-serif;text-align:center}' +
-  `#${OVERLAY_ID} canvas{image-rendering:pixelated}`;
+  'align-items:center;justify-content:center;gap:.75em;background:rgba(0,0,0,.85);color:#fff;' +
+  'font:500 var(--vf-base,max(14px,min(calc(100vw / 60),calc(100vh / 33.75))))/1.3 Roboto,"Noto Sans",sans-serif;' +
+  'text-align:center}' +
+  `#${OVERLAY_ID} canvas{width:min(11em,50vh);height:auto;image-rendering:pixelated}`;
 
 /** Owner donation page (PayPal.Me), shown as given by the owner. */
 export const SUPPORT_URL = 'https://www.paypal.com/paypalme/ReinierTutoriales';
@@ -95,7 +98,7 @@ export class FluxShareOverlay {
 
     this.close();
     this.sheet ??= createDocumentStylesheet(doc, STYLE_ID);
-    this.sheet?.replace(CSS);
+    this.sheet?.replace(FLUX_SHARE_CSS);
     const overlay = doc.createElement('div');
     overlay.id = OVERLAY_ID;
     overlay.setAttribute('role', 'dialog');
