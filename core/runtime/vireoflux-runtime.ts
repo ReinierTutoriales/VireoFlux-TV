@@ -1,6 +1,6 @@
 import { discoveryCards, FluxDiscovery } from '../../modules/interface/flux-discovery.js';
 import { VIDEO_ID, isRecord } from '../validation/media-input.js';
-import { PLAYER_MENU_CHOICES } from '../commands/tv-command-adapter.js';
+import { PLAYER_MENU_CHOICES, PLAYER_SETTING_CHOICES } from '../commands/tv-command-adapter.js';
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
@@ -24,7 +24,7 @@ import {
   FluxPictureInPicture,
 } from '../../modules/display/flux-picture-in-picture.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
-import { FluxUIModule, actionItem, cycleArray, stepItem } from '../../modules/interface/flux-ui.js';
+import { FluxUIModule, actionItem, infoItem, listItem } from '../../modules/interface/flux-ui.js';
 import { FluxCaptionsModule } from '../../modules/playback/flux-captions.js';
 import {
   SmartSkipModule,
@@ -66,6 +66,9 @@ export interface VireoFluxRuntimeOptions {
   readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
+  readonly getPlaybackReport?: (video: HTMLVideoElement, videoId: string) => {
+    video: string; decoder: string; offered: string; display: string; audio: string; output: string;
+  } | null;
   readonly getAudioFormats?: (videoId: string) => string[];
   /** The audio format the player reports for this video, or null when unknown. */
   readonly getPlayingAudio?: (video: HTMLVideoElement, videoId: string) => string | null;
@@ -294,18 +297,35 @@ export class VireoFluxRuntime {
             } catch {
               return this.ui.text('discover.clearFailed');
             }
-          }, { keepOpen: true, exclusive: true }),
+          }, { keepOpen: true, exclusive: true, confirm: true }),
         ...codecItems(options?.hardwareVideoCodecs ?? []),
-        actionItem(
+        infoItem(
+          'playback.videoState',
+          'Video',
+          'Playing video',
+          'What plays now: resolution, HDR and the qualities in this video',
+          () => {
+            const video = this.player.getActiveVideo();
+            const { videoId } = this.playback.getSnapshot();
+            const report = video && videoId && options?.getPlaybackReport?.(video, videoId);
+            return report ? this.ui.text('playback.videoState', report) : this.ui.text('playback.infoUnavailable');
+          },
+        ),
+        infoItem(
           'playback.audioInfo',
           'Audio',
           'Audio in this video',
-          'Lists the formats this video offers: codec, channels and DRC',
+          'What plays now, how the sound goes out and the formats in this video',
           () => {
             const { videoId } = this.playback.getSnapshot();
             const formats = videoId ? options?.getAudioFormats?.(videoId) : undefined;
-            if (!formats?.length) return Promise.resolve(this.ui.text('audio.unknown'));
-            return Promise.resolve(this.ui.text('audio.available', { total: formats.length, formats: formats.join('  ·  ') }));
+            const video = this.player.getActiveVideo();
+            const report = video && videoId && options?.getPlaybackReport?.(video, videoId);
+            if (report) return this.ui.text('playback.audioState', {
+              audio: report.audio, output: report.output, offered: formats?.slice(0, 8).join(', ') || '—',
+            });
+            if (!formats?.length) return this.ui.text('audio.unknown');
+            return this.ui.text('audio.available', { total: formats.length, formats: formats.join('  ·  ') });
           },
         ),
         actionItem(
@@ -389,7 +409,14 @@ export class VireoFluxRuntime {
             const saved = await this.smartSpeed.setPlaybackRate(playbackRate, channelId);
             return this.ui.text('speed.channelSaved', { rate: saved });
           },
-          { keepOpen: true },
+          {
+            keepOpen: true,
+            getSwitch: (s) => {
+              const channelId = this.playback.getSnapshot().channelId?.trim();
+              return channelId ? s.smartSpeed.channelRates[channelId] !== undefined : false;
+            },
+            unavailable: () => (this.playback.getSnapshot().channelId ? null : 'channel.unknown'),
+          },
         ),
         actionItem(
           'playback.share',
@@ -433,7 +460,7 @@ export class VireoFluxRuntime {
             if (!channelId) return this.ui.text('channel.unknown');
             // Decided inside the queued update, so repeated presses toggle from the stored list.
             let outcome: 'shown' | 'hidden' | 'full' = 'full';
-            const saved = await this.config.update((current) => {
+            await this.config.update((current) => {
               const list = current.contentFilter.hiddenChannels;
               if (list.includes(channelId)) {
                 outcome = 'shown';
@@ -448,9 +475,16 @@ export class VireoFluxRuntime {
             });
             if (outcome === 'full') return this.ui.text('channel.hiddenLimit', { max: MAX_HIDDEN_CHANNELS });
             if (outcome === 'shown') return this.ui.text('channel.shown');
-            return this.ui.text(saved.contentFilter.enabled ? 'channel.hidden' : 'channel.hiddenNeedsShield');
+            return this.ui.text('channel.hidden');
           },
-          { keepOpen: true },
+          {
+            keepOpen: true,
+            getSwitch: (s) => {
+              const { channelId } = this.playback.getSnapshot();
+              return channelId ? s.contentFilter.hiddenChannels.includes(channelId) : false;
+            },
+            unavailable: () => (this.playback.getSnapshot().channelId ? null : 'channel.unknown'),
+          },
         ),
         actionItem(
           'contentFilter.showHiddenChannels',
@@ -469,9 +503,13 @@ export class VireoFluxRuntime {
               ? this.ui.text('channel.noneHidden')
               : this.ui.text('channel.hiddenCleared', { count });
           },
-          { keepOpen: true },
+          {
+            keepOpen: true,
+            confirm: true,
+            unavailable: (s) => (s.contentFilter.hiddenChannels.length === 0 ? 'channel.noneHidden' : null),
+          },
         ),
-        actionItem(
+        infoItem(
           'contentFilter.ruleVersion',
           'Protection',
           'Rule version',
@@ -487,7 +525,6 @@ export class VireoFluxRuntime {
               ? this.ui.text('rules.packaged')
               : this.ui.text('rules.generation', { generation });
           },
-          { keepOpen: true },
         ),
         actionItem(
           'smartSkip.channelExemption',
@@ -516,20 +553,25 @@ export class VireoFluxRuntime {
             if (full) return this.ui.text('skip.channelLimit', { max: MAX_SKIP_EXEMPTIONS });
             return this.ui.text(exempt ? 'skip.channelIncluded' : 'skip.channelExempt');
           },
-          { keepOpen: true },
+          {
+            keepOpen: true,
+            // On while this channel's segments are skipped, as the row's name says.
+            getSwitch: (s) => {
+              const { channelId } = this.playback.getSnapshot();
+              return channelId ? !s.smartSkip.channelAllowlist.includes(channelId) : false;
+            },
+            unavailable: () => (this.playback.getSnapshot().channelId ? null : 'channel.unknown'),
+          },
         ),
-        actionItem(
+        infoItem(
           'smartSkip.savedTime',
           'Skip',
           'Time saved',
           'Time skipped since the app started',
           () => {
             const total = Math.floor(this.smartSkip.getSavedSeconds());
-            return Promise.resolve(
-              this.ui.text('skip.savedTime', { minutes: Math.floor(total / 60), seconds: total % 60 }),
-            );
+            return this.ui.text('skip.savedTime', { minutes: Math.floor(total / 60), seconds: total % 60 });
           },
-          { keepOpen: true },
         ),
         actionItem(
           'ui.restoreSettings',
@@ -538,7 +580,7 @@ export class VireoFluxRuntime {
           'Returns to the settings saved before the last full change',
           async () =>
             this.ui.text((await this.config.restoreBackup()) ? 'vault.restored' : 'vault.noBackup'),
-          { keepOpen: true },
+          { keepOpen: true, confirm: true },
         ),
         actionItem(
           'ui.resetSettings',
@@ -549,7 +591,7 @@ export class VireoFluxRuntime {
             await this.config.reset();
             return this.ui.text('vault.reset');
           },
-          { keepOpen: true },
+          { keepOpen: true, confirm: true },
         ),
       ],
     });
@@ -655,7 +697,7 @@ export class VireoFluxRuntime {
       id: 'ui.setChoice',
       description: "Store a quality or audio format chosen in the player's own settings",
       validateArgs: (args): args is { readonly item: string; readonly value: string } =>
-        isRecord(args) && typeof args['item'] === 'string' && PLAYER_MENU_CHOICES.has(args['item']) &&
+        isRecord(args) && typeof args['item'] === 'string' && PLAYER_SETTING_CHOICES.has(args['item']) &&
         typeof args['value'] === 'string' && args['value'].length <= 32,
       execute: ({ item, value }) => this.ui.applyChoice(item, value),
     });
@@ -743,12 +785,12 @@ export class VireoFluxRuntime {
    * Applies track preferences at most once per playback session, so a
    * track the user then chooses in the player is kept. Returns null when there is nothing to do.
    */
-  public applyOriginalAudio(): OriginalAudioResult | null {
+  public applyOriginalAudio(formats?: readonly unknown[]): OriginalAudioResult | null {
     const { audioLanguage, preferOriginalAudio } = this.config.get().smartSpeed;
     if (!preferOriginalAudio && audioLanguage === 'auto') return null;
     const sessionId = this.playback.getSnapshot().sessionId;
     if (sessionId === 0 || sessionId === this.originalAudioSessionId) return null;
-    const result = selectOriginalAudio(findPlayerApi(this.player.getActiveVideo()), audioLanguage, preferOriginalAudio);
+    const result = selectOriginalAudio(findPlayerApi(this.player.getActiveVideo()), audioLanguage, preferOriginalAudio, formats);
     if (result !== 'pending') this.originalAudioSessionId = sessionId;
     if (result === 'switched' && audioLanguage === 'auto') this.ui.showActionToast(this.ui.text('toast.originalAudio'));
     return result;
@@ -876,7 +918,7 @@ export class VireoFluxRuntime {
   }
 }
 
-/** English names of the selectable codecs; the stepper shows these, and Auto is localized. */
+/** English names of the selectable codecs; the list shows these, and Auto is localized. */
 const CODEC_LABELS: Readonly<Record<VideoCodecPreference, string>> = {
   auto: 'auto',
   av1: 'AV1',
@@ -902,24 +944,19 @@ export function effectiveVideoCodec(
  * reports other than AV1, so a TV that reports none offers only Auto. The stored choice is never
  * rewritten here.
  */
-function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeof stepItem>[] {
+function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeof listItem>[] {
   const choices: readonly VideoCodecPreference[] = ['auto', ...hardware.filter((codec) => effectiveVideoCodec(codec, hardware) !== 'auto')];
   return [
-    stepItem(
+    listItem(
       'smartSpeed.preferredCodec',
       'Video',
       'Preferred codec',
       'From the next video, prefer a compatible format at the same resolution and frame rate',
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) !== 'auto',
-      (s) => CODEC_LABELS[effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware)],
-      (s, dir) => ({
-        ...s,
-        smartSpeed: {
-          ...s.smartSpeed,
-          preferredCodec: cycleArray(choices, s.smartSpeed.preferredCodec, dir, 'auto'),
-        },
-      }),
-      (s) => ({ values: choices, current: effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) }),
+      () => choices,
+      (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware),
+      (codec) => CODEC_LABELS[codec],
+      (s, preferredCodec) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredCodec } }),
     ),
   ];
 }

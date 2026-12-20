@@ -507,7 +507,51 @@ def run_java_class(name: str, java: str) -> None:
         subprocess.run(["java", "-cp", tmp, name], check=True, timeout=120)
 
 
+def run_output_test() -> None:
+    patch = ROOT / "engine/cobalt/patches/0011-playback-output.patch"
+    source = added_source((patch,), TARGET.replace("coat/CobaltActivity", "media/AudioTrackBridge"))
+    methods = source[:source.index("\n  }") + 4].rstrip()
+    methods = methods.replace("org.json.JSONObject", "java.util.Map<String, Integer>")
+    methods = methods.replace(" throws org.json.JSONException", "").replace("android.media.AudioDeviceInfo", "Route")
+    run_java_class("OutputTest", "public class OutputTest {\n" + methods + r"""
+  record Route(int getType) {}
+  static class AudioTrack {
+    static final int PLAYSTATE_PLAYING = 3;
+    int state = PLAYSTATE_PLAYING;
+    boolean stopDuringQuery;
+    int getPlayState() { return state; }
+    int getAudioFormat() { return 2; }
+    int getChannelCount() { return 2; }
+    int getSampleRate() { return 48000; }
+    Route getRoutedDevice() {
+      if (Thread.holdsLock(sPlayingTracks)) throw new AssertionError("route under lock");
+      if (stopDuringQuery) state = 1;
+      return new Route(9);
+    }
+  }
+  public static void main(String[] args) {
+    var out = new java.util.HashMap<String, Integer>();
+    var first = new AudioTrack();
+    var second = new AudioTrack();
+    sPlayingTracks.add(first);
+    sPlayingTracks.add(second);
+    appendAudioOutput(out);
+    if (!out.isEmpty()) throw new AssertionError("ambiguous output");
+    second.state = 1;
+    appendAudioOutput(out);
+    if (!out.equals(java.util.Map.of("rate", 48000, "channels", 2, "encoding", 2, "route", 9)))
+      throw new AssertionError("unique active track");
+    out.clear();
+    first.stopDuringQuery = true;
+    appendAudioOutput(out);
+    if (!out.isEmpty()) throw new AssertionError("stale track");
+  }
+}
+""")
+
+
 def main() -> None:
+    run_output_test()
     source = added_source(PATCHES, TARGET)
     body = "\n".join(extract_constant(source, c) for c in CONSTANTS)
     body += "\n" + "\n".join(extract_method(source, m) for m in METHODS)

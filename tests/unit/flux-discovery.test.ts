@@ -88,7 +88,7 @@ describe('FluxDiscovery', () => {
     };
     play('00000000000', 31);
     await runtime.ui.activateRow(runtime.ui.getItemIndex('ui.discoveryEnabled'));
-    await runtime.ui.stepRow(runtime.ui.getItemIndex('ui.discoveryDays'), 1);
+    expect(await runtime.ui.applyChoice('ui.discoveryDays', '30 d')).toBe(true);
     play('11111111111', 29);
     play('22222222222', 30);
     await runtime.dispose();

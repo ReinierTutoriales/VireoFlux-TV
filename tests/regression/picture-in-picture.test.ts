@@ -139,16 +139,16 @@ describe('FluxUI action rows', () => {
     ui.dispose();
   });
 
-  it('inserts extra rows after the last row of their category', () => {
+  it('places a row the menu layout does not list at the end of its page', () => {
     const config = new ConfigurationStore();
     const ui = new FluxUIModule({
       config,
       document: null,
       extraItems: [actionItem('display.test', 'Display', 'Test action', 'Runs a test', async () => null)],
     });
-    const index = ui.getItemIndex('display.test');
-    expect(ui.getItemIndex('display.autoFrameRate')).toBeGreaterThanOrEqual(0);
-    expect(ui.getItemIndex('display.dimAfterMinutes')).toBe(index - 1);
+    const rows = ui.pageRows('Display');
+    expect(rows[0]).toBe('display.autoFrameRate');
+    expect(rows.at(-1)).toBe('display.test');
   });
 
   it('exposes picture-in-picture as a menu action', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FLUX_ICONS } from '../../modules/interface/flux-icons.js';
+import { FLUX_SHARE_CSS } from '../../modules/interface/flux-share.js';
 import { FLUX_UI_CSS } from '../../modules/interface/flux-ui.js';
 
 // Regression: the AMOLED theme painted TV client surfaces (document, body>#container, ytlr-app,
@@ -117,7 +118,43 @@ describe('FluxUI stylesheet', () => {
     expect(540 / 33.75).toBe(16);
   });
 
-  it('keeps stepper arrows visible so trailing controls share the row edge', () => {
-    expect(FLUX_UI_CSS).toContain('.vf-control-stepper .vf-chevron{opacity:.4}');
+  it('draws TV Material 3 switches, radio buttons and checkboxes at their token sizes', () => {
+    // androidx tv-material 9ca0b820 SwitchTokens: 40 x 24dp track, 1.5dp outline, 12dp handle off,
+    // 18dp on. 1em is 16dp.
+    expect(FLUX_UI_CSS).toMatch(/\.vf-switch\{[^}]*width:2\.5em;height:1\.5em;[^}]*border:\.094em solid/);
+    expect(FLUX_UI_CSS).toMatch(/\.vf-knob\{[^}]*width:\.75em;height:\.75em/);
+    expect(FLUX_UI_CSS).toContain('.vf-knob{background:var(--vf-on-accent);transform:translateX(1em) scale(1.5)}');
+    // RadioButtonTokens: 20dp ring of 2dp; CheckboxTokens: 18dp box, 2dp outline, 2dp corners.
+    expect(FLUX_UI_CSS).toMatch(/\.vf-radio\{[^}]*width:1\.25em;height:1\.25em;border-radius:50%;border:\.125em solid/);
+    expect(FLUX_UI_CSS).toMatch(/\.vf-checkbox\{[^}]*width:1\.125em;height:1\.125em;border-radius:\.125em;border:\.125em solid/);
+    // Disabled content uses the Material 3 disabled opacity; no left and right steppers remain.
+    expect(FLUX_UI_CSS).toContain('[aria-disabled="true"] .vf-control{opacity:.38}');
+    expect(FLUX_UI_CSS).not.toContain('stepper');
+    expect(FLUX_UI_CSS).not.toContain('vf-flip');
+  });
+
+  it('draws rows as TV Material 3 list items and the skip prompt as a TV button', () => {
+    // androidx tv-material 9ca0b820 ListItemDefaults: transparent container, 8dp corners, 16 x 12dp
+    // padding, 8dp gaps, 48dp minimum height, 1.05 focus scale. The rows had a tonal card, 16dp
+    // corners and a 1.03 scale.
+    expect(FLUX_UI_CSS).toMatch(
+      /\.vireoflux-setting-row\{[^}]*gap:\.5em;[^}]*min-height:3em;[^}]*padding:\.75em 1em;[^}]*border-radius:\.5em;background:transparent;/,
+    );
+    expect(FLUX_UI_CSS).toContain('.vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}');
+    expect(FLUX_UI_CSS).not.toContain('--vf-card');
+    // ButtonDefaults: 1.1 focus scale; surface variant and on surface at 80% at rest.
+    expect(FLUX_UI_CSS).toMatch(/#vireoflux-skip-toast\{[^}]*background:rgba\(60,73,75,\.8\);color:rgba\(221,228,228,\.8\)/);
+    expect(FLUX_UI_CSS).toContain('#vireoflux-skip-toast:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.1)}');
+    // The system reduce-motion preference also stills the skip prompt.
+    expect(FLUX_UI_CSS).toMatch(/@media \(prefers-reduced-motion:reduce\)\{[^{]*#vireoflux-skip-toast\{/);
+  });
+
+  // Regression: the share QR dialog used fixed 28px text and a 328px code, so it did not keep its
+  // proportions between 720p, 1080p and 4K like the other VireoFlux surfaces.
+  it('sizes the share dialog from the shared base unit', () => {
+    const base = 'var(--vf-base,max(14px,min(calc(100vw / 60),calc(100vh / 33.75))))';
+    expect(FLUX_SHARE_CSS).toContain(base);
+    expect(FLUX_SHARE_CSS.replace(base, '')).not.toMatch(/\d+px/);
+    expect(FLUX_SHARE_CSS).toMatch(/canvas\{width:min\(11em,50vh\);height:auto;/);
   });
 });

@@ -14,7 +14,7 @@ import {
   createNativeCommunityFetch,
   loadThumbnailDataUrl,
 } from '../../core/runtime/native-community-fetch.js';
-import { autoQualityCeiling, availableAudioFormats, playingAudioFormat, readStartupCapabilities } from '../../core/runtime/tv-document.js';
+import { autoQualityCeiling, availableAudioFormats, playbackReport, playingAudioFormat, readStartupCapabilities } from '../../core/runtime/tv-document.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
@@ -283,7 +283,7 @@ describe('settings carried by Android backup', () => {
       await store.load();
       vi.advanceTimersByTime(SETTINGS_MIRROR_DELAY_MS);
       writes.length = 0;
-      // A held stepper key: five changes inside the quiet time.
+      // A burst of quick choices: five changes inside the quiet time.
       for (let step = 1; step <= 5; step += 1) {
         await store.update((s) => ({ ...s, display: { ...s.display, dimAfterMinutes: step } }));
         vi.advanceTimersByTime(SETTINGS_MIRROR_DELAY_MS / 2);
@@ -383,18 +383,17 @@ describe('preferred video codec', () => {
       // The row is always in FluxVideo; a TV that reports no hardware codec can only choose Auto.
       const autoOnly = without.ui.getItemIndex('smartSpeed.preferredCodec');
       expect(autoOnly).toBeGreaterThanOrEqual(0);
-      await without.ui.stepRow(autoOnly, 1);
-      expect(without.config.get().smartSpeed.preferredCodec).toBe('auto');
+      expect(without.ui.choiceOptions('smartSpeed.preferredCodec')).toEqual(['auto']);
       await withCodecs.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
       withCodecs.ui.enable();
-      const index = withCodecs.ui.getItemIndex('smartSpeed.preferredCodec');
-      expect(index).toBeGreaterThanOrEqual(0);
+      expect(withCodecs.ui.choiceOptions('smartSpeed.preferredCodec')).toEqual(['auto', 'VP9', 'AVC']);
       const seen: string[] = [];
-      for (let i = 0; i < 3; i += 1) {
-        await withCodecs.ui.stepRow(index, 1);
+      for (const option of ['VP9', 'AVC', 'auto']) {
+        expect(await withCodecs.ui.applyChoice('smartSpeed.preferredCodec', option)).toBe(true);
         seen.push(withCodecs.config.get().smartSpeed.preferredCodec);
       }
       expect(seen).toEqual(['vp9', 'avc', 'auto']);
+      expect(await withCodecs.ui.applyChoice('smartSpeed.preferredCodec', 'AV1')).toBe(false);
     } finally {
       await withCodecs.dispose();
       await without.dispose();
@@ -415,8 +414,9 @@ describe('preferred video codec', () => {
       await runtime.start();
       await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredCodec: 'av1' } }));
       runtime.ui.enable();
-      const index = runtime.ui.getItemIndex('smartSpeed.preferredCodec');
-      await runtime.ui.stepRow(index, 1);
+      // The list marks Auto, which is what this TV applies.
+      expect(runtime.ui.choiceValue('smartSpeed.preferredCodec')).toBe('auto');
+      expect(await runtime.ui.applyChoice('smartSpeed.preferredCodec', 'VP9')).toBe(true);
       expect(runtime.config.get().smartSpeed.preferredCodec).toBe('vp9');
     } finally {
       await runtime.dispose();
@@ -508,6 +508,10 @@ describe('audio channel preference', () => {
     ] })).toEqual(['E-AC-3 5.1', 'Opus 2.0 DRC']);
     expect(availableAudioFormats({ adaptiveFormats: Array(129).fill(track) })).toEqual([]);
     expect(availableAudioFormats(undefined)).toEqual([]);
+    expect(availableAudioFormats({ adaptiveFormats: [
+      { ...track, isVb: true }, { ...track, audioTrack: { isDescriptive: true } },
+      { mimeType: 'audio/mp4', audioChannels: 8 }, { mimeType: 'audio/mp4', bitrate: 512000 },
+    ] })).toEqual(['5.1 VB', '5.1 AD', '8 ch']);
   });
 
   it('names the playing audio from the player stats itag and this title\'s formats', () => {
@@ -541,7 +545,6 @@ describe('audio channel preference', () => {
       runtime.ui.open();
       expect(runtime.ui.openPage('Audio')).toBe(true);
       const row = runtime.ui.getItemIndex('smartSpeed.audioFormat');
-      expect(['smartSpeed.audioChannels', 'smartSpeed.audioCodec', 'smartSpeed.audioBitrate'].map((id) => runtime.ui.getItemIndex(id))).toEqual([-1, -1, -1]);
       for (const [position, [value, audioChannels, audioCodec, audioBitrate]] of expected.entries()) {
         expect(await runtime.ui.activateRow(row)).toBe(true);
         expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.audioFormat');
@@ -556,6 +559,16 @@ describe('audio channel preference', () => {
         });
       }
       expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe('aac');
+      expect(await runtime.ui.applyChoice('smartSpeed.audioChannels', '5.1')).toBe(true);
+      expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe('auto');
+      // The surround toggle stores channels only; separate codec and bitrate rows do not exist.
+      expect(await runtime.ui.applyChoice('smartSpeed.audioCodec', 'opus')).toBe(false);
+      expect(await runtime.ui.applyChoice('smartSpeed.audioChannels', 'auto')).toBe(false);
+      expect(await runtime.ui.applyChoice('smartSpeed.audioChannels', 'stereo')).toBe(true);
+      expect(await runtime.ui.applyChoice('smartSpeed.videoFpsLimit', '30')).toBe(true);
+      expect((await new ConfigurationStore(storage).load()).smartSpeed).toMatchObject({
+        audioCodec: 'aac', audioBitrate: 'highest', audioChannels: 'stereo', videoFpsLimit: '30',
+      });
     } finally {
       await runtime.dispose();
     }
@@ -574,15 +587,36 @@ it('reads languages on opening Audio and remembers the choice across titles and 
     ui.open();
     expect(languages).not.toHaveBeenCalled();
     expect(ui.openPage('Audio')).toBe(true);
-    const row = ui.getItemIndex('smartSpeed.audioLanguage');
-    await ui.stepRow(row, -1);
     expect(languages).toHaveBeenCalledTimes(1);
+    expect(ui.choiceOptions('smartSpeed.audioLanguage')).toContain('hi');
+    expect(await ui.applyChoice('smartSpeed.audioLanguage', 'hi')).toBe(true);
     expect((await new ConfigurationStore(storage).load()).smartSpeed.audioLanguage).toBe('hi');
     languages.mockReturnValue([]);
     ui.openPage('Audio');
-    await ui.stepRow(row, 1);
+    // The stored language stays offered after the video stops listing it.
+    expect(ui.choiceOptions('smartSpeed.audioLanguage')).toContain('hi');
+    expect(await ui.applyChoice('smartSpeed.audioLanguage', 'auto')).toBe(true);
     expect(config.get().smartSpeed.audioLanguage).toBe('auto');
   } finally {
     ui.dispose();
   }
+});
+
+it('separates offered levels, active streams, decoder transfer and AudioTrack output', () => {
+  const video = { videoWidth: 1920, videoHeight: 1080 };
+  const audio = { itag: 328, mimeType: 'audio/mp4; codecs="ec-3"', audioChannels: 6, bitrate: 384000 };
+  const streams = { adaptiveFormats: [
+    { itag: 400, mimeType: 'video/mp4; codecs="av01"', width: 1920, height: 1080, fps: 60, quality: 'hd1080' },
+    { itag: 402, height: 4320, mimeType: 'video/mp4; codecs="av01"', quality: 'highres' }, audio,
+  ] };
+  const stats = 'av01 (400) / ec-3 (328)';
+  expect(playbackReport(video, streams, stats, {
+    width: 1920, height: 1080, transfer: 6, encoding: 2, channels: 2, rate: 48000, route: 9,
+  }, 2160)).toEqual({
+    offered: '4320p, 1080p', video: '1920×1080 av01 60 fps', decoder: '1920×1080 · HDR PQ',
+    display: '2160p', audio: 'E-AC-3 5.1 · 384 kb/s', output: 'PCM 2 ch 48000 Hz HDMI',
+  });
+  expect(playbackReport(video, { adaptiveFormats: [audio, audio] }, stats,
+    { width: 3840, height: 2160, transfer: 7 }, undefined))
+    .toMatchObject({ decoder: '—', audio: '—', output: '—', offered: '—', display: '—' });
 });

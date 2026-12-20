@@ -86,3 +86,8 @@
 # ADR: docs/adr/0007-native-services.md
 # Removal condition: Pinned Android bridge and output estimator include Cobalt #14460 and #14601 or equivalent fixes.
 0010-video-frame-rate-estimation.patch
+
+# Purpose: Read bounded video decoder and audio track output fields on demand.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Cobalt exposes equivalent per-session output metadata to the TV surface.
+0011-playback-output.patch

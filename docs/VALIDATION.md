@@ -282,7 +282,7 @@ Host checks on 2026-12-12 used Chromium, the runtime bundle, a focusable backgro
 
 At 256 skip exceptions the panel reported the limit. A queued video showed a pending count until playback advanced. At 200% caption size, 100 repeated Right events went from 200 full settings serializations to zero under the same conditions. This counts calls to JSON.stringify. Device timing, accessibility and physical remote behavior remain unverified. Repeat with the packaged bundle on Cobalt 27.lts.30 before release.
 
-`FluxUI` (`modules/interface/flux-ui.ts`) draws a right-side panel over the TV client and mounts no permanently visible button. It does not restyle TV client tiles, focus or layout. The **AMOLED black** setting (`ui.theme`, default `amoled`) only switches VireoFlux surfaces to black. It never paints TV client surfaces: the engine shows video on a punch-through surface behind the page, and the earlier rule that painted the document, `body>#container`, `ytlr-app`, `ytlr-guide-response` and `ytlr-watch-page` black hid playback (black screen reported on device). `tests/unit/flux-ui-css.test.ts` keeps client selectors out of the stylesheet. VireoFlux surfaces are flat: there is no full-screen blending layer and no blurred shadows, and the one 240 ms entrance animation changes only transform. Frame cost has not been measured on TV hardware. The main menu lists one card per technology (FluxShield, FluxPlayback, FluxVideo, FluxSkip, FluxClarity, FluxDisplay, FluxCaptions, FluxUI, FluxUpdate, FluxSupport) with an original line icon, a tagline and the live state of its main switch. OK or Right opens that technology's page of switches and value steppers. Up and Down move without wrapping, and Left and Right change steppers. On a switch, Left and Right leave the setting and page unchanged. OK toggles. Back (`Escape`, `Backspace`, `GoBack`, `BrowserBack`) returns to the menu, focused on the page just left. From the menu, Back closes the panel and restores the previous focus. The panel's height follows its content. While open, a window capture listener consumes navigation keys so they never reach the client underneath. Text comes from `modules/interface/flux-strings.ts`, in English or Spanish. An explicit `ui.locale` of `en` or `es` sets the language; the default `auto` follows the TV system language. The clock is off by default.
+`FluxUI` (`modules/interface/flux-ui.ts`) draws a right-side panel over the TV client and mounts no permanently visible button. It does not restyle TV client tiles, focus or layout. The **AMOLED black** setting (`ui.theme`, default `amoled`) only switches VireoFlux surfaces to black. It never paints TV client surfaces: the engine shows video on a punch-through surface behind the page, and the earlier rule that painted the document, `body>#container`, `ytlr-app`, `ytlr-guide-response` and `ytlr-watch-page` black hid playback (black screen reported on device). `tests/unit/flux-ui-css.test.ts` keeps client selectors out of the stylesheet. VireoFlux surfaces are flat: there is no full-screen blending layer and no blurred shadows, and the one 240 ms entrance animation changes only transform. Frame cost has not been measured on TV hardware. The main menu lists one card per technology (FluxShield, FluxVideo, FluxAudio, FluxPlayback, FluxSkip, FluxCaptions, FluxDisplay, FluxClarity, FluxDiscovery, FluxUI, FluxUpdate, FluxSupport) with an original line icon, a tagline and a summary: the state of its main switch, or the value of its main list. OK or Right opens that technology's page: TV Material 3 list items grouped under section headers, using only switches, lists of options (radio buttons, or checkboxes where several can be on), actions and information rows ([TV Material 3 settings lists](#tv-material-3-settings-lists-2026-12-20)). Up and Down move without wrapping. OK toggles a switch or opens a list; Right also opens a list. Left and Back (`Escape`, `Backspace`, `GoBack`, `BrowserBack`) return one level: list, page, menu, focused on the entry just left. From the menu, Back closes the panel and restores the previous focus. The panel's height follows its content. While open, a window capture listener consumes navigation keys so they never reach the client underneath. Text comes from `modules/interface/flux-strings.ts`, in English or Spanish. An explicit `ui.locale` of `en` or `es` sets the language; the default `auto` follows the TV system language. The clock is off by default.
 
 Entry points:
 
@@ -297,11 +297,11 @@ Live TV client check, 2026-12-05. The live TV document (`https://www.youtube.com
 - **CSP blocks inline styles (fixed).** The document sends `require-trusted-types-for 'script'` and `style-src 'self' 'nonce-…' fonts.googleapis.com www.gstatic.com`. A `<style>` element inserted by script is never applied there, which affected FluxUI, CosmeticShield and FluxCaptions. All three now use `core/runtime/document-stylesheet.ts`, an adopted constructed `CSSStyleSheet`, without weakening the policy. On the live page, the inline element did not apply and the adopted sheet did. Regression test: `tests/regression/csp-stylesheets.test.ts`.
 - **Panel on the live page.** It opens through `vireoflux:open-settings`, navigates its pages, and Back twice closes it and returns focus to the client. With AMOLED on, only VireoFlux surfaces use the AMOLED palette. The TV client and playback surface retain their own styles.
 - **Measured settings list metrics** (1920×1080), the basis of FluxUI row height: 24px Roboto 400 labels, 81px rows, 18px radius, 19.5/24/19.5/18px padding, focused `#f1f1f1` with `#0f0f0f` text, `YTSans` 700 titles, and 24px 700 `#aaaaaa` section headings.
-- **Material 3 panel (2026-12-07).** FluxUI uses a Google Sans Flex subset (replaced by the system typeface on 2026-12-09, see below) and Material Symbols Rounded icons, tonal surfaces, a 1.03 focus scale and Material 3 switches. The page's `font-src 'self' fonts.googleapis.com fonts.gstatic.com www.gstatic.com www.youtube.com` refuses `data:` fonts (checked on the live page), so the font is added with the FontFace API from bytes, once, when a VireoFlux surface first appears. On the live page, signed out, the panel rendered in the bundled font with the new icons and switches. The module bundle grew from 148,078 to 199,597 bytes (font 31,244 bytes of WOFF2, base64 in the bundle). Startup, memory and focus frame time on the device are not measured yet. Pending device gates: D-pad focus and scrolling on every page with the remote. Host evidence: `tests/unit/flux-ui-css.test.ts`.
+- **Material 3 panel (2026-12-07).** FluxUI uses a Google Sans Flex subset (replaced by the system typeface on 2026-12-09, see below) and Material Symbols Rounded icons, tonal surfaces, a 1.03 focus scale (1.05 since the [TV Material 3 list items](#tv-material-3-list-items-skip-button-and-share-dialog-2026-12-20) change) and Material 3 switches. The page's `font-src 'self' fonts.googleapis.com fonts.gstatic.com www.gstatic.com www.youtube.com` refuses `data:` fonts (checked on the live page), so the font is added with the FontFace API from bytes, once, when a VireoFlux surface first appears. On the live page, signed out, the panel rendered in the bundled font with the new icons and switches. The module bundle grew from 148,078 to 199,597 bytes (font 31,244 bytes of WOFF2, base64 in the bundle). Startup, memory and focus frame time on the device are not measured yet. Pending device gates: D-pad focus and scrolling on every page with the remote. Host evidence: `tests/unit/flux-ui-css.test.ts`.
 - **Settings page data.** The client's settings page is filled from `/youtubei/v1/account/get_setting` as `items[] → settingCategoryCollectionRenderer → items[] → settingActionRenderer` (`title`, `summary`, `thumbnail`, `itemId`, `serviceEndpoint`, `actionButton`). Only the field structure was recorded, no values. Adding a VireoFlux entry there is a separate change.
 
 - **Reduce motion scope.** The `ui.reduceMotion` option (off by default) sets `transition:none` and `animation:none` on every element of the TV document, not only on VireoFlux surfaces, so the client's own motion stops too. This is the one exception to the rule above that FluxUI does not restyle the client. The risk is a client screen that waits for a transition or animation to end; it is listed as a device gate. The system `prefers-reduced-motion` preference affects only VireoFlux surfaces.
-- **Stepper semantics (2026-12-08).** Stepper rows have `role="spinbutton"` with `aria-valuetext`, `aria-valuenow`, `aria-valuemin` and `aria-valuemax`, as the WAI-ARIA spinbutton pattern requires. Numeric steps (watched percentage, default speed, dim delay, caption size) expose the number. Named choices (quality, codec, skip policy) expose their 1-based position, with the name as `aria-valuetext`, as in the W3C date-picker spinbutton example. Host evidence: `tests/unit/flux-architecture.test.ts`. TalkBack announcement is a device gate.
+- **Stepper semantics (2026-12-08; superseded 2026-12-20, no steppers remain).** Stepper rows have `role="spinbutton"` with `aria-valuetext`, `aria-valuenow`, `aria-valuemin` and `aria-valuemax`, as the WAI-ARIA spinbutton pattern requires. Numeric steps (watched percentage, default speed, dim delay, caption size) expose the number. Named choices (quality, codec, skip policy) expose their 1-based position, with the name as `aria-valuetext`, as in the W3C date-picker spinbutton example. Host evidence: `tests/unit/flux-architecture.test.ts`. TalkBack announcement is a device gate.
 
 Host-verified: unit tests cover panel structure, focus movement, steppers, Back focus restoration, Spanish rendering, locale resolution, localized menu labels and the native open event. Chromium screenshots at 1920×1080 show no console errors. Physical-remote focus, Menu key delivery, font rendering and low-memory behavior on a TV are pending device validation.
 
@@ -1645,3 +1645,95 @@ Release validation requires a gold ARMv7 APK and verification of its signature a
 - the surround toggle on a 5.1 video;
 - the quality ceiling on a slow network;
 - the HDR entries on HDR and SDR displays.
+
+## Playback output and quality policies
+
+This supersedes the player control synchronization notes for 0.1.18. The old tests expected preference-based subtitles and check marks, so they missed disagreement with playback. Keep the original player controls and offer separate preference shortcuts.
+
+Host coverage includes command forwarding with format IDs and Auto, policy selection, unavailable preferred levels, rebuffer fallback, ambiguous itags, mismatched decoder size and audio route changes. The Java harness uses stand-ins. Patch application alone does not compile Cobalt.
+
+Device checks pending on a build containing patch 0011:
+
+1. Use the same title on 1080p and 2160p output. Compare Auto, Best available and a preferred level above the title maximum. Restart and verify persistence. Check the native player selector still has Auto and the selected variant. Throttle playback and check recovery and the next title.
+2. Compare the stream dimensions and exact stats itag to the current title. Offered heights describe the response. FPS and bitrate are format metadata. Check decoder transfer on SDR, PQ and HLG against Android media metrics and verify HDR separately on the display. Only count 4320p when a real stream reaches that resolution.
+3. Compare stereo, DRC and multichannel tracks against AudioTrack and the receiver. Change routes, switch titles and pause. Unavailable fields should stay unknown. Repeat with and without a signed-in session.
+
+## Playback recovery and format preferences
+
+Follow-up to [playback output](#playback-output-and-quality-policies), after 0.1.18. The previous tests started rebuffering after progress, and the surround test expected an unrelated codec change. New host regressions reproduce the AAC override, loss of a distinct audio variant, and failure to probe PQ without an HDR label.
+
+- The player surround command changes channels only. Test AAC → surround → stereo and confirm AAC returns, including after restart. Test independent bitrate changes, language fallback, normal, DRC, VB (voice boost) and AD (description) variants. Role detection needs explicit metadata. Verify the service actually supplies those flags on TV. Preserve opaque variant tags. Eight channels alone neither establishes speaker layout nor guarantees receiver output.
+- FPS preference is a soft limit on levels with known video variants. Mixed levels over the limit and unknown rates do not qualify. If none qualify, retain normal quality selection. Verify Auto, 24, 30 and 60 at identical display modes. Check actual FPS independently of display refresh. Test PQ and HLG with and without an HDR label, plus unsupported formats.
+- A fixed app request gets a single 8-second observation. On no progress, no reported frames with low readiness, or over 10% drops across at least 120 frames, request adaptation for the session. Later play, stall or rate changes can arm another observation while fixed. A waiting event after progress still releases the range directly. Pause, seek, background, unbind and teardown cancel observation. Thresholds are provisional. No periodic polling or stream reload. Native manual selections remain with the player.
+- At [Cobalt 27.lts.30](https://github.com/youtube/cobalt/tree/bfcce9d91fc7c9da5083a071314d27be49874031/starboard/android/shared), media_codec_decoder.cc ignores transient codec error callbacks and reports non-transient failures. media_get_video_buffer_budget.cc already budgets by resolution and bit depth with a runtime cap. Keep ownership there. The signed stream backoff rule is separate from transport retry. No CDN substitution, codec recreation or heap overrides in the bundle. See [MediaCodec exceptions](https://developer.android.com/reference/android/media/MediaCodec.CodecException) and [frame counters](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/getVideoPlaybackQuality).
+- Host validation uses npm run check, Rust release tests, release Clippy with warnings denied, formatting and a browser focus traversal at 960, 1280, 1920 and 3840 pixels in English and Spanish. Hardware pending. Compare the same titles, ABI, build flavor, output, speed and network against 0.1.18 on both TVs. Record first frame, drops, buffering, peak PSS and A/V sync at 1× and 2×. Repeat with and without sign-in and filtering. Verify recovery preserves position, audio and the next title preference.
+
+## One quality and one audio list restored (2026-12-20)
+
+Owner review of `b6a319d` and `2a14eb3` found three changes against earlier owner decisions. The other session's re-audit confirmed them. The owner kept the technical work: recovery, FPS limit, HDR by transfer, channel-only surround, playback report and patch 0011.
+
+- **One quality.** The separate "Quality mode" row and its Best available value are removed. A stored `maximum` from an unreleased build reads as Auto.
+  - The player's Quality row again shows the saved level and opens the VireoFlux list.
+  - The player's own list has no Automatic entry and checks the saved level, or the highest listed level below it.
+  - Unlike 0.1.18, a row keeps the player's own command, so `b6a319d`'s format-ID handling stays. The level a row names, with HDR from its title, is saved through `ui.setChoice`.
+- **One audio list.** The separate Channels, Codec and Bitrate rows are removed. The surround toggle still saves channels only, through `ui.setChoice` with `smartSpeed.audioChannels` (stereo or 5.1). Channels have no list of their own. The toggle again shows the saved channels and reopens after the value is saved.
+- **Plain text.** The playback report reads "Se reproduce · Imagen · En este vídeo · TV" and "Se reproduce · Sale · En este vídeo", without decoder or AudioTrack terms.
+- **Checks.**
+  - Rewritten sync tests cover: the Quality row, the list without Automatic, exact-format forwarding, remote levels, HDR from a row title, the surround toggle keeping the codec, and refused values.
+  - `npm run check` exit 0 with 355 tests. Rust release 70 tests, Clippy and format passed. `tooling/test-native-java-logic.py` passed.
+  - Patch 0011 is still not compiled. Independent review was not available.
+
+## TV Material 3 settings lists (2026-12-20)
+
+- **Why.** Owner review: the menu was not organized and its controls did not follow one rule. Some values were lists and others were changed with Left and Right. Per-channel switches looked like actions and showed no state. Information appeared only in toasts. Rows that depend on a switch stayed active while it was off. "Reset settings" acted on one press. The order of rows came from two files and a list of rows to put first.
+- **Reference.** Google TV settings use list items with a switch, or a list with radio buttons for every other value; they have no Left and Right value steppers. Sizes come from androidx `tv/tv-material` at commit `9ca0b820a58815a9780e676aff48e9aa268174fa` (`tokens/SwitchTokens.kt`, `RadioButtonTokens.kt`, `CheckboxTokens.kt`):
+  - switch: 40 × 24dp track, 1.5dp outline, 12dp handle off, 18dp handle with a 12dp check icon on;
+  - radio button: 20dp ring of 2dp;
+  - checkbox: 18dp box, 2dp outline, 2dp corners;
+  - disabled content: 0.38 opacity.
+- **Behavior.**
+  - Every value is a list with radio buttons, including numbers: speed, caption size and colors, watched percentage, dim and pause delays, codec, language, menu language and each skip category. The list opens on the stored option. Choosing it again writes nothing.
+  - Side menu entries are one list of checkboxes. Each OK toggles one entry and the list stays open. This replaces five separate rows; the stored setting is unchanged.
+  - One layout (`MENU_LAYOUT` in `modules/interface/flux-ui.ts`) orders pages, sections and rows. It replaces `LEADING_ROWS` and `mergeItems`. Each page has section headers, for example FluxShield: Ads, Home and feeds, Prompts, Channels, Rules.
+  - Per-channel actions are drawn as switches with the current channel's state: speed for this channel, hide this channel, skips on this channel. They are disabled while no channel is known.
+  - Information rows show their text under the label, read when the page opens: playing video, audio in this video, rule version, time saved.
+  - Rows whose switch is off are disabled. They are dimmed and show the reason; OK does nothing.
+  - Restore settings, Reset settings, Show hidden channels and Clear discovery history ask Cancel or Confirm first, with Cancel focused.
+  - Left returns one level, as Back does.
+  - The main menu summarizes FluxVideo with the quality, FluxAudio with the format and FluxUI with the menu language.
+- **Bugs fixed.**
+  - FluxDisplay read On whenever "Dim while watching" was set, even with frame rate matching off.
+  - "Rule version" and "Show hidden channels" said "Requires FluxShield", but neither depends on it.
+- **Checks.**
+  - `npm run check`: 357 tests passed.
+  - New `tests/unit/flux-menu-layout.test.ts`:
+    - every runtime row is placed once, and the layout names no missing row;
+    - no row is a stepper;
+    - Cancel and Confirm work as described above;
+    - a per-channel switch shows its state;
+    - the FluxDisplay summary regression.
+  - The menu, list, checkbox, confirmation, scroll and dependency tests in `tests/unit/flux-architecture.test.ts`, `flux-ui-menu-audit.test.ts`, `flux-ui-scroll.test.ts`, `flux-ui-css.test.ts`, `channel-actions.test.ts` and `tests/regression/native-services.test.ts` were rewritten for lists in place of Left and Right.
+  - Headless Chromium at 1920 × 1080, in Spanish: main menu, FluxShield (on and off), a radio list, the checkbox list, a confirmation and FluxVideo. No console errors.
+- **Pending on the TV.**
+  - Physical remote: Left goes back, lists open on the stored option, and the checkbox list stays open.
+  - Legibility of disabled rows at a distance.
+  - TalkBack reading the lists.
+
+## TV Material 3 list items, skip button and share dialog (2026-12-20)
+
+- **Why.** Owner request: review the whole interface, not only the menu, against current Google TV design. The surfaces reviewed were the panel rows, the player HUD, action messages, the skip prompt, the clock, the share QR dialog and the dim layer. Three differed from the official components.
+- **Reference.** androidx `tv/tv-material` at commit `9ca0b820a58815a9780e676aff48e9aa268174fa`:
+  - `ListItemDefaults.kt` (SHA-256 `2996de0d8cfd2172e014f98e0cf906a356bc53a29347efa2e7e801d519bb8639`, the same file read on 2026-12-19): transparent container, inverse surface when focused, 8dp corners, 16 × 12dp padding, 8dp between leading, text and trailing content, 48dp one-line and 64dp two-line minimum heights, 1.05 focus scale.
+  - `ButtonDefaults.kt` (SHA-256 `dc7340810162876ff803de00ff37b4fc312f7bad5c17fffd7a1045a573c2e0b3`): pill shape, surface variant and on surface at 80% at rest, on surface when focused, 1.1 focus scale.
+- **Changes.**
+  - Panel rows are list items with these values. Before, they used a tonal card at rest, 16dp corners, 7 × 13dp padding and a 1.03 scale. The unused `--vf-card` color is removed. The scroll bar moved 1.6dp to the edge so a scaled row does not touch it.
+  - The skip prompt uses the button colors at rest and a 1.1 scale. The system reduce-motion preference now also stills it.
+  - The share QR dialog had fixed 28px text and a 328px code. It now uses the shared base unit (1em = 16dp), so it keeps its proportions at 720p, 1080p and 4K.
+- **Reviewed and unchanged.**
+  - HUD, clock and action message: inside the overscan margins, and text is rewritten only when it changes. tv-material has no snackbar, so the action message keeps its pill shape.
+  - Dim layer: opacity on one element without children. Cobalt's `cobalt/doc/clients_performance_guide.md` (27.lts.30) warns only about opacity on subtrees.
+  - ClearView observers are bounded: an IntersectionObserver per card, a capped queue, and no repeated document scans.
+- **Checks.**
+  - `npm run check`, with two new tests in `tests/unit/flux-ui-css.test.ts`. Both fail on the previous stylesheet.
+  - Headless Chromium at 1920 × 1080: menu, FluxShield, the HUD with the skip prompt, and the share dialog. No console errors.
+- **Pending on the TV.** Row spacing and focus scale seen from a distance; frame cost of the focus animation is not measured.

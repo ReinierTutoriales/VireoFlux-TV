@@ -57,6 +57,12 @@ describe('per-channel actions', () => {
     await rt.start();
     await rt.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
     rt.ui.enable();
+    // Per-channel rows apply through their feature: they are disabled while it is off.
+    await rt.config.update((s) => ({
+      ...s,
+      contentFilter: { ...s.contentFilter, enabled: true },
+      smartSkip: { ...s.smartSkip, enabled: true },
+    }));
     rt.playback.startSession({ videoId: 'abcdefghijk', initialRate: 1.5, ...(channelId ? { channelId } : {}) });
     const toast = vi.spyOn(rt.ui, 'showActionToast').mockImplementation(() => undefined);
     const run = async (id: string): Promise<string> => {
@@ -96,13 +102,18 @@ describe('per-channel actions', () => {
 
   it('hides and shows the current channel, and shows every hidden channel again', async () => {
     const { rt, run } = await start(CHANNEL);
-    expect(await run('contentFilter.showHiddenChannels')).toBe(rt.ui.text('channel.noneHidden'));
-    expect(await run('contentFilter.hideChannel')).toBe(rt.ui.text('channel.hiddenNeedsShield'));
+    const showAll = rt.ui.getItemIndex('contentFilter.showHiddenChannels');
+    // Nothing to show again: the row is disabled.
+    expect(await rt.ui.activateRow(showAll)).toBe(false);
+    expect(await run('contentFilter.hideChannel')).toBe(rt.ui.text('channel.hidden'));
     expect(rt.config.get().contentFilter.hiddenChannels).toEqual([CHANNEL]);
     expect(await run('contentFilter.hideChannel')).toBe(rt.ui.text('channel.shown'));
     expect(rt.config.get().contentFilter.hiddenChannels).toEqual([]);
-    await rt.config.update((s) => ({ ...s, contentFilter: { ...s.contentFilter, enabled: true } }));
     expect(await run('contentFilter.hideChannel')).toBe(rt.ui.text('channel.hidden'));
+    // Hiding needs FluxShield: with it off, the row is disabled and changes nothing.
+    await rt.config.update((s) => ({ ...s, contentFilter: { ...s.contentFilter, enabled: false } }));
+    expect(await rt.ui.activateRow(rt.ui.getItemIndex('contentFilter.hideChannel'))).toBe(false);
+    expect(rt.config.get().contentFilter.hiddenChannels).toEqual([CHANNEL]);
     expect(await run('contentFilter.showHiddenChannels')).toBe(
       rt.ui.text('channel.hiddenCleared', { count: 1 }),
     );
@@ -129,18 +140,18 @@ describe('per-channel actions', () => {
     expect(rt.config.get().contentFilter.hiddenChannels).toEqual(full);
   });
 
-  it('reports an unknown channel without changing settings, and shows the time saved', async () => {
-    const { rt, run } = await start();
+  it('disables the channel switches without a channel, and shows the time saved', async () => {
+    const { rt } = await start();
     const before = rt.config.get();
-    expect(await run('smartSpeed.channelRate')).toBe(rt.ui.text('channel.unknown'));
-    expect(await run('smartSkip.channelExemption')).toBe(rt.ui.text('channel.unknown'));
-    expect(await run('contentFilter.hideChannel')).toBe(rt.ui.text('channel.unknown'));
+    for (const id of ['smartSpeed.channelRate', 'smartSkip.channelExemption', 'contentFilter.hideChannel']) {
+      expect(await rt.ui.activateRow(rt.ui.getItemIndex(id))).toBe(false);
+    }
     expect(rt.config.get()).toBe(before);
-    expect(await run('smartSkip.savedTime')).toBe(rt.ui.text('skip.savedTime', { minutes: 0, seconds: 0 }));
+    expect(await rt.ui.rowInfo('smartSkip.savedTime')).toBe(rt.ui.text('skip.savedTime', { minutes: 0, seconds: 0 }));
   });
 });
 
-describe('rule version action', () => {
+describe('rule version row', () => {
   it('shows the active rule generation reported by native, or that none is loaded', async () => {
     for (const [generation, key] of [
       [1796652817, 'rules.generation'],
@@ -156,9 +167,7 @@ describe('rule version action', () => {
       await rt.start();
       await rt.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
       rt.ui.enable();
-      const toast = vi.spyOn(rt.ui, 'showActionToast').mockImplementation(() => undefined);
-      expect(await rt.ui.activateRow(rt.ui.getItemIndex('contentFilter.ruleVersion'))).toBe(true);
-      expect(toast.mock.calls[0]?.[0]).toBe(rt.ui.text(key, { generation: Number(generation) }));
+      expect(await rt.ui.rowInfo('contentFilter.ruleVersion')).toBe(rt.ui.text(key, { generation: Number(generation) }));
       await rt.dispose();
     }
   });

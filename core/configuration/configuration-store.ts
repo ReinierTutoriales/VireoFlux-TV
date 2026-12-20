@@ -23,6 +23,7 @@ export type SponsorCategory =
 export type PreferredVideoQuality =
   | 'auto' | '4320p' | '2880p' | '2160p' | '1440p' | '1080p' | '720p' | '480p' | '360p' | '240p' | '144p';
 
+export const VIDEO_FPS_LIMITS = ['auto', '24', '30', '60'] as const;
 export const AUDIO_CHANNELS = ['auto', 'stereo', '5.1'] as const;
 const AUDIO_CODECS = ['auto', 'opus', 'aac', 'ac3', 'eac3'] as const;
 export const AUDIO_BITRATES = ['auto', 'highest', 'lowest'] as const;
@@ -57,6 +58,7 @@ export interface SmartSpeedSettings {
   readonly preservesPitch: boolean;
   readonly presets: readonly number[];
   readonly channelRates: Readonly<Record<string, number>>;
+  readonly videoFpsLimit?: (typeof VIDEO_FPS_LIMITS)[number];
   readonly preferredQuality?: PreferredVideoQuality;
   readonly preferHdr: boolean;
   readonly audioChannels: AudioChannels;
@@ -238,7 +240,7 @@ export const SETTINGS_MIRROR_DELAY_MS = 1000;
  * the store's normal migration and validation then apply to it.
  *
  * Writing the copy is a synchronous native call on the page's main thread, and only a restore
- * reads it, so a burst of changes (a held remote key on a stepper) writes it once: after
+ * reads it, so a burst of changes (several quick choices) writes it once: after
  * `delayMs` without changes, or at `flush()` when the page is hidden or unloaded.
  */
 export class MirroredSettingsStorage implements StorageAdapter {
@@ -323,6 +325,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     preservesPitch: true,
     presets: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
     channelRates: {},
+    videoFpsLimit: 'auto',
     preferredQuality: 'auto',
     preferHdr: false,
     audioChannels: 'auto',
@@ -602,6 +605,7 @@ function migrateSettings(raw: unknown): {
       ),
       presets: sanitizePresets(smartSpeedRaw['presets'], DEFAULT_SETTINGS.smartSpeed.presets),
       channelRates: sanitizeChannelRates(smartSpeedRaw['channelRates']),
+      videoFpsLimit: VIDEO_FPS_LIMITS.find((v) => v === smartSpeedRaw['videoFpsLimit']) ?? 'auto',
       preferredQuality: sanitizePreferredQuality(smartSpeedRaw['preferredQuality']),
       preferHdr: readBoolean(smartSpeedRaw['preferHdr'], DEFAULT_SETTINGS.smartSpeed.preferHdr),
       audioChannels: AUDIO_CHANNELS.find((c) => c === smartSpeedRaw['audioChannels']) ?? 'auto',

@@ -1,0 +1,123 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+index 307cda6..a4be6ea 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+@@ -1628,6 +1628,20 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       return "VireoFluxNativeBridge";
+     }
+
++    // VireoFlux TV: snapshot on explicit request. No device IDs, names, URLs or playback history.
++    @CobaltJavaScriptInterface
++    public String getPlaybackOutputJson() {
++      if (!isCallerAuthorized()) return "{}";
++      JSONObject result = new JSONObject();
++      try {
++        dev.cobalt.media.MediaCodecOutputTracker.get().appendVideoOutput(result);
++        dev.cobalt.media.AudioTrackBridge.appendAudioOutput(result);
++        return result.toString();
++      } catch (JSONException | RuntimeException unavailable) {
++        return "{}";
++      }
++    }
++
+     @CobaltJavaScriptInterface
+     public String getDeviceCapabilitiesJson() {
+       if (!isCallerAuthorized()) {
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/AudioTrackBridge.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/AudioTrackBridge.java
+index 0146a24..e414556 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/AudioTrackBridge.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/AudioTrackBridge.java
+@@ -43,6 +43,28 @@ public class AudioTrackBridge {
+   // Also used by AudioOutputManager.
+   static final int AV_SYNC_HEADER_V1_SIZE = 16;
+
++  // VireoFlux TV: no strong references to tracks and no work on the audio write path.
++  private static final java.util.Set<AudioTrack> sPlayingTracks =
++      java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
++
++  public static void appendAudioOutput(org.json.JSONObject result) throws org.json.JSONException {
++    AudioTrack active = null;
++    synchronized (sPlayingTracks) {
++      for (AudioTrack track : sPlayingTracks) {
++        if (track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) continue;
++        if (active != null) return;
++        active = track;
++      }
++    }
++    if (active == null) return;
++    android.media.AudioDeviceInfo route = active.getRoutedDevice();
++    if (active.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) return;
++    if (route != null) result.put("route", route.getType());
++    result.put("encoding", active.getAudioFormat());
++    result.put("channels", active.getChannelCount());
++    result.put("rate", active.getSampleRate());
++  }
++
+   private AudioTrack mAudioTrack;
+
+   // mRawAudioTimestamp and mAudioTimestamp are defined as member variables to avoid object
+@@ -282,6 +304,9 @@ public class AudioTrackBridge {
+
+   public void release() {
+     if (mAudioTrack != null) {
++      synchronized (sPlayingTracks) {
++        sPlayingTracks.remove(mAudioTrack);
++      }
+       mAudioTrack.release();
+     }
+     mAudioTrack = null;
+@@ -354,6 +379,9 @@ public class AudioTrackBridge {
+     }
+     try {
+       mAudioTrack.play();
++      synchronized (sPlayingTracks) {
++        sPlayingTracks.add(mAudioTrack);
++      }
+     } catch (IllegalStateException e) {
+       Log.e(TAG, String.format(Locale.US, "Unable to play audio track, error: %s", e.toString()));
+     }
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecBridge.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecBridge.java
+index ae70145..6aaf412 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecBridge.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecBridge.java
+@@ -153,6 +153,20 @@ class MediaCodecBridge {
+
+   private FrameRateEstimator mFrameRateEstimator = null;
+   private final AtomicInteger mActiveOutputBuffers = new AtomicInteger(0);
++  // VireoFlux TV: read only the most recent decoder output format, never its configured maximum.
++  void appendVideoOutput(org.json.JSONObject result) throws org.json.JSONException {
++    MediaFormatWrapper output = mActiveFormat;
++    if (output == null || mIsFlushing) return;
++    int width = output.width();
++    int height = output.height();
++    if (width <= 0 || height <= 0) return;
++    result.put("width", width);
++    result.put("height", height);
++    if (output.mFormat.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) {
++      result.put("transfer", output.mFormat.getInteger(MediaFormat.KEY_COLOR_TRANSFER));
++    }
++  }
++
+   private volatile MediaFormatWrapper mActiveFormat = null;
+
+   int getCurrentMediaFormatDimension() {
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecOutputTracker.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecOutputTracker.java
+index b60a91a..228c533 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecOutputTracker.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/MediaCodecOutputTracker.java
+@@ -51,6 +51,15 @@ public class MediaCodecOutputTracker {
+     }
+   }
+
++  // VireoFlux TV: a second decoder makes attribution ambiguous during transitions.
++  public void appendVideoOutput(org.json.JSONObject result) throws org.json.JSONException {
++    synchronized (sTrackerLock) {
++      if (mBridges.size() == 1) {
++        for (MediaCodecBridge bridge : mBridges) bridge.appendVideoOutput(result);
++      }
++    }
++  }
++
+   public void register(MediaCodecBridge bridge) {
+     synchronized (sTrackerLock) {
+       if (mBridges.isEmpty()) {

@@ -8,14 +8,23 @@ export type FluxMenuLabel = (key: FluxMessageKey) => string;
 
 /** A VireoFlux choice row now: its stored value and its text in the active UI language. */
 export interface FluxMenuState {
+  readonly onPlayerLevel?: (level: string) => void;
   readonly value: (itemId: string) => string | null;
   readonly text: (itemId: string) => string | null;
+  /** The saved channels as the surround toggle: on for 5.1, off for stereo, null for the video's own. */
+  readonly surround?: () => boolean | null;
 }
 
 /** VireoFlux rows the player's settings menu opens as lists, each with its current value. */
 export const PLAYER_MENU_CHOICES: ReadonlySet<string> = new Set([
   'smartSpeed.preferredQuality',
   'smartSpeed.audioFormat',
+]);
+
+/** Settings the player's own controls store: the menu lists and the surround toggle's channels. */
+export const PLAYER_SETTING_CHOICES: ReadonlySet<string> = new Set([
+  ...PLAYER_MENU_CHOICES,
+  'smartSpeed.audioChannels',
 ]);
 
 const ENGLISH_LABEL: FluxMenuLabel = (key) => formatMessage('en', key);
@@ -213,9 +222,9 @@ export class TvCommandAdapter implements CompatibilityAdapter {
       // The player's own quality and surround choices write the same stored preferences.
       const choice = playerSettingChoice(candidate, menu);
       if (choice && dispatcher.hasCommand('ui.setChoice')) {
-        pendingChoice = dispatcher.execute('ui.setChoice', choice.args, { source: 'ui' });
-        // A quality is applied by VireoFlux as a maximum, not as the player's locked level.
-        return choice.consumed;
+        // Record a portable preference but let the original formatId reach this player unchanged.
+        if (choice.item === QUALITY_ITEM) menu?.onPlayerLevel?.(choice.value.replace(/-hdr$/, ''));
+        pendingChoice = dispatcher.execute('ui.setChoice', choice, { source: 'ui' });
       }
       if (candidate['openPopupAction']) {
         if (menu) adoptPlayerLists(candidate, menu);
@@ -446,24 +455,20 @@ const LEVEL_BY_API = new Map<string, string>(VIDEO_LEVELS.map(([, label, api]) =
 const LEVEL_HEIGHT = new Map<string, number>(VIDEO_LEVELS.map(([height, label]) => [label, height]));
 // Icons the client gives its Quality row from the playing level (kabuki 20261216).
 const QUALITY_ROW_ICONS = new Set(['VIDEO_QUALITY_8K', 'VIDEO_QUALITY_4K', 'VIDEO_QUALITY', 'VIDEO_QUALITY_SD']);
-// The surround toggle sets this preference; its stereo and 5.1 sides in VireoFlux's format list.
-const SURROUND_FORMATS: Readonly<Record<string, boolean>> = {
-  'audio-eac3': true,
-  'audio-ac3': true,
-  'audio-opus-high': false,
-  'audio-opus-low': false,
-  'audio-aac': false,
-};
+// A row of the player's own quality list and the VireoFlux value it names, HDR included.
+const LISTED_LEVELS = new WeakMap<object, string>();
 
 function isAudioPanelReopen(cmd: unknown): boolean {
   const overlay = isRecord(cmd) ? cmd['openClientOverlayAction'] : undefined;
   return isRecord(overlay) && overlay['type'] === 'CLIENT_OVERLAY_TYPE_AUDIO';
 }
 
-function customAction(action: string, parameters: Record<string, unknown>): Record<string, unknown> {
-  return { signalAction: { customAction: { action, parameters } } };
+/** Commands of an item's `commandExecutorCommand`, or an empty list. */
+function executorCommands(endpoint: unknown): unknown[] {
+  const executor = isRecord(endpoint) ? endpoint['commandExecutorCommand'] : undefined;
+  const commands = isRecord(executor) ? executor['commands'] : undefined;
+  return Array.isArray(commands) ? commands : [];
 }
-
 /** The `settingDatas` entry of a client setting command for `item`, or null. */
 function clientSetting(cmd: unknown, item: string): Record<string, unknown> | null {
   if (!isRecord(cmd)) return null;
@@ -477,13 +482,6 @@ function clientSetting(cmd: unknown, item: string): Record<string, unknown> | nu
   return null;
 }
 
-/** Commands of an item's `commandExecutorCommand`, or an empty list. */
-function executorCommands(endpoint: unknown): unknown[] {
-  const executor = isRecord(endpoint) ? endpoint['commandExecutorCommand'] : undefined;
-  const commands = isRecord(executor) ? executor['commands'] : undefined;
-  return Array.isArray(commands) ? commands : [];
-}
-
 /**
  * A player setting that maps to a VireoFlux choice. The quality list and remote control send
  * `PLAYBACK_QUALITY` as `{"quality","formatId"}` JSON or as a bare level; the audio panel sends
@@ -492,7 +490,7 @@ function executorCommands(endpoint: unknown): unknown[] {
 function playerSettingChoice(
   cmd: Record<string, unknown>,
   menu: FluxMenuState | undefined,
-): { args: { item: string; value: string }; consumed: boolean } | null {
+): { item: string; value: string } | null {
   if (!menu) return null;
   const quality = clientSetting(cmd, 'PLAYBACK_QUALITY');
   if (quality && typeof quality['stringValue'] === 'string') {
@@ -503,29 +501,29 @@ function playerSettingChoice(
     } catch {
       // A bare level name.
     }
+    const listed = LISTED_LEVELS.get(quality);
+    if (listed) return { item: QUALITY_ITEM, value: listed };
+    // Another level (`auto` from a remote control) stays with the player for this video.
     const level = typeof api === 'string' ? LEVEL_BY_API.get(api) : undefined;
     if (!level) return null;
     const hdr = menu.value(QUALITY_ITEM)?.endsWith('-hdr') === true;
-    return { args: { item: QUALITY_ITEM, value: hdr ? `${level}-hdr` : level }, consumed: true };
+    return { item: QUALITY_ITEM, value: hdr ? `${level}-hdr` : level };
   }
   const surround = clientSetting(cmd, 'USER_AUDIO_51_PREFERENCE');
   if (surround && typeof surround['boolValue'] === 'boolean') {
-    return {
-      args: { item: AUDIO_ITEM, value: surround['boolValue'] ? 'audio-eac3' : 'audio-opus-high' },
-      consumed: false,
-    };
+    return { item: 'smartSpeed.audioChannels', value: surround['boolValue'] ? '5.1' : 'stereo' };
   }
   return null;
 }
 
 /**
  * The client's Quality row in the playback settings panel opens the VireoFlux list and shows the
- * stored maximum, so the panel has one quality row. Returns false when the panel has no such row.
+ * saved quality, so the panel has one quality row. Returns false when the panel has no such row.
  */
 function adoptQualityRow(items: unknown[], menu: FluxMenuState): boolean {
   for (const item of items) {
     const renderer = isRecord(item) ? item['compactLinkRenderer'] : undefined;
-    if (!isRecord(renderer) || isRecord(item) && typeof item['vireofluxId'] === 'string') continue;
+    if (!isRecord(renderer) || (isRecord(item) && typeof item['vireofluxId'] === 'string')) continue;
     const icon = renderer['icon'];
     const overlay = isRecord(renderer['serviceEndpoint'])
       ? renderer['serviceEndpoint']['openClientOverlayAction'] : undefined;
@@ -536,7 +534,10 @@ function adoptQualityRow(items: unknown[], menu: FluxMenuState): boolean {
     if (text) renderer['subtitle'] = { simpleText: text };
     renderer['serviceEndpoint'] = {
       commandExecutorCommand: {
-        commands: [{ signalAction: { signal: 'CLOSE_POPUP' } }, customAction('flux.ui.openChoice', { item: QUALITY_ITEM })],
+        commands: [
+          { signalAction: { signal: 'CLOSE_POPUP' } },
+          { signalAction: { customAction: { action: 'flux.ui.openChoice', parameters: { item: QUALITY_ITEM } } } },
+        ],
       },
     };
     return true;
@@ -544,7 +545,7 @@ function adoptQualityRow(items: unknown[], menu: FluxMenuState): boolean {
   return false;
 }
 
-/** The client's own quality list and audio panel, rewritten to show and set the stored choices. */
+/** The client's own quality list and audio panel, showing the saved choices. */
 function adoptPlayerLists(cmd: Record<string, unknown>, menu: FluxMenuState): void {
   const openPopup = cmd['openPopupAction'];
   const id = isRecord(openPopup) ? openPopup['uniqueId'] : undefined;
@@ -555,6 +556,10 @@ function adoptPlayerLists(cmd: Record<string, unknown>, menu: FluxMenuState): vo
   else adoptSurroundRow(popup.items, menu);
 }
 
+/**
+ * Numbered levels only, the saved one checked. A row keeps its own command, so the player still
+ * gets the exact format it lists; the wrapper stores the row's level, HDR included.
+ */
 function adoptQualityList(cmd: Record<string, unknown>, items: unknown[], menu: FluxMenuState): void {
   const rows: { renderer: Record<string, unknown>; value: string }[] = [];
   for (let i = items.length - 1; i >= 0; i--) {
@@ -569,20 +574,16 @@ function adoptQualityList(cmd: Record<string, unknown>, items: unknown[], menu: 
     const match = /^(\d{3,4})p/.exec(text);
     const level = match ? `${match[1]}p` : undefined;
     if (!level || !LEVEL_HEIGHT.has(level)) {
-      // VireoFlux keeps no Automatic entry: its quality is a maximum that already adapts.
+      // No Automatic entry, as in the VireoFlux list.
       items.splice(i, 1);
       continue;
     }
     const value = /\bHDR\b/.test(text) ? `${level}-hdr` : level;
-    renderer['serviceEndpoint'] = {
-      commandExecutorCommand: {
-        commands: [customAction('flux.ui.setChoice', { item: QUALITY_ITEM, value }), { signalAction: { signal: 'POPUP_BACK' } }],
-      },
-    };
+    LISTED_LEVELS.set(setting, value);
     delete renderer['subtitle'];
     rows.unshift({ renderer, value });
   }
-  // The stored level, or else the highest offered level below it, which is what plays.
+  // The saved level, or else the highest listed level below it, which is the one requested.
   const current = menu.value(QUALITY_ITEM) ?? '';
   const height = LEVEL_HEIGHT.get(current.replace(/-hdr$/, '')) ?? 0;
   let chosen = rows.findIndex((row) => row.value === current);
@@ -590,16 +591,17 @@ function adoptQualityList(cmd: Record<string, unknown>, items: unknown[], menu: 
   rows.forEach((row, index) => {
     row.renderer['secondaryIcon'] = { iconType: index === chosen ? 'CHECK' : 'RADIO_BUTTON_UNCHECKED' };
   });
-  const selected = chosen >= 0 ? items.findIndex((item) => isRecord(item) && item['compactLinkRenderer'] === rows[chosen]?.renderer) : -1;
-  const panel = isRecord(cmd['openPopupAction']) && isRecord(cmd['openPopupAction']['popup'])
-    ? overlayPanel(cmd['openPopupAction']['popup']) : null;
+  const selected = chosen >= 0
+    ? items.findIndex((item) => isRecord(item) && item['compactLinkRenderer'] === rows[chosen]?.renderer) : -1;
+  const popup = isRecord(cmd['openPopupAction']) ? cmd['openPopupAction']['popup'] : undefined;
+  const panel = isRecord(popup) ? overlayPanel(popup) : null;
   const list = panel && isRecord(panel['content']) ? panel['content']['overlayPanelItemListRenderer'] : undefined;
   if (isRecord(list) && selected >= 0) list['selectedIndex'] = selected;
 }
 
 function adoptSurroundRow(items: unknown[], menu: FluxMenuState): void {
-  const on = SURROUND_FORMATS[menu.value(AUDIO_ITEM) ?? ''];
-  if (on === undefined) return; // The video's original audio: the player's own toggle decides.
+  const on = menu.surround?.() ?? null;
+  if (on === null) return; // The video's own channels: the player's toggle shows its own state.
   for (const item of items) {
     const renderer = isRecord(item) ? item['compactLinkRenderer'] : undefined;
     if (!isRecord(renderer)) continue;
