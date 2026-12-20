@@ -1501,12 +1501,13 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
   });
   const listOf = (popup: ReturnType<typeof overlayPopup>) => (popup.openPopupAction.popup.overlaySectionRenderer.overlay
     .overlayTwoPanelRenderer.actionPanel.overlayPanelRenderer.content.overlayPanelItemListRenderer);
-  const syncedAdapter = (runtime: VireoFluxRuntime, forwarded: unknown[]) => {
+  const syncedAdapter = (runtime: VireoFluxRuntime, forwarded: unknown[], playerManaged = () => false) => {
     const instance = { resolveCommand: (cmd: unknown) => { forwarded.push(cmd); return true; } };
     const doc = { defaultView: { _yttv: { main: { instance } } } } as unknown as Document;
     const adapter = new TvCommandAdapter(doc, runtime.commands, (key) => runtime.ui.text(key), undefined, {
       value: (item) => runtime.ui.choiceValue(item),
       text: (item) => runtime.ui.choiceValueText(item),
+      playerManaged,
       surround: () => {
         const { audioChannels } = runtime.config.get().smartSpeed;
         return audioChannels === 'auto' ? null : audioChannels === '5.1';
@@ -1514,6 +1515,33 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     });
     return { adapter, resolve: (cmd: unknown) => instance.resolveCommand(cmd) };
   };
+
+  it('preserves protected player controls without storing movie-specific levels or surround', async () => {
+    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    const forwarded: unknown[] = [];
+    try {
+      await runtime.start();
+      const before = runtime.config.get().smartSpeed;
+      const { adapter, resolve } = syncedAdapter(runtime, forwarded, () => true);
+      const popup = overlayPopup('playback-settings', []);
+      resolve(popup);
+      const items = listOf(popup).items as Array<Record<string, unknown>>;
+      const ids = items.map((item) => item['vireofluxId']);
+      expect(ids).toContain('vireoflux.settings.open');
+      expect(ids).not.toContain('vireoflux.choice.quality');
+      expect(ids).not.toContain('vireoflux.choice.audio');
+      const quality = clientSetting('PLAYBACK_QUALITY', { stringValue: 'hd720' });
+      const surround = clientSetting('USER_AUDIO_51_PREFERENCE', { boolValue: true });
+      resolve(quality);
+      resolve(surround);
+      await new Promise((done) => setTimeout(done, 0));
+      expect(forwarded).toEqual([popup, quality, surround]);
+      expect(runtime.config.get().smartSpeed).toEqual(before);
+      adapter.dispose();
+    } finally {
+      await runtime.dispose();
+    }
+  });
 
   it("keeps one quality between the VireoFlux list and the player's own quality controls", async () => {
     const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });

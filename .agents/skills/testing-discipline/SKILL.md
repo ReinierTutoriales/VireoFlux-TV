@@ -30,3 +30,5 @@ For feed changes, mutate an offscreen tile before intersection, delay a second l
 For opt-in local history, assert the disabled startup read count before testing persistence. Exercise the enabled action with captured cards and an existing queue entry.
 
 Exercise fixed playback at time zero, with a changing media clock and with stale callbacks after unbind. A channel toggle must preserve dormant codec and bitrate choices through a round trip.
+
+For playback preferences, test protection signals before metadata and after a fixed range, then a clear title on the same element. Verify native menu commands and saved settings independently. Order renderer teardown and session errors by timestamp before attributing the cause.

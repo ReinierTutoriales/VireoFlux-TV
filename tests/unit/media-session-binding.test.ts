@@ -1170,3 +1170,90 @@ it.each(['stall', 'drops', 'progress', 'pause', 'dispose', 'seek'] as const)(
     }
   },
 );
+
+it.each(['licenseInfos', 'drmParams', 'drmFamilies', 'mediaKeys', 'encrypted', 'waitingforkey'])(
+  'leaves protected playback to the player on %s and resumes preferences on the next clear title',
+  async (marker) => {
+    const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+    const audio = vi.spyOn(VireoFluxRuntime.prototype, 'applyOriginalAudio');
+    const video = videoFixture();
+    let videoId = 'abcDEF12345';
+    let streamingData: Record<string, unknown> = {};
+    const player = {
+      setPlaybackQualityRange: vi.fn(),
+      getPlayerResponse: () => ({ videoDetails: { videoId }, streamingData }),
+    };
+    Object.assign(video, { closest: () => player });
+    const doc = Object.assign(new EventTarget(), {
+      visibilityState: 'visible',
+      getElementsByTagName: () => ({ length: 1, item: () => video }),
+      querySelector: () => player, getElementById: () => player,
+    });
+    const view = Object.assign(new EventTarget(), {
+      location: { get href() { return 'https://www.youtube.com/tv#/watch?v=' + videoId; } }, document: doc,
+      VireoFluxNativeBridge: {
+        getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 1920, height: 1080 } }),
+      },
+    });
+    Object.assign(view, { top: view });
+    try {
+      activateTvDocument(view as unknown as Window);
+      await vi.waitFor(() => expect(player.setPlaybackQualityRange).toHaveBeenCalled());
+      audio.mockClear();
+      if (marker === 'encrypted' || marker === 'waitingforkey') {
+        doc.dispatchEvent(Object.defineProperty(new Event(marker), 'target', { value: video }));
+      } else {
+        videoId = 'newDEF12345';
+        if (marker === 'mediaKeys') Object.assign(video, { mediaKeys: {} });
+        else streamingData = marker === 'drmFamilies' ? { adaptiveFormats: [{ drmFamilies: [1] }] } : { [marker]: [] };
+        doc.dispatchEvent(new Event('loadedmetadata'));
+      }
+      streamingData = {};
+      doc.dispatchEvent(new Event('playing'));
+      doc.dispatchEvent(new Event('visibilitychange'));
+      expect(audio).not.toHaveBeenCalled();
+      expect(player.setPlaybackQualityRange.mock.calls).toEqual([['tiny', 'hd1080'], ['auto', 'auto']]);
+      Object.assign(video, { mediaKeys: null });
+      videoId = 'xyzDEF12345';
+      doc.dispatchEvent(new Event('playing'));
+      expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'hd1080']);
+      expect(audio).toHaveBeenCalledOnce();
+    } finally {
+      view.dispatchEvent(new Event('pagehide'));
+      audio.mockRestore();
+    }
+  },
+);
+
+it('remembers encryption before binding without writing even an automatic range on a fresh player', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const video = videoFixture();
+  const player = { setPlaybackQualityRange: vi.fn() };
+  Object.assign(video, { closest: () => player });
+  const doc = Object.assign(new EventTarget(), {
+    getElementsByTagName: () => ({ length: 1, item: () => video }),
+    querySelector: () => player, getElementById: () => player,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+    VireoFluxNativeBridge: {
+      getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 1920, height: 1080 } }),
+    },
+  });
+  Object.assign(view, { top: view });
+  const bind = vi.spyOn(VireoFluxRuntime.prototype, 'syncPlayerHud');
+  try {
+    activateTvDocument(view as unknown as Window);
+    doc.dispatchEvent(Object.defineProperty(new Event('encrypted'), 'target', { value: video }));
+    await vi.waitFor(() => expect(bind).toHaveBeenCalled());
+    doc.dispatchEvent(new Event('playing'));
+    expect(player.setPlaybackQualityRange).not.toHaveBeenCalled();
+    view.location.href = 'https://www.youtube.com/tv#/watch?v=xyzDEF12345';
+    doc.dispatchEvent(Object.defineProperty(new Event('encrypted'), 'target', { value: videoFixture() }));
+    doc.dispatchEvent(new Event('playing'));
+    expect(player.setPlaybackQualityRange.mock.calls).toEqual([['tiny', 'hd1080']]);
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    bind.mockRestore();
+  }
+});

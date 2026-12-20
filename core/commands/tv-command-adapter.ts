@@ -8,6 +8,7 @@ export type FluxMenuLabel = (key: FluxMessageKey) => string;
 
 /** A VireoFlux choice row now: its stored value and its text in the active UI language. */
 export interface FluxMenuState {
+  readonly playerManaged?: () => boolean;
   readonly onPlayerLevel?: (level: string) => void;
   readonly value: (itemId: string) => string | null;
   readonly text: (itemId: string) => string | null;
@@ -203,7 +204,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     const orig = this.originalResolve;
     const dispatcher = this.dispatcher;
     const label = this.label;
-    const menu = this.menu;
+    const settings = this.menu;
     const target = this.target;
     let inDispatch = false;
     // The choice a player setting started in this command, until it is stored.
@@ -220,6 +221,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
         return true;
       }
       // The player's own quality and surround choices write the same stored preferences.
+      const menu = settings?.playerManaged?.() ? undefined : settings;
       const choice = playerSettingChoice(candidate, menu);
       if (choice && dispatcher.hasCommand('ui.setChoice')) {
         // Record a portable preference but let the original formatId reach this player unchanged.
