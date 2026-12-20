@@ -440,7 +440,7 @@ Host-verified 2026-12-08; no engine build or device run yet. It does not change 
   - With FluxPlayback quality on Auto and an output mode under 2160 lines, the bundle calls the player's `setPlaybackQualityRange('tiny', ceiling)`, where the ceiling is the highest quality label that fits the mode (`hd1080` at 1080 lines). The player is expected to keep choosing among the formats the video has below the ceiling. What it does with a video that has no format under the ceiling is not verified. A fixed FluxPlayback quality, such as 2160p, is applied unchanged. If the player refuses the call while it starts, nothing is cached and the next `loadedmetadata` or `playing` event tries again (regression test: a refused first call no longer loses the bound for the whole video).
   - The bound follows a change of output mode made while the app is stopped, such as a resolution change in system settings or another TV. The native side drops its cached capabilities in `onStop`, and the bundle reads the mode again when the document becomes visible. It applies a changed bound at once (regression test: 1080p, then 720p after returning, gives `tiny`–`hd720`; an unchanged mode makes no new player call). Before this fix the bound stayed at the startup mode until the next app start.
 - **Not done, with reason.** Performance points are not used. A check built on a simplified rule disagreed with Android's `PerformancePoint.covers` (it rejected 1080×1920@60 and 2048×858@60, which Android covers), and Cobalt already asks the decoder for size and rate together through `areSizeAndRateSupported`.
-- **Black video: cause open.** On the target TV (onn 4K, 1080p output), 2160p AV1 is one hypothesis. This change does not establish the cause. The device runs below decide between the resolution, the AV1 decoder and other causes. FluxCodec VP9 or AVC remains the workaround.
+- **Black video: cause open (historical; closed on 2026-12-20, see [Black video closed](#black-video-closed-2026-12-20)).** On the target TV (onn 4K, 1080p output), 2160p AV1 is one hypothesis. This change does not establish the cause. The device runs below decide between the resolution, the AV1 decoder and other causes. FluxCodec VP9 or AVC remains the workaround.
 - **Checks.** Patches 0001 to 0007 apply in order to `27.lts.22` (`git apply --cached` on a clean index of `5b112bd`). Tests: `tests/regression/native-services.test.ts` (mode parsing, rejected modes, ceiling table) and `tests/unit/media-session-binding.test.ts` (Auto bounded to `tiny`–`hd1080` at 1080p output, fixed 2160p unchanged, return to the bound, retry after a refused first call).
 - **Pending device gates.**
   - The player accepts `setPlaybackQualityRange('tiny', 'hd1080')` and keeps adapting below it. The stats overlay shows at most 1080p at 1080p output.
@@ -1737,3 +1737,19 @@ Owner review of `b6a319d` and `2a14eb3` found three changes against earlier owne
   - `npm run check`, with two new tests in `tests/unit/flux-ui-css.test.ts`. Both fail on the previous stylesheet.
   - Headless Chromium at 1920 × 1080: menu, FluxShield, the HUD with the skip prompt, and the share dialog. No console errors.
 - **Pending on the TV.** Row spacing and focus scale seen from a distance; frame cost of the focus animation is not measured.
+
+## Device ABI check on onn 4K Pro (2026-12-20)
+
+- **Why.** Owner report: on the onn 4K Pro, apps packaged only for `arm64-v8a` fail to install with "device not compatible". Question: is a 64-bit VireoFlux TV APK missing?
+- **Evidence.** Owner ADB on the onn 4K Pro (Amlogic S905X5M, Android 14, the TV B of [the 2026-12-15 device tests](evidence/2026-12-15-device-tests.md)):
+  - `getprop ro.product.cpu.abilist`: `armeabi-v7a,armeabi`;
+  - `ro.product.cpu.abi`: `armeabi-v7a`;
+  - installed `com.reiniertutoriales.vireofluxtv` 0.1.18 (versionCode 118, minSdk 24, targetSdk 36): `primaryCpuAbi=armeabi-v7a`.
+- **Result.** The 64-bit chip runs a 32-bit-only Android user space, so the device rejects arm64-v8a APKs. The published ARMv7 APK is the one this device can install. An ARM64 APK matters only for devices whose user space is 64-bit only. The update check already keeps the installed ABI (patch 0004 `vireofluxPackagedAbi`).
+- **Checks.** Documentation only: `npm run verify:docs`. No engine build.
+
+## Black video closed (2026-12-20)
+
+- **Owner report.** With the current APK on the owner's TVs, FluxShield blocks ads and videos start without a black screen.
+- **Effect.** The black-video device gate in [PENDING-WORK.md](PENDING-WORK.md) is closed. The hypotheses in [FluxShield TV coverage](evidence/2026-12-08-fluxshield-tv-coverage.md#3b-black-video-with-fluxshield-on-the-players-preroll-check) and the "Black video: cause open" note in this file are historical: they describe earlier builds, not the current one.
+- **Checks.** Documentation only: `npm run verify:docs`.
