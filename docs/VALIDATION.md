@@ -1532,3 +1532,20 @@ This supersedes the Auto, Screen max and separate Prefer HDR rows described in t
   - A fixed ceiling lowers quality on a slow network.
   - The HDR entries appear only on an HDR TV.
   - Audio formats on a video that offers 5.1.
+
+### 0.1.17 release candidate
+
+Version 0.1.17 maps to Android version code 117. Source changes since 0.1.16:
+- The menu pages are in a fixed order, ending with FluxUpdate and FluxSupport ([menu order](#fluxvideo-2160p-hdr-on-screen-playback-info-and-menu-order-2026-12-19)).
+- Menu rows have their prerequisites, caption style options and menu language ([menu audit](#menu-functionality-audit-2026-12-19)).
+- Text is sized in Android TV dp, inside the overscan margins ([type size](#fluxui-type-size-and-overscan-margins-2026-12-19)).
+- The player settings entries have icons ([icons](#player-settings-entries-with-the-clients-icons-2026-12-19)).
+- The on-screen playback info stays off the client's own screens ([HUD](#on-screen-playback-info-clear-of-the-client-screens-2026-12-19)).
+- Quality levels run from 8K to 144p ([ladder](#fluxvideo-full-quality-ladder-and-hdr-at-any-quality-2026-12-19)) and are chosen from numbered quality and audio format lists ([lists](#fluxvideo-and-fluxaudio-option-lists-2026-12-19)).
+
+Release validation requires a gold ARMv7 APK and verification of its signature and version, followed by device checks on TV:
+- the menu order;
+- the quality ceiling on a slow network;
+- the HDR entries on HDR and SDR displays;
+- the audio formats;
+- the on-screen playback info.
