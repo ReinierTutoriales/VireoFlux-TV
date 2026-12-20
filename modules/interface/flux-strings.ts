@@ -156,6 +156,8 @@ const EN = {
   'update.unknownVersion': 'The installed version is unknown, so updates cannot be checked',
   'update.disabled': 'Turn on update notices to check for updates',
   'speed.channelCleared': 'This channel uses the default speed again',
+  'menu.maxQuality': 'Maximum quality',
+  'menu.audioFormat': 'Audio format',
   'menu.next': 'Next in queue',
   'menu.undoSkip': 'Undo skip',
   'menu.settings': 'VireoFlux TV',
@@ -317,6 +319,8 @@ const ES: Record<FluxMessageKey, string> = {
   'update.unknownVersion': 'La versión instalada es desconocida, así que no se pueden buscar actualizaciones',
   'update.disabled': 'Activa los avisos de actualización para buscar actualizaciones',
   'speed.channelCleared': 'Este canal vuelve a la velocidad predeterminada',
+  'menu.maxQuality': 'Calidad máxima',
+  'menu.audioFormat': 'Formato de audio',
   'menu.next': 'Siguiente en la cola',
   'menu.undoSkip': 'Deshacer salto',
   'menu.settings': 'VireoFlux TV',
@@ -394,7 +398,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredQuality': {
     label: 'Calidad máxima',
-    description: 'Llega hasta esta calidad y baja sola si la red no da. HDR cuando la TV y el vídeo lo tienen',
+    description: 'Llega hasta esta calidad y baja sola si la red no da. HDR desde el próximo vídeo, si la TV y el vídeo lo tienen',
   },
   'smartSpeed.preservesPitch': {
     label: 'Mantener el tono',
@@ -561,7 +565,7 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   },
   'smartSpeed.preferredCodec': {
     label: 'Códec preferido',
-    description: 'Prefiere un formato compatible a igual resolución y fotogramas por segundo',
+    description: 'Desde el próximo vídeo, prefiere un formato compatible a igual resolución y fotogramas por segundo',
   },
   'smartSkip.savedTime': {
     label: 'Tiempo ahorrado',

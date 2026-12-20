@@ -1,3 +1,4 @@
+import { VIDEO_LEVELS, outputLevel } from '../configuration/video-quality.js';
 import { ChannelSequence } from './channel-sequence.js';
 import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
 import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
@@ -155,27 +156,8 @@ function displayModeLines(value: unknown): number | undefined {
   return valid(width) && valid(height) ? Math.min(width, height) : undefined;
 }
 
-/** Player quality labels by the lines they carry, largest first. */
-const QUALITY_BY_LINES: readonly (readonly [number, string])[] = [
-  [4320, 'highres'],
-  [2880, 'hd2880'],
-  [2160, 'hd2160'],
-  [1440, 'hd1440'],
-  [1080, 'hd1080'],
-  [720, 'hd720'],
-  [480, 'large'],
-  [360, 'medium'],
-  [240, 'small'],
-  [144, 'tiny'],
-];
-
-/**
- * The highest quality label that fits the output mode, for bounding Auto, or undefined when the
- * mode is unknown or shows 2160 lines or more (no bound needed).
- */
 export function autoQualityCeiling(lines: number | undefined): string | undefined {
-  if (lines === undefined || lines >= 2160) return undefined;
-  return QUALITY_BY_LINES.find(([minLines]) => minLines <= lines)?.[1] ?? 'tiny';
+  return outputLevel(lines)?.[2];
 }
 
 // Only report bounded technical metadata, never the playback URL or a script-provided label.
@@ -243,7 +225,7 @@ function offeredHdrLevel(response: Record<string, unknown> | undefined, lines: n
       ambiguous.add(level);
     }
   }
-  const best = QUALITY_BY_LINES.find(([height, level]) => height <= lines && levels.has(level))?.[1];
+  const best = VIDEO_LEVELS.find(([height, , level]) => height <= lines && levels.has(level))?.[2];
   // Never drop to an even lower level when the best HDR offer is mixed.
   return best && !ambiguous.has(best) ? best : undefined;
 }
@@ -270,18 +252,7 @@ interface PlayerStatsElement extends Element {
 /** Route video ids kept to recognize an element that still holds an earlier video. */
 const MAX_RECENT_ROUTE_IDS = 8;
 
-const QUALITY_API_MAP: Readonly<Record<string, string>> = {
-  '4320p': 'highres',
-  '2880p': 'hd2880',
-  '2160p': 'hd2160',
-  '1440p': 'hd1440',
-  '1080p': 'hd1080',
-  '720p': 'hd720',
-  '480p': 'large',
-  '360p': 'medium',
-  '240p': 'small',
-  '144p': 'tiny',
-};
+const QUALITY_API_MAP = new Map<string, string>(VIDEO_LEVELS.map(([, label, api]) => [label, api]));
 
 /** Start only inside the service's top-level TV surface. */
 export function activateTvDocument(view: Window): void {
@@ -562,7 +533,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
 
     const { preferredQuality: pref = 'auto', preferHdr } = runtime.config.get().smartSpeed;
     // A chosen level is a maximum: the player adapts below it on a slow network.
-    const chosen = QUALITY_API_MAP[pref];
+    const chosen = QUALITY_API_MAP.get(pref);
     let ceiling = chosen ?? autoCeiling;
     try {
       if (!chosen && supportsHdr && preferHdr) {
@@ -905,7 +876,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     runtime.commands.resolveAdapter(doc, 'document', (d) => new DocumentCommandAdapter(d as Document, runtime.commands));
     tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) =>
       new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key),
-        () => channel.clear()),
+        () => channel.clear(), {
+          value: (item) => runtime.ui.choiceValue(item),
+          text: (item) => runtime.ui.choiceValueText(item),
+        }),
     );
     syncClearViewObserver();
     // Each sends only changed values, and the latest one even if it changes while native answers.
@@ -1038,6 +1012,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           const changed = ceiling !== autoCeiling || supportsHdr !== capabilities.supportsHdr;
           supportsHdr = capabilities.supportsHdr;
           autoCeiling = ceiling;
+          if (changed) runtime.ui.refreshDisplayChoices();
           syncVideoCodec();
           if (restore) outputGeneration += 1;
           if (restore || changed) sync();

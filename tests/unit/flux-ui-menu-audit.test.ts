@@ -53,7 +53,7 @@ describe('FluxUI menu audit 2026-12-19', () => {
     ui.dispose();
   });
 
-  it('lists quality levels with numbers only, adds HDR forms only on HDR TVs, and reads the old Screen max as the default', async () => {
+  it('lists numbered quality levels only, adds HDR forms only on HDR TVs, and reads the old Screen max as the default', async () => {
     const storage = new InMemoryStorageAdapter();
     await storage.writeAtomic('vireoflux.settings', JSON.stringify({ schemaVersion: 5, smartSpeed: { preferredQuality: 'screen', preferHdr: true } }));
     const store = new ConfigurationStore(storage);
@@ -72,7 +72,7 @@ describe('FluxUI menu audit 2026-12-19', () => {
       expect(ui.openPage('Video')).toBe(true);
       const row = ui.getItemIndex('smartSpeed.preferredQuality');
       expect(await ui.activateRow(row)).toBe(true);
-      // An SDR TV gets ten numbered levels, focused on the shown one.
+      // An SDR TV gets ten numbered levels, focused on the one the row shows.
       expect(ui.getFocusedIndex()).toBe(4);
       for (let step = 0; step < 10; step += 1) ui.routeKey('ArrowDown');
       expect(ui.getFocusedIndex()).toBe(9);
@@ -91,4 +91,43 @@ describe('FluxUI menu audit 2026-12-19', () => {
       ui.dispose();
     }
   });
+});
+
+it('keeps the focused resolution across HDR changes', async () => {
+  const store = new ConfigurationStore();
+  await store.load();
+  let hdr = true;
+  const ui = new FluxUIModule({ config: store, document: null,
+    getChoiceEnv: () => ({ outputLines: 2160, supportsHdr: hdr }) });
+  ui.initialize();
+  ui.enable();
+  const open = (): boolean => ui.openChoiceList('smartSpeed.preferredQuality');
+  const focused = (): string | undefined => ['4320p', '2880p', '2160p', '1440p'][ui.getFocusedIndex()];
+  try {
+    // Opened with no choice, the list focuses the level of the 2160-line mode (after its HDR form).
+    expect(open()).toBe(true);
+    expect(ui.getFocusedIndex()).toBe(5);
+    // HDR goes away before OK: the focused 4K entry is still the one stored.
+    hdr = false;
+    ui.routeKey('Enter');
+    await ui.settled();
+    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '2160p', preferHdr: false });
+    // Reopened on an SDR list, then HDR returns: focus stays on 4K, now after 4K HDR.
+    expect(open()).toBe(true);
+    expect(focused()).toBe('2160p');
+    hdr = true;
+    ui.refreshDisplayChoices();
+    expect(ui.getFocusedIndex()).toBe(5);
+    ui.routeKey('ArrowUp');
+    // HDR goes away with 4K HDR focused: focus falls back to 4K.
+    hdr = false;
+    ui.refreshDisplayChoices();
+    expect(focused()).toBe('2160p');
+    for (let i = 0; i < 2; i++) ui.routeKey('ArrowUp');
+    ui.routeKey('Enter');
+    await ui.settled();
+    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '4320p', preferHdr: false });
+  } finally {
+    ui.dispose();
+  }
 });

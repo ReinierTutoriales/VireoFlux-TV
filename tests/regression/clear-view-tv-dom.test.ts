@@ -350,9 +350,11 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     expect(observedTargets).toHaveLength(3);
 
     const firstCard = Promise.withResolvers<undefined>();
+    const lastStarted = Promise.withResolvers<undefined>();
     const resolveCard = clearView.resolveCard.bind(clearView);
-    const lookups = vi.spyOn(clearView, 'resolveCard').mockImplementationOnce(async (...args) => {
-      await firstCard.promise;
+    const lookups = vi.spyOn(clearView, 'resolveCard').mockImplementation(async (...args) => {
+      if (args[0].videoId === 'YJ6MBae2ODE') await firstCard.promise;
+      if (args[0].videoId === 'ANxg71I37yQ') lastStarted.resolve(undefined);
       return resolveCard(...args);
     });
     ioState.cb?.(observedTargets.slice(0, 1).map((target) => ({ isIntersecting: true, target })));
@@ -362,10 +364,11 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
     await Promise.resolve();
     expect(lookups).toHaveBeenCalledTimes(1);
     firstCard.resolve(undefined);
-    await vi.waitFor(() => {
-      expect(cards[2]?.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string')?.textContent)
-        .toBe('Clean Watch-Next Title');
-    });
+    // The observer registered its await first, so its DOM write precedes this assertion.
+    await lastStarted.promise;
+    await lookups.mock.results.at(-1)?.value;
+    expect(cards[2]?.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string')?.textContent)
+      .toBe('Clean Watch-Next Title');
     expect(lookups).toHaveBeenCalledTimes(3);
     expect(lookups.mock.calls.map(([item]) => item.videoId)).toEqual(['YJ6MBae2ODE', 'K3_qRceb8u0', 'ANxg71I37yQ']);
 

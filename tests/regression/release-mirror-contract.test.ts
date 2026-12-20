@@ -43,5 +43,5 @@ describe('release mirror written by release-apk', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });

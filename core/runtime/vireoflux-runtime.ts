@@ -1,5 +1,6 @@
 import { discoveryCards, FluxDiscovery } from '../../modules/interface/flux-discovery.js';
-import { VIDEO_ID } from '../validation/media-input.js';
+import { VIDEO_ID, isRecord } from '../validation/media-input.js';
+import { PLAYER_MENU_CHOICES } from '../commands/tv-command-adapter.js';
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
@@ -642,6 +643,23 @@ export class VireoFluxRuntime {
       },
     });
 
+    this.commands.register<{ readonly item: string }, boolean>({
+      id: 'ui.openChoice',
+      description: 'Open the VireoFlux TV list of a quality or audio format row',
+      validateArgs: (args): args is { readonly item: string } =>
+        isRecord(args) && typeof args['item'] === 'string' && PLAYER_MENU_CHOICES.has(args['item']),
+      execute: ({ item }) => this.ui.openChoiceList(item),
+    });
+
+    this.commands.register<{ readonly item: string; readonly value: string }, boolean>({
+      id: 'ui.setChoice',
+      description: "Store a quality or audio format chosen in the player's own settings",
+      validateArgs: (args): args is { readonly item: string; readonly value: string } =>
+        isRecord(args) && typeof args['item'] === 'string' && PLAYER_MENU_CHOICES.has(args['item']) &&
+        typeof args['value'] === 'string' && args['value'].length <= 32,
+      execute: ({ item, value }) => this.ui.applyChoice(item, value),
+    });
+
     this.commands.register<undefined, boolean>({
       id: 'playback.next',
       description: 'Advance to next item in playback queue',
@@ -891,7 +909,7 @@ function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeo
       'smartSpeed.preferredCodec',
       'Video',
       'Preferred codec',
-      'Prefer a compatible format at the same resolution and frame rate',
+      'From the next video, prefer a compatible format at the same resolution and frame rate',
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) !== 'auto',
       (s) => CODEC_LABELS[effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware)],
       (s, dir) => ({

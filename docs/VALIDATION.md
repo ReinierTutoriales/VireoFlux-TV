@@ -1549,3 +1549,84 @@ Release validation requires a gold ARMv7 APK and verification of its signature a
 - the HDR entries on HDR and SDR displays;
 - the audio formats;
 - the on-screen playback info.
+
+## Quality and audio format in the player settings panel (2026-12-20)
+
+Owner device photos on 0.1.17 show two mismatches. FluxVideo showed "4K HDR (2160p)" and FluxAudio showed "Opus 2.0 · máxima". The player's own Configuración panel showed "Calidad 2160p60" and "Audio: No disponible", and gave no way to see or change either VireoFlux choice.
+
+- **Cause (static).** The two panels report different things, and the player panel had nothing that reflects the VireoFlux choices.
+  - **Calidad row.** The client's row shows the level that is playing, read from the player (`getPlaybackQuality`, or `getPlaybackQualityLabel` with the HBR flag, kabuki 20261216). The VireoFlux value is a ceiling.
+  - **Missing HDR in that row.** Is the photographed video SDR, or did no HDR format pass the native probe? This is a **hypothesis** that has not been checked on that video. In either case, the HDR entry only lets HDR play when the video has it.
+  - **Audio row.** The client's row lists language tracks (`getAvailableAudioTracks`, matched by language name), not formats. "No disponible" means the video has a single track. The FluxAudio format filter keeps every language track.
+- **Change.** The playback settings panel now carries two more VireoFlux rows:
+  - **Rows.** "Calidad máxima" uses the client's `VIDEO_QUALITY` icon and "Formato de audio" uses `AUDIOTRACK`. Each shows the current VireoFlux value as its subtitle, the way the client's rows show theirs. The value is read each time the panel opens.
+  - **Selection.** Choosing a row closes the client's panel and opens the VireoFlux list for that setting directly (`flux.ui.openChoice`). The command only accepts those two rows.
+  - **Closing the list.** When the list was opened this way, choosing an option or pressing Back closes the VireoFlux panel and returns to the video. Opened from the VireoFlux menu, the list still returns to its page.
+  - **Scope.** The rows are added only to the overlay panel form of the playback settings popup.
+- **Checks.**
+  - **Adapter test.** It checks the two rows, their labels, icons, subtitles and chevrons, that the subtitle refreshes on reopen without duplicate rows, and the dispatched argument with `CLOSE_POPUP` forwarded to the client.
+  - **Runtime test.** It checks that the command rejects other rows, that choosing from a directly opened list closes the panel and stores the format, that Back closes it, and that the list opened from the VireoFlux menu still returns to its page.
+  - **Old code.** Both tests fail on the previous code, which added no such rows and had no such command.
+- **Review (static, same branch).**
+  - **Subtitle and icons.** The client builds its own overlay items with `compactLinkRenderer.subtitle.simpleText` next to an icon and a chevron; one example is the account lock row with On or Off as its subtitle (kabuki 20261216). `VIDEO_QUALITY` and `AUDIOTRACK` are in its icon table.
+  - **Timing in the descriptions.** The HDR part of a quality entry and the preferred codec both act through the native format filter, so they apply from the next video. Only the quality ceiling applies at once. The descriptions now say "from the next video", as the audio format already did.
+  - **Layout.** Headless Chromium shows 76 rows, no overflow and no page errors in English and Spanish at three resolutions.
+- **Pending on TV.**
+  - **Rendering.** Do our overlay items render the subtitle on the TV? The client's code above uses the same field, but this is not verified on a device.
+  - **Behaviour.** The list opens over the video and closes back to it.
+  - **HDR label.** On a video that offers HDR, the client's Calidad row should read HDR.
+
+### Output changes and playback shortcuts after 0.1.17
+
+Base `fbbe917`, same Cobalt pin as 0.1.17. This supersedes the previous list and automatic ceiling behavior.
+
+- With the quality list open, removing HDR used to save 720p for the visible 2160p row. Keep the rendered values, reconcile focus by value on resume and require a fresh selection if the HDR variant disappeared before OK. The numbered rows keep their manual ceilings. With no level chosen, the range tracks the physical output, including 2160, 2880 and 4320 lines. Unknown output leaves the adaptive range to the player. See [Display.Mode](https://developer.android.com/reference/android/view/Display.Mode).
+- The direct shortcut builds the requested list immediately. In desktop Chromium the measured focus events and panel constructions each went from three to one. Quality and audio use a named [listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) with selected options. Preserve [TV directional navigation](https://developer.android.com/training/tv/get-started/navigation) and return focus on Back.
+- HDR substitution requires equal width, height and frame rate after the native capability check. An SDR stream with a different width stays available.
+- The mirror contract runs only the two successful publication paths with local substitutes. The standalone promotion suite retains all negative cases. The tile test awaits the last lookup rather than polling the DOM against a one-second deadline.
+- Host evidence: simulated HDR loss kept 2160p. The menu sweep checked 88 focus positions at each of 960, 1280, 1920 and 3840 pixels wide in English and Spanish. No focused row overflow was observed.
+- Device checks pending: resume after changing display mode with a list open, verify saved selection after restart, confirm audio and quality shortcuts return to video, screen reader speech, manual override, UHD adaptation and actual HDR output. Host checks do not establish TV latency or decoder support.
+- Checks on the maintenance branch: `npm run check` passed 343 tests, type checks, lint, documentation and bundle generation (217,476 bytes). The manual skip test now waits for the prompt instead of sleeping for 10 ms. `python3 tooling/test-release-promotion.py` passed the full scenario set. Rust formatting, release Clippy with warnings denied and all 68 tests in both debug and release passed. No APK build or ARM device run in this pass.
+
+### Quality list without an Automatic entry (2026-12-20)
+
+`c116f0f` put a first "Automatic · 2160p" entry back into the quality list. The owner had decided on numbers only. With no level chosen, the quality row and the player menu read "4K (2160p)" while the list checked "Automatic · 2160p", which was reproduced in headless Chromium.
+
+- **Owner decision.** Remove the entry.
+- **Display.** With no level chosen, the range still follows the physical output. The row, the player menu subtitle and the list all show that output level, and the list checks it.
+- **Unknown output mode.** The row reads Automatic and the list has no check.
+- **Trade-off.** Once a level is chosen, it stays the ceiling even if the TV later changes its output mode. The player still adapts below it.
+- **Kept from `c116f0f`.** Output tracking including 4K and 8K, width-equal HDR substitution, focus reconciliation when HDR availability changes, the listbox semantics, the direct list shortcut and the promotion test split.
+- **Checks.**
+  - The navigation test expects twenty numbered entries with exactly one selected, the one the row shows.
+  - The audit test covers SDR and HDR lists and the old `screen` value.
+  - The HDR-change test keeps focus and the stored value across HDR loss and return, without an Automatic step.
+  - `npm run check` exit 0.
+
+### Player quality and audio controls synchronized (2026-12-20)
+
+The owner asked for one quality and one audio state, whether changed in VireoFlux or in the player's own settings. Before this change, choosing in the player's Calidad list locked that level for the current video only, while the VireoFlux maximum stayed different. The player's surround toggle did not reach the VireoFlux audio format.
+
+**Source.** The TV client's settings module, fetched with the Cobalt user agent: `kabuki.base_cr_ola.en_US.5yARzJ5tBF8.es6.O`, module `m=all`, 4,242,581 bytes, SHA-256 prefix `8fd0e72cc069dd71`. It shows:
+
+- **Quality list.** The list (`uniqueId` `quality-selector`) sends `setClientSettingEndpoint` `PLAYBACK_QUALITY` with `{"quality","formatId"}` JSON, then `POPUP_BACK`. The player applies it as a locked range.
+- **Remote control.** It sends the same setting with a bare level name.
+- **Surround toggle.** The audio panel (`audio-overlay`) sends `USER_AUDIO_51_PREFERENCE` with `boolValue` and then reopens the panel with `openClientOverlayAction` `CLIENT_OVERLAY_TYPE_AUDIO`.
+- **Quality row.** The `playback-settings` panel builds its Quality row with a `VIDEO_QUALITY*` icon from the playing level.
+- **Dispatch.** Every one of these passes through the client's `resolveCommand`, which `TvCommandAdapter` wraps.
+
+**Behavior.**
+
+- **Quality row.** The player's Quality row shows the stored VireoFlux maximum and opens the VireoFlux list. The separate Calidad máxima row is added only when the panel has no Quality row.
+- **Player quality list.** It has no Automatic entry, because the VireoFlux quality is a maximum that already adapts. It checks the stored level, or else the highest offered level below it, which is the one that plays. Choosing a level stores it as the VireoFlux maximum through the validated `ui.setChoice` command. Only `POPUP_BACK` reaches the player, so VireoFlux applies the level as a maximum, not a lock.
+- **Other level sources.** A level sent as a bare name or as JSON is stored the same way. A level VireoFlux does not name (`auto`) stays with the player.
+- **Surround toggle.** On stores E-AC-3 5.1 and off stores Opus 2.0 at the highest bitrate. The setting still reaches the player, so the current video switches as the player allows. The panel reopens only after the value is stored, and then shows the VireoFlux format with the matching checkbox. With the video's original audio, the toggle shows the player's own state.
+- **Validation.** `ui.setChoice` accepts only the two player-menu rows and only values their lists offer on this TV. For example, an HDR form on a TV without HDR is refused.
+
+**Checks.**
+
+- Three new tests in `tests/unit/flux-architecture.test.ts` use the client's command shapes with the real runtime: one quality kept across the row, the player list and remote levels; the surround toggle and audio format kept in step; only listed values accepted.
+- `npm run check` exit 0.
+
+**Not verified.** Device behavior needs an engine build: the Quality row opening the list over the video, the player list's check marks, and the surround toggle on a 5.1 video. Independent review was not available; this is self-review.
+

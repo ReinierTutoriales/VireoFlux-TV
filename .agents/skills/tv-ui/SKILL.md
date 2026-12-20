@@ -15,3 +15,5 @@ Test the focused row and scroll indicator when changing settings expands or shor
 Exercise overlapping inputs with the runtime wired up. While a QR is visible, send a held OK, a settings event and a manual skip prompt. Check which surface receives the next fresh key. Leave and reopen a settings page before a delayed reply arrives.
 
 Inspect the launcher banner and Settings thumbnail on contrasting backgrounds. Check letter overlaps, ring winding, transparent corners and the legacy icon independently of the adaptive mask.
+
+Change HDR availability while a quality list is open. Verify the focused value and the saved value across resume, including a vanished HDR variant. Count focus changes when opening a list directly from playback.
