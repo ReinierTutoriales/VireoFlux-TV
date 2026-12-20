@@ -1605,6 +1605,8 @@ Base `fbbe917`, same Cobalt pin as 0.1.17. This supersedes the previous list and
 
 ### Player quality and audio controls synchronized (2026-12-20)
 
+Historical behavior below. For the current channel toggle and protected content exceptions see [menu reuse](#menu-reuse).
+
 The owner asked for one quality and one audio state, whether changed in VireoFlux or in the player's own settings. Before this change, choosing in the player's Calidad list locked that level for the current video only, while the VireoFlux maximum stayed different. The player's surround toggle did not reach the VireoFlux audio format.
 
 **Source.** The TV client's settings module, fetched with the Cobalt user agent: `kabuki.base_cr_ola.en_US.5yARzJ5tBF8.es6.O`, module `m=all`, 4,242,581 bytes, SHA-256 prefix `8fd0e72cc069dd71`. It shows:
@@ -1777,3 +1779,12 @@ Baseline at 6a6cff4 (0.1.19 code). The supplied Android TV capture from 15:44:35
 The runtime follows [Encrypted Media Extensions](https://www.w3.org/TR/encrypted-media/) signals and matching response metadata. It remembers protection across player retries, releases an existing app range once per player, cancels range recovery and leaves automatic track selection and the player's format controls alone. An attached MediaKeys object or an oversized format list (over 128 entries) conservatively leaves selection to the player. No change to license handling, decoder security, display matching or the native filter.
 
 Host regressions in media-session-binding.test.ts and flux-architecture.test.ts cover early and late signals, previews, range release, menu forwarding and saved choices. Six signal cases failed before the change. After the change, npm run check passed all 367 tests, type checking, lint, documentation checks and bundle generation. On device, repeat the three affected titles with identical settings, output and connection. Verify first picture, sustained playback for two minutes, seek, resume, then a clear music video with saved preferences. Compare secure decoder creations per minute, actual output, session errors, CPU and PSS over equal intervals. Device outcome and resource savings remain unverified.
+
+## Menu reuse
+
+Follow-up to [protected playback](#protected-playback), baseline 809670c. The previous adapter edited reusable playback commands. Two host cases failed before this change. A 2160p preference checked 720p ahead of an available 1080p entry, and an automatic-only list lost its only row.
+
+- Maintain the popup mappings and setting names in core/commands/player-menu.ts. The command adapter handles dispatch and forwarding. Only the three recognized player panels are copied with [structuredClone](https://html.spec.whatwg.org/multipage/structured-data.html#dom-structuredclone), with a 128-row gate. Uncloneable panels pass through. The protected quality and audio selectors pass through unchanged.
+- In clear playback a numbered quality is shared. Keep unfamiliar rows and remove the automatic row only when recognized numbered choices exist. Surround changes channels only, preserving codec and bitrate. Avoid rewriting identical channel settings. A preferred language applies to the next title. The saved quality and the actual video size are separate observations.
+- Run tests/unit/flux-architecture.test.ts for the reused panels, tests/regression/player-api.test.ts for language changes and tests/unit/media-session-binding.test.ts for protected range release. The full host check passed 370 tests, types, lint and module build. The bundle grew from 235049 to 236002 bytes. No timing benefit measured.
+- Device check pending. Open both menus with the remote in both orders, then repeat with a protected movie and return to a clear title. Verify native controls, actual decoded format, track selection, Back, restart persistence and uninterrupted playback. Repeat after switching the FPS preference at the same level.

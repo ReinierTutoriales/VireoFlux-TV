@@ -1085,7 +1085,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) =>
       new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key),
         () => channel.clear(), {
-          playerManaged: () => protectedTitle !== null,
+          playerManaged: () => protectedTitle !== null || Boolean(runtime.player.getActiveVideo()?.mediaKeys),
           onPlayerLevel: (level) => {
             const video = runtime.player.getActiveVideo();
             const player = video && findPlayer(video, 'setPlaybackQualityRange');
@@ -1179,6 +1179,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality ||
           previous.smartSpeed.videoFpsLimit !== current.smartSpeed.videoFpsLimit ||
           previous.smartSpeed.preferHdr !== current.smartSpeed.preferHdr) {
+        // A new FPS cap must supersede a native selection even at the same resolution.
+        if (previous.smartSpeed.videoFpsLimit !== current.smartSpeed.videoFpsLimit) playerSelection = undefined;
         adaptiveSession = -1;
         adaptiveCeiling = undefined;
         sync();

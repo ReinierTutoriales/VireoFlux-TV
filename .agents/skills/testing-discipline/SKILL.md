@@ -32,3 +32,4 @@ For opt-in local history, assert the disabled startup read count before testing 
 Exercise fixed playback at time zero, with a changing media clock and with stale callbacks after unbind. A channel toggle must preserve dormant codec and bitrate choices through a round trip.
 
 For playback preferences, test protection signals before metadata and after a fixed range, then a clear title on the same element. Verify native menu commands and saved settings independently. Order renderer teardown and session errors by timestamp before attributing the cause.
+Replay the same player popup objects across clear, protected and clear titles. Assert the forwarded controls, the untouched source commands, a usable selector with unknown rows, and correct fallback with unsorted levels.

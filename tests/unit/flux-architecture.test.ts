@@ -1422,11 +1422,14 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       },
     };
     resolve(popup);
-    expect(panelItems.map((i) => i['vireofluxId'])).toEqual([
+    const displayed = () => (forwarded.at(-1) as typeof popup).openPopupAction.popup.overlayPanelRenderer
+      .content.overlayPanelItemListRenderer.items;
+    expect(panelItems).toHaveLength(1);
+    expect(displayed().map((i) => i['vireofluxId'])).toEqual([
       undefined, 'vireoflux.choice.quality', 'vireoflux.choice.audio',
       'vireoflux.playback.next', 'vireoflux.skip.undo', 'vireoflux.settings.open',
     ]);
-    const row = (index: number): Record<string, unknown> => panelItems[index]?.['compactLinkRenderer'] as Record<string, unknown>;
+    const row = (index: number): Record<string, unknown> => displayed()[index]?.['compactLinkRenderer'] as Record<string, unknown>;
     expect([1, 2].map((i) => [
       (row(i)['title'] as { simpleText: string }).simpleText,
       (row(i)['subtitle'] as { simpleText: string }).simpleText,
@@ -1439,7 +1442,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     // The value is read again each time the menu opens.
     values['smartSpeed.audioFormat'] = 'AAC 2.0';
     resolve(popup);
-    expect(panelItems.filter((i) => i['vireofluxId'] === 'vireoflux.choice.audio')).toHaveLength(1);
+    expect(displayed().filter((i) => i['vireofluxId'] === 'vireoflux.choice.audio')).toHaveLength(1);
     expect((row(2)['subtitle'] as { simpleText: string }).simpleText).toBe('AAC 2.0');
     // Choosing a row closes the client's panel and opens the VireoFlux list for that setting.
     resolve(row(1)['serviceEndpoint'] as Record<string, unknown>);
@@ -1449,7 +1452,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     // A menu renderer (not the overlay panel) gets no list rows.
     const menuItems: Array<Record<string, unknown>> = [];
     resolve({ openPopupAction: { uniqueId: 'playback-settings', popup: { menuRenderer: { items: menuItems } } } });
-    expect(menuItems.map((i) => i['vireofluxId'])).not.toContain('vireoflux.choice.quality');
+    const deliveredMenu = forwarded.at(-1) as { openPopupAction: { popup: { menuRenderer: { items: typeof menuItems } } } };
+    expect(deliveredMenu.openPopupAction.popup.menuRenderer.items.map((i) => i['vireofluxId'])).not.toContain('vireoflux.choice.quality');
     adapter.dispose();
   });
 
@@ -1516,6 +1520,71 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     return { adapter, resolve: (cmd: unknown) => instance.resolveCommand(cmd) };
   };
 
+  it('keeps reusable player menus intact across clear, protected and clear playback', async () => {
+    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    const forwarded: unknown[] = [];
+    let protectedMovie = false;
+    try {
+      await runtime.start();
+      await runtime.ui.applyChoice('smartSpeed.preferredQuality', '2160p');
+      await runtime.ui.applyChoice('smartSpeed.audioFormat', 'audio-eac3');
+      const { adapter, resolve } = syncedAdapter(runtime, forwarded, () => protectedMovie);
+      const level = (title: string, quality: string) => ({ compactLinkRenderer: {
+        title: { simpleText: title },
+        serviceEndpoint: { commandExecutorCommand: { commands: [clientSetting('PLAYBACK_QUALITY', { stringValue: quality })] } },
+      } });
+      const settings = overlayPopup('playback-settings', [{ compactLinkRenderer: {
+        icon: { iconType: 'VIDEO_QUALITY' },
+        serviceEndpoint: { openClientOverlayAction: { type: 'CLIENT_OVERLAY_TYPE_VIDEO_QUALITY' } },
+      } }]);
+      const levels = overlayPopup('quality-selector', [level('Auto', 'auto'), level('720p', 'hd720'), level('1080p', 'hd1080')]);
+      const audio = overlayPopup('audio-overlay', [{ compactLinkRenderer: {
+        serviceEndpoint: { commandExecutorCommand: { commands: [clientSetting('USER_AUDIO_51_PREFERENCE', { boolValue: true })] } },
+      } }]);
+      const menus = [settings, levels, audio];
+      const original = structuredClone(menus);
+      menus.forEach(resolve);
+      expect(listOf(forwarded[1] as typeof levels).selectedIndex).toBe(1);
+      expect(menus).toEqual(original);
+      protectedMovie = true;
+      const stale = listOf(forwarded[0] as typeof settings).items[0] as { compactLinkRenderer: { serviceEndpoint: unknown } };
+      resolve(stale.compactLinkRenderer.serviceEndpoint);
+      await Promise.resolve();
+      expect(runtime.ui.getOpenChoice()).toBeNull();
+      // Only the player's close-popup signal is forwarded.
+      expect(forwarded.pop()).toEqual({ commandExecutorCommand: { commands: [{ signalAction: { signal: 'CLOSE_POPUP' } }] } });
+      menus.forEach(resolve);
+      expect(forwarded.slice(4)).toEqual(original.slice(1));
+      expect(listOf(forwarded[3] as typeof settings).items[0]).toEqual(listOf(settings).items[0]);
+      protectedMovie = false;
+      await runtime.ui.applyChoice('smartSpeed.preferredQuality', '720p');
+      resolve(levels);
+      expect(listOf(forwarded[6] as typeof levels).selectedIndex).toBe(0);
+      expect(menus).toEqual(original);
+      adapter.dispose();
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it('retains a usable native list when no numbered quality is recognized', async () => {
+    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    const forwarded: unknown[] = [];
+    try {
+      await runtime.start();
+      const { adapter, resolve } = syncedAdapter(runtime, forwarded);
+      const levels = overlayPopup('quality-selector', [{ compactLinkRenderer: {
+        title: { simpleText: 'Auto' },
+        serviceEndpoint: { commandExecutorCommand: { commands: [clientSetting('PLAYBACK_QUALITY', { stringValue: 'auto' })] } },
+      } }]);
+      resolve(levels);
+      expect(listOf(forwarded[0] as typeof levels).items).toHaveLength(1);
+      adapter.dispose();
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it('preserves protected player controls without storing movie-specific levels or surround', async () => {
     const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
     const forwarded: unknown[] = [];
@@ -1525,7 +1594,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       const { adapter, resolve } = syncedAdapter(runtime, forwarded, () => true);
       const popup = overlayPopup('playback-settings', []);
       resolve(popup);
-      const items = listOf(popup).items as Array<Record<string, unknown>>;
+      const items = listOf(forwarded.at(-1) as typeof popup).items as Array<Record<string, unknown>>;
       const ids = items.map((item) => item['vireofluxId']);
       expect(ids).toContain('vireoflux.settings.open');
       expect(ids).not.toContain('vireoflux.choice.quality');
@@ -1535,7 +1604,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       resolve(quality);
       resolve(surround);
       await new Promise((done) => setTimeout(done, 0));
-      expect(forwarded).toEqual([popup, quality, surround]);
+      expect(forwarded.slice(1)).toEqual([quality, surround]);
       expect(runtime.config.get().smartSpeed).toEqual(before);
       adapter.dispose();
     } finally {
@@ -1558,10 +1627,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       } } as Record<string, unknown>;
       const settings = overlayPopup('playback-settings', [clientRow]);
       resolve(settings);
-      const items = listOf(settings).items as Array<Record<string, unknown>>;
+      const items = listOf(forwarded.at(-1) as typeof settings).items as Array<Record<string, unknown>>;
       expect(items.map((i) => i['vireofluxId'])).not.toContain('vireoflux.choice.quality');
       expect(items.map((i) => i['vireofluxId'])).toContain('vireoflux.choice.audio');
-      const row = clientRow['compactLinkRenderer'] as Record<string, unknown>;
+      const row = items[0]?.['compactLinkRenderer'] as Record<string, unknown>;
       expect(row['subtitle']).toEqual({ simpleText: '4K (2160p)' });
       resolve(row['serviceEndpoint']);
       await vi.waitFor(() => expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.preferredQuality'));
@@ -1577,10 +1646,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       } });
       const selector = overlayPopup('quality-selector', [level('Auto • 1080p', 'auto'), level('1080p', 'hd1080'), level('720p', 'hd720')]);
       resolve(selector);
-      const rows = listOf(selector).items as Array<{ compactLinkRenderer: Record<string, unknown> }>;
+      const rows = listOf(forwarded.at(-1) as typeof selector).items as Array<{ compactLinkRenderer: Record<string, unknown> }>;
       expect(rows.map((r) => [(r.compactLinkRenderer['title'] as { simpleText: string }).simpleText, r.compactLinkRenderer['secondaryIcon']]))
         .toEqual([['1080p', { iconType: 'CHECK' }], ['720p', { iconType: 'RADIO_BUTTON_UNCHECKED' }]]);
-      expect(listOf(selector).selectedIndex).toBe(0);
+      expect(listOf(forwarded.at(-1) as typeof selector).selectedIndex).toBe(0);
       // Choosing there keeps the player's own command, with its exact format, and saves the level.
       forwarded.length = 0;
       resolve(rows[1]?.compactLinkRenderer['serviceEndpoint']);
@@ -1622,7 +1691,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       } });
       const selector = overlayPopup('quality-selector', [level('2160p60 HDR'), level('2160p60')]);
       resolve(selector);
-      const rows = listOf(selector).items as Array<{ compactLinkRenderer: Record<string, unknown> }>;
+      const rows = listOf(forwarded.at(-1) as typeof selector).items as Array<{ compactLinkRenderer: Record<string, unknown> }>;
       resolve(rows[0]?.compactLinkRenderer['serviceEndpoint']);
       await vi.waitFor(() => expect(runtime.ui.choiceValue('smartSpeed.preferredQuality')).toBe('2160p-hdr'));
       resolve(rows[1]?.compactLinkRenderer['serviceEndpoint']);
@@ -1652,7 +1721,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       // Turning it on saves 5.1 and still tells the player; the panel reopens once it is saved.
       const first = overlayPopup('audio-overlay', [surround()]);
       resolve(first);
-      const firstRow = (listOf(first).items[0] as ReturnType<typeof surround>).compactLinkRenderer;
+      const firstRow = (listOf(forwarded.at(-1) as typeof first).items[0] as ReturnType<typeof surround>).compactLinkRenderer;
       expect(firstRow.secondaryIcon).toEqual({ iconType: 'CHECK_BOX_OUTLINE_BLANK' });
       forwarded.length = 0;
       resolve(firstRow.serviceEndpoint);
@@ -1663,7 +1732,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       // Reopened, the toggle follows the saved channels even though the player still says off.
       const second = overlayPopup('audio-overlay', [surround()]);
       resolve(second);
-      const secondRow = (listOf(second).items[0] as ReturnType<typeof surround>).compactLinkRenderer;
+      const secondRow = (listOf(forwarded.at(-1) as typeof second).items[0] as ReturnType<typeof surround>).compactLinkRenderer;
       expect(secondRow.secondaryIcon).toEqual({ iconType: 'CHECK_BOX' });
       expect(secondRow.serviceEndpoint.commandExecutorCommand.commands[0]).toEqual(
         clientSetting('USER_AUDIO_51_PREFERENCE', { boolValue: false }));
