@@ -1645,3 +1645,15 @@ Release validation requires a gold ARMv7 APK and verification of its signature a
 - the surround toggle on a 5.1 video;
 - the quality ceiling on a slow network;
 - the HDR entries on HDR and SDR displays.
+
+## Playback output and quality policies
+
+This supersedes the player control synchronization notes for 0.1.18. The old tests expected preference-based subtitles and check marks, so they missed disagreement with playback. Keep the original player controls and offer separate preference shortcuts.
+
+Host coverage includes command forwarding with format IDs and Auto, policy selection, unavailable preferred levels, rebuffer fallback, ambiguous itags, mismatched decoder size and audio route changes. The Java harness uses stand-ins. Patch application alone does not compile Cobalt.
+
+Device checks pending on a build containing patch 0011:
+
+1. Use the same title on 1080p and 2160p output. Compare Auto, Best available and a preferred level above the title maximum. Restart and verify persistence. Check the native player selector still has Auto and the selected variant. Throttle playback and check recovery and the next title.
+2. Compare the stream dimensions and exact stats itag to the current title. Offered heights describe the response. FPS and bitrate are format metadata. Check decoder transfer on SDR, PQ and HLG against Android media metrics and verify HDR separately on the display. Only count 4320p when a real stream reaches that resolution.
+3. Compare stereo, DRC and multichannel tracks against AudioTrack and the receiver. Change routes, switch titles and pause. Unavailable fields should stay unknown. Repeat with and without a signed-in session.

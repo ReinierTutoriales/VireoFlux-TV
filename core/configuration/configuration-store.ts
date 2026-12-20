@@ -21,7 +21,7 @@ export type SponsorCategory =
   | 'filler';
 
 export type PreferredVideoQuality =
-  | 'auto' | '4320p' | '2880p' | '2160p' | '1440p' | '1080p' | '720p' | '480p' | '360p' | '240p' | '144p';
+  | 'auto' | 'maximum' | '4320p' | '2880p' | '2160p' | '1440p' | '1080p' | '720p' | '480p' | '360p' | '240p' | '144p';
 
 export const AUDIO_CHANNELS = ['auto', 'stereo', '5.1'] as const;
 const AUDIO_CODECS = ['auto', 'opus', 'aac', 'ac3', 'eac3'] as const;
@@ -937,6 +937,7 @@ function sanitizeEdgeStyle(value: unknown, fallback: CaptionEdgeStyle): CaptionE
 function sanitizePreferredQuality(value: unknown): PreferredVideoQuality {
   if (
     value === 'auto' ||
+    value === 'maximum' ||
     value === '4320p' ||
     value === '2880p' ||
     value === '2160p' ||

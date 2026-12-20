@@ -90,6 +90,7 @@ function releaseDocument(doc: Document): void {
 
 interface WindowWithNativeBridge extends Window {
   readonly VireoFluxNativeBridge?: {
+    getPlaybackOutputJson?: () => string;
     getDeviceCapabilitiesJson?: () => string;
     isContentEngineEnabled?: () => boolean;
     setContentEngineEnabled?: (enabled: boolean) => boolean;
@@ -178,7 +179,7 @@ function audioFormatLabel(format: unknown): string | null {
   return [name, layout, format['isDrc'] === true ? 'DRC' : undefined].filter(Boolean).join(' ');
 }
 
-function audioFormatList(streams: unknown): unknown[] {
+function adaptiveFormats(streams: unknown): unknown[] {
   const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
   return Array.isArray(formats) && formats.length <= 128 ? formats : [];
 }
@@ -186,7 +187,7 @@ function audioFormatList(streams: unknown): unknown[] {
 /** The distinct audio formats a title offers, as codec, layout and DRC. */
 export function availableAudioFormats(streams: unknown): string[] {
   const offered = new Set<string>();
-  for (const format of audioFormatList(streams)) {
+  for (const format of adaptiveFormats(streams)) {
     const label = audioFormatLabel(format);
     if (label) offered.add(label);
   }
@@ -199,10 +200,66 @@ export function availableAudioFormats(streams: unknown): string[] {
  */
 export function playingAudioFormat(streams: unknown, statsCodecs: unknown): string | null {
   if (typeof statsCodecs !== 'string' || statsCodecs.length > 200) return null;
-  const itag = /\/\s*[\w.-]+\s*\((\d{1,4})\)/.exec(statsCodecs)?.[1];
-  if (!itag) return null;
-  const format = audioFormatList(streams).find((f) => isRecord(f) && String(f['itag']) === itag);
-  return audioFormatLabel(format);
+  return audioFormatLabel(activeFormat(streams, statsCodecs, false));
+}
+
+function activeFormat(streams: unknown, codecs: unknown, video: boolean): Record<string, unknown> | null {
+  if (typeof codecs !== 'string' || codecs.length > 200) return null;
+  const id = (video ? /^\s*[\w.-]+\s*\((\d{1,4})\)/ : /\/\s*[\w.-]+\s*\((\d{1,4})\)/).exec(codecs)?.[1];
+  if (!id) return null;
+  let match: Record<string, unknown> | null = null;
+  for (const f of adaptiveFormats(streams)) {
+    if (!isRecord(f) || String(f['itag']) !== id) continue;
+    if (match) return null; // Shared itag across languages or DRC variants.
+    match = f;
+  }
+  return match;
+}
+
+const TRANSFER = new Map([[3, 'SDR'], [6, 'HDR PQ'], [7, 'HDR HLG']]);
+const ENCODING = new Map([[2, 'PCM'], [4, 'PCM float'], [5, 'AC-3'], [6, 'E-AC-3'], [18, 'E-AC-3 JOC']]);
+const ROUTE = new Map([[2, 'Speaker'], [8, 'Bluetooth'], [9, 'HDMI'], [10, 'HDMI ARC'], [29, 'HDMI eARC']]);
+
+function bounded(value: unknown, limit: number): number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= limit ? value : 0;
+}
+
+/** A point-in-time read. An offered format or a saved preference never establishes output. */
+export function playbackReport(video: Pick<HTMLVideoElement, 'videoWidth' | 'videoHeight'>,
+  streams: unknown, codecs: unknown, native: unknown, lines: number | undefined) {
+  const out = isRecord(native) ? native : {};
+  const width = bounded(video.videoWidth, 16384);
+  const height = bounded(video.videoHeight, 16384);
+  const size = width && height ? `${width}×${height}` : '—';
+  const transfer = TRANSFER.get(bounded(out['transfer'], 32)) ?? '—';
+  const decoder = width && height && out['width'] === width && out['height'] === height ? `${size} · ${transfer}` : '—';
+  const f = activeFormat(streams, codecs, true);
+  const a = activeFormat(streams, codecs, false);
+  const mime = f?.['mimeType'];
+  const codec = typeof mime === 'string' && mime.startsWith('video/') ?
+    /codecs="(vp09|vp9|av01|avc1|hvc1|hev1)(?:[."])/.exec(mime.slice(0, 100))?.[1] : undefined;
+  const fps = bounded(f?.['fps'], 240);
+  const details = f && f['width'] === width && f['height'] === height && codec
+    ? [codec, fps ? `${fps} fps` : ''].filter(Boolean).join(' ') : '';
+  const levels = new Set<number>();
+  for (const format of adaptiveFormats(streams)) {
+    if (!isRecord(format) || typeof format['mimeType'] !== 'string' || !format['mimeType'].startsWith('video/')) continue;
+    const height = bounded(format['height'], 16384);
+    if (height) levels.add(height);
+  }
+  const rate = bounded(a?.['bitrate'], 10000000);
+  const track = audioFormatLabel(a);
+  const channels = bounded(out['channels'], 32);
+  const hz = bounded(out['rate'], 768000);
+  return {
+    video: [size, details].filter(Boolean).join(' '),
+    decoder,
+    display: lines ? `${lines}p` : '—',
+    offered: [...levels].sort((a, b) => b - a).slice(0, 12).map((n) => `${n}p`).join(', ') || '—',
+    audio: track && rate ? `${track} · ${Math.round(rate / 1000)} kb/s` : track ?? '—',
+    output: [ENCODING.get(bounded(out['encoding'], 64)), channels ? `${channels} ch` : '',
+      hz ? `${hz} Hz` : '', ROUTE.get(bounded(out['route'], 64))].filter(Boolean).join(' ') || '—',
+  };
 }
 
 // The range API can choose a level, never a transfer function within that level: the highest level
@@ -246,6 +303,7 @@ function snapshotMirror(bridge: NativeBridgeObject | undefined): SettingsSnapsho
 interface PlayerStatsElement extends Element {
   getStatsForNerds?: () => { resolution?: string; codecs?: string } | undefined;
   getVideoData?: () => { video_id?: unknown } | undefined;
+  getAvailableQualityLevels?: () => unknown;
   setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
 }
 
@@ -396,6 +454,18 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
     getOutputLines: () => outputLines,
     getSupportsHdr: () => supportsHdr === true,
+    getPlaybackReport: (video, id) => {
+      const response = readPlayerMetadata(doc, id)?.response;
+      const playerId = readPlayerVideoId(video);
+      if (!response || (playerId && id !== playerId) || !video.readyState || video.ended) return null;
+      let output: unknown;
+      try {
+        const raw = nativeBridge?.getPlaybackOutputJson?.();
+        if (raw && raw.length <= 512) output = JSON.parse(raw);
+      } catch { /* Output can disappear during a route change. */ }
+      const codecs = readPlayer(video, 'getStatsForNerds', (player) => player.getStatsForNerds?.()?.codecs);
+      return playbackReport(video, response['streamingData'], codecs, output, outputLines);
+    },
     getAudioFormats: (id) => availableAudioFormats(readPlayerMetadata(doc, id)?.response['streamingData']),
     getPlayingAudio: (video, id) => playingAudioFormat(
       readPlayerMetadata(doc, id)?.response['streamingData'],
@@ -524,6 +594,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     return findPlayerWith(video, method) as PlayerStatsElement | null;
   };
 
+  let adaptiveSession = -1;
+  let playerSelection: { session: number; level: string } | undefined;
   const applyPreferredVideoQuality = (
     video: HTMLVideoElement, sessionId: number, response: Record<string, unknown> | undefined,
   ): void => {
@@ -532,17 +604,28 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (!player || typeof setter !== 'function') return;
 
     const { preferredQuality: pref = 'auto', preferHdr } = runtime.config.get().smartSpeed;
-    // A chosen level is a maximum: the player adapts below it on a slow network.
+    // A native selection may specify a particular format at this level. Leave it in charge
+    // for this title and apply only its portable resolution on subsequent titles.
+    if (playerSelection?.session === sessionId && playerSelection.level === pref) return;
+    playerSelection = undefined;
     const chosen = QUALITY_API_MAP.get(pref);
-    let ceiling = chosen ?? autoCeiling;
+    let ceiling = pref === 'maximum' ? undefined : chosen ?? autoCeiling;
+    let requested: string | undefined;
     try {
-      if (!chosen && supportsHdr && preferHdr) {
+      if (pref !== 'auto' && sessionId !== adaptiveSession && response) {
+        const offered = player.getAvailableQualityLevels?.();
+        if (Array.isArray(offered) && offered.length <= 32) {
+          const cap = VIDEO_LEVELS.find(([, label]) => label === pref)?.[0] ?? Infinity;
+          requested = VIDEO_LEVELS.find(([height, , api]) => height <= cap && offered.includes(api))?.[2];
+        }
+      }
+      if (pref === 'auto' && supportsHdr && preferHdr) {
         ceiling = offeredHdrLevel(response, outputLines) ?? ceiling;
       }
     } catch {
       // Metadata can disappear during transitions. Keep the normal adaptive range.
     }
-    const [min, max] = ceiling ? ['tiny', ceiling] : ['auto', 'auto'];
+    const [min, max] = requested ? [requested, requested] : ceiling ? ['tiny', ceiling] : ['auto', 'auto'];
     const quality = `${min}..${max}`;
     const previous = qualityByPlayer.get(player);
     if (quality === 'auto..auto' && (!previous || previous.quality === quality)) return;
@@ -877,6 +960,17 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) =>
       new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key),
         () => channel.clear(), {
+          onPlayerLevel: (level) => {
+            const video = runtime.player.getActiveVideo();
+            const player = video && findPlayer(video, 'setPlaybackQualityRange');
+            if (!player) return;
+            const last = qualityByPlayer.get(player);
+            if (last && last.quality !== 'auto..auto') {
+              try { last.setter.call(player, 'auto', 'auto'); } catch { /* The native command still runs. */ }
+              qualityByPlayer.delete(player);
+            }
+            playerSelection = { session: runtime.playback.getSnapshot().sessionId, level };
+          },
           value: (item) => runtime.ui.choiceValue(item),
           text: (item) => runtime.ui.choiceValueText(item),
         }),
@@ -958,6 +1052,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       }
       if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality ||
           previous.smartSpeed.preferHdr !== current.smartSpeed.preferHdr) {
+        adaptiveSession = -1;
         sync();
       }
       if (matchingIs && !matchingWas) {
@@ -987,6 +1082,17 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
     }
+    // Release the fixed range once on rebuffering. Keep the preference for the next title.
+    doc.addEventListener('waiting', (event) => {
+      const video = runtime.player.getActiveVideo();
+      if (!video || event.target !== video || video.seeking || video.currentTime <= 0) return;
+      const player = findPlayer(video, 'setPlaybackQualityRange');
+      const last = player && qualityByPlayer.get(player);
+      if (!last || last.quality.startsWith('tiny..') || last.quality === 'auto..auto' ||
+          last.sessionId !== runtime.playback.getSnapshot().sessionId || last.sessionId === adaptiveSession) return;
+      adaptiveSession = last.sessionId;
+      applyPreferredVideoQuality(video, adaptiveSession, undefined);
+    }, { capture: true, signal });
     // A load that fails before its metadata still reaches the playback state. Other elements'
     // errors (images, scripts) are ignored.
     doc.addEventListener(

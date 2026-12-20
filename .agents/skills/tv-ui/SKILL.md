@@ -17,3 +17,5 @@ Exercise overlapping inputs with the runtime wired up. While a QR is visible, se
 Inspect the launcher banner and Settings thumbnail on contrasting backgrounds. Check letter overlaps, ring winding, transparent corners and the legacy icon independently of the adaptive mask.
 
 Change HDR availability while a quality list is open. Verify the focused value and the saved value across resume, including a vanished HDR variant. Count focus changes when opening a list directly from playback.
+
+Keep player-reported selection marks and format IDs intact. Test a saved preference, offered stream and actual output that disagree, including a route change during the read.

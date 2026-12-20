@@ -35,3 +35,9 @@ Remove the community fetch if the engine page policy allows these providers dire
 ### Decoder frame-rate estimation (patch 0010)
 
 Only the video factory installs the estimator before registration and configuration. Audio keeps the existing null path so video operating-rate hints cannot derive from audio buffers. The output estimator counts the first timestamp and strictly advancing samples thereafter. Tunnel input sorting, refresh hints, codec selection and stored settings remain unchanged. Retire both parts when the pinned Android implementation includes equivalent changes to [#14460](https://github.com/youtube/cobalt/pull/14460) and [#14601](https://github.com/youtube/cobalt/pull/14601). See the [host regression and device follow-up](../VALIDATION.md#maintenance-audit-2026-12-17).
+
+## Playback output snapshot
+
+Patch 0011 adds an argument-free, read-only `getPlaybackOutputJson()` under the existing authorization check. On explicit request, report numeric dimensions and transfer from the last format of a single video decoder and encoding, channels, sample rate and route type from a single playing AudioTrack. Query the route outside the registry lock. Keep weak references and expose no names, device IDs or content identifiers. Missing or ambiguous output stays unknown.
+
+The transfer describes the decoder before possible tone mapping. AudioTrack describes the app track before downstream processing. Neither proves what the final sink renders. Remove the patch when equivalent session metadata is available from Cobalt.

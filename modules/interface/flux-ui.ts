@@ -175,11 +175,16 @@ export interface FluxPlayerHudState {
 
 export function shownQuality(s: VireoFluxSettings, env: FluxChoiceEnv): string {
   const stored = s.smartSpeed.preferredQuality ?? 'auto';
+  if (stored === 'maximum') return 'maximum';
   const level = stored === 'auto' ? outputLevel(env.outputLines)?.[1] ?? 'auto' : stored;
   return level !== 'auto' && s.smartSpeed.preferHdr && env.supportsHdr ? `${level}-hdr` : level;
 }
 
-/** Each level from 8K down, its HDR form first when this TV shows HDR. */
+function qualityPolicy(s: VireoFluxSettings): string {
+  const value = s.smartSpeed.preferredQuality ?? 'auto';
+  return value === 'auto' || value === 'maximum' ? value : 'preferred';
+}
+
 function qualityChoices(s: VireoFluxSettings, env: FluxChoiceEnv): readonly FluxChoice[] {
   const current = shownQuality(s, env);
   return VIDEO_LEVELS.flatMap(([, level]) =>
@@ -537,11 +542,24 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   choiceItem(
     'smartSpeed.preferredQuality',
     'Video',
-    'Maximum quality',
+    'Preferred quality',
     'Plays up to this quality and lowers it on a slow network. HDR from the next video, when the TV and the video have it',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto' || s.smartSpeed.preferHdr,
     shownQuality,
     qualityChoices,
+  ),
+  choiceItem(
+    'smartSpeed.qualityPolicy',
+    'Video',
+    'Quality mode',
+    'Follow the display, request the best available level or use your chosen resolution',
+    (s) => qualityPolicy(s) !== 'auto',
+    qualityPolicy,
+    (s) => (['auto', 'maximum', 'preferred'] as const).map((value) => ({
+      value,
+      selected: value === qualityPolicy(s),
+      apply: (c) => value === 'preferred' ? c : { ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: value } },
+    })),
   ),
   boolItem(
     'ui.showResolution',
@@ -573,7 +591,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   choiceItem(
     'smartSpeed.audioFormat',
     'Audio',
-    'Audio format',
+    'Preferred audio',
     'From the next video, when the video offers it and the TV plays it',
     (s) => audioFormatValue(s) !== 'audio-original',
     audioFormatValue,
@@ -1114,6 +1132,10 @@ export class FluxUIModule implements FeatureModule {
     if (!visible) return;
     const choice = this.currentChoices().find((entry) => entry.value === visible.value);
     if (!choice) return this.refreshDisplayChoices();
+    if (this.getOpenChoice() === 'smartSpeed.qualityPolicy' && choice.value === 'preferred') {
+      this.openChoice(this.getItemIndex('smartSpeed.preferredQuality'));
+      return;
+    }
     this.closeChoice();
     await this.config.update((current) => choice.apply(current));
   }
@@ -1144,7 +1166,7 @@ export class FluxUIModule implements FeatureModule {
   public async applyChoice(id: string, value: string): Promise<boolean> {
     const item = this.items[this.getItemIndex(id)];
     const choice = item?.getChoices?.(this.config.get(), this.choiceEnv()).find((entry) => entry.value === value);
-    if (!choice) return false;
+    if (!choice || (id === 'smartSpeed.qualityPolicy' && value === 'preferred')) return false;
     await this.config.update((current) => choice.apply(current));
     if (this.isOpenState) this.refreshDisplayChoices();
     return true;

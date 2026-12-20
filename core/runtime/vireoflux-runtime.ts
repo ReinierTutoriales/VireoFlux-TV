@@ -66,6 +66,9 @@ export interface VireoFluxRuntimeOptions {
   readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
+  readonly getPlaybackReport?: (video: HTMLVideoElement, videoId: string) => {
+    video: string; decoder: string; offered: string; display: string; audio: string; output: string;
+  } | null;
   readonly getAudioFormats?: (videoId: string) => string[];
   /** The audio format the player reports for this video, or null when unknown. */
   readonly getPlayingAudio?: (video: HTMLVideoElement, videoId: string) => string | null;
@@ -297,6 +300,18 @@ export class VireoFluxRuntime {
           }, { keepOpen: true, exclusive: true }),
         ...codecItems(options?.hardwareVideoCodecs ?? []),
         actionItem(
+          'playback.videoState',
+          'Video',
+          'Playing video',
+          'Current stream, decoder, offered levels and display output',
+          async () => {
+            const video = this.player.getActiveVideo();
+            const { videoId } = this.playback.getSnapshot();
+            const report = video && videoId && options?.getPlaybackReport?.(video, videoId);
+            return report ? this.ui.text('playback.videoState', report) : this.ui.text('playback.infoUnavailable');
+          },
+        ),
+        actionItem(
           'playback.audioInfo',
           'Audio',
           'Audio in this video',
@@ -304,6 +319,11 @@ export class VireoFluxRuntime {
           () => {
             const { videoId } = this.playback.getSnapshot();
             const formats = videoId ? options?.getAudioFormats?.(videoId) : undefined;
+            const video = this.player.getActiveVideo();
+            const report = video && videoId && options?.getPlaybackReport?.(video, videoId);
+            if (report) return Promise.resolve(this.ui.text('playback.audioState', {
+              audio: report.audio, output: report.output, offered: formats?.slice(0, 8).join(', ') || '—',
+            }));
             if (!formats?.length) return Promise.resolve(this.ui.text('audio.unknown'));
             return Promise.resolve(this.ui.text('audio.available', { total: formats.length, formats: formats.join('  ·  ') }));
           },

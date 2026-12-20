@@ -200,7 +200,7 @@ it('bounds Auto quality by the display mode and keeps a chosen maximum as chosen
   const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const getConfig = ConfigurationStore.prototype.get;
-  let preferredQuality: '2160p' | 'auto' = 'auto';
+  let preferredQuality: '2160p' | 'auto' | 'maximum' | '4320p' = 'auto';
   const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
     this: InstanceType<typeof ConfigurationStore>,
   ) {
@@ -208,11 +208,15 @@ it('bounds Auto quality by the display mode and keeps a chosen maximum as chosen
     return { ...current, smartSpeed: { ...current.smartSpeed, preferredQuality } };
   });
   const video = videoFixture();
-  const player = { setPlaybackQualityRange: vi.fn() };
+  const levels: string[] = [];
+  const player = {
+    setPlaybackQualityRange: vi.fn(), getAvailableQualityLevels: () => levels,
+    getPlayerResponse: () => ({ videoDetails: { videoId: 'abcDEF12345' } }),
+  };
   Object.assign(video, { closest: () => player });
   const doc = Object.assign(new EventTarget(), {
     getElementsByTagName: () => ({ length: 1, item: () => video }),
-    querySelector: () => player,
+    querySelector: () => player, getElementById: () => player,
   });
   const view = Object.assign(new EventTarget(), {
     location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
@@ -233,6 +237,18 @@ it('bounds Auto quality by the display mode and keeps a chosen maximum as chosen
     preferredQuality = 'auto';
     doc.dispatchEvent(new Event('playing'));
     expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'hd1080']);
+
+    levels.push('hd1080', 'hd2160', 'medium');
+    preferredQuality = 'maximum';
+    doc.dispatchEvent(new Event('playing'));
+    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['hd2160', 'hd2160']);
+    preferredQuality = '4320p';
+    doc.dispatchEvent(new Event('playing'));
+    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['hd2160', 'hd2160']);
+    video.currentTime = 15;
+    doc.dispatchEvent(Object.defineProperty(new Event('waiting'), 'target', { value: video }));
+    doc.dispatchEvent(new Event('playing'));
+    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'highres']);
   } finally {
     view.dispatchEvent(new Event('pagehide'));
     config.mockRestore();

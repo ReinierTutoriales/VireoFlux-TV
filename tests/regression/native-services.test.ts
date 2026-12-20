@@ -14,7 +14,7 @@ import {
   createNativeCommunityFetch,
   loadThumbnailDataUrl,
 } from '../../core/runtime/native-community-fetch.js';
-import { autoQualityCeiling, availableAudioFormats, playingAudioFormat, readStartupCapabilities } from '../../core/runtime/tv-document.js';
+import { autoQualityCeiling, availableAudioFormats, playbackReport, playingAudioFormat, readStartupCapabilities } from '../../core/runtime/tv-document.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
@@ -585,4 +585,23 @@ it('reads languages on opening Audio and remembers the choice across titles and 
   } finally {
     ui.dispose();
   }
+});
+
+it('separates offered levels, active streams, decoder transfer and AudioTrack output', () => {
+  const video = { videoWidth: 1920, videoHeight: 1080 };
+  const audio = { itag: 328, mimeType: 'audio/mp4; codecs="ec-3"', audioChannels: 6, bitrate: 384000 };
+  const streams = { adaptiveFormats: [
+    { itag: 400, mimeType: 'video/mp4; codecs="av01"', width: 1920, height: 1080, fps: 60, quality: 'hd1080' },
+    { itag: 402, height: 4320, mimeType: 'video/mp4; codecs="av01"', quality: 'highres' }, audio,
+  ] };
+  const stats = 'av01 (400) / ec-3 (328)';
+  expect(playbackReport(video, streams, stats, {
+    width: 1920, height: 1080, transfer: 6, encoding: 2, channels: 2, rate: 48000, route: 9,
+  }, 2160)).toEqual({
+    offered: '4320p, 1080p', video: '1920×1080 av01 60 fps', decoder: '1920×1080 · HDR PQ',
+    display: '2160p', audio: 'E-AC-3 5.1 · 384 kb/s', output: 'PCM 2 ch 48000 Hz HDMI',
+  });
+  expect(playbackReport(video, { adaptiveFormats: [audio, audio] }, stats,
+    { width: 3840, height: 2160, transfer: 7 }, undefined))
+    .toMatchObject({ decoder: '—', audio: '—', output: '—', offered: '—', display: '—' });
 });
