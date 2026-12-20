@@ -651,6 +651,15 @@ export class VireoFluxRuntime {
       execute: ({ item }) => this.ui.openChoiceList(item),
     });
 
+    this.commands.register<{ readonly item: string; readonly value: string }, boolean>({
+      id: 'ui.setChoice',
+      description: "Store a quality or audio format chosen in the player's own settings",
+      validateArgs: (args): args is { readonly item: string; readonly value: string } =>
+        isRecord(args) && typeof args['item'] === 'string' && PLAYER_MENU_CHOICES.has(args['item']) &&
+        typeof args['value'] === 'string' && args['value'].length <= 32,
+      execute: ({ item, value }) => this.ui.applyChoice(item, value),
+    });
+
     this.commands.register<undefined, boolean>({
       id: 'playback.next',
       description: 'Advance to next item in playback queue',

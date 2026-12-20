@@ -1602,3 +1602,31 @@ Base `fbbe917`, same Cobalt pin as 0.1.17. This supersedes the previous list and
   - The audit test covers SDR and HDR lists and the old `screen` value.
   - The HDR-change test keeps focus and the stored value across HDR loss and return, without an Automatic step.
   - `npm run check` exit 0.
+
+### Player quality and audio controls synchronized (2026-12-20)
+
+The owner asked for one quality and one audio state, whether changed in VireoFlux or in the player's own settings. Before this change, choosing in the player's Calidad list locked that level for the current video only, while the VireoFlux maximum stayed different. The player's surround toggle did not reach the VireoFlux audio format.
+
+**Source.** The TV client's settings module, fetched with the Cobalt user agent: `kabuki.base_cr_ola.en_US.5yARzJ5tBF8.es6.O`, module `m=all`, 4,242,581 bytes, SHA-256 prefix `8fd0e72cc069dd71`. It shows:
+
+- **Quality list.** The list (`uniqueId` `quality-selector`) sends `setClientSettingEndpoint` `PLAYBACK_QUALITY` with `{"quality","formatId"}` JSON, then `POPUP_BACK`. The player applies it as a locked range.
+- **Remote control.** It sends the same setting with a bare level name.
+- **Surround toggle.** The audio panel (`audio-overlay`) sends `USER_AUDIO_51_PREFERENCE` with `boolValue` and then reopens the panel with `openClientOverlayAction` `CLIENT_OVERLAY_TYPE_AUDIO`.
+- **Quality row.** The `playback-settings` panel builds its Quality row with a `VIDEO_QUALITY*` icon from the playing level.
+- **Dispatch.** Every one of these passes through the client's `resolveCommand`, which `TvCommandAdapter` wraps.
+
+**Behavior.**
+
+- **Quality row.** The player's Quality row shows the stored VireoFlux maximum and opens the VireoFlux list. The separate Calidad máxima row is added only when the panel has no Quality row.
+- **Player quality list.** It has no Automatic entry, because the VireoFlux quality is a maximum that already adapts. It checks the stored level, or else the highest offered level below it, which is the one that plays. Choosing a level stores it as the VireoFlux maximum through the validated `ui.setChoice` command. Only `POPUP_BACK` reaches the player, so VireoFlux applies the level as a maximum, not a lock.
+- **Other level sources.** A level sent as a bare name or as JSON is stored the same way. A level VireoFlux does not name (`auto`) stays with the player.
+- **Surround toggle.** On stores E-AC-3 5.1 and off stores Opus 2.0 at the highest bitrate. The setting still reaches the player, so the current video switches as the player allows. The panel reopens only after the value is stored, and then shows the VireoFlux format with the matching checkbox. With the video's original audio, the toggle shows the player's own state.
+- **Validation.** `ui.setChoice` accepts only the two player-menu rows and only values their lists offer on this TV. For example, an HDR form on a TV without HDR is refused.
+
+**Checks.**
+
+- Three new tests in `tests/unit/flux-architecture.test.ts` use the client's command shapes with the real runtime: one quality kept across the row, the player list and remote levels; the surround toggle and audio format kept in step; only listed values accepted.
+- `npm run check` exit 0.
+
+**Not verified.** Device behavior needs an engine build: the Quality row opening the list over the video, the player list's check marks, and the surround toggle on a 5.1 video. Independent review was not available; this is self-review.
+

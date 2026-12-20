@@ -1133,6 +1133,23 @@ export class FluxUIModule implements FeatureModule {
     return this.isOpenState;
   }
 
+  /** The stored value of a `choice` row, as its list names it, or null for another row. */
+  public choiceValue(id: string): string | null {
+    const item = this.items[this.getItemIndex(id)];
+    if (item?.kind !== 'choice' || !item.getDisplayValue) return null;
+    return item.getDisplayValue(this.config.get(), this.choiceEnv());
+  }
+
+  /** Stores an option of a `choice` row's list; false when the list has no such option. */
+  public async applyChoice(id: string, value: string): Promise<boolean> {
+    const item = this.items[this.getItemIndex(id)];
+    const choice = item?.getChoices?.(this.config.get(), this.choiceEnv()).find((entry) => entry.value === value);
+    if (!choice) return false;
+    await this.config.update((current) => choice.apply(current));
+    if (this.isOpenState) this.refreshDisplayChoices();
+    return true;
+  }
+
   /** The value a `choice` row shows, in the menu language, or null for another row. */
   public choiceValueText(id: string): string | null {
     const item = this.items[this.getItemIndex(id)];
