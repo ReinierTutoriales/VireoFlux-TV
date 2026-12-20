@@ -240,7 +240,7 @@ export const SETTINGS_MIRROR_DELAY_MS = 1000;
  * the store's normal migration and validation then apply to it.
  *
  * Writing the copy is a synchronous native call on the page's main thread, and only a restore
- * reads it, so a burst of changes (a held remote key on a stepper) writes it once: after
+ * reads it, so a burst of changes (several quick choices) writes it once: after
  * `delayMs` without changes, or at `flush()` when the page is hidden or unloaded.
  */
 export class MirroredSettingsStorage implements StorageAdapter {

@@ -26,30 +26,47 @@ describe('FluxUI menu audit 2026-12-19', () => {
     ui.enable();
     ui.open();
     expect(ui.openPage('Captions')).toBe(true);
-    // Captions: style, size, text color, background, edge (positions on the page).
-    const step = async (position: number): Promise<void> => {
-      for (let i = 0; i < 12 && ui.getFocusedIndex() < position; i += 1) await ui.handleKeyDown('ArrowDown');
+    // Style rows are disabled until Caption style is on: OK opens nothing.
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('Enter');
+    expect(ui.getOpenChoice()).toBeNull();
+    await ui.handleKeyDown('ArrowUp');
+    await ui.handleKeyDown('Enter');
+    expect(store.get().captions.enabled).toBe(true);
+    // Every value is a list: OK opens it on the stored option, Down moves, OK stores and returns.
+    const choose = async (id: string, value: string): Promise<void> => {
+      const position = ui.pageRows(ui.getView()).indexOf(id);
+      for (let i = 0; i < 12 && ui.getFocusedIndex() !== position; i += 1) {
+        await ui.handleKeyDown(ui.getFocusedIndex() < position ? 'ArrowDown' : 'ArrowUp');
+      }
       expect(ui.getFocusedIndex()).toBe(position);
-      await ui.handleKeyDown('ArrowRight');
+      await ui.handleKeyDown('Enter');
+      expect(ui.getOpenChoice()).toBe(id);
+      const target = ui.choiceOptions(id).indexOf(value);
+      for (let i = 0; i < 12 && ui.getFocusedIndex() !== target; i += 1) {
+        await ui.handleKeyDown(ui.getFocusedIndex() < target ? 'ArrowDown' : 'ArrowUp');
+      }
+      await ui.handleKeyDown('Enter');
+      expect(ui.getOpenChoice()).toBeNull();
+      expect(ui.getFocusedIndex()).toBe(position);
     };
-    await step(2);
+    await choose('captions.textColor', 'yellow');
     expect(store.get().captions.textColor).toBe('#FFFF00');
-    await step(3);
+    await choose('captions.backgroundColor', 'bg100');
     expect(store.get().captions.backgroundColor).toBe('rgba(0, 0, 0, 1)');
-    await step(4);
+    await choose('captions.edgeStyle', 'edge-raised');
     expect(store.get().captions.edgeStyle).toBe('raised');
     const css = captionStyleCss(store.get().captions);
     expect(css).toContain('color:#FFFF00');
     expect(css).toContain('background-color:rgba(0, 0, 0, 1)');
-    await ui.handleKeyDown('BrowserBack');
+    // Left returns to the main menu, as Back does.
+    await ui.handleKeyDown('ArrowLeft');
+    expect(ui.getView()).toBe('menu');
     expect(ui.openPage('Interface')).toBe(true);
-    // FluxUI: AMOLED, clock, 24-hour, reduce motion, menu language.
-    await step(4);
-    expect(store.get().ui.locale).toBe('es');
-    await ui.handleKeyDown('ArrowRight');
-    expect(store.get().ui.locale).toBe('en');
-    await ui.handleKeyDown('ArrowRight');
-    expect(store.get().ui.locale).toBe('auto');
+    for (const locale of ['es', 'en', 'auto']) {
+      await choose('ui.locale', locale);
+      expect(store.get().ui.locale).toBe(locale);
+    }
     ui.dispose();
   });
 

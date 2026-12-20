@@ -283,7 +283,7 @@ describe('settings carried by Android backup', () => {
       await store.load();
       vi.advanceTimersByTime(SETTINGS_MIRROR_DELAY_MS);
       writes.length = 0;
-      // A held stepper key: five changes inside the quiet time.
+      // A burst of quick choices: five changes inside the quiet time.
       for (let step = 1; step <= 5; step += 1) {
         await store.update((s) => ({ ...s, display: { ...s.display, dimAfterMinutes: step } }));
         vi.advanceTimersByTime(SETTINGS_MIRROR_DELAY_MS / 2);
@@ -383,18 +383,17 @@ describe('preferred video codec', () => {
       // The row is always in FluxVideo; a TV that reports no hardware codec can only choose Auto.
       const autoOnly = without.ui.getItemIndex('smartSpeed.preferredCodec');
       expect(autoOnly).toBeGreaterThanOrEqual(0);
-      await without.ui.stepRow(autoOnly, 1);
-      expect(without.config.get().smartSpeed.preferredCodec).toBe('auto');
+      expect(without.ui.choiceOptions('smartSpeed.preferredCodec')).toEqual(['auto']);
       await withCodecs.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
       withCodecs.ui.enable();
-      const index = withCodecs.ui.getItemIndex('smartSpeed.preferredCodec');
-      expect(index).toBeGreaterThanOrEqual(0);
+      expect(withCodecs.ui.choiceOptions('smartSpeed.preferredCodec')).toEqual(['auto', 'VP9', 'AVC']);
       const seen: string[] = [];
-      for (let i = 0; i < 3; i += 1) {
-        await withCodecs.ui.stepRow(index, 1);
+      for (const option of ['VP9', 'AVC', 'auto']) {
+        expect(await withCodecs.ui.applyChoice('smartSpeed.preferredCodec', option)).toBe(true);
         seen.push(withCodecs.config.get().smartSpeed.preferredCodec);
       }
       expect(seen).toEqual(['vp9', 'avc', 'auto']);
+      expect(await withCodecs.ui.applyChoice('smartSpeed.preferredCodec', 'AV1')).toBe(false);
     } finally {
       await withCodecs.dispose();
       await without.dispose();
@@ -415,8 +414,9 @@ describe('preferred video codec', () => {
       await runtime.start();
       await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredCodec: 'av1' } }));
       runtime.ui.enable();
-      const index = runtime.ui.getItemIndex('smartSpeed.preferredCodec');
-      await runtime.ui.stepRow(index, 1);
+      // The list marks Auto, which is what this TV applies.
+      expect(runtime.ui.choiceValue('smartSpeed.preferredCodec')).toBe('auto');
+      expect(await runtime.ui.applyChoice('smartSpeed.preferredCodec', 'VP9')).toBe(true);
       expect(runtime.config.get().smartSpeed.preferredCodec).toBe('vp9');
     } finally {
       await runtime.dispose();
@@ -587,13 +587,15 @@ it('reads languages on opening Audio and remembers the choice across titles and 
     ui.open();
     expect(languages).not.toHaveBeenCalled();
     expect(ui.openPage('Audio')).toBe(true);
-    const row = ui.getItemIndex('smartSpeed.audioLanguage');
-    await ui.stepRow(row, -1);
     expect(languages).toHaveBeenCalledTimes(1);
+    expect(ui.choiceOptions('smartSpeed.audioLanguage')).toContain('hi');
+    expect(await ui.applyChoice('smartSpeed.audioLanguage', 'hi')).toBe(true);
     expect((await new ConfigurationStore(storage).load()).smartSpeed.audioLanguage).toBe('hi');
     languages.mockReturnValue([]);
     ui.openPage('Audio');
-    await ui.stepRow(row, 1);
+    // The stored language stays offered after the video stops listing it.
+    expect(ui.choiceOptions('smartSpeed.audioLanguage')).toContain('hi');
+    expect(await ui.applyChoice('smartSpeed.audioLanguage', 'auto')).toBe(true);
     expect(config.get().smartSpeed.audioLanguage).toBe('auto');
   } finally {
     ui.dispose();

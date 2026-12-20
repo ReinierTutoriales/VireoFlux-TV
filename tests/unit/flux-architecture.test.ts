@@ -18,7 +18,7 @@ import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
-import { FluxUIModule, formatClockText, stepperAriaValues } from '../../modules/interface/flux-ui.js';
+import { FluxUIModule, formatClockText } from '../../modules/interface/flux-ui.js';
 
 import {
   formatMessage,
@@ -620,26 +620,25 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     shield.dispose();
   });
 
-  it('avoids serializing unchanged caption steps without dropping queued changes', async () => {
+  it('avoids serializing an unchanged caption choice without dropping queued changes', async () => {
     const config = new ConfigurationStore();
     await config.load();
     await config.update((s) => ({ ...s, captions: { ...s.captions, fontSizePercent: 200 } }));
     const ui = new FluxUIModule({ config, document: null });
     ui.enable();
-    const row = ui.getItemIndex('captions.fontSizePercent');
     const stringify = vi.spyOn(JSON, 'stringify');
     try {
-      await ui.stepRow(row, 1);
+      expect(await ui.applyChoice('captions.fontSizePercent', '200%')).toBe(true);
       expect(stringify).not.toHaveBeenCalled();
     } finally {
       stringify.mockRestore();
     }
-    await Promise.all([ui.stepRow(row, -1), ui.stepRow(row, 1)]);
+    await Promise.all([ui.applyChoice('captions.fontSizePercent', '175%'), ui.applyChoice('captions.fontSizePercent', '200%')]);
     expect(config.get().captions.fontSizePercent).toBe(200);
     ui.disable();
   });
 
-  it('renders the technology menu and pages with switches and steppers, localizes, and cleans up on disable', async () => {
+  it('renders the technology menu and pages with switches, lists and sections, localizes, and cleans up on disable', async () => {
     expect(formatClockText(new Date(2026, 0, 1, 0, 5), true)).toBe('00:05');
     expect(formatClockText(new Date(2026, 0, 1, 13, 7), false)).toBe('1:07 PM');
     expect(formatClockText(new Date(2026, 0, 1, 13, 7), false, 'es')).toBe('1:07 p. m.');
@@ -788,8 +787,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(walk(menuRows[0]).find((c) => c.className === 'vf-icon')?.dataset['icon']).toBe('shield');
     expect(textOf(menuRows[0], 'vf-row-desc')).toBe('Ad blocking');
     expect(textOf(menuRows[0], 'vf-state')).toBe('Off');
-    expect(textOf(menuRows[2], 'vf-state')).toBeUndefined();
-    expect(textOf(menuRows[9], 'vf-state')).toBeUndefined();
+    // Pages led by a list summarize with its value: FluxAudio's format, FluxUI's language.
+    expect(textOf(menuRows[2], 'vf-state')).toBe("Video's original");
+    expect(textOf(menuRows[9], 'vf-state')).toBe('Auto');
+    expect(textOf(menuRows[10], 'vf-state')).toBe('On');
     // The FluxShield state is shown once, on its row; the header carries only the product name.
     expect(textOf(livePanel(), 'vf-title')).toBe('VireoFlux TV');
     expect(walk(livePanel()).some((c) => c.className === 'vf-status')).toBe(false);
@@ -812,29 +813,37 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(shieldRows.map((r) => r.dataset['id'])).toEqual([
       'contentFilter.enabled',
       'contentFilter.cosmeticFiltering',
-      'contentFilter.hideShorts',
-      'contentFilter.hidePaidPromotionOverlay',
-      'contentFilter.hideEndScreens',
-      'contentFilter.hideSignInReminders',
       'contentFilter.fastForwardPlayerAds',
-      'contentFilter.suppressStillWatching',
+      'contentFilter.hidePaidPromotionOverlay',
+      'contentFilter.hideShorts',
       'contentFilter.hideWatchedAtPercent',
-      'contentFilter.hideGuide.music',
-      'contentFilter.hideGuide.live',
-      'contentFilter.hideGuide.gaming',
-      'contentFilter.hideGuide.news',
-      'contentFilter.hideGuide.sports',
+      'contentFilter.hideEndScreens',
+      'contentFilter.hiddenGuideEntries',
+      'contentFilter.hideSignInReminders',
+      'contentFilter.suppressStillWatching',
     ]);
+    // Sections group the rows under headers that take no focus.
+    expect(walk(livePanel()).filter((c) => c.className === 'vf-section').map((c) => c.textContent))
+      .toEqual(['Ads', 'Home and feeds', 'Prompts']);
     expect(textOf(livePanel(), 'vf-title')).toBe('FluxShield');
     expect(fakeDoc.activeElement).toBe(shieldRows[0]);
+    // With FluxShield off its rows are disabled: OK changes nothing.
+    expect(shieldRows[1]?.getAttribute('aria-disabled')).toBe('true');
+    expect(textOf(shieldRows[1], 'vf-row-desc')).toContain('Requires FluxShield');
+    expect(await ui.activateRow(ui.getItemIndex('contentFilter.cosmeticFiltering'))).toBe(false);
+    await ui.handleKeyDown('Enter');
+    expect(store.get().contentFilter.enabled).toBe(true);
+    expect(shieldRows[1]?.getAttribute('aria-disabled')).toBe('false');
 
     // A synthesized click need not be preceded by pointer focus.
-    for (const click of shieldRows[7]?.listeners['click'] ?? []) click();
-    expect(fakeDoc.activeElement).toBe(shieldRows[7]);
-    shieldRows[7]?.focus();
-    expect(ui.getFocusedIndex()).toBe(7);
-    expect(ui.routeKey('Tab', { shiftKey: true })).toBe(true);
+    for (const click of shieldRows[6]?.listeners['click'] ?? []) click();
     expect(fakeDoc.activeElement).toBe(shieldRows[6]);
+    await ui.settled();
+    expect(store.get().contentFilter.hideEndScreens).toBe(true);
+    shieldRows[6]?.focus();
+    expect(ui.getFocusedIndex()).toBe(6);
+    expect(ui.routeKey('Tab', { shiftKey: true })).toBe(true);
+    expect(fakeDoc.activeElement).toBe(shieldRows[5]);
     await ui.handleKeyDown('Escape', { repeat: true });
     expect(ui.getView()).toBe('Protection');
     shieldRows[0]?.focus();
@@ -845,25 +854,45 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(store.get().contentFilter.cosmeticFiltering).toBe(true);
     expect(shieldRows[1]?.getAttribute('data-state')).toBe('on');
     expect(shieldRows[1]?.getAttribute('aria-checked')).toBe('true');
-    // The watched-percent stepper starts off and cycles through its steps with Left/Right.
-    const watchedRow = shieldRows[8];
+    // Numbers are lists too: OK opens the steps with radio buttons, on the stored one.
+    const watchedRow = shieldRows[5];
     expect(textOf(watchedRow, 'vf-value')).toBe('Off');
-    for (let i = 1; i < 8; i += 1) await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('ArrowRight');
+    expect(watchedRow?.getAttribute('role')).toBe('button');
+    expect(watchedRow?.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(watchedRow?.getAttribute('aria-valuenow')).toBeNull();
+    for (let i = 1; i < 5; i += 1) await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('Enter');
+    expect(ui.getOpenChoice()).toBe('contentFilter.hideWatchedAtPercent');
+    expect(liveRows().map((r) => r.dataset['value'])).toEqual(['off', '50%', '75%', '90%', '100%']);
+    expect(liveRows().every((r) => walk(r).some((c) => c.className === 'vf-radio'))).toBe(true);
+    expect(ui.getFocusedIndex()).toBe(0);
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('Enter');
+    await ui.settled();
     expect(store.get().contentFilter.hideWatchedAtPercent).toBe(50);
-    expect(textOf(watchedRow, 'vf-value')).toBe('50%');
-    // Numeric steppers expose the value itself and its range.
-    expect(watchedRow?.getAttribute('role')).toBe('spinbutton');
-    expect(watchedRow?.getAttribute('aria-valuenow')).toBe('50');
-    expect(watchedRow?.getAttribute('aria-valuemin')).toBe('0');
-    expect(watchedRow?.getAttribute('aria-valuemax')).toBe('100');
-    await ui.handleKeyDown('ArrowLeft');
-    expect(store.get().contentFilter.hideWatchedAtPercent).toBe(0);
-    await ui.handleKeyDown('ArrowLeft');
-    expect(store.get().contentFilter.hideWatchedAtPercent).toBe(0);
+    expect(ui.getFocusedIndex()).toBe(5);
+    const pageRow = (position: number): FakeEl | undefined => liveRows()[position];
+    expect(textOf(pageRow(5), 'vf-value')).toBe('50%');
+    // Side menu entries: one list of checkboxes; each OK toggles one and the list stays open.
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('Enter');
+    expect(ui.getOpenChoice()).toBe('contentFilter.hiddenGuideEntries');
+    expect(liveRows().every((r) => walk(r).some((c) => c.className === 'vf-checkbox'))).toBe(true);
+    expect(textOf(livePanel(), 'vf-hint')).toBe('OK to turn on or off  ·  Back to return');
+    await ui.handleKeyDown('Enter');
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('Enter');
+    await ui.settled();
+    expect(ui.getOpenChoice()).toBe('contentFilter.hiddenGuideEntries');
+    expect(store.get().contentFilter.hiddenGuideEntries).toEqual(['music', 'live']);
+    expect(liveRows().filter((r) => r.getAttribute('aria-selected') === 'true')).toHaveLength(2);
+    await ui.handleKeyDown('BrowserBack');
+    expect(ui.getFocusedIndex()).toBe(7);
+    expect(textOf(pageRow(7), 'vf-value')).toBe('2/5');
     // Up/Down stop at the ends instead of wrapping.
     for (let i = 0; i < 6; i += 1) await ui.handleKeyDown('ArrowDown');
-    expect(ui.getFocusedIndex()).toBe(13);
+    expect(ui.getFocusedIndex()).toBe(9);
 
     // Back returns to the menu with focus on the page just left.
     await ui.handleKeyDown('BrowserBack');
@@ -875,7 +904,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     // FluxVideo follows FluxShield; its settings open the page, in a fixed order.
     expect(ui.getView()).toBe('Video');
     const videoIds = liveRows().map((r) => r.dataset['id']);
-    expect(videoIds).toEqual(['smartSpeed.preferredQuality', 'ui.showResolution', 'smartSpeed.videoFpsLimit']);
+    expect(videoIds).toEqual(['smartSpeed.preferredQuality', 'smartSpeed.videoFpsLimit', 'ui.showResolution']);
     const hintText = (): string | undefined => textOf(livePanel(), 'vf-hint');
 
     // Quality is a ceiling. With none chosen it shows the highest level the 2160-line mode shows.
@@ -927,6 +956,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.settled();
     expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '1080p', preferHdr: false });
     await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowDown');
     expect(store.get().ui.showResolution).toBe(false);
     await ui.handleKeyDown('Enter');
     expect(store.get().ui.showResolution).toBe(true);
@@ -964,11 +994,12 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.handleKeyDown('ArrowRight');
     expect(ui.getView()).toBe('Clarity');
     expect(hintText()).toBe('OK to change  ·  Back to return');
-    await ui.handleKeyDown('ArrowLeft');
-    expect(ui.getView()).toBe('Clarity');
     expect(liveRows()[1]?.getAttribute('aria-label')).toContain('Requires Clear titles');
-    await ui.handleKeyDown('BrowserBack');
+    expect(liveRows()[1]?.getAttribute('aria-disabled')).toBe('true');
+    // Left returns to the main menu, on the page just left.
+    await ui.handleKeyDown('ArrowLeft');
     expect(ui.getView()).toBe('menu');
+    expect(ui.getFocusedIndex()).toBe(7);
 
     // Player HUD mounts only when active and removes itself when idle.
     ui.updatePlayerHud({ active: true, queueIndex: -1, queueTotal: 3 });
@@ -1051,7 +1082,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(esOverlay?.getAttribute('lang')).toBe('es');
     const esMenu = walk(esOverlay).filter((c) => c.className.includes('vf-page-row'));
     expect(textOf(esMenu[0], 'vf-row-desc')).toBe('Bloqueo de anuncios');
-    expect(textOf(esMenu[0], 'vf-state')).toBe('Desactivado');
+    expect(textOf(esMenu[0], 'vf-state')).toBe('Activado');
     expect(walk(esOverlay).some((c) => c.className === 'vf-status')).toBe(false);
     expect(ui.openPage('Protection')).toBe(true);
     const esShield = walk(esOverlay?.children.at(-1)).filter((c) => c.dataset['id'] !== undefined);
@@ -1940,10 +1971,4 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
   });
 });
 
-describe('stepperAriaValues', () => {
-  it('uses the number for numeric steps and the position for named choices', () => {
-    expect(stepperAriaValues({ values: [75, 100, 125], current: 125 })).toEqual({ now: 125, min: 75, max: 125 });
-    expect(stepperAriaValues({ values: ['auto', 'manual', 'off'], current: 'manual' })).toEqual({ now: 2, min: 1, max: 3 });
-    expect(stepperAriaValues({ values: [0.5, 1, 2], current: 1.5 })).toBeNull();
-  });
-});
+

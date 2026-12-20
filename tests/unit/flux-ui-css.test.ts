@@ -117,7 +117,18 @@ describe('FluxUI stylesheet', () => {
     expect(540 / 33.75).toBe(16);
   });
 
-  it('keeps stepper arrows visible so trailing controls share the row edge', () => {
-    expect(FLUX_UI_CSS).toContain('.vf-control-stepper .vf-chevron{opacity:.4}');
+  it('draws TV Material 3 switches, radio buttons and checkboxes at their token sizes', () => {
+    // androidx tv-material 9ca0b820 SwitchTokens: 40 x 24dp track, 1.5dp outline, 12dp handle off,
+    // 18dp on. 1em is 16dp.
+    expect(FLUX_UI_CSS).toMatch(/\.vf-switch\{[^}]*width:2\.5em;height:1\.5em;[^}]*border:\.094em solid/);
+    expect(FLUX_UI_CSS).toMatch(/\.vf-knob\{[^}]*width:\.75em;height:\.75em/);
+    expect(FLUX_UI_CSS).toContain('.vf-knob{background:var(--vf-on-accent);transform:translateX(1em) scale(1.5)}');
+    // RadioButtonTokens: 20dp ring of 2dp; CheckboxTokens: 18dp box, 2dp outline, 2dp corners.
+    expect(FLUX_UI_CSS).toMatch(/\.vf-radio\{[^}]*width:1\.25em;height:1\.25em;border-radius:50%;border:\.125em solid/);
+    expect(FLUX_UI_CSS).toMatch(/\.vf-checkbox\{[^}]*width:1\.125em;height:1\.125em;border-radius:\.125em;border:\.125em solid/);
+    // Disabled content uses the Material 3 disabled opacity; no left and right steppers remain.
+    expect(FLUX_UI_CSS).toContain('[aria-disabled="true"] .vf-control{opacity:.38}');
+    expect(FLUX_UI_CSS).not.toContain('stepper');
+    expect(FLUX_UI_CSS).not.toContain('vf-flip');
   });
 });

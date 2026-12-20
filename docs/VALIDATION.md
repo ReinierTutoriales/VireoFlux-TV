@@ -282,7 +282,7 @@ Host checks on 2026-12-12 used Chromium, the runtime bundle, a focusable backgro
 
 At 256 skip exceptions the panel reported the limit. A queued video showed a pending count until playback advanced. At 200% caption size, 100 repeated Right events went from 200 full settings serializations to zero under the same conditions. This counts calls to JSON.stringify. Device timing, accessibility and physical remote behavior remain unverified. Repeat with the packaged bundle on Cobalt 27.lts.30 before release.
 
-`FluxUI` (`modules/interface/flux-ui.ts`) draws a right-side panel over the TV client and mounts no permanently visible button. It does not restyle TV client tiles, focus or layout. The **AMOLED black** setting (`ui.theme`, default `amoled`) only switches VireoFlux surfaces to black. It never paints TV client surfaces: the engine shows video on a punch-through surface behind the page, and the earlier rule that painted the document, `body>#container`, `ytlr-app`, `ytlr-guide-response` and `ytlr-watch-page` black hid playback (black screen reported on device). `tests/unit/flux-ui-css.test.ts` keeps client selectors out of the stylesheet. VireoFlux surfaces are flat: there is no full-screen blending layer and no blurred shadows, and the one 240 ms entrance animation changes only transform. Frame cost has not been measured on TV hardware. The main menu lists one card per technology (FluxShield, FluxPlayback, FluxVideo, FluxSkip, FluxClarity, FluxDisplay, FluxCaptions, FluxUI, FluxUpdate, FluxSupport) with an original line icon, a tagline and the live state of its main switch. OK or Right opens that technology's page of switches and value steppers. Up and Down move without wrapping, and Left and Right change steppers. On a switch, Left and Right leave the setting and page unchanged. OK toggles. Back (`Escape`, `Backspace`, `GoBack`, `BrowserBack`) returns to the menu, focused on the page just left. From the menu, Back closes the panel and restores the previous focus. The panel's height follows its content. While open, a window capture listener consumes navigation keys so they never reach the client underneath. Text comes from `modules/interface/flux-strings.ts`, in English or Spanish. An explicit `ui.locale` of `en` or `es` sets the language; the default `auto` follows the TV system language. The clock is off by default.
+`FluxUI` (`modules/interface/flux-ui.ts`) draws a right-side panel over the TV client and mounts no permanently visible button. It does not restyle TV client tiles, focus or layout. The **AMOLED black** setting (`ui.theme`, default `amoled`) only switches VireoFlux surfaces to black. It never paints TV client surfaces: the engine shows video on a punch-through surface behind the page, and the earlier rule that painted the document, `body>#container`, `ytlr-app`, `ytlr-guide-response` and `ytlr-watch-page` black hid playback (black screen reported on device). `tests/unit/flux-ui-css.test.ts` keeps client selectors out of the stylesheet. VireoFlux surfaces are flat: there is no full-screen blending layer and no blurred shadows, and the one 240 ms entrance animation changes only transform. Frame cost has not been measured on TV hardware. The main menu lists one card per technology (FluxShield, FluxVideo, FluxAudio, FluxPlayback, FluxSkip, FluxCaptions, FluxDisplay, FluxClarity, FluxDiscovery, FluxUI, FluxUpdate, FluxSupport) with an original line icon, a tagline and a summary: the state of its main switch, or the value of its main list. OK or Right opens that technology's page: TV Material 3 list items grouped under section headers, using only switches, lists of options (radio buttons, or checkboxes where several can be on), actions and information rows ([TV Material 3 settings lists](#tv-material-3-settings-lists-2026-12-20)). Up and Down move without wrapping. OK toggles a switch or opens a list; Right also opens a list. Left and Back (`Escape`, `Backspace`, `GoBack`, `BrowserBack`) return one level: list, page, menu, focused on the entry just left. From the menu, Back closes the panel and restores the previous focus. The panel's height follows its content. While open, a window capture listener consumes navigation keys so they never reach the client underneath. Text comes from `modules/interface/flux-strings.ts`, in English or Spanish. An explicit `ui.locale` of `en` or `es` sets the language; the default `auto` follows the TV system language. The clock is off by default.
 
 Entry points:
 
@@ -301,7 +301,7 @@ Live TV client check, 2026-12-05. The live TV document (`https://www.youtube.com
 - **Settings page data.** The client's settings page is filled from `/youtubei/v1/account/get_setting` as `items[] → settingCategoryCollectionRenderer → items[] → settingActionRenderer` (`title`, `summary`, `thumbnail`, `itemId`, `serviceEndpoint`, `actionButton`). Only the field structure was recorded, no values. Adding a VireoFlux entry there is a separate change.
 
 - **Reduce motion scope.** The `ui.reduceMotion` option (off by default) sets `transition:none` and `animation:none` on every element of the TV document, not only on VireoFlux surfaces, so the client's own motion stops too. This is the one exception to the rule above that FluxUI does not restyle the client. The risk is a client screen that waits for a transition or animation to end; it is listed as a device gate. The system `prefers-reduced-motion` preference affects only VireoFlux surfaces.
-- **Stepper semantics (2026-12-08).** Stepper rows have `role="spinbutton"` with `aria-valuetext`, `aria-valuenow`, `aria-valuemin` and `aria-valuemax`, as the WAI-ARIA spinbutton pattern requires. Numeric steps (watched percentage, default speed, dim delay, caption size) expose the number. Named choices (quality, codec, skip policy) expose their 1-based position, with the name as `aria-valuetext`, as in the W3C date-picker spinbutton example. Host evidence: `tests/unit/flux-architecture.test.ts`. TalkBack announcement is a device gate.
+- **Stepper semantics (2026-12-08; superseded 2026-12-20, no steppers remain).** Stepper rows have `role="spinbutton"` with `aria-valuetext`, `aria-valuenow`, `aria-valuemin` and `aria-valuemax`, as the WAI-ARIA spinbutton pattern requires. Numeric steps (watched percentage, default speed, dim delay, caption size) expose the number. Named choices (quality, codec, skip policy) expose their 1-based position, with the name as `aria-valuetext`, as in the W3C date-picker spinbutton example. Host evidence: `tests/unit/flux-architecture.test.ts`. TalkBack announcement is a device gate.
 
 Host-verified: unit tests cover panel structure, focus movement, steppers, Back focus restoration, Spanish rendering, locale resolution, localized menu labels and the native open event. Chromium screenshots at 1920×1080 show no console errors. Physical-remote focus, Menu key delivery, font rendering and low-memory behavior on a TV are pending device validation.
 
@@ -1683,3 +1683,38 @@ Owner review of `b6a319d` and `2a14eb3` found three changes against earlier owne
   - `npm run check` exit 0 with 355 tests. Rust release 70 tests, Clippy and format passed. `tooling/test-native-java-logic.py` passed.
   - Patch 0011 is still not compiled. Independent review was not available.
 
+## TV Material 3 settings lists (2026-12-20)
+
+- **Why.** Owner review: the menu was not organized and its controls did not follow one rule. Some values were lists and others were changed with Left and Right. Per-channel switches looked like actions and showed no state. Information appeared only in toasts. Rows that depend on a switch stayed active while it was off. "Reset settings" acted on one press. The order of rows came from two files and a list of rows to put first.
+- **Reference.** Google TV settings use list items with a switch, or a list with radio buttons for every other value; they have no Left and Right value steppers. Sizes come from androidx `tv/tv-material` at commit `9ca0b820a58815a9780e676aff48e9aa268174fa` (`tokens/SwitchTokens.kt`, `RadioButtonTokens.kt`, `CheckboxTokens.kt`):
+  - switch: 40 × 24dp track, 1.5dp outline, 12dp handle off, 18dp handle with a 12dp check icon on;
+  - radio button: 20dp ring of 2dp;
+  - checkbox: 18dp box, 2dp outline, 2dp corners;
+  - disabled content: 0.38 opacity.
+- **Behavior.**
+  - Every value is a list with radio buttons, including numbers: speed, caption size and colors, watched percentage, dim and pause delays, codec, language, menu language and each skip category. The list opens on the stored option. Choosing it again writes nothing.
+  - Side menu entries are one list of checkboxes. Each OK toggles one entry and the list stays open. This replaces five separate rows; the stored setting is unchanged.
+  - One layout (`MENU_LAYOUT` in `modules/interface/flux-ui.ts`) orders pages, sections and rows. It replaces `LEADING_ROWS` and `mergeItems`. Each page has section headers, for example FluxShield: Ads, Home and feeds, Prompts, Channels, Rules.
+  - Per-channel actions are drawn as switches with the current channel's state: speed for this channel, hide this channel, skips on this channel. They are disabled while no channel is known.
+  - Information rows show their text under the label, read when the page opens: playing video, audio in this video, rule version, time saved.
+  - Rows whose switch is off are disabled. They are dimmed and show the reason; OK does nothing.
+  - Restore settings, Reset settings, Show hidden channels and Clear discovery history ask Cancel or Confirm first, with Cancel focused.
+  - Left returns one level, as Back does.
+  - The main menu summarizes FluxVideo with the quality, FluxAudio with the format and FluxUI with the menu language.
+- **Bugs fixed.**
+  - FluxDisplay read On whenever "Dim while watching" was set, even with frame rate matching off.
+  - "Rule version" and "Show hidden channels" said "Requires FluxShield", but neither depends on it.
+- **Checks.**
+  - `npm run check`: 357 tests passed.
+  - New `tests/unit/flux-menu-layout.test.ts`:
+    - every runtime row is placed once, and the layout names no missing row;
+    - no row is a stepper;
+    - Cancel and Confirm work as described above;
+    - a per-channel switch shows its state;
+    - the FluxDisplay summary regression.
+  - The menu, list, checkbox, confirmation, scroll and dependency tests in `tests/unit/flux-architecture.test.ts`, `flux-ui-menu-audit.test.ts`, `flux-ui-scroll.test.ts`, `flux-ui-css.test.ts`, `channel-actions.test.ts` and `tests/regression/native-services.test.ts` were rewritten for lists in place of Left and Right.
+  - Headless Chromium at 1920 × 1080, in Spanish: main menu, FluxShield (on and off), a radio list, the checkbox list, a confirmation and FluxVideo. No console errors.
+- **Pending on the TV.**
+  - Physical remote: Left goes back, lists open on the stored option, and the checkbox list stays open.
+  - Legibility of disabled rows at a distance.
+  - TalkBack reading the lists.

@@ -48,7 +48,8 @@ Device gates, in this order:
    - Streaming wait cap: in the same runs, confirm in a devel network log that small `videoplayback?sabr=1` responses are `application/vnd.yt-ump` with a declared length, that waits above 500 ms arrive at the player as 500 ms, and that video starts within about a second. The cap is a maximum: shorter waits the server sends are kept, so it gives no minimum spacing between requests. Record the request rate and check that it shows no tight loop.
    - Player request mark: in a devel network log, confirm that the `youtubei/v1/player` request carries `"isInlinePlaybackNoAd":true` with FluxShield on and not with "Fast-forward video ads"; that videos start without a black screen; and that watch history and resume points still update.
    - Reduce motion: with the option on, browse every client page and play a video; confirm that no client screen stalls, because the option also stops the client's own transitions and animations.
-   - Accessibility: with TalkBack on, check that steppers announce their value (for example "Caption size, 125%" and "Preferred quality, 2160p").
+   - Accessibility: with TalkBack on, check that list rows announce their value and that options announce whether they are selected (for example "Caption size: 125%" and "4K (2160p), selected").
+   - Settings lists ([2026-12-20](VALIDATION.md#tv-material-3-settings-lists-2026-12-20)): with the remote, check that Left goes back one level, lists open on the stored option, the side menu checkbox list stays open, Cancel is focused first in a confirmation, and disabled rows read clearly from the couch.
    - Stitched ad fallback: during an ad that cannot be removed, check that the video is muted and fast-forwarded (rate actually kept by Cobalt), and that mute and speed return to the user's values right after it.
    - Confirm activation at document start.
 3. Player tools:
