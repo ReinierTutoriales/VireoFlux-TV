@@ -209,7 +209,7 @@ impl Format<'_> {
     }
 
     // A decodable HDR format: the probe names its transfer, so the platform checks the display.
-    fn hdr_probe(&self) -> Option<(String, (u32, u32))> {
+    fn hdr_probe(&self) -> Option<(String, (u32, u32, u32))> {
         let eotf = match self.color_info.as_ref()?.transfer? {
             "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084" => "smpte2084",
             "COLOR_TRANSFER_CHARACTERISTICS_ARIB_STD_B67" => "arib-std-b67",
@@ -229,7 +229,7 @@ impl Format<'_> {
                     "{}; width={width}; height={height}; framerate={fps}; bitrate={}; eotf={eotf}",
                     self.mime_type, self.bitrate?
                 ),
-                (height, fps),
+                (width, height, fps),
             )),
             _ => None,
         }
@@ -365,9 +365,7 @@ fn plan(
                     .iter()
                     .any(|candidate| candidate.replaces(current, audio_pref))
             });
-        let sdr_replaced = f
-            .mode()
-            .is_some_and(|(_, height, fps)| hdr_modes.contains(&(height, fps)));
+        let sdr_replaced = f.mode().is_some_and(|mode| hdr_modes.contains(&mode));
         if replace_audio
             || sdr_replaced
             || earlier && f.mode().is_some_and(|mode| modes.contains(&mode))
@@ -646,6 +644,8 @@ mod tests {
         assert_eq!(&bytes[..len], player(&[hdr, VP9, AUDIO]).as_bytes());
         // The display or decoder refuses HDR, another rate, or an unknown transfer: SDR stays.
         assert!(super::plan(player(&[&sdr, hdr]).as_bytes(), None, true, 0, |_| false).is_none());
+        let narrower = sdr.replace("3840", "2880");
+        assert!(super::plan(player(&[&narrower, hdr]).as_bytes(), None, true, 0, probe).is_none());
         let other_rate = sdr.replace(r#""fps":30"#, r#""fps":60"#);
         assert!(
             super::plan(player(&[&other_rate, hdr]).as_bytes(), None, true, 0, probe).is_none()

@@ -1575,3 +1575,15 @@ Owner device photos on 0.1.17 show two mismatches. FluxVideo showed "4K HDR (216
   - **Rendering.** Do our overlay items render the subtitle on the TV? The client's code above uses the same field, but this is not verified on a device.
   - **Behaviour.** The list opens over the video and closes back to it.
   - **HDR label.** On a video that offers HDR, the client's Calidad row should read HDR.
+
+### Output changes and playback shortcuts after 0.1.17
+
+Base `fbbe917`, same Cobalt pin as 0.1.17. This supersedes the previous list and automatic ceiling behavior.
+
+- With the quality list open, removing HDR used to save 720p for the visible 2160p row. Keep the rendered values, reconcile focus by value on resume and require a fresh selection if the HDR variant disappeared before OK. The numbered rows keep their manual ceilings. The first row restores automatic tracking of the physical output, including 2160, 2880 and 4320 lines. Unknown output leaves the adaptive range to the player. See [Display.Mode](https://developer.android.com/reference/android/view/Display.Mode).
+- The direct shortcut builds the requested list immediately. In desktop Chromium the measured focus events and panel constructions each went from three to one. Quality and audio use a named [listbox](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) with selected options. Preserve [TV directional navigation](https://developer.android.com/training/tv/get-started/navigation) and return focus on Back.
+- HDR substitution requires equal width, height and frame rate after the native capability check. An SDR stream with a different width stays available.
+- The mirror contract runs only the two successful publication paths with local substitutes. The standalone promotion suite retains all negative cases. The tile test awaits the last lookup rather than polling the DOM against a one-second deadline.
+- Host evidence: simulated HDR loss kept 2160p. The menu sweep checked 88 focus positions at each of 960, 1280, 1920 and 3840 pixels wide in English and Spanish. No focused row overflow was observed.
+- Device checks pending: resume after changing display mode with a list open, verify saved selection after restart, confirm audio and quality shortcuts return to video, screen reader speech, manual override, UHD adaptation and actual HDR output. Host checks do not establish TV latency or decoder support.
+- Checks on the maintenance branch: `npm run check` passed 343 tests, type checks, lint, documentation and bundle generation (217,476 bytes). The manual skip test now waits for the prompt instead of sleeping for 10 ms. `python3 tooling/test-release-promotion.py` passed the full scenario set. Rust formatting, release Clippy with warnings denied and all 68 tests in both debug and release passed. No APK build or ARM device run in this pass.

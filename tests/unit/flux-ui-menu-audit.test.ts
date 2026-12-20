@@ -53,7 +53,7 @@ describe('FluxUI menu audit 2026-12-19', () => {
     ui.dispose();
   });
 
-  it('lists quality levels with numbers only, adds HDR forms only on HDR TVs, and reads the old Screen max as the default', async () => {
+  it('lists output tracking and numbered quality levels, adds HDR forms only on HDR TVs, and reads the old Screen max as the default', async () => {
     const storage = new InMemoryStorageAdapter();
     await storage.writeAtomic('vireoflux.settings', JSON.stringify({ schemaVersion: 5, smartSpeed: { preferredQuality: 'screen', preferHdr: true } }));
     const store = new ConfigurationStore(storage);
@@ -72,17 +72,17 @@ describe('FluxUI menu audit 2026-12-19', () => {
       expect(ui.openPage('Video')).toBe(true);
       const row = ui.getItemIndex('smartSpeed.preferredQuality');
       expect(await ui.activateRow(row)).toBe(true);
-      // An SDR TV gets ten numbered levels, focused on the shown one.
-      expect(ui.getFocusedIndex()).toBe(4);
+      // An SDR TV gets ten numbered levels, plus the selected output mode.
+      expect(ui.getFocusedIndex()).toBe(0);
       for (let step = 0; step < 10; step += 1) ui.routeKey('ArrowDown');
-      expect(ui.getFocusedIndex()).toBe(9);
+      expect(ui.getFocusedIndex()).toBe(10);
       ui.routeKey('Enter');
       await ui.settled();
       expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '144p', preferHdr: false });
       // On an HDR TV each level has an HDR form ahead of it.
       env = { outputLines: 2160, supportsHdr: true };
       expect(await ui.activateRow(row)).toBe(true);
-      expect(ui.getFocusedIndex()).toBe(19);
+      expect(ui.getFocusedIndex()).toBe(20);
       ui.routeKey('ArrowUp');
       ui.routeKey('Enter');
       await ui.settled();
@@ -91,4 +91,37 @@ describe('FluxUI menu audit 2026-12-19', () => {
       ui.dispose();
     }
   });
+});
+
+it('keeps the focused resolution across HDR changes and restores screen tracking', async () => {
+  const store = new ConfigurationStore();
+  await store.load();
+  let hdr = true;
+  const ui = new FluxUIModule({ config: store, document: null,
+    getChoiceEnv: () => ({ outputLines: 2160, supportsHdr: hdr }) });
+  ui.initialize();
+  ui.enable();
+  const open = (): boolean => ui.openChoiceList('smartSpeed.preferredQuality');
+  try {
+    expect(open()).toBe(true);
+    for (let i = 0; i < 6; i++) ui.routeKey('ArrowDown');
+    hdr = false;
+    ui.routeKey('Enter');
+    await ui.settled();
+    expect(store.get().smartSpeed.preferredQuality).toBe('2160p');
+    expect(open()).toBe(true);
+    hdr = true;
+    ui.refreshDisplayChoices();
+    expect(ui.getFocusedIndex()).toBe(6);
+    ui.routeKey('ArrowUp');
+    hdr = false;
+    ui.refreshDisplayChoices();
+    expect(ui.getFocusedIndex()).toBe(3);
+    for (let i = 0; i < 3; i++) ui.routeKey('ArrowUp');
+    ui.routeKey('Enter');
+    await ui.settled();
+    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: 'auto', preferHdr: false });
+  } finally {
+    ui.dispose();
+  }
 });

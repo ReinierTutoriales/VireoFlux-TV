@@ -8,7 +8,7 @@ is recorded. The test checks what the step would change on GitHub: nothing when 
 another commit or cannot be read, a reviewed draft promoted in place after the tag is pinned,
 and a mirror written only from a public release whose notes FluxUpdate reads as this APK.
 
-With --emit-mirror DIR, the mirror files of the successful publishing scenarios are written to
+With --emit-mirror DIR, run only the two publishing scenarios and write their mirrors to
 DIR for tests/regression/release-mirror-contract.test.ts, which reads them with FluxUpdate.
 """
 
@@ -256,17 +256,6 @@ def main() -> None:
         check(result.code != 0 and not result.mutations and not result.mirror_pushed,
               f"{what}: step fails with no change on GitHub and no mirror", result)
 
-    # The tag names another commit.
-    untouched(run({"tag_sha": OTHER_SHA, "release": release(True)}, publish=True), "tag at another commit, draft")
-    untouched(run({"tag_sha": OTHER_SHA}, publish=True), "tag at another commit, new release")
-    untouched(run({"tag_sha": OTHER_SHA}, publish=False), "tag at another commit, draft only")
-
-    # The tag cannot be read: an error is not an absent tag.
-    for error in ("Service Unavailable (HTTP 503)", "Bad credentials (HTTP 401)", "error connecting to api.github.com"):
-        untouched(run({"tag_error": error, "release": release(True)}, publish=True), f"tag read error ({error}), draft")
-        untouched(run({"tag_error": error}, publish=True), f"tag read error ({error}), new release")
-        untouched(run({"tag_error": error}, publish=False), f"tag read error ({error}), draft only")
-
     # A reviewed draft: the tag is pinned first, then the draft is promoted in place.
     result = run({"release": release(True)}, publish=True)
     edits = [c for c in result.calls if c.startswith("release edit")]
@@ -281,10 +270,6 @@ def main() -> None:
     if emit_dir and result.mirror:
         (emit_dir / "promoted-draft.json").write_text(result.mirror)
 
-    untouched(run({"release": release(True, assets=[{"name": APK, "size": len(APK_BYTES),
-                                                     "digest": "sha256:" + "0" * 64, "browser_download_url": URL}])},
-                  publish=True), "draft with other bytes")
-
     # A new public release: tag pinned, then created with --verify-tag.
     result = run({}, publish=True)
     creates = [c for c in result.calls if c.startswith("release create")]
@@ -293,6 +278,24 @@ def main() -> None:
           "new release: tag pinned, created with --verify-tag, mirror updated", result)
     if emit_dir and result.mirror:
         (emit_dir / "new-release.json").write_text(result.mirror)
+
+    if emit_dir:
+        sys.exit(1 if failures else 0)
+
+    # The tag names another commit.
+    untouched(run({"tag_sha": OTHER_SHA, "release": release(True)}, publish=True), "tag at another commit, draft")
+    untouched(run({"tag_sha": OTHER_SHA}, publish=True), "tag at another commit, new release")
+    untouched(run({"tag_sha": OTHER_SHA}, publish=False), "tag at another commit, draft only")
+
+    # The tag cannot be read: an error is not an absent tag.
+    for error in ("Service Unavailable (HTTP 503)", "Bad credentials (HTTP 401)", "error connecting to api.github.com"):
+        untouched(run({"tag_error": error, "release": release(True)}, publish=True), f"tag read error ({error}), draft")
+        untouched(run({"tag_error": error}, publish=True), f"tag read error ({error}), new release")
+        untouched(run({"tag_error": error}, publish=False), f"tag read error ({error}), draft only")
+
+    untouched(run({"release": release(True, assets=[{"name": APK, "size": len(APK_BYTES),
+                                                     "digest": "sha256:" + "0" * 64, "browser_download_url": URL}])},
+                  publish=True), "draft with other bytes")
 
     # A tag pushed by someone else between the read and the pin: nothing is published.
     # The pin itself is the one change; nothing is published.

@@ -1,3 +1,4 @@
+import { VIDEO_LEVELS, outputLevel } from '../../core/configuration/video-quality.js';
 import {
   ALL_SPONSOR_CATEGORIES,
   DISCOVERY_DAYS,
@@ -11,7 +12,6 @@ import {
   type CaptionEdgeStyle,
   type GuideEntry,
   type ConfigurationStore,
-  type PreferredVideoQuality,
   type SkipPolicy,
   type SponsorCategory,
   type VireoFluxSettings,
@@ -173,46 +173,29 @@ export interface FluxPlayerHudState {
   readonly audioLabel?: string | null;
 }
 
-// Every level of the TV player's quality ladder (tv-player-es6, player 32ecd6ef: tiny to highres).
-const QUALITY_LADDER: readonly (readonly [PreferredVideoQuality, number])[] = [
-  ['4320p', 4320],
-  ['2880p', 2880],
-  ['2160p', 2160],
-  ['1440p', 1440],
-  ['1080p', 1080],
-  ['720p', 720],
-  ['480p', 480],
-  ['360p', 360],
-  ['240p', 240],
-  ['144p', 144],
-];
-
-/**
- * The level shown for the quality row: the stored one, or, when none was chosen, the highest level
- * the TV's output mode shows (what the default adaptive range reaches). `auto` when the mode is unknown.
- */
 export function shownQuality(s: VireoFluxSettings, env: FluxChoiceEnv): string {
   const stored = s.smartSpeed.preferredQuality ?? 'auto';
-  const level = stored !== 'auto'
-    ? stored
-    : env.outputLines === undefined
-      ? 'auto'
-      : (QUALITY_LADDER.find(([, lines]) => lines <= (env.outputLines as number)) ?? QUALITY_LADDER[QUALITY_LADDER.length - 1])?.[0] ?? 'auto';
+  const level = stored === 'auto' ? outputLevel(env.outputLines)?.[1] ?? 'auto' : stored;
   return level !== 'auto' && s.smartSpeed.preferHdr && env.supportsHdr ? `${level}-hdr` : level;
 }
 
 /** Each level from 8K down, its HDR form first when this TV shows HDR. */
 function qualityChoices(s: VireoFluxSettings, env: FluxChoiceEnv): readonly FluxChoice[] {
   const current = shownQuality(s, env);
-  return QUALITY_LADDER.flatMap(([level]) =>
+  const follow: FluxChoice = {
+    value: 'auto',
+    selected: (s.smartSpeed.preferredQuality ?? 'auto') === 'auto',
+    apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: 'auto', preferHdr: false } }),
+  };
+  return [follow, ...VIDEO_LEVELS.flatMap(([, level]) =>
     (env.supportsHdr ? [true, false] : [false]).map((hdr): FluxChoice => {
       const value = hdr ? `${level}-hdr` : level;
       return {
         value,
-        selected: value === current,
+        selected: !follow.selected && value === current,
         apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: level, preferHdr: hdr } }),
       };
-    }));
+    }))];
 }
 
 /**
@@ -951,7 +934,7 @@ export class FluxUIModule implements FeatureModule {
   private isOpenState = false;
   /** null: main menu; otherwise the index of the open technology page. */
   private pageIndex: number | null = null;
-  /** null, or the item whose list of options is open over its page. */
+  private choices: readonly FluxChoice[] = [];
   /** The open list came from the player's own menu: choosing or Back closes the panel. */
   private choiceDirect = false;
   private choiceIndex: number | null = null;
@@ -1098,8 +1081,25 @@ export class FluxUIModule implements FeatureModule {
   private openChoice(itemIndex: number): void {
     if (this.pageIndex === null || !this.items[itemIndex]?.getChoices) return;
     this.choiceIndex = itemIndex;
-    this.cursor = Math.max(0, this.currentChoices().findIndex((choice) => choice.selected));
+    this.choices = this.currentChoices();
+    this.cursor = Math.max(0, this.choices.findIndex((choice) => choice.selected));
     if (this.doc && this.overlayEl) this.renderPanel(this.doc, this.overlayEl, false);
+  }
+
+  public refreshDisplayChoices(): void {
+    if (!this.isOpenState) return;
+    if (this.getOpenChoice() === 'smartSpeed.preferredQuality') {
+      const focused = this.choices[this.cursor]?.value;
+      this.choices = this.currentChoices();
+      const match = this.choices.findIndex((choice) => choice.value === focused);
+      this.cursor = match >= 0 ? match : Math.max(0, this.choices.findIndex(
+        (choice) => choice.value === focused?.replace(/-hdr$/, ''),
+      ));
+      if (this.doc && this.overlayEl) this.renderPanel(this.doc, this.overlayEl, false);
+    } else if (this.refreshRows()) {
+      const row = this.rows[this.cursor]?.row;
+      if (row) this.keepRowVisible(row);
+    }
   }
 
   /** Back to the page, focused on the row that opened the list. */
@@ -1115,8 +1115,10 @@ export class FluxUIModule implements FeatureModule {
   }
 
   private async selectChoice(position: number): Promise<void> {
-    const choice = this.currentChoices()[position];
-    if (!choice) return;
+    const visible = this.choices[position];
+    if (!visible) return;
+    const choice = this.currentChoices().find((entry) => entry.value === visible.value);
+    if (!choice) return this.refreshDisplayChoices();
     this.closeChoice();
     await this.config.update((current) => choice.apply(current));
   }
@@ -1131,12 +1133,9 @@ export class FluxUIModule implements FeatureModule {
     const pageIndex = this.pages.findIndex((page) => page.itemIndexes.includes(itemIndex));
     const page = this.pages[pageIndex];
     if (!this.enabled || !page || !this.items[itemIndex]?.getChoices) return false;
-    this.open();
-    if (!this.isOpenState) return false;
-    this.showView(pageIndex, page.itemIndexes.indexOf(itemIndex));
-    this.openChoice(itemIndex);
-    this.choiceDirect = true;
-    return true;
+    if (this.isOpenState) return false;
+    this.beginOpen(pageIndex, itemIndex);
+    return this.isOpenState;
   }
 
   /** The value a `choice` row shows, in the menu language, or null for another row. */
@@ -1165,15 +1164,19 @@ export class FluxUIModule implements FeatureModule {
   }
 
   public open(): void {
+    this.beginOpen(null, null);
+  }
+
+  private beginOpen(pageIndex: number | null, itemIndex: number | null): void {
     if (!this.enabled || this.isOpenState || this.isInputBlocked?.()) {
       return;
     }
     this.clearSkipPrompt();
     this.isOpenState = true;
-    this.pageIndex = null;
-    this.choiceIndex = null;
-    this.choiceDirect = false;
+    this.pageIndex = pageIndex;
+    this.choiceDirect = itemIndex !== null;
     this.cursor = 0;
+    if (itemIndex !== null) this.openChoice(itemIndex);
     this.overlayConfigSub = this.config.onChange(({ previous, current }) => {
       if (previous.ui.locale !== current.ui.locale && this.doc && this.overlayEl) {
         this.showView(this.pageIndex, this.cursor);
@@ -1197,6 +1200,7 @@ export class FluxUIModule implements FeatureModule {
     this.isOpenState = false;
     this.pageIndex = null;
     this.choiceIndex = null;
+    this.choices = [];
     this.choiceDirect = false;
     this.overlayConfigSub?.();
     this.overlayConfigSub = null;
@@ -1489,7 +1493,7 @@ export class FluxUIModule implements FeatureModule {
   }
 
   private viewLength(): number {
-    if (this.choiceIndex !== null) return this.currentChoices().length;
+    if (this.choiceIndex !== null) return this.choices.length;
     if (this.pageIndex === null) return this.pages.length;
     return this.pages[this.pageIndex]?.itemIndexes.length ?? 0;
   }
@@ -1529,7 +1533,7 @@ export class FluxUIModule implements FeatureModule {
     const Utterance = (this.doc?.defaultView as SpeechWindow | null | undefined)?.SpeechSynthesisUtterance;
     if (!view || !synth || typeof Utterance !== 'function') return;
     const locale = this.getLocale();
-    const checked = view.row.getAttribute('aria-checked');
+    const checked = view.row.getAttribute(view.choice === undefined ? 'aria-checked' : 'aria-selected');
     const state =
       view.value?.textContent ||
       (checked === null ? '' : formatMessage(locale, checked === 'true' ? 'status.on' : 'status.off'));
@@ -1607,6 +1611,7 @@ export class FluxUIModule implements FeatureModule {
   private showView(pageIndex: number | null, cursor: number): void {
     if (this.pageIndex !== pageIndex) this.cancelPageActions();
     this.choiceIndex = null;
+    this.choices = [];
     this.choiceDirect = false;
     if (pageIndex !== null && this.pages[pageIndex]?.category === 'Audio') {
       this.audioLanguages = [...new Set([...AUDIO_LANGUAGES, ...(this.getAudioLanguages?.() ?? []),
@@ -1722,7 +1727,8 @@ export class FluxUIModule implements FeatureModule {
     list.className = 'vf-list';
     const track = doc.createElement('div');
     track.className = 'vf-track';
-    track.setAttribute('role', 'list');
+    track.setAttribute('role', choiceItem ? 'listbox' : 'list');
+    if (choiceItem) track.setAttribute('aria-label', localizeItemText(locale, choiceItem.id, choiceItem).label);
     list.appendChild(track);
     const scroll = doc.createElement('div');
     scroll.className = 'vf-scroll';
@@ -1739,7 +1745,7 @@ export class FluxUIModule implements FeatureModule {
     this.scrollOffset = 0;
 
     this.rows = choiceItem
-      ? this.currentChoices().map((choice) => this.buildChoiceRow(doc, track, locale, choice))
+      ? this.choices.map((choice) => this.buildChoiceRow(doc, track, locale, choice))
       : page
       ? page.itemIndexes.map((itemIndex) => this.buildItemRow(doc, track, locale, itemIndex))
       : this.pages.map((entry, pageIndex) => this.buildPageRow(doc, track, locale, entry, pageIndex));
@@ -1867,9 +1873,11 @@ export class FluxUIModule implements FeatureModule {
     const row = this.createRow(doc);
     row.className = 'vireoflux-setting-row vf-choice-row';
     row.dataset['value'] = choice.value;
-    row.setAttribute('role', 'radio');
-    const key = `value.${choice.value}`;
-    const label = hasMessage(key) ? formatMessage(locale, key) : choice.value;
+    row.setAttribute('role', 'option');
+    const lines = choice.value === 'auto' ? outputLevel(this.choiceEnv().outputLines)?.[1] : undefined;
+    const label = lines
+      ? `${formatMessage(locale, 'value.auto')} · ${lines}`
+      : this.valueText(choice.value, locale);
     const textBox = this.span(doc, 'vf-row-text');
     textBox.appendChild(this.span(doc, 'vf-row-label', label));
     row.appendChild(textBox);
@@ -1898,7 +1906,7 @@ export class FluxUIModule implements FeatureModule {
       if (view.choice !== undefined) {
         const on = view.choice === chosen;
         setAttr(view.row, 'data-state', on ? 'on' : 'off');
-        setAttr(view.row, 'aria-checked', String(on));
+        setAttr(view.row, 'aria-selected', String(on));
         continue;
       }
       if (view.pageIndex !== null) {

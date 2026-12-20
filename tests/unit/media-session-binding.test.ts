@@ -272,11 +272,11 @@ it('reads the output mode again when the app returns, so Auto follows a resoluti
     doc.dispatchEvent(new Event('visibilitychange'));
     expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(calls);
 
-    // A 1080p UI on a UHD output must drop the old ceiling on resume.
+    // A 1080p UI on a UHD output must use the physical UHD ceiling on resume.
     Object.assign(view, { innerWidth: 1920, innerHeight: 1080 });
     mode = { width: 3840, height: 2160 };
     doc.dispatchEvent(new Event('visibilitychange'));
-    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['auto', 'auto']);
+    expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'hd2160']);
     doc.dispatchEvent(new Event('playing'));
     expect(player.setPlaybackQualityRange).toHaveBeenCalledTimes(calls + 1);
   } finally {
@@ -905,7 +905,7 @@ it('uses only current HDR levels in Auto and keeps a chosen maximum on resume', 
     expect(calls).toHaveLength(1);
     mixed = true;
     doc.dispatchEvent(new Event('playing'));
-    expect(calls.at(-1)).toEqual(['auto', 'auto']);
+    expect(calls.at(-1)).toEqual(['tiny', 'hd2160']);
     // A chosen level is a maximum the player adapts below, whatever the output mode.
     preferredQuality = '1440p';
     doc.dispatchEvent(new Event('playing'));
@@ -918,13 +918,13 @@ it('uses only current HDR levels in Auto and keeps a chosen maximum on resume', 
     preferredQuality = 'auto';
     supportsHdr = false;
     doc.dispatchEvent(new Event('visibilitychange'));
-    expect(calls.at(-1)).toEqual(['auto', 'auto']);
+    expect(calls.at(-1)).toEqual(['tiny', 'hd2160']);
     supportsHdr = true;
     doc.dispatchEvent(new Event('visibilitychange'));
     expect(calls.at(-1)).toEqual(['tiny', 'hd1080']);
     view.location.href = 'https://www.youtube.com/tv#/watch?v=xyzDEF12345';
     view.dispatchEvent(new Event('hashchange'));
-    expect(calls.at(-1)).toEqual(['auto', 'auto']);
+    expect(calls.at(-1)).toEqual(['tiny', 'hd2160']);
     preferredQuality = '2160p';
     doc.dispatchEvent(new Event('playing'));
     supportsHdr = false;

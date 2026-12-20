@@ -364,6 +364,7 @@ describe('SmartSkipModule acceptance', () => {
     const playback = new PlaybackStateMachine();
     const prompts: ManualSkipPrompt[] = [];
     const seeks: number[] = [];
+    const prompted = Promise.withResolvers<undefined>();
     const videoId = 'manualVideo01';
 
     const skip = new SmartSkipModule({
@@ -382,18 +383,22 @@ describe('SmartSkipModule acceptance', () => {
           { status: 200 },
         ),
       onSeekTo: (t) => seeks.push(t),
-      onManualPrompt: (p) => prompts.push(p),
+      onManualPrompt: (p) => {
+        prompts.push(p);
+        prompted.resolve(undefined);
+      },
     });
     skip.enable();
 
     const { snapshot } = playback.startSession({ videoId, durationSec: 90 });
-    await new Promise((r) => setTimeout(r, 10));
     playback.updateSession({
       sessionId: snapshot.sessionId,
       phase: 'playing',
       currentTimeSec: 0.2,
     });
 
+    expect(seeks).toHaveLength(0);
+    await prompted.promise;
     expect(seeks).toHaveLength(0);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]?.segment.category).toBe('intro');

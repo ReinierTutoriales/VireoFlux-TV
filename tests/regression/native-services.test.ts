@@ -224,10 +224,10 @@ describe('startup capabilities', () => {
     }
   });
 
-  it('bounds Auto by the highest quality that fits the output mode, and not at 2160 lines', () => {
+  it('bounds Auto by the highest quality that fits the output mode, including UHD', () => {
     expect(autoQualityCeiling(undefined)).toBeUndefined();
-    expect(autoQualityCeiling(2160)).toBeUndefined();
-    expect(autoQualityCeiling(4320)).toBeUndefined();
+    expect(autoQualityCeiling(2160)).toBe('hd2160');
+    expect(autoQualityCeiling(4320)).toBe('highres');
     expect(autoQualityCeiling(1440)).toBe('hd1440');
     expect(autoQualityCeiling(1080)).toBe('hd1080');
     expect(autoQualityCeiling(1200)).toBe('hd1080');
