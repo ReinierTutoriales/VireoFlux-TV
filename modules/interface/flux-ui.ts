@@ -1245,7 +1245,8 @@ export class FluxUIModule implements FeatureModule {
     if (id === 'smartSpeed.audioChannels') {
       // The player's surround toggle: channels only, so the saved codec and bitrate return later.
       if (value !== 'stereo' && value !== '5.1') return false;
-      await this.config.update((c) => ({ ...c, smartSpeed: { ...c.smartSpeed, audioChannels: value } }));
+      await this.config.update((c) => c.smartSpeed.audioChannels === value
+        ? c : { ...c, smartSpeed: { ...c.smartSpeed, audioChannels: value } });
       if (this.isOpenState) this.refreshDisplayChoices();
       return true;
     }

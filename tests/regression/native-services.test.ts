@@ -506,7 +506,8 @@ describe('audio channel preference', () => {
       { ...track, mimeType: 'audio/mp4; codecs="ec-3"', bitrate: 256000, audioSampleRate: '48000' },
       { mimeType: 'audio/webm; codecs="opus"', audioChannels: 2, isDrc: true },
     ] })).toEqual(['E-AC-3 5.1', 'Opus 2.0 DRC']);
-    expect(availableAudioFormats({ adaptiveFormats: Array(129).fill(track) })).toEqual([]);
+    expect(availableAudioFormats({ adaptiveFormats: Array(129).fill(track) })).toEqual(['5.1']);
+    expect(availableAudioFormats({ adaptiveFormats: Array(513).fill(track) })).toEqual([]);
     expect(availableAudioFormats(undefined)).toEqual([]);
     expect(availableAudioFormats({ adaptiveFormats: [
       { ...track, isVb: true }, { ...track, audioTrack: { isDescriptive: true } },

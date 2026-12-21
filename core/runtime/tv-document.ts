@@ -180,9 +180,24 @@ function audioFormatLabel(format: unknown): string | null {
     alternateAudioRole(format)].filter(Boolean).join(' ');
 }
 
+// Matches the native filter bound. A clear title with many dubbed audio tracks can exceed 128 formats;
+// only DRM markers leave a title to the player.
+const MAX_FORMATS = 512;
+
 function adaptiveFormats(streams: unknown): unknown[] {
   const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
-  return Array.isArray(formats) && formats.length <= 128 ? formats : [];
+  return Array.isArray(formats) && formats.length <= MAX_FORMATS ? formats : [];
+}
+
+function protectedStreams(streams: unknown): boolean {
+  if (!isRecord(streams)) return false;
+  if (streams['licenseInfos'] != null || streams['drmParams'] != null) return true;
+  for (const key of ['formats', 'adaptiveFormats']) {
+    const formats = streams[key];
+    if (Array.isArray(formats) &&
+        formats.some((format: unknown) => isRecord(format) && format['drmFamilies'] != null)) return true;
+  }
+  return false;
 }
 
 /** The distinct audio formats a title offers, as codec, layout and DRC. */
@@ -623,6 +638,19 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   };
   signal.addEventListener('abort', cancelRecovery, { once: true });
 
+  // Drop only a range we set on this player. Forget it before a possibly reentrant call.
+  function releaseQuality(player: PlayerStatsElement): void {
+    cancelRecovery();
+    const last = qualityByPlayer.get(player);
+    if (!last) return;
+    qualityByPlayer.delete(player);
+    if (last.quality !== 'auto..auto' && last.setter === player.setPlaybackQualityRange) {
+      try { last.setter.call(player, 'auto', 'auto'); } catch { /* Leave the player in control. */ }
+    }
+  }
+
+  // A protected title can replace its media element or temporarily lose its response during retries.
+  let protectedTitle: string | null = null;
   let playerSelection: { session: number; level: string } | undefined;
   const applyPreferredVideoQuality = (
     video: HTMLVideoElement, sessionId: number, response: Record<string, unknown> | undefined,
@@ -712,7 +740,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   function relaxRange(video: HTMLVideoElement, reason: string): void {
     const player = findPlayer(video, 'setPlaybackQualityRange');
     const range = player && qualityByPlayer.get(player);
-    if (!range?.fixed || range.sessionId !== runtime.playback.getSnapshot().sessionId ||
+    if (protectedTitle || video.mediaKeys || !range?.fixed || range.sessionId !== runtime.playback.getSnapshot().sessionId ||
         range.sessionId === adaptiveSession) return;
     adaptiveSession = range.sessionId;
     adaptiveCeiling = range.ceiling;
@@ -882,11 +910,25 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     }
   };
 
+  // EME events can precede metadata and even settings restore. Keep only the route ID,
+  // never the event payload. A preview must not affect another element on the same route.
+  const encryptedElements = new WeakMap<EventTarget, string>();
+  const noteEncryption = (event: Event): void => {
+    const id = watchId(new URL(view.location.href));
+    if (!id || !event.target) return;
+    encryptedElements.set(event.target, id);
+    if (protectedTitle !== id && runtime.player.getBoundVideo(id) === event.target) sync();
+  };
+  for (const event of ['encrypted', 'waitingforkey']) {
+    doc.addEventListener(event, noteEncryption, { capture: true, signal });
+  }
+
   const channel = new ChannelSequence();
   const syncVideo = (): void => {
     const current = new URL(view.location.href);
     const id = current.pathname === '/tv' || current.pathname.startsWith('/tv/')
       ? watchId(current) : null;
+    if (protectedTitle !== id) protectedTitle = null;
     runtime.setPlayerHudRoute(id !== null);
     if (id) {
       channel.follow(tvRoute(current), id);
@@ -913,8 +955,15 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       }
     }
     if (id && video && holdsEarlierVideo(video, id)) video = null;
+    // A route-matched response can disappear before the new element has metadata.
+    const metadata = id ? readPlayerMetadata(doc, id) : null;
+    const streams = metadata?.response['streamingData'];
+    if (id && protectedTitle !== id && (video?.mediaKeys || (video && encryptedElements.get(video) === id) ||
+        protectedStreams(streams))) {
+      protectedTitle = id;
+      cancelRecovery();
+    }
     if (id && video && (video.readyState > 0 || video.error !== null)) {
-      const metadata = readPlayerMetadata(doc, id);
       runtime.player.bind(video, { videoId: id, channelId: metadata?.channelId ?? null });
       const nextSession = runtime.playback.getSnapshot().sessionId;
       if (nextSession !== lastLoggedSession) {
@@ -926,9 +975,14 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           playerChildTransition: transition?.child,
         });
       }
-      applyPreferredVideoQuality(video, nextSession, metadata?.response);
-      // Retried on later loadedmetadata and playing events until the tracks are known.
-      runtime.applyOriginalAudio(adaptiveFormats(metadata?.response['streamingData']));
+      if (protectedTitle === id) {
+        const player = findPlayer(video, 'setPlaybackQualityRange');
+        if (player) releaseQuality(player);
+        else cancelRecovery();
+      } else {
+        applyPreferredVideoQuality(video, nextSession, metadata?.response);
+        runtime.applyOriginalAudio(adaptiveFormats(streams));
+      }
       probeVideoFps(video, nextSession);
     } else {
       fpsProbeController?.abort();
@@ -970,13 +1024,14 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       (liveNativeGen === undefined ||
         (liveNativeGen > 0 && liveNativeGen === lastCosmeticGeneration));
 
+    // Back can hit the cache while a different route still has a lookup in flight.
+    const gen = ++cosmeticGeneration;
     if (lastCosmeticUrl === currentUrl && generationStillValid) {
       return;
     }
 
-    const gen = ++cosmeticGeneration;
     void runtime.bridge.getCosmeticSelectors(bridgeContext()).then((res) => {
-      if (signal.aborted || gen !== cosmeticGeneration) return;
+      if (signal.aborted || gen !== cosmeticGeneration || currentUrl !== view.location.href) return;
       const latest = runtime.config.get().contentFilter;
       if (!latest.enabled || !latest.cosmeticFiltering || !res.ok || res.data.status === 'error') {
         lastCosmeticUrl = null;
@@ -1039,16 +1094,12 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) =>
       new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key),
         () => channel.clear(), {
+          playerManaged: () => protectedTitle !== null || Boolean(runtime.player.getActiveVideo()?.mediaKeys),
           onPlayerLevel: (level) => {
             const video = runtime.player.getActiveVideo();
             const player = video && findPlayer(video, 'setPlaybackQualityRange');
             if (!player) return;
-            const last = qualityByPlayer.get(player);
-            if (last && last.quality !== 'auto..auto') {
-              try { last.setter.call(player, 'auto', 'auto'); } catch { /* The native command still runs. */ }
-              qualityByPlayer.delete(player);
-            }
-            cancelRecovery();
+            releaseQuality(player);
             playerSelection = { session: runtime.playback.getSnapshot().sessionId, level };
           },
           value: (item) => runtime.ui.choiceValue(item),
@@ -1137,6 +1188,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       if (previous.smartSpeed.preferredQuality !== current.smartSpeed.preferredQuality ||
           previous.smartSpeed.videoFpsLimit !== current.smartSpeed.videoFpsLimit ||
           previous.smartSpeed.preferHdr !== current.smartSpeed.preferHdr) {
+        // A new FPS cap must supersede a native selection even at the same resolution.
+        if (previous.smartSpeed.videoFpsLimit !== current.smartSpeed.videoFpsLimit) playerSelection = undefined;
         adaptiveSession = -1;
         adaptiveCeiling = undefined;
         sync();

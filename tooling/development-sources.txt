@@ -11,7 +11,7 @@ cargo RustCrypto/traits 9488e7ea66763b5cbdc7a4814a96421e0114dc97 signature@3.0.0
 cargo RustCrypto/utils 12dd7b667648e2b290140bba3513ca24b0212df4 block-buffer@0.12.3
 cargo RustCrypto/utils 2fc6c859c8ae574a73a5f7adec530b0d92e9c3dd cpufeatures@0.3.2
 cargo addr-rs/addr 700d7969abdb38c533012d98dff541f5313b6c7e addr@0.15.6
-cargo addr-rs/psl 9cda98d38fcfc05fc03654238d936f9789d11ec7 psl@2.1.281
+cargo addr-rs/psl e218d8eef0c17c83656e04ddbd793b341d407431 psl@2.1.282
 cargo addr-rs/psl-types c0b9c35c4cc306c4f8a888814a68e652571e2730 psl-types@2.0.11
 cargo bitflags/bitflags 80ce9b545acb0bd42150695fc351889cac1d8eb4 bitflags@2.13.2
 cargo bluss/arrayvec f1a57539648565150cace9873f86240a7186aa0e arrayvec@0.7.9
@@ -40,13 +40,13 @@ cargo paholg/typenum 0db9a0f731981f29266b63586c29fa07e4477b1a typenum@1.20.1
 cargo rayon-rs/either 1e4326df5972eb4a0ced66cb3b67fa0c5aca8493 either@1.19.0
 cargo rust-itertools/itertools a015a6831525ee1637df747d3f530a627d9741bf itertools@0.14.0
 cargo rust-lang/cfg-if 8b0a2b0fc1fa3b3741b9e72895f390cf499fe36f cfg-if@1.0.5
-cargo rust-lang/libc ccc2ff4aaab962f7fde7b8edda7379c045b1ca12 libc@0.2.191
+cargo rust-lang/libc 898887761a5cc756e40aedf055397feb7a77adce libc@0.2.192
 cargo rust-lang/regex 4226f214c56e584304520adb9080bcc4c792390e regex-automata@0.4.19 regex-syntax@0.8.12 regex@1.13.2
 cargo rust-lang/rustc-hash 10a4c073f35fa1d18d7b9d7b4389ecd92d4a9225 rustc-hash@2.1.5
 cargo serde-rs/json fb0e0849a5f39efdf2847519d762fd130ec9f290 serde_json@1.0.157
 cargo serde-rs/serde 0233d417233589e5429d6235cacdb93d738d543a serde@1.0.230 serde_core@1.0.230 serde_derive@1.0.230
 cargo servo/rust-url 91377f48bf35011d042aa5abef9e7f2a0a625aaa idna@1.1.0 percent-encoding@2.3.2
-cargo smallvec/smallvec 347b5c346168f9648bf4298d6ed49deda7e18aeb smallvec@1.16.6
+cargo smallvec/smallvec e159bb3369c2271e2138d65bd805f6bf3c890af3 smallvec@1.16.7
 cargo storyyeller/stable_deref_trait 30002b4228f7cdee309217b6bf6eee099dda0b00 stable_deref_trait@1.2.1
 cargo unicode-org/icu4x 031d9e89f6a3fd26a14491e090729d46094328fd icu_collections@2.4.0 icu_locale_core@2.4.0 icu_normalizer@2.4.0 icu_normalizer_data@2.4.0 icu_properties@2.4.0 icu_properties_data@2.4.0 icu_provider@2.4.0 tinystr@0.8.5 yoke@0.8.4 zerovec-derive@0.11.7 zerovec@0.11.9
 cargo unicode-org/icu4x a14f2dad852be26bad277ae704abf27a15cbfed1 litemap@0.8.3 potential_utf@0.1.6 writeable@0.6.4 zerotrie@0.2.5

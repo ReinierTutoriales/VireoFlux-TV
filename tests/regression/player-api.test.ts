@@ -135,6 +135,26 @@ describe('original audio in the runtime', () => {
     }
   });
 
+  it('keeps the current track and applies a saved language once on the next title', async () => {
+    const runtime = new VireoFluxRuntime();
+    await runtime.start();
+    try {
+      const api = playerApi(DUBBED, [DUBBED, ORIGINAL, OTHER_LANGUAGE]);
+      runtime.player.bind(boundVideo(api), { videoId: 'first' });
+      expect(runtime.applyOriginalAudio()).toBe('switched');
+      expect(await runtime.ui.applyChoice('smartSpeed.audioLanguage', 'fr')).toBe(true);
+      expect(runtime.applyOriginalAudio()).toBeNull();
+      expect(api.setAudioTrack).toHaveBeenCalledOnce();
+      runtime.player.bind(boundVideo(api), { videoId: 'second' });
+      expect(runtime.applyOriginalAudio()).toBe('switched');
+      expect(api.setAudioTrack).toHaveBeenLastCalledWith(OTHER_LANGUAGE);
+      expect(runtime.applyOriginalAudio()).toBeNull();
+      expect(api.setAudioTrack).toHaveBeenCalledTimes(2);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it('acts once per session, retries while pending, and follows the setting', async () => {
     const runtime = new VireoFluxRuntime();
     await runtime.start();
