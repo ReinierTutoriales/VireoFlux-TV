@@ -1772,6 +1772,16 @@ Build review before dispatch (cobalt-engine runs on `main` from 2026-12-18 to 20
 
 Release validation requires a gold ARMv7 APK and verification of its signature and version. The owner then uses it on TV; problems found are reported and fixed.
 
+### 0.1.20 release candidate
+
+Version 0.1.20 maps to Android version code 120. Source changes since 0.1.19 (`6a6cff4`):
+- Titles with DRM leave quality, HDR, frame rate ceiling, codec, audio track, channels and bitrate to the player, in the runtime and in the native preference filter; the next clear title restores the saved preferences ([protected playback](#protected-playback)). Owner report: free movies with DRM stayed loading once the resolution and audio preferences acted on them, while the ad blocker alone did not affect them.
+- Player quality and audio menus are rebuilt from copies, never edited in place ([menu reuse](#menu-reuse)).
+- FluxShield uses the adblock crate 0.13.10, compacts adjacent removals and follows a replaced player root ([matcher and response scan](#fluxshield-matcher-and-response-scan)).
+- Format lists of up to 512 entries are read in both layers, and list size is not a protection signal.
+
+No engine patch changed. The native content filter changed, so the engine must be rebuilt. Release validation requires a gold ARMv7 APK and verification of its signature and version. On TV, play a free movie with DRM to sustained progress, then a clear video, and check that the saved quality and audio preferences apply to the clear video.
+
 ## Protected playback
 
 Baseline at 6a6cff4 (0.1.19 code). The supplied Android TV capture from 15:44:35 to 15:52:47 contains 90 secure decoder creations (71 VP9 and 19 AV1) and 10 clear ones. The first secure creation at 15:45:00.760 precedes renderer destruction at 15:45:01.451, an unknown session at 15:45:01.658 and the first of 305 key-not-loaded errors at 15:45:13.846. These timestamps establish order only. Neither a forced resolution nor HDMI audio is established as the trigger. The mixed workload averaged 67.3% process CPU across 84 readings and 423.8 MiB PSS across 15 samples.
