@@ -1289,6 +1289,54 @@ it.each([false, true])(
   },
 );
 
+it('reads HDR levels and audio formats from a large clear list and bounds an oversized one', async () => {
+  const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
+  const { activateTvDocument, availableAudioFormats } = await import('../../core/runtime/tv-document.js');
+  const get = ConfigurationStore.prototype.get;
+  const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
+    this: InstanceType<typeof ConfigurationStore>,
+  ) {
+    const s = get.call(this);
+    return { ...s, smartSpeed: { ...s.smartSpeed, preferHdr: true, preferredQuality: 'auto' } };
+  });
+  // Dubbed titles add audio formats per language; 300 entries exceed the previous 128 bound.
+  const dubbed = Array.from({ length: 298 }, (_, i) => ({
+    itag: 251, mimeType: 'audio/webm; codecs="opus"', audioChannels: 2, bitrate: 128000 + i,
+  }));
+  const formats: Record<string, unknown>[] = [
+    { quality: 'hd2160', qualityLabel: '2160p' },
+    { quality: 'hd1080', qualityLabel: '1080p60 HDR' },
+    ...dubbed,
+  ];
+  expect(availableAudioFormats({ adaptiveFormats: formats })).toEqual(['Opus 2.0']);
+  expect(availableAudioFormats({ adaptiveFormats: [...formats, ...dubbed] })).toEqual([]);
+  const video = videoFixture();
+  const player = {
+    setPlaybackQualityRange: vi.fn(),
+    getPlayerResponse: () => ({ videoDetails: { videoId: 'abcDEF12345' }, streamingData: { adaptiveFormats: formats } }),
+  };
+  Object.assign(video, { closest: () => player });
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible', getElementById: () => player,
+    getElementsByTagName: () => ({ length: 1, item: () => video }),
+    querySelector: () => player,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+    VireoFluxNativeBridge: {
+      getDeviceCapabilitiesJson: () => JSON.stringify({ supportsHdr: true, displayMode: { width: 3840, height: 2160 } }),
+    },
+  });
+  Object.assign(view, { top: view });
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(player.setPlaybackQualityRange.mock.calls).toEqual([['tiny', 'hd1080']]));
+  } finally {
+    view.dispatchEvent(new Event('pagehide'));
+    config.mockRestore();
+  }
+});
+
 it('remembers encryption before binding without writing even an automatic range on a fresh player', async () => {
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const video = videoFixture();

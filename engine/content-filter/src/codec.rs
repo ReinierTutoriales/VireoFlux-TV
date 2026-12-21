@@ -8,7 +8,9 @@ use std::ffi::{CString, c_char};
 use std::panic::catch_unwind;
 
 const MAX_PLAYER_BYTES: usize = 512 * 1024;
-const MAX_FORMATS: usize = 128;
+// A clear title with many dubbed audio tracks can exceed 128 formats. Only DRM,
+// not list size, leaves a title to the player; the body bound limits memory.
+const MAX_FORMATS: usize = 512;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -282,7 +284,7 @@ fn plan(
         return None;
     }
     let array = data.adaptive_formats.get();
-    if array.len() > 128 * 1024 {
+    if array.len() > MAX_PLAYER_BYTES {
         return None;
     }
     // Every valid format includes an itag. Bound even a malformed array of tiny values.
@@ -547,6 +549,30 @@ mod tests {
         ] {
             assert!(plan(input.as_bytes(), Codec::Avc, |_| true).is_none());
         }
+    }
+
+    #[test]
+    fn a_large_clear_list_is_still_planned() {
+        // 300 formats of about 1.6 KB each exceed both earlier bounds (128 entries, 128 KiB).
+        let pad = format!(r#","signal":"{}"}}"#, "x".repeat(1400));
+        let vp9 = VP9.replace('}', "").to_owned() + &pad;
+        let avc = AVC.replace('}', "").to_owned() + &pad;
+        let audio = AUDIO.replace('}', "").to_owned() + &pad;
+        let mut items: Vec<&str> = vec![vp9.as_str(), avc.as_str()];
+        items.extend(std::iter::repeat_n(audio.as_str(), 298));
+        let body = player(&items);
+        assert!(body.len() > 128 * 1024 && body.len() < MAX_PLAYER_BYTES);
+        let mut bytes = body.into_bytes();
+        let edits = plan(&bytes, Codec::Avc, |_| true).expect("planned");
+        let length = edits.compact(&mut bytes).expect("compacted");
+        let kept: serde_json::Value = serde_json::from_slice(&bytes[..length]).expect("valid");
+        let formats = kept["streamingData"]["adaptiveFormats"]
+            .as_array()
+            .expect("array");
+        assert_eq!(formats.len(), 299);
+        assert_eq!(formats[0]["itag"], 137);
+        let drm = player(&items).replacen(r#""itag":137"#, r#""itag":137,"drmFamilies":[1]"#, 1);
+        assert!(plan(drm.as_bytes(), Codec::Avc, |_| true).is_none());
     }
 
     const STEREO: &str = r#"{"itag":251,"mimeType":"audio/webm; codecs=\"opus\"","audioSampleRate":"48000","audioChannels":2,"bitrate":128000}"#;

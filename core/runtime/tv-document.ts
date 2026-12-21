@@ -180,9 +180,13 @@ function audioFormatLabel(format: unknown): string | null {
     alternateAudioRole(format)].filter(Boolean).join(' ');
 }
 
+// Matches the native filter bound. A clear title with many dubbed audio tracks can exceed 128 formats;
+// only DRM markers leave a title to the player.
+const MAX_FORMATS = 512;
+
 function adaptiveFormats(streams: unknown): unknown[] {
   const formats = isRecord(streams) ? streams['adaptiveFormats'] : null;
-  return Array.isArray(formats) && formats.length <= 128 ? formats : [];
+  return Array.isArray(formats) && formats.length <= MAX_FORMATS ? formats : [];
 }
 
 function protectedStreams(streams: unknown): boolean {
