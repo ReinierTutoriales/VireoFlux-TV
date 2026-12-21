@@ -190,8 +190,8 @@ function protectedStreams(streams: unknown): boolean {
   if (streams['licenseInfos'] != null || streams['drmParams'] != null) return true;
   for (const key of ['formats', 'adaptiveFormats']) {
     const formats = streams[key];
-    if (Array.isArray(formats) && (formats.length > 128 ||
-        formats.some((format: unknown) => isRecord(format) && format['drmFamilies'] != null))) return true;
+    if (Array.isArray(formats) &&
+        formats.some((format: unknown) => isRecord(format) && format['drmFamilies'] != null)) return true;
   }
   return false;
 }

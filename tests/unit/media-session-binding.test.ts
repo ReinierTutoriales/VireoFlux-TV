@@ -1251,6 +1251,44 @@ it.each(['licenseInfos', 'drmParams', 'drmFamilies', 'mediaKeys', 'encrypted', '
   },
 );
 
+it.each([false, true])(
+  'decides protection from DRM markers alone on an oversized format list (drmFamilies %s)',
+  async (drm) => {
+    const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+    const video = videoFixture();
+    const formats: Record<string, unknown>[] = Array.from({ length: 200 }, (_, itag) => ({ itag }));
+    if (drm) formats[150] = { itag: 150, drmFamilies: ['WIDEVINE'] };
+    const streamingData = { adaptiveFormats: formats };
+    const player = {
+      setPlaybackQualityRange: vi.fn(),
+      getPlayerResponse: () => ({ videoDetails: { videoId: 'abcDEF12345' }, streamingData }),
+    };
+    Object.assign(video, { closest: () => player });
+    const doc = Object.assign(new EventTarget(), {
+      visibilityState: 'visible',
+      getElementsByTagName: () => ({ length: 1, item: () => video }),
+      querySelector: () => player, getElementById: () => player,
+    });
+    const view = Object.assign(new EventTarget(), {
+      location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+      VireoFluxNativeBridge: {
+        getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 1920, height: 1080 } }),
+      },
+    });
+    Object.assign(view, { top: view });
+    const bind = vi.spyOn(VireoFluxRuntime.prototype, 'syncPlayerHud');
+    try {
+      activateTvDocument(view as unknown as Window);
+      await vi.waitFor(() => expect(bind).toHaveBeenCalled());
+      doc.dispatchEvent(new Event('playing'));
+      expect(player.setPlaybackQualityRange.mock.calls).toEqual(drm ? [] : [['tiny', 'hd1080']]);
+    } finally {
+      view.dispatchEvent(new Event('pagehide'));
+      bind.mockRestore();
+    }
+  },
+);
+
 it('remembers encryption before binding without writing even an automatic range on a fresh player', async () => {
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const video = videoFixture();
