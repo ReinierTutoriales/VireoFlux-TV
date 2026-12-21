@@ -1016,13 +1016,14 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       (liveNativeGen === undefined ||
         (liveNativeGen > 0 && liveNativeGen === lastCosmeticGeneration));
 
+    // Back can hit the cache while a different route still has a lookup in flight.
+    const gen = ++cosmeticGeneration;
     if (lastCosmeticUrl === currentUrl && generationStillValid) {
       return;
     }
 
-    const gen = ++cosmeticGeneration;
     void runtime.bridge.getCosmeticSelectors(bridgeContext()).then((res) => {
-      if (signal.aborted || gen !== cosmeticGeneration) return;
+      if (signal.aborted || gen !== cosmeticGeneration || currentUrl !== view.location.href) return;
       const latest = runtime.config.get().contentFilter;
       if (!latest.enabled || !latest.cosmeticFiltering || !res.ok || res.data.status === 'error') {
         lastCosmeticUrl = null;

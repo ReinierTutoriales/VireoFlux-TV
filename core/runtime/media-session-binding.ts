@@ -1,6 +1,6 @@
 import type { PlaybackPhase, PlaybackStateMachine, StartSessionInput } from '../lifecycle/playback-state-machine.js';
 import type { SmartSpeedModule } from '../../modules/playback/smart-speed.js';
-import { findAdStateElement, type StitchedAdSkipper } from '../../modules/playback/stitched-ad-skipper.js';
+import type { StitchedAdSkipper } from '../../modules/playback/stitched-ad-skipper.js';
 
 const phases = {
   playing: 'playing', pause: 'paused', waiting: 'buffering', seeking: 'seeking',
@@ -21,6 +21,7 @@ export class MediaSessionBinding {
   public bind(video: HTMLVideoElement, identity: Pick<StartSessionInput, 'videoId' | 'channelId'>): void {
     const current = this.playback.getSnapshot();
     if (video === this.video && current.videoId === identity.videoId) {
+      this.adSkipper?.syncVideo(video);
       if (identity.channelId != null && current.channelId !== identity.channelId) {
         this.playback.updateSession({ sessionId: current.sessionId, channelId: identity.channelId });
       }
@@ -33,7 +34,7 @@ export class MediaSessionBinding {
     this.video = video;
     this.sessionId = snapshot.sessionId;
     this.speed.attachMediaElement(video);
-    this.adSkipper?.attach(video, findAdStateElement(video));
+    this.adSkipper?.syncVideo(video);
     signal.addEventListener('abort', () => {
       this.video = null;
       this.sessionId = 0;

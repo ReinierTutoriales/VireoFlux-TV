@@ -202,7 +202,6 @@ impl PruneRules {
         let path = endpoint_path(url);
         self.rules
             .iter()
-            .filter(move |_| path.is_some())
             .filter(move |rule| {
                 path.is_some_and(|path| rule.endpoints.iter().any(|e| e.matches(path)))
             })
@@ -538,11 +537,31 @@ struct Scanner<'a, 'r> {
     open: Vec<Open>,
 }
 
-/// A member (key through value) or an array element, with whether it is removed.
-struct Span {
-    start: usize,
-    end: usize,
-    pruned: bool,
+/// Only a run at the end needs the preceding comma. Keep its bounds until
+/// another item survives or the container closes, without buffering kept items.
+#[derive(Default)]
+struct PendingRun {
+    last_kept_end: Option<usize>,
+    removed: Option<(usize, usize)>,
+}
+
+impl PendingRun {
+    fn item(&mut self, start: usize, end: usize, pruned: bool, ranges: &mut Vec<(usize, usize)>) {
+        if pruned {
+            self.removed.get_or_insert((start, end)).1 = end;
+        } else {
+            if let Some((first, _)) = self.removed.take() {
+                ranges.push((first, start));
+            }
+            self.last_kept_end = Some(end);
+        }
+    }
+
+    fn finish(self, ranges: &mut Vec<(usize, usize)>) {
+        if let Some((first, end)) = self.removed {
+            ranges.push((self.last_kept_end.unwrap_or(first), end));
+        }
+    }
 }
 
 fn path_matches(rule: &[Step], actual: &[Seg]) -> bool {
@@ -645,7 +664,7 @@ impl<'a> Scanner<'a, '_> {
             self.pos += 1;
             return Some(());
         }
-        let mut members: Vec<Span> = Vec::new();
+        let mut run = PendingRun::default();
         loop {
             let key_start = self.pos;
             let key = self.string()?;
@@ -666,11 +685,7 @@ impl<'a> Scanner<'a, '_> {
                 self.value(depth, record_child)?;
             }
             if record && !self.members.is_empty() {
-                members.push(Span {
-                    start: key_start,
-                    end: self.pos,
-                    pruned,
-                });
+                run.item(key_start, self.pos, pruned, &mut self.removals);
             }
             self.skip_ws();
             match self.peek()? {
@@ -685,35 +700,8 @@ impl<'a> Scanner<'a, '_> {
                 _ => return None,
             }
         }
-        if record {
-            self.record_span_removals(&members);
-        }
+        run.finish(&mut self.removals);
         Some(())
-    }
-
-    /// Converts pruned spans (members or elements) into deletions that keep the container
-    /// valid: an inner span is removed up to the next span's start (dropping its trailing
-    /// comma); a trailing run is removed from the end of the last kept span (dropping the
-    /// leading comma).
-    fn record_span_removals(&mut self, spans: &[Span]) {
-        if !spans.iter().any(|span| span.pruned) {
-            return;
-        }
-        let Some(last_kept) = spans.iter().rposition(|span| !span.pruned) else {
-            // Every span is pruned: remove the whole interior.
-            if let (Some(first), Some(last)) = (spans.first(), spans.last()) {
-                self.removals.push((first.start, last.end));
-            }
-            return;
-        };
-        for (index, span) in spans.iter().enumerate().take(last_kept) {
-            if span.pruned {
-                self.removals.push((span.start, spans[index + 1].start));
-            }
-        }
-        if let Some(last) = spans.last().filter(|_| last_kept + 1 < spans.len()) {
-            self.removals.push((spans[last_kept].end, last.end));
-        }
     }
 
     fn array(&mut self, depth: usize, record: bool) -> Option<()> {
@@ -723,7 +711,7 @@ impl<'a> Scanner<'a, '_> {
             self.pos += 1;
             return Some(());
         }
-        let mut elements: Vec<Span> = Vec::new();
+        let mut run = PendingRun::default();
         loop {
             if record && !self.elements.is_empty() {
                 let start = self.pos;
@@ -741,11 +729,7 @@ impl<'a> Scanner<'a, '_> {
                     // The whole element goes; ranges recorded inside it would overlap.
                     self.removals.truncate(nested_removals);
                 }
-                elements.push(Span {
-                    start,
-                    end: self.pos,
-                    pruned,
-                });
+                run.item(start, self.pos, pruned, &mut self.removals);
             } else {
                 // Keep validating the bytes without tracking array elements that cannot match.
                 self.value(depth, record)?;
@@ -763,9 +747,7 @@ impl<'a> Scanner<'a, '_> {
                 _ => return None,
             }
         }
-        if record {
-            self.record_span_removals(&elements);
-        }
+        run.finish(&mut self.removals);
         Some(())
     }
 
@@ -891,6 +873,23 @@ mod tests {
             PruneOutcome::Pruned(out) => String::from_utf8(out).expect("output stays UTF-8"),
             PruneOutcome::Unchanged => panic!("expected pruning for {body}"),
         }
+    }
+
+    #[test]
+    fn merges_adjacent_removals_and_discards_runs_inside_pruned_parents() {
+        let body = br#"[ {"adSlotRenderer":1}, {"adSlotRenderer":2}, {"keep":3,"adSlots":4,"playerAds":5}, {"adSlotRenderer":[{"playerAds":6}]}, {"adSlotRenderer":7} ]"#;
+        let plan = rules(BASE_RULES)
+            .plan(PLAYER, &Options::parse(""), body)
+            .unwrap();
+        assert_eq!(plan.ranges.len(), 3);
+        let mut bytes = body.to_vec();
+        let len = plan.compact(&mut bytes).unwrap();
+        assert_eq!(&bytes[..len], br#"[ {"keep":3} ]"#);
+        assert_eq!(pruned(r#"{"adSlots":1, "playerAds":2}"#), "{}");
+        assert_eq!(
+            pruned(r#"[{"adSlotRenderer":1}, {"adSlotRenderer":2}]"#),
+            "[]"
+        );
     }
 
     fn assert_valid(json: &str) {

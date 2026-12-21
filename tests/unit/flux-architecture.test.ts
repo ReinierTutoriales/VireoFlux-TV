@@ -2016,6 +2016,17 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await new Promise((r) => setTimeout(r, 25));
     expect(cosmeticCalls).toBe(3);
 
+    // An in-flight response for another route cannot replace this cached stylesheet on Back.
+    const watchUrl = location.href;
+    activeSelectors = ['ytlr-ad-slot-renderer'];
+    location.href = 'https://www.youtube.com/tv#/browse?c=FEtopics';
+    for (const fn of listeners.get('hashchange') ?? []) fn();
+    location.href = watchUrl;
+    for (const fn of listeners.get('hashchange') ?? []) fn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(cosmeticCalls).toBe(4);
+    expect(cosmeticStyle?.textContent).toContain('ytlr-masthead-ad-renderer');
+
     // FluxShield edits apply to later responses: closing the panel refreshes the page with the
     // client's own signal, except on the watch page, where it would stop playback.
     const softReloads = (): number =>

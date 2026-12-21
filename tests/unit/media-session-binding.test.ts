@@ -334,6 +334,32 @@ it('retries the Auto bound on the next playing event when the player refuses the
   }
 });
 
+it('follows a late or replaced ad container on the same video without restarting the session', async () => {
+  const runtime = new VireoFluxRuntime();
+  let root: { classList: { contains: (name: string) => boolean } } | null = null;
+  const video = Object.assign(videoFixture(), { muted: false, closest: () => root });
+  await runtime.start();
+  try {
+    await runtime.config.update((c) => ({
+      ...c, contentFilter: { ...c.contentFilter, enabled: true, fastForwardPlayerAds: true },
+    }));
+    const bind = () => runtime.player.bind(video, { videoId: 'same' });
+    bind();
+    const session = runtime.playback.getSnapshot().sessionId;
+    root = { classList: { contains: (name) => name === 'ad-showing' } };
+    bind();
+    expect(video.muted).toBe(true);
+    expect(video.playbackRate).toBe(4);
+    root = { classList: { contains: () => false } };
+    bind();
+    expect(video.muted).toBe(false);
+    expect(video.playbackRate).toBe(runtime.smartSpeed.resolveTargetRate());
+    expect(runtime.playback.getSnapshot().sessionId).toBe(session);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it('changes ad playback only when opted in and restores the rate when opted out', async () => {
   const callbacks: Array<() => void> = [];
   vi.stubGlobal('MutationObserver', class {

@@ -866,7 +866,7 @@ export class VireoFluxRuntime {
         previous.contentFilter.enabled !== current.contentFilter.enabled ||
         previous.contentFilter.fastForwardPlayerAds !== current.contentFilter.fastForwardPlayerAds
       ) {
-        this.stitchedAds.sync();
+        this.stitchedAds.syncVideo(this.player.getActiveVideo());
       }
     });
     await this.queueModuleEnablement(this.config.get());

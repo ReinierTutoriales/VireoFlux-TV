@@ -43,6 +43,12 @@ export class StitchedAdSkipper {
 
   public constructor(private readonly deps: StitchedAdSkipperDeps) {}
 
+  /** Recheck the live container on binding or preference changes, including a reused video. */
+  public syncVideo(video: HTMLVideoElement | null): void {
+    if (video && this.deps.isEnabled()) this.attach(video, findAdStateElement(video));
+    else this.detach();
+  }
+
   /** Starts watching the player root of a new playback session; detaches the previous one. */
   public attach(media: StitchedAdMedia, root: Element | null): void {
     if (this.media === media && this.root === root) {

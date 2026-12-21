@@ -187,6 +187,14 @@ def provider_branches(repo):
         return f"Unavailable ({type(error).__name__})"
 
 
+# These default branches track a different major line. Also compare the supported
+# series to the same crate revision so maintenance fixes are visible separately.
+CARGO_MAINTENANCE = {
+    "rust-lang/libc": ("libc@0.2.", "libc-0.2"),
+    "smallvec/smallvec": ("smallvec@1.", "v1"),
+}
+
+
 def source_inventory():
     """Group platform binaries by their source package, only at the same version."""
     packages = json.loads((ROOT / "package-lock.json").read_text())["packages"]
@@ -223,7 +231,12 @@ def source_inventory():
             raise ValueError("Invalid development source")
         active = remaining[kind].intersection(pins)
         if active:
-            entries.append((repo, None, sha, kind + " " + ", ".join(sorted(active))))
+            scope = kind + " " + ", ".join(sorted(active))
+            entries.append((repo, None, sha, scope))
+            if kind == "cargo" and repo in CARGO_MAINTENANCE:
+                prefix, branch = CARGO_MAINTENANCE[repo]
+                if any(pin.startswith(prefix) for pin in active):
+                    entries.append((repo, branch, sha, scope + " maintenance"))
             remaining[kind] -= active
     return entries, sorted(npm | cargo)
 
