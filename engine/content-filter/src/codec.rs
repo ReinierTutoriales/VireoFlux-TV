@@ -37,11 +37,18 @@ struct Details {
 struct Streams<'a> {
     #[serde(borrow)]
     adaptive_formats: &'a RawValue,
+    formats: Option<Vec<Progressive>>,
     server_abr_streaming_url: Option<String>,
     drm_params: Option<&'a RawValue>,
     license_infos: Option<&'a RawValue>,
     hls_manifest_url: Option<&'a RawValue>,
     dash_manifest_url: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Progressive {
+    drm_families: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -278,6 +285,11 @@ fn plan(
         || player.video_details.is_live_content
         || data.drm_params.is_some()
         || data.license_infos.is_some()
+        || data
+            .formats
+            .iter()
+            .flatten()
+            .any(|f| f.drm_families.is_some())
         || data.hls_manifest_url.is_some()
         || data.dash_manifest_url.is_some()
     {
@@ -450,7 +462,7 @@ mod tests {
     fn player(items: &[&str]) -> String {
         let list = items.join(", ");
         format!(
-            r#"{{"playabilityStatus":{{"status":"OK"}},"videoDetails":{{"isLiveContent":false}},"streamingData":{{"serverAbrStreamingUrl":"https://rr1.googlevideo.com/videoplayback?id=sample&sabr=1","adaptiveFormats":[{list}],"formats":[1]}},"opaque":9007199254740993}}"#
+            r#"{{"playabilityStatus":{{"status":"OK"}},"videoDetails":{{"isLiveContent":false}},"streamingData":{{"serverAbrStreamingUrl":"https://rr1.googlevideo.com/videoplayback?id=sample&sabr=1","adaptiveFormats":[{list}],"formats":[{{"itag":18}}]}},"opaque":9007199254740993}}"#
         )
     }
 
@@ -534,6 +546,7 @@ mod tests {
     fn uncertain_player_data_is_untouched() {
         let body = player(&[AV1, VP9, AVC]);
         for input in [
+            body.replace(r#""itag":18}"#, r#""itag":18,"drmFamilies":["WIDEVINE"]}"#),
             body.replace("false", "true"),
             body.replace("OK", "LOGIN_REQUIRED"),
             body.replace("serverAbrStreamingUrl", "missing"),

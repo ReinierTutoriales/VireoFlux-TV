@@ -955,9 +955,15 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       }
     }
     if (id && video && holdsEarlierVideo(video, id)) video = null;
-    if (id && video && (video.mediaKeys || encryptedElements.get(video) === id)) protectedTitle = id;
+    // A route-matched response can disappear before the new element has metadata.
+    const metadata = id ? readPlayerMetadata(doc, id) : null;
+    const streams = metadata?.response['streamingData'];
+    if (id && protectedTitle !== id && (video?.mediaKeys || (video && encryptedElements.get(video) === id) ||
+        protectedStreams(streams))) {
+      protectedTitle = id;
+      cancelRecovery();
+    }
     if (id && video && (video.readyState > 0 || video.error !== null)) {
-      const metadata = readPlayerMetadata(doc, id);
       runtime.player.bind(video, { videoId: id, channelId: metadata?.channelId ?? null });
       const nextSession = runtime.playback.getSnapshot().sessionId;
       if (nextSession !== lastLoggedSession) {
@@ -969,9 +975,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           playerChildTransition: transition?.child,
         });
       }
-      const streams = metadata?.response['streamingData'];
-      if (protectedTitle === id || protectedStreams(streams)) {
-        protectedTitle = id;
+      if (protectedTitle === id) {
         const player = findPlayer(video, 'setPlaybackQualityRange');
         if (player) releaseQuality(player);
         else cancelRecovery();

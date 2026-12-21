@@ -1197,7 +1197,7 @@ it.each(['stall', 'drops', 'progress', 'pause', 'dispose', 'seek'] as const)(
   },
 );
 
-it.each(['licenseInfos', 'drmParams', 'drmFamilies', 'mediaKeys', 'encrypted', 'waitingforkey'])(
+it.each(['earlyFormats', 'licenseInfos', 'drmParams', 'drmFamilies', 'mediaKeys', 'encrypted', 'waitingforkey'])(
   'leaves protected playback to the player on %s and resumes preferences on the next clear title',
   async (marker) => {
     const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
@@ -1230,7 +1230,13 @@ it.each(['licenseInfos', 'drmParams', 'drmFamilies', 'mediaKeys', 'encrypted', '
         doc.dispatchEvent(Object.defineProperty(new Event(marker), 'target', { value: video }));
       } else {
         videoId = 'newDEF12345';
-        if (marker === 'mediaKeys') Object.assign(video, { mediaKeys: {} });
+        if (marker === 'earlyFormats') {
+          Object.assign(video, { readyState: 0 });
+          streamingData = { formats: [{ drmFamilies: ['WIDEVINE'] }] };
+          view.dispatchEvent(new Event('hashchange'));
+          streamingData = {};
+          Object.assign(video, { readyState: 4 });
+        } else if (marker === 'mediaKeys') Object.assign(video, { mediaKeys: {} });
         else streamingData = marker === 'drmFamilies' ? { adaptiveFormats: [{ drmFamilies: [1] }] } : { [marker]: [] };
         doc.dispatchEvent(new Event('loadedmetadata'));
       }
