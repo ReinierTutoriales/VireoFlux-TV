@@ -529,6 +529,25 @@ describe('audio channel preference', () => {
     expect(playingAudioFormat(undefined, 'vp9 (313) / opus (251)')).toBeNull();
   });
 
+  it('names the playing audio when its itag repeats across DRC variants and languages', () => {
+    // Regression: a repeated itag returned no label, so the HUD showed no audio on such titles.
+    const opus = { itag: 251, mimeType: 'audio/webm; codecs="opus"', audioChannels: 2 };
+    const stats = 'vp9 (313) / opus (251)';
+    expect(playingAudioFormat({ adaptiveFormats: [opus, { ...opus, isDrc: true }] }, stats)).toBe('Opus 2.0');
+    expect(playingAudioFormat({ adaptiveFormats: [{ ...opus, isDrc: true }, { ...opus, isDrc: true }] }, stats))
+      .toBe('Opus 2.0 DRC');
+    const dubbed = { adaptiveFormats: [
+      { ...opus, audioTrack: { id: 'en.4' } },
+      { ...opus, audioTrack: { id: 'en.4' }, isDrc: true },
+      { ...opus, audioChannels: 6, audioTrack: { id: 'es-419.3' } },
+    ] };
+    expect(playingAudioFormat(dubbed, stats)).toBeNull();
+    expect(playingAudioFormat(dubbed, stats, 'en.4')).toBe('Opus 2.0');
+    expect(playingAudioFormat(dubbed, stats, 'es-419.3')).toBe('Opus 5.1');
+    // An unknown track id leaves every candidate; differing layouts still name nothing.
+    expect(playingAudioFormat(dubbed, stats, 'fr.2')).toBeNull();
+  });
+
   it('maps each Audio format option to the stored audio fields and remembers it', async () => {
     const storage = new InMemoryStorageAdapter();
     const runtime = new VireoFluxRuntime({ storage });
@@ -616,7 +635,10 @@ it('separates offered levels, active streams, decoder transfer and AudioTrack ou
     offered: '4320p, 1080p', video: '1920×1080 av01 60 fps', decoder: '1920×1080 · HDR PQ',
     display: '2160p', audio: 'E-AC-3 5.1 · 384 kb/s', output: 'PCM 2 ch 48000 Hz HDMI',
   });
+  // A repeated itag gives no single bitrate; the shared label is still named.
   expect(playbackReport(video, { adaptiveFormats: [audio, audio] }, stats,
     { width: 3840, height: 2160, transfer: 7 }, undefined))
-    .toMatchObject({ decoder: '—', audio: '—', output: '—', offered: '—', display: '—' });
+    .toMatchObject({ decoder: '—', audio: 'E-AC-3 5.1', output: '—', offered: '—', display: '—' });
+  expect(playbackReport(video, { adaptiveFormats: [audio, { ...audio, audioChannels: 2 }] }, stats,
+    { width: 3840, height: 2160, transfer: 7 }, undefined)).toMatchObject({ audio: '—' });
 });
