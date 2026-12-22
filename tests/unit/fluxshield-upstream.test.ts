@@ -40,6 +40,16 @@ describe('FluxShield upstream watch: classification', () => {
       '||googlevideo.com^$media,redirect=noopmp4-1s,domain=mlb.com',
       'www.youtube.com###toast:has(> #text-container)',
       'example.com##+js(json-prune, adPlacements)',
+      // Other YouTube products and link cleaning never reach the TV client.
+      '||youtubekids.com/ptracking?',
+      '||youtube-nocookie.com/youtubei/v1/log_event?',
+      '||youtube.googleapis.com/youtubei/v1/log_event?',
+      '@@||music.youtube.com^$generichide',
+      '@@||youtube.com/get_video_info?$xmlhttprequest,domain=music.youtube.com|tv.youtube.com',
+      '||ads.youtube.com^$badfilter',
+      '||youtube.com/shorts/$doc,removeparam=si',
+      '||youtube.com/redirect?*^q=http$urlskip=?q +https',
+      'm.youtube.com,music.youtube.com##+js(json-prune, playerAds)',
     ]) {
       expect(classify(line), line).toBeNull();
     }
@@ -53,9 +63,10 @@ describe('FluxShield upstream watch: classification', () => {
 
   it('extracts ad-data keys and endpoints from scriptlets without their flags', () => {
     const current = extract([{ id: 'ubo/filters.txt', text: UBO }, { id: 'easylist/easylist_specific_block.txt', text: EASYLIST }]);
-    expect(current.keys).toEqual(['adPlacements', 'adSlotRenderer', 'adSlots', 'isAd', 'playerAds']);
-    expect(current.endpoints).toEqual(['get_watch', 'player', 'playlist', 'reel_watch_sequence', 'watch']);
-    expect(current.scriptlets).toBe(5);
+    // Scriptlets scoped only to mobile web, Music or Kids are not TV signals.
+    expect(current.keys).toEqual(['adPlacements', 'adSlots', 'isAd']);
+    expect(current.endpoints).toEqual(['player', 'playlist', 'reel_watch_sequence', 'watch']);
+    expect(current.scriptlets).toBe(3);
     expect(Object.keys(current.rules)).toHaveLength(6);
     expect(current.rules['||youtube.com/pagead/']).toBe('easylist/easylist_specific_block.txt');
   });
