@@ -2,7 +2,7 @@
 
 Follow the [engineering guide](ENGINEERING-GUIDE.md) for sequencing and boundaries. [Pending work](PENDING-WORK.md#1-open-gates-on-delivered-work) tracks the current release and its open gates. [Validation](VALIDATION.md) preserves the build and device evidence.
 
-Source version: `0.1.20` ([candidate checks](VALIDATION.md#0120-release-candidate)). Published [0.1.19](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.19). [Earlier TV audits](VALIDATION.md#0110-device-audits) and the [0.1.13 owner audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) cover short playback samples. Upgrade retention, sustained performance and automatic UHD selection remain open.
+Source version: `0.1.21` ([candidate checks](VALIDATION.md#0121-release-candidate)). Published [0.1.20](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.20). [Earlier TV audits](VALIDATION.md#0110-device-audits) and the [0.1.13 owner audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) cover short playback samples. Upgrade retention, sustained performance and automatic UHD selection remain open.
 
 ## P0 — foundation
 - [ ] Verify the [matcher changes](VALIDATION.md#network-matcher-regressions) on TV with filtering on and off. Retire the local override under [ADR 0003](adr/0003-fluxshield-shared-module.md).
