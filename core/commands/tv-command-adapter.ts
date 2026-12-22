@@ -94,10 +94,6 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     return VIDEO_ID.test(videoId) && this.navigate({ watchEndpoint: { videoId } });
   }
 
-  public dispatchSearch(query: string): boolean {
-    return query.trim().length > 0 && query.length <= 150 && this.navigate({ searchEndpoint: { query } });
-  }
-
   private navigate(command: Record<string, unknown>): boolean {
     if (!this.originalResolve || !this.target) return false;
     // The client answers false when it refuses the command; the queue then keeps its position.
