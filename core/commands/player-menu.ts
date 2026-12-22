@@ -8,6 +8,8 @@ export type FluxMenuLabel = (key: FluxMessageKey) => string;
 /** A VireoFlux choice row now: its stored value and its text in the active UI language. */
 export interface FluxMenuState {
   readonly playerManaged?: () => boolean;
+  /** Whether a playback action has something to act on now; its row is left out otherwise. */
+  readonly available?: (command: 'playback.next' | 'skip.undo') => boolean;
   readonly onPlayerLevel?: (level: string) => void;
   readonly value: (itemId: string) => string | null;
   readonly text: (itemId: string) => string | null;
@@ -159,7 +161,7 @@ export function preparePopup(
     try {
       const copy = { ...cmd, openPopupAction: structuredClone(action) };
       if (selector && menu) adoptPlayerLists(copy, menu);
-      else injectMenuEntries(copy, label, menu);
+      else injectMenuEntries(copy, label, menu, settings.available);
       return copy;
     } catch {
       // Unknown or non-serializable client controls stay native.
@@ -170,7 +172,7 @@ export function preparePopup(
   return cmd;
 }
 
-function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel, menu?: FluxMenuState): void {
+function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel, menu?: FluxMenuState, available?: FluxMenuState['available']): void {
   const popup = getPopupMenuItems(cmd);
   if (!popup || !Object.isExtensible(popup.items)) return;
   const { items, overlay } = popup;
@@ -188,6 +190,8 @@ function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel, m
   // The player's own Quality row, when present, becomes the single quality row.
   const ownQuality = playback && overlay && menu !== undefined && adoptQualityRow(items, menu);
   for (const [id, key, action, look] of playback ? PLAYBACK_ENTRIES : QUEUE_ENTRIES) {
+    if ((id === 'vireoflux.playback.next' && available?.('playback.next') === false) ||
+        (id === 'vireoflux.skip.undo' && available?.('skip.undo') === false)) continue;
     const item = CHOICE_ROWS[id];
     if (item) {
       // The list rows exist only in the overlay panel; the value is read each time the menu opens.

@@ -73,5 +73,3 @@ export class FluxPictureInPicture {
     }
   }
 }
-
-/** Short user-facing feedback for each outcome. */

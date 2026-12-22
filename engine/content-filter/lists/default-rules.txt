@@ -81,6 +81,8 @@ www.youtube.com##ytlr-tv-masthead-renderer
 ! FluxFeed hidden channels: tiles whose long-press menu opens a hidden channel (TV client browse
 ! response observed 2026-12-07; every video tile carried its channel id at this path).
 !vf-prune browse,search,next element tileRenderer.onLongPressCommand.showMenuCommand.menu.menuRenderer.items[].menuNavigationItemRenderer.navigationEndpoint.browseEndpoint.browseId=@ if channel.hidden
+! The same menu on lockup cards, which carried every search result in a live response on 2026-12-22.
+!vf-prune browse,search,next element lockupViewModel.rendererContext.commandContext.onLongPress.innertubeCommand.showMenuCommand.menu.menuRenderer.items[].menuNavigationItemRenderer.navigationEndpoint.browseEndpoint.browseId=@ if channel.hidden
 ! FluxGuide options: side menu entries, matched by the destination each entry opens.
 ! The Shorts entry opens the Shorts player instead of a browse page, so it follows the Shorts option.
 !vf-prune guide element guideEntryRenderer.navigationEndpoint.reelWatchEndpoint if feed.shorts

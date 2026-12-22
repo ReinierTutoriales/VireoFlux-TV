@@ -42,6 +42,70 @@ it('follows the bound video and ignores obsolete media events and seek commands'
   }
 });
 
+it('plays queued videos one at a time while the element still holds the finished one', async () => {
+  // Live TV client, 2026-12-22: at the route change the player already reports the new video and
+  // the element still has `ended` set, so each new session ended at once and drained the queue.
+  const opened: string[] = [];
+  const video = Object.assign(videoFixture(), { ended: false });
+  const runtime = new VireoFluxRuntime({
+    onOpenQueuedVideo: ({ videoId }) => {
+      opened.push(videoId);
+      runtime.player.bind(video, { videoId });
+      return true;
+    },
+  });
+  await runtime.start();
+  try {
+    runtime.player.bind(video, { videoId: 'vid_0000000' });
+    for (const videoId of ['vid_aaaaaaa', 'vid_bbbbbbb', 'vid_ccccccc']) runtime.queue.add({ videoId });
+    Object.assign(video, { ended: true });
+    video.dispatchEvent(new Event('ended'));
+    expect(opened).toEqual(['vid_aaaaaaa']);
+    expect(runtime.playback.getSnapshot()).toMatchObject({ videoId: 'vid_aaaaaaa', phase: 'loading' });
+    // The queued video loads into the same element, plays and ends for real.
+    Object.assign(video, { ended: false });
+    video.dispatchEvent(new Event('playing'));
+    Object.assign(video, { ended: true });
+    video.dispatchEvent(new Event('ended'));
+    expect(opened).toEqual(['vid_aaaaaaa', 'vid_bbbbbbb']);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('measures standard frame rates from media times rounded to the millisecond', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { FluxDisplayModule } = await import('../../modules/display/flux-display.js');
+  const wants = vi.spyOn(FluxDisplayModule.prototype, 'wantsVideoFrameRate').mockReturnValue(true);
+  const apply = vi.spyOn(FluxDisplayModule.prototype, 'applyVideoFrameRate').mockResolvedValue(true);
+  try {
+    for (const fps of [24, 25, 30, 50, 60]) {
+      apply.mockClear();
+      const video = videoFixture();
+      const callbacks: Array<(now: number, meta: { mediaTime: number; presentedFrames: number }) => void> = [];
+      Object.assign(video, {
+        closest: () => ({ getStatsForNerds: () => ({ resolution: '' }) }),
+        requestVideoFrameCallback: (cb: (typeof callbacks)[number]) => callbacks.push(cb),
+        cancelVideoFrameCallback: () => undefined,
+      });
+      const { view } = watchDocument(video, 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
+      Object.assign(view.document, { querySelector: () => null });
+      activateTvDocument(view as unknown as Window);
+      await vi.waitFor(() => expect(callbacks).toHaveLength(1));
+      for (let index = 0; index < 30 && callbacks.length > 0; index += 1) {
+        callbacks.shift()?.(0, { mediaTime: Math.round((index * 1000) / fps) / 1000, presentedFrames: index });
+      }
+      expect(apply).toHaveBeenCalledTimes(1);
+      // Within the 1% that FluxDisplay rounds to the standard rate.
+      expect(Math.abs((apply.mock.calls[0]?.[0] ?? 0) - fps)).toBeLessThan(fps * 0.01);
+      view.dispatchEvent(new Event('pagehide'));
+    }
+  } finally {
+    wants.mockRestore();
+    apply.mockRestore();
+  }
+});
+
 it('binds a single video on a TV watch route and releases it on navigation', async () => {
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const video = videoFixture();
@@ -849,16 +913,16 @@ it('measures again at once when the frame callbacks ran out during a buffering s
     view.document.dispatchEvent(new Event('playing'));
     await vi.waitFor(() => expect(callbacks.length).toBeGreaterThan(0));
     Object.assign(video, { readyState: 2 });
-    for (let index = 0; index < 17; index += 1) frame(index);
+    for (let index = 0; index < 49; index += 1) frame(index);
     // No event follows: the second measurement started by itself.
     expect(callbacks).toHaveLength(1);
     Object.assign(video, { readyState: 4 });
-    for (let index = 0; index < 8 && callbacks.length > 0; index += 1) frame(index);
+    for (let index = 0; index < 20 && callbacks.length > 0; index += 1) frame(index);
     expect(apply).toHaveBeenCalledTimes(1);
     expect(apply.mock.calls[0]?.[0]).toBeCloseTo(25);
 
     expect(callbacks).toHaveLength(0);
-    expect(registered).toBeGreaterThan(17);
+    expect(registered).toBeGreaterThan(49);
 
     // Next video: both rounds run out while buffering, and no third round starts.
     apply.mockClear();
@@ -867,7 +931,7 @@ it('measures again at once when the frame callbacks ran out during a buffering s
     await vi.waitFor(() => expect(callbacks).toHaveLength(1));
     Object.assign(video, { readyState: 2 });
     for (let round = 0; round < 3; round += 1) {
-      for (let index = 0; index < 17 && callbacks.length > 0; index += 1) frame(index);
+      for (let index = 0; index < 49 && callbacks.length > 0; index += 1) frame(index);
     }
     expect(callbacks).toHaveLength(0);
     expect(apply).not.toHaveBeenCalled();

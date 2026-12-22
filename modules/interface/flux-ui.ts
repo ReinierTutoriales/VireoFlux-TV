@@ -493,7 +493,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'smartSpeed.preferredQuality',
     'Video',
     'Preferred quality',
-    'Plays this quality, or the highest the video offers below it, and adapts if playback stalls. HDR from the next video, when the TV and the video have it',
+    'Highest quality to play; it lowers if playback stalls. HDR from the next video',
     (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto' || s.smartSpeed.preferHdr,
     shownQuality,
     qualityChoices,
@@ -820,6 +820,7 @@ const MENU_LAYOUT: readonly FluxUIPageLayout[] = [
     sections: [
       { title: null, rows: ['smartSpeed.defaultRate', 'smartSpeed.channelRate', 'smartSpeed.preservesPitch'] },
       { title: 'section.controls', rows: ['ui.numberKeySeek', 'playback.share'] },
+      { title: 'section.queue', rows: ['playback.queue', 'playback.clearQueue'] },
     ],
   },
   {
@@ -1482,8 +1483,14 @@ export class FluxUIModule implements FeatureModule {
       if (feedback && !controller?.signal.aborted) {
         this.showActionToast(feedback, Math.min(8000, Math.max(2800, feedback.length * 70)));
       }
-      // A switch drawn from runtime state (the current channel) is read again after it runs.
-      if (item.getSwitch && this.isOpenState) this.refreshRows();
+      // Rows drawn from runtime state (the current channel, the queue) are read again after it runs.
+      if (this.isOpenState) {
+        for (const view of this.rows) {
+          const shown = view.itemIndex === null ? undefined : this.items[view.itemIndex];
+          if (shown?.kind === 'info') this.loadInfo(view, shown);
+        }
+        this.refreshRows();
+      }
       return true;
     } finally {
       if (controller && this.activeActions.get(item.id) === controller) this.activeActions.delete(item.id);
@@ -2208,7 +2215,6 @@ function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
   return pages;
 }
 
-/** Material Symbols Rounded paths as CSS masks, drawn in the current text color. */
 /**
  * An SVG as a CSS `url("data:…")`. Only the characters that would end the CSS string or change
  * the URL (`%`, `#`, `"`, `<`, `>`) are escaped; percent-encoding every space and quote, as
@@ -2218,6 +2224,7 @@ function svgUrl(svg: string): string {
   return `url("data:image/svg+xml,${svg.replace(/[%#"<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}")`;
 }
 
+/** Material Symbols Rounded paths as CSS masks, drawn in the current text color. */
 function iconMask(path: string): string {
   return svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'><path d='${path}'/></svg>`);
 }

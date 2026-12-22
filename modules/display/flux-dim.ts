@@ -21,6 +21,9 @@ export interface FluxDimOptions {
   readonly timers?: FluxDimTimers;
 }
 
+/** How long the black screen waits for another video after playback stops, for the host's autoplay. */
+export const BLACK_SCREEN_WAIT_MS = 60_000;
+
 const OVERLAY_ID = 'vireoflux-dim-overlay';
 const STYLE_ID = 'vireoflux-dim-styles';
 const CSS =
@@ -35,8 +38,9 @@ const DEFAULT_TIMERS: FluxDimTimers = {
 /**
  * FluxDim covers the TV client with a black layer: dimmed after the chosen idle time during
  * playback, or fully black on request (audio only). Any remote key restores the picture and is
- * consumed, so waking the screen never also acts on the TV client. Event driven: one timer,
- * re-armed by remote input and playback phase changes.
+ * consumed, so waking the screen never also acts on the TV client. The black screen stays on when
+ * another video follows. Event driven: one timer, re-armed by remote input and playback phase
+ * changes.
  */
 export class FluxDim {
   private state: FluxDimState = 'off';
@@ -100,11 +104,22 @@ export class FluxDim {
     this.phase = phase;
     if (phase === 'playing') {
       if (this.state === 'off') this.arm();
+      else if (this.state === 'black') this.clearTimer();
+      return;
+    }
+    // Dimming belongs to playback; the black screen stays while audio continues and from one video
+    // to the next. When nothing follows, the picture returns.
+    if (this.state === 'black') {
+      if ((phase === 'ended' || phase === 'idle') && this.timer === null) {
+        this.timer = this.timers.setTimeout(() => {
+          this.timer = null;
+          this.wake(false);
+        }, BLACK_SCREEN_WAIT_MS);
+      }
       return;
     }
     this.clearTimer();
-    // Dimming belongs to playback; the black screen stays while audio continues.
-    if (this.state === 'dimmed' || phase === 'ended' || phase === 'idle') this.wake(false);
+    if (this.state === 'dimmed') this.wake(false);
   }
 
   private arm(): void {
@@ -143,6 +158,7 @@ export class FluxDim {
   }
 
   private wake(rearm = true): void {
+    this.clearTimer();
     this.hide();
     this.state = 'off';
     if (rearm) this.arm();

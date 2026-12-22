@@ -73,6 +73,21 @@ describe('per-channel actions', () => {
     return { rt, run };
   }
 
+  it('names the queued videos and empties the queue from the menu', async () => {
+    const { rt, run } = await start();
+    const value = async (): Promise<string> => String(await rt.ui.rowInfo('playback.queue'));
+    expect(await value()).toBe(rt.ui.text('queue.empty'));
+    expect(await rt.ui.activateRow(rt.ui.getItemIndex('playback.clearQueue'))).toBe(false);
+    rt.queue.add({ videoId: 'vid_0000001', title: 'First' });
+    for (let index = 2; index <= 7; index += 1) rt.queue.add({ videoId: `vid_000000${index}` });
+    expect(await value()).toContain('1. First');
+    expect(await value()).toContain('2. vid_0000002');
+    expect(await value()).toContain('+4');
+    expect(await run('playback.clearQueue')).toBe(rt.ui.text('queue.cleared'));
+    expect(rt.queue.getPending()).toEqual([]);
+    expect(rt.playback.getSnapshot().videoId).toBe('abcdefghijk');
+  });
+
   it('saves and then removes the speed for the current channel', async () => {
     const { rt, run } = await start(CHANNEL);
     expect(await run('smartSpeed.channelRate')).toBe(rt.ui.text('speed.channelSaved', { rate: 1.5 }));
@@ -114,9 +129,8 @@ describe('per-channel actions', () => {
     await rt.config.update((s) => ({ ...s, contentFilter: { ...s.contentFilter, enabled: false } }));
     expect(await rt.ui.activateRow(rt.ui.getItemIndex('contentFilter.hideChannel'))).toBe(false);
     expect(rt.config.get().contentFilter.hiddenChannels).toEqual([CHANNEL]);
-    expect(await run('contentFilter.showHiddenChannels')).toBe(
-      rt.ui.text('channel.hiddenCleared', { count: 1 }),
-    );
+    // One channel reads as one, not as "1 hidden channels".
+    expect(await run('contentFilter.showHiddenChannels')).toBe(rt.ui.text('channel.shown'));
     expect(rt.config.get().contentFilter.hiddenChannels).toEqual([]);
   });
 
