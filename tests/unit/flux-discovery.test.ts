@@ -9,58 +9,75 @@ const cards = ['a', 'a', 'b', 'c', 'd', 'e', 'f'].map((channel, i) => ({
 }));
 
 describe('FluxDiscovery', () => {
-  it('does not replace a queue or enqueue after refusal and advances an accepted mix on ended', async () => {
-    const scan = vi.spyOn(discoveryModule, 'discoveryCards').mockReturnValue(cards);
-    const open = vi.fn(() => true).mockReturnValueOnce(false);
-    const runtime = new VireoFluxRuntime({ document: {} as Document, onOpenQueuedVideo: open });
-    try {
-      await runtime.start();
-      const mix = () => runtime.ui.activateRow(runtime.ui.getItemIndex('discover.mix'));
-      await mix();
-      expect(scan).not.toHaveBeenCalled();
-      await runtime.ui.activateRow(runtime.ui.getItemIndex('ui.discoveryEnabled'));
-      await mix();
-      expect(runtime.queue.getItems()).toHaveLength(0);
-      await mix();
-      expect(runtime.queue.getItems()).toHaveLength(4);
-      await mix();
-      expect(open).toHaveBeenCalledTimes(2);
-      const { snapshot } = runtime.playback.startSession({ videoId: '00000000000' });
-      runtime.playback.updateSession({ sessionId: snapshot.sessionId, phase: 'ended' });
-      expect(open).toHaveBeenLastCalledWith({ videoId: '22222222222' });
-    } finally {
-      scan.mockRestore();
-      await runtime.dispose();
-    }
-  });
-
-  it('drops an abandoned mix while keeping manually queued videos', async () => {
+  const withRuntime = async (body: (runtime: VireoFluxRuntime, open: ReturnType<typeof vi.fn>) => void | Promise<void>) => {
     const scan = vi.spyOn(discoveryModule, 'discoveryCards').mockReturnValue(cards);
     const open = vi.fn(() => true);
     const runtime = new VireoFluxRuntime({ document: {} as Document, onOpenQueuedVideo: open });
     try {
       await runtime.start();
-      await runtime.ui.activateRow(runtime.ui.getItemIndex('ui.discoveryEnabled'));
-      await runtime.ui.activateRow(runtime.ui.getItemIndex('discover.mix'));
-      runtime.playback.startSession({ videoId: '00000000000' });
-      runtime.queue.add({ videoId: 'manualqueue' });
-      const { snapshot } = runtime.playback.startSession({ videoId: 'manualvideo' });
-      expect(runtime.queue.getItems()).toEqual([{ videoId: 'manualqueue' }]);
-      runtime.playback.updateSession({ sessionId: snapshot.sessionId, phase: 'ended' });
-      expect(open.mock.calls).toEqual([[{ videoId: '00000000000' }], [{ videoId: 'manualqueue' }]]);
+      runtime.captureDiscoveryPool();
+      await body(runtime, open);
     } finally {
       scan.mockRestore();
       await runtime.dispose();
     }
+  };
+  const autoplay = (runtime: VireoFluxRuntime, from: string, to: string) => {
+    runtime.noteAutoplayEnd(from);
+    runtime.playback.startSession({ videoId: to });
+  };
+
+  it('replaces an autoplay repeat with a fresh card from another channel and keeps fresh autoplay', async () => {
+    await withRuntime((runtime, open) => {
+      runtime.playback.startSession({ videoId: '00000000000' });
+      autoplay(runtime, '00000000000', '22222222222');
+      expect(open).not.toHaveBeenCalled();
+      autoplay(runtime, '22222222222', '00000000000');
+      // 0 and 2 were played; 1 shares channel a with 0, so the first other channel wins.
+      expect(open).toHaveBeenCalledExactlyOnceWith({ videoId: '33333333333' });
+      // The replacement itself is never replaced, so there is no loop.
+      runtime.playback.startSession({ videoId: '33333333333' });
+      expect(open).toHaveBeenCalledOnce();
+    });
   });
 
-  it('keeps distinct channels first and excludes current, queued, duplicate and invalid IDs', () => {
+  it('leaves user choices, pending queues, late sessions and the disabled setting alone', async () => {
+    await withRuntime((runtime, open) => {
+      runtime.playback.startSession({ videoId: '00000000000' });
+      runtime.playback.startSession({ videoId: '11111111111' });
+      runtime.noteAutoplayEnd('11111111111');
+      runtime.noteDiscoveryInput();
+      runtime.playback.startSession({ videoId: '00000000000' });
+      runtime.queue.add({ videoId: 'queuedvideo' });
+      autoplay(runtime, '00000000000', '11111111111');
+      expect(runtime.queue.getItems()).toHaveLength(1);
+      runtime.queue.dispose();
+      const now = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+      runtime.noteAutoplayEnd('11111111111');
+      clock.mockReturnValue(now + 60_001);
+      runtime.playback.startSession({ videoId: '00000000000' });
+      clock.mockRestore();
+      expect(open).not.toHaveBeenCalled();
+    });
+    await withRuntime(async (runtime, open) => {
+      await runtime.ui.activateRow(runtime.ui.getItemIndex('ui.freshAutoplay'));
+      runtime.playback.startSession({ videoId: '00000000000' });
+      autoplay(runtime, '00000000000', '11111111111');
+      autoplay(runtime, '11111111111', '00000000000');
+      expect(open).not.toHaveBeenCalled();
+    });
+  });
+
+  it('excludes played, duplicate and invalid IDs and falls back to the kept pool', () => {
     const discovery = new FluxDiscovery(new InMemoryStorageAdapter());
     const items = [...cards, ...cards, { videoId: 'bad', channel: 'x' }];
-    expect(discovery.select(items, ['22222222222', '33333333333'], 7)).toEqual([
-      '00000000000', '44444444444', '55555555555', '66666666666', '11111111111',
-    ]);
-    expect(discovery.select(items, [], 7)).toHaveLength(5);
+    expect(discovery.pick(items, ['00000000000'], 7, false)).toBe('11111111111');
+    discovery.notePlay('11111111111');
+    expect(discovery.pick(items, ['00000000000'], 7, false)).toBe('22222222222');
+    expect(discovery.pick([], [], 7, false)).toBeNull();
+    discovery.capturePool(cards.slice(5));
+    expect(discovery.pick([], [], 7, false)).toBe('55555555555');
   });
 
   it('ignores damaged data and separates unseen, expired and cooling titles', async () => {
@@ -70,8 +87,11 @@ describe('FluxDiscovery', () => {
       writeAtomic: async () => undefined,
     });
     await discovery.load();
-    expect(discovery.select(cards.slice(0, 3), [], 1)).toEqual(['22222222222', '00000000000']);
-    expect(discovery.select(cards.slice(0, 2), [], 7)).toEqual([]);
+    expect(discovery.pick(cards.slice(0, 3), [], 1, true)).toBe('22222222222');
+    expect(discovery.pick(cards.slice(0, 2), [], 1, true)).toBe('00000000000');
+    expect(discovery.pick(cards.slice(0, 2), [], 7, true)).toBeNull();
+    // Without local history only this session's plays count.
+    expect(discovery.pick(cards.slice(0, 2), [], 7, false)).toBe('00000000000');
   });
 
   it('requires opt-in, ignores seeks and persists settings and plays separately until cleared', async () => {
@@ -95,7 +115,7 @@ describe('FluxDiscovery', () => {
     const restore = async () => {
       const discovery = new FluxDiscovery(storage);
       await discovery.load();
-      return discovery.select(cards.slice(0, 3), [], 30);
+      return cards.slice(0, 3).filter(({ videoId }) => !discovery.isRepeat(videoId, 30, true)).map(({ videoId }) => videoId);
     };
     expect(await restore()).toEqual(['00000000000', '11111111111']);
     const next = new VireoFluxRuntime({ storage });
