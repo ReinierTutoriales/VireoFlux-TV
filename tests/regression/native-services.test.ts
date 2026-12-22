@@ -542,7 +542,6 @@ describe('audio channel preference', () => {
     ] as const;
     try {
       await runtime.start();
-      await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, enabled: false } }));
       runtime.ui.open();
       expect(runtime.ui.openPage('Audio')).toBe(true);
       const row = runtime.ui.getItemIndex('smartSpeed.audioFormat');
@@ -556,7 +555,7 @@ describe('audio channel preference', () => {
         expect(runtime.ui.getOpenChoice()).toBeNull();
         expect(audioFormatValue(runtime.config.get())).toBe(value);
         expect((await new ConfigurationStore(storage).load()).smartSpeed).toMatchObject({
-          audioChannels, audioCodec, audioBitrate, preferredCodec: 'auto', enabled: false,
+          audioChannels, audioCodec, audioBitrate, preferredCodec: 'auto',
         });
       }
       expect(effectiveAudioCodec(runtime.config.get().smartSpeed)).toBe('aac');

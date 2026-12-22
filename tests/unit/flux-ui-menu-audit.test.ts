@@ -1,27 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigurationStore, InMemoryStorageAdapter } from '../../core/configuration/configuration-store.js';
-import { disabledDependency, FluxUIModule, shownQuality } from '../../modules/interface/flux-ui.js';
+import { disabledDependency, FluxUIModule, MENU_ROW_IDS, shownQuality } from '../../modules/interface/flux-ui.js';
 import { captionStyleCss } from '../../modules/playback/flux-captions.js';
 
 describe('FluxUI menu audit 2026-12-19', () => {
-  it('marks rows that have no effect until their prerequisite is on', async () => {
+  it('has no switch for behavior that is always on, and only rows a switch really gates are disabled', async () => {
     const store = new ConfigurationStore(new InMemoryStorageAdapter());
     await store.load();
     const s = store.get();
-    // Pitch and channel speeds are applied only by the speed module.
-    for (const id of ['smartSpeed.preservesPitch', 'smartSpeed.channelRate', 'smartSpeed.defaultRate']) {
-      expect(disabledDependency(id, { ...s, smartSpeed: { ...s.smartSpeed, enabled: false } })).toBe('dependency.speed');
-      expect(disabledDependency(id, { ...s, smartSpeed: { ...s.smartSpeed, enabled: true } })).toBeNull();
+    // Menu review 2026-12-22: speed, caption style and fresh autoplay apply without a switch.
+    for (const id of ['smartSpeed.enabled', 'captions.enabled', 'ui.freshAutoplay', 'ui.discoveryEnabled', 'ui.discoveryDays', 'playback.info', 'smartSkip.savedTime']) {
+      expect(MENU_ROW_IDS).not.toContain(id);
     }
-    expect(disabledDependency('ui.discoveryDays', { ...s, ui: { ...s.ui, discoveryEnabled: false } })).toBe('dependency.discovery');
-    // Local history only feeds Fresh autoplay (menu review 2026-12-22).
-    for (const id of ['ui.discoveryEnabled', 'ui.discoveryDays']) {
-      expect(disabledDependency(id, { ...s, ui: { ...s.ui, freshAutoplay: false, discoveryEnabled: true } })).toBe('dependency.freshAutoplay');
-    }
-    expect(disabledDependency('ui.discoveryEnabled', { ...s, ui: { ...s.ui, freshAutoplay: true } })).toBeNull();
-    expect(disabledDependency('discover.clear', { ...s, ui: { ...s.ui, freshAutoplay: false } })).toBeNull();
-    for (const id of ['captions.textColor', 'captions.backgroundColor', 'captions.edgeStyle']) {
-      expect(disabledDependency(id, { ...s, captions: { ...s.captions, enabled: false } })).toBe('dependency.captions');
+    for (const id of ['smartSpeed.preservesPitch', 'smartSpeed.channelRate', 'smartSpeed.defaultRate', 'captions.textColor', 'discover.clear']) {
+      expect(disabledDependency(id, s)).toBeNull();
     }
   });
 
@@ -32,13 +24,6 @@ describe('FluxUI menu audit 2026-12-19', () => {
     ui.enable();
     ui.open();
     expect(ui.openPage('Captions')).toBe(true);
-    // Style rows are disabled until Caption style is on: OK opens nothing.
-    await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('Enter');
-    expect(ui.getOpenChoice()).toBeNull();
-    await ui.handleKeyDown('ArrowUp');
-    await ui.handleKeyDown('Enter');
-    expect(store.get().captions.enabled).toBe(true);
     // Every value is a list: OK opens it on the stored option, Down moves, OK stores and returns.
     const choose = async (id: string, value: string): Promise<void> => {
       const position = ui.pageRows(ui.getView()).indexOf(id);

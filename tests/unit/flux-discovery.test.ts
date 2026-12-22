@@ -41,7 +41,7 @@ describe('FluxDiscovery', () => {
     });
   });
 
-  it('leaves user choices, pending queues, late sessions and the disabled setting alone', async () => {
+  it('leaves user choices, pending queues, and late sessions alone', async () => {
     await withRuntime((runtime, open) => {
       runtime.playback.startSession({ videoId: '00000000000' });
       runtime.playback.startSession({ videoId: '11111111111' });
@@ -60,41 +60,33 @@ describe('FluxDiscovery', () => {
       clock.mockRestore();
       expect(open).not.toHaveBeenCalled();
     });
-    await withRuntime(async (runtime, open) => {
-      await runtime.ui.activateRow(runtime.ui.getItemIndex('ui.freshAutoplay'));
-      runtime.playback.startSession({ videoId: '00000000000' });
-      autoplay(runtime, '00000000000', '11111111111');
-      autoplay(runtime, '11111111111', '00000000000');
-      expect(open).not.toHaveBeenCalled();
-    });
   });
 
   it('excludes played, duplicate and invalid IDs and falls back to the kept pool', () => {
     const discovery = new FluxDiscovery(new InMemoryStorageAdapter());
     const items = [...cards, ...cards, { videoId: 'bad', channel: 'x' }];
-    expect(discovery.pick(items, ['00000000000'], 7, false)).toBe('11111111111');
+    expect(discovery.pick(items, ['00000000000'])).toBe('11111111111');
     discovery.notePlay('11111111111');
-    expect(discovery.pick(items, ['00000000000'], 7, false)).toBe('22222222222');
-    expect(discovery.pick([], [], 7, false)).toBeNull();
+    expect(discovery.pick(items, ['00000000000'])).toBe('22222222222');
+    expect(discovery.pick([], [])).toBeNull();
     discovery.capturePool(cards.slice(5));
-    expect(discovery.pick([], [], 7, false)).toBe('55555555555');
+    expect(discovery.pick([], [])).toBe('55555555555');
   });
 
   it('ignores damaged data and separates unseen, expired and cooling titles', async () => {
     const now = Date.now();
     const discovery = new FluxDiscovery({
-      read: async () => JSON.stringify([null, ['00000000000', now - 2 * 86400000], ['11111111111', now]]),
+      read: async () => JSON.stringify([null, ['00000000000', now - 8 * 86400000], ['11111111111', now]]),
       writeAtomic: async () => undefined,
     });
     await discovery.load();
-    expect(discovery.pick(cards.slice(0, 3), [], 1, true)).toBe('22222222222');
-    expect(discovery.pick(cards.slice(0, 2), [], 1, true)).toBe('00000000000');
-    expect(discovery.pick(cards.slice(0, 2), [], 7, true)).toBeNull();
-    // Without local history only this session's plays count.
-    expect(discovery.pick(cards.slice(0, 2), [], 7, false)).toBe('00000000000');
+    // Unseen first, then a title played more than a week ago; one played today is a repeat.
+    expect(discovery.pick(cards.slice(0, 3), [])).toBe('22222222222');
+    expect(discovery.pick(cards.slice(0, 2), [])).toBe('00000000000');
+    expect(discovery.pick(cards.slice(1, 2), [])).toBeNull();
   });
 
-  it('requires opt-in, ignores seeks and persists settings and plays separately until cleared', async () => {
+  it('records plays after 30 seconds without a setting, ignores seeks and keeps them until cleared', async () => {
     const storage = new InMemoryStorageAdapter();
     const runtime = new VireoFluxRuntime({ storage });
     await runtime.start();
@@ -106,38 +98,20 @@ describe('FluxDiscovery', () => {
         runtime.playback.updateSession({ sessionId, currentTimeSec: 120 + i });
       }
     };
-    play('00000000000', 31);
-    await runtime.ui.activateRow(runtime.ui.getItemIndex('ui.discoveryEnabled'));
-    expect(await runtime.ui.applyChoice('ui.discoveryDays', '30 d')).toBe(true);
+    play('00000000000', 29);
     play('11111111111', 29);
     play('22222222222', 30);
     await runtime.dispose();
     const restore = async () => {
       const discovery = new FluxDiscovery(storage);
       await discovery.load();
-      return cards.slice(0, 3).filter(({ videoId }) => !discovery.isRepeat(videoId, 30, true)).map(({ videoId }) => videoId);
+      return cards.slice(0, 3).filter(({ videoId }) => !discovery.isRepeat(videoId)).map(({ videoId }) => videoId);
     };
     expect(await restore()).toEqual(['00000000000', '11111111111']);
     const next = new VireoFluxRuntime({ storage });
     await next.start();
-    expect(next.config.get().ui).toMatchObject({ discoveryEnabled: true, discoveryDays: 30 });
-    await next.ui.activateRow(next.ui.getItemIndex('ui.discoveryEnabled'));
     await next.ui.activateRow(next.ui.getItemIndex('discover.clear'));
     expect(await restore()).toHaveLength(3);
     await next.dispose();
-  });
-  it('records no local history while Fresh autoplay, its only reader, is off', async () => {
-    const storage = new InMemoryStorageAdapter();
-    const runtime = new VireoFluxRuntime({ storage });
-    await runtime.start();
-    await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, freshAutoplay: false, discoveryEnabled: true } }));
-    runtime.playback.startSession({ videoId: '00000000000' });
-    const { sessionId } = runtime.playback.getSnapshot();
-    runtime.playback.updateSession({ sessionId, phase: 'playing' });
-    for (let i = 0; i <= 31; i++) runtime.playback.updateSession({ sessionId, currentTimeSec: 120 + i });
-    await runtime.dispose();
-    const discovery = new FluxDiscovery(storage);
-    await discovery.load();
-    expect(discovery.isRepeat('00000000000', 30, true)).toBe(false);
   });
 });

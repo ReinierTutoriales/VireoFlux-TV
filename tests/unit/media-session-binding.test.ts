@@ -878,7 +878,7 @@ it('measures again at once when the frame callbacks ran out during a buffering s
   }
 });
 
-it.each(['2160p', '144p'] as const)('restores %s and HDR from either storage copy with custom speed off', async (preferredQuality) => {
+it.each(['2160p', '144p'] as const)('restores %s and HDR from either storage copy', async (preferredQuality) => {
   const { ConfigurationStore, InMemoryStorageAdapter, MirroredSettingsStorage } = await import('../../core/configuration/configuration-store.js');
   let snapshot = '';
   const mirror = { read: () => snapshot, write: (value: string) => { snapshot = value; return true; } };
@@ -886,13 +886,13 @@ it.each(['2160p', '144p'] as const)('restores %s and HDR from either storage cop
   const storage = new MirroredSettingsStorage(primary, mirror);
   const store = new ConfigurationStore(storage);
   await store.update((s) => ({
-    ...s, smartSpeed: { ...s.smartSpeed, enabled: false, preferredQuality, preferHdr: true },
+    ...s, smartSpeed: { ...s.smartSpeed, preferredQuality, preferHdr: true },
   }));
   storage.flush();
   const recovered = new MirroredSettingsStorage(new InMemoryStorageAdapter(), mirror);
   for (const source of [primary, recovered]) {
     expect((await new ConfigurationStore(source).load()).smartSpeed).toMatchObject({
-      enabled: false, preferredQuality, preferHdr: true,
+      preferredQuality, preferHdr: true,
     });
   }
 });

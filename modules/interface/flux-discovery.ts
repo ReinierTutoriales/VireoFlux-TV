@@ -5,6 +5,8 @@ import { extractVideoIdFromElement } from './clear-view-observer.js';
 
 const HISTORY = 'vireoflux.discovery.v1';
 const DAY = 86_400_000;
+/** A video played on this TV within this many days counts as a repeat for autoplay. */
+const REPEAT_DAYS = 7;
 const LIMIT = 500;
 const POOL = 100;
 const TILE = 'ytlr-tile-renderer, yt-lockup-view-model';
@@ -89,11 +91,11 @@ export class FluxDiscovery {
     if (cards.length) this.pool = cards.slice(0, POOL);
   }
 
-  /** Played in this app session, or within `days` when local history is on. */
-  public isRepeat(videoId: string, days: number, history: boolean): boolean {
+  /** Played in this app session, or on this TV within the last REPEAT_DAYS. */
+  public isRepeat(videoId: string): boolean {
     if (this.played.has(videoId)) return true;
-    const time = history ? this.recent.get(videoId) : undefined;
-    return time !== undefined && time <= Date.now() && time > Date.now() - days * DAY;
+    const time = this.recent.get(videoId);
+    return time !== undefined && time <= Date.now() && time > Date.now() - REPEAT_DAYS * DAY;
   }
 
   public observe(previous: PlaybackSessionSnapshot, current: PlaybackSessionSnapshot): void {
@@ -140,14 +142,14 @@ export class FluxDiscovery {
    * Picks a fresh video from `cards`, then from the kept pool. Unplayed titles come first, then the
    * least recently played, and a channel other than the last few played wins over host order.
    */
-  public pick(cards: readonly Candidate[], excluded: readonly string[], days: number, history: boolean): string | null {
+  public pick(cards: readonly Candidate[], excluded: readonly string[]): string | null {
     const seen = new Set(excluded);
     const eligible = [...cards, ...this.pool].filter(({ videoId }) => {
       if (seen.has(videoId) || !VIDEO_ID.test(videoId)) return false;
       seen.add(videoId);
-      return !this.isRepeat(videoId, days, history);
+      return !this.isRepeat(videoId);
     });
-    const age = (id: string): number => (history ? this.recent.get(id) ?? 0 : 0);
+    const age = (id: string): number => this.recent.get(id) ?? 0;
     // Stable sort: host order breaks ties.
     eligible.sort((a, b) => age(a.videoId) - age(b.videoId));
     const fresh = eligible.find(({ channel }) => !channel || !this.channels.includes(channel));

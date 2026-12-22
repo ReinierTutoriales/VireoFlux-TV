@@ -237,14 +237,14 @@ describe('FluxCaptionsModule', () => {
     expect(css).toContain('video::cue{font-size:125%;color:#FFFF00;');
   });
 
-  it('applies the stored style while enabled, follows changes and removes it when turned off', async () => {
+  it('leaves the player style alone at the initial values, applies any change and removes it on return', async () => {
     const store = new ConfigurationStore();
     const { doc, css } = adoptingDocument();
     const captions = new FluxCaptionsModule({ config: store, document: doc });
     captions.enable();
     expect(css()).toEqual([]);
 
-    await store.update((s) => ({ ...s, captions: { ...s.captions, enabled: true, fontSizePercent: 150 } }));
+    await store.update((s) => ({ ...s, captions: { ...s.captions, fontSizePercent: 150 } }));
     expect(css()).toHaveLength(1);
     expect(css()[0]).toContain('zoom:1.5');
 
@@ -252,13 +252,15 @@ describe('FluxCaptionsModule', () => {
     expect(css()).toHaveLength(1);
     expect(css()[0]).toContain('zoom:0.75');
 
-    await store.update((s) => ({ ...s, captions: { ...s.captions, enabled: false } }));
+    await store.update((s) => ({ ...s, captions: { ...s.captions, fontSizePercent: 100 } }));
     expect(css()).toEqual([]);
 
-    await store.update((s) => ({ ...s, captions: { ...s.captions, enabled: true } }));
+    await store.update((s) => ({ ...s, captions: { ...s.captions, textColor: '#FFFF00' } }));
+    expect(css()).toHaveLength(1);
     captions.dispose();
     expect(css()).toEqual([]);
   });
+
 
   it('ignores a caption language stored by an earlier version', async () => {
     const storage = new InMemoryStorageAdapter();
@@ -271,7 +273,7 @@ describe('FluxCaptionsModule', () => {
     );
     const loaded = await new ConfigurationStore(storage).load();
     expect(loaded.captions).not.toHaveProperty('preferredLanguage');
-    expect(loaded.captions.enabled).toBe(true);
+    expect(loaded.captions).not.toHaveProperty('enabled');
   });
 });
 
@@ -767,7 +769,6 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'Captions',
       'Display',
       'Clarity',
-      'Discovery',
       'Interface',
       'Updates',
     ]);
@@ -780,7 +781,6 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'FluxCaptions',
       'FluxDisplay',
       'FluxClarity',
-      'FluxDiscovery',
       'FluxUI',
       'FluxUpdate',
     ]);
@@ -789,8 +789,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(textOf(menuRows[0], 'vf-state')).toBe('Off');
     // Pages led by a list summarize with its value: FluxAudio's format, FluxUI's language.
     expect(textOf(menuRows[2], 'vf-state')).toBe("Video's original");
-    expect(textOf(menuRows[9], 'vf-state')).toBe('Auto');
-    expect(textOf(menuRows[10], 'vf-state')).toBe('On');
+    expect(textOf(menuRows[8], 'vf-state')).toBe('Auto');
+    expect(textOf(menuRows[9], 'vf-state')).toBe('On');
     // The FluxShield state is shown once, on its row; the header carries only the product name.
     expect(textOf(livePanel(), 'vf-title')).toBe('VireoFlux TV');
     expect(walk(livePanel()).some((c) => c.className === 'vf-status')).toBe(false);

@@ -87,7 +87,7 @@ export class SmartSpeedModule implements FeatureModule {
         const before = previous.smartSpeed;
         const after = current.smartSpeed;
         const channelId = this.playback.getSnapshot().channelId;
-        if (before.enabled !== after.enabled || before.preservesPitch !== after.preservesPitch ||
+        if (before.preservesPitch !== after.preservesPitch ||
             targetRate(before, channelId) !== targetRate(after, channelId)) {
           this.applyEffectiveRate();
         }
@@ -231,7 +231,6 @@ export class SmartSpeedModule implements FeatureModule {
 }
 
 function targetRate(settings: VireoFluxSettings['smartSpeed'], channelId: string | null): number {
-  if (!settings.enabled) return 1;
   const channelRate = channelId ? settings.channelRates[channelId] : undefined;
   if (channelRate !== undefined && isValidRate(channelRate)) return normalizeRate(channelRate);
   return isValidRate(settings.defaultRate) ? normalizeRate(settings.defaultRate) : 1;

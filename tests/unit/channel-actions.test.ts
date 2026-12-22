@@ -147,7 +147,6 @@ describe('per-channel actions', () => {
       expect(await rt.ui.activateRow(rt.ui.getItemIndex(id))).toBe(false);
     }
     expect(rt.config.get()).toBe(before);
-    expect(await rt.ui.rowInfo('smartSkip.savedTime')).toBe(rt.ui.text('skip.savedTime', { minutes: 0, seconds: 0 }));
   });
 });
 
