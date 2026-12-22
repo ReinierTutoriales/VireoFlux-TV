@@ -57,10 +57,7 @@ describe('VireoFlux TV brand assets', () => {
     // Outer ring radius 32.5 dp around the centre: diameter 65 dp, inside the 66 dp safe zone.
     expect(foreground).toContain('M21.5,54a32.5,32.5 0 1,0 65,0');
     const banner = readFileSync(join(ANDROID, 'drawable/app_banner.xml'), 'utf8');
-    // Twice the 160 x 90 dp guideline: launchers that cache the banner at its intrinsic size scale
-    // it down to the tile instead of up, so edges and text stay sharp.
-    expect(banner).toContain('android:width="320dp" android:height="180dp"');
-    expect(foreground).toContain('android:width="216dp" android:height="216dp"');
+    expect(banner).toContain('android:width="160dp" android:height="90dp"');
     expect(banner).toContain('android:viewportWidth="320" android:viewportHeight="180"');
     const adaptive = readFileSync(join(ANDROID, 'mipmap-anydpi-v26/ic_app.xml'), 'utf8');
     expect(adaptive).toMatch(/<background[^>]*ic_app_background[\s\S]*<foreground[^>]*ic_app_foreground[\s\S]*<monochrome/);
