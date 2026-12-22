@@ -1788,6 +1788,17 @@ Build review before dispatch (cobalt-engine runs on `main` from 2026-12-18 to 20
 
 Release validation requires a gold ARMv7 APK and verification of its signature and version. The owner then uses it on TV; problems found are reported and fixed.
 
+### 0.1.21 release candidate
+
+Version 0.1.21 maps to Android version code 121. Source changes since 0.1.20 (`f6cf9c6`):
+- FluxShield uses the adblock crate 0.14.0 ([adblock 0.14.0 review](#fluxshield-adblock-0140-and-upstream-review-2026-12-22)).
+- A channel row is followed card by card in the client's order, and repeated autoplay is replaced by a fresh card ([fresh autoplay](#fresh-autoplay-2026-12-22)).
+- Menu switches for behavior that is always on are removed ([menu review](#menu-review-2026-12-22)).
+- Resolution and audio choices stay playable and titles with DRM are left untouched ([resolution and audio](#resolution-and-audio-in-the-tv-client-2026-12-22)).
+- oxlint 1.99.0 ([efficiency review](#runtime-efficiency-review-and-lint-update-2026-12-22)).
+
+No engine patch changed. The native content filter changed, so the engine must be rebuilt. Release validation requires a gold ARMv7 APK and verification of its signature and version.
+
 ### 0.1.20 release candidate
 
 Version 0.1.20 maps to Android version code 120. Source changes since 0.1.19 (`6a6cff4`):
