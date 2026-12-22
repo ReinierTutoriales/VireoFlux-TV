@@ -40,15 +40,6 @@ describe('FluxShield upstream watch: classification', () => {
       '||googlevideo.com^$media,redirect=noopmp4-1s,domain=mlb.com',
       'www.youtube.com###toast:has(> #text-container)',
       'example.com##+js(json-prune, adPlacements)',
-      // Other YouTube products and link cleaning never reach the TV client.
-      '||youtubekids.com/ptracking?',
-      '||youtube-nocookie.com/youtubei/v1/log_event?',
-      '||youtube.googleapis.com/youtubei/v1/log_event?',
-      '@@||youtube.com/get_video_info?$xmlhttprequest,domain=tv.youtube.com',
-      '||ads.youtube.com^$badfilter',
-      '||youtube.com/shorts/$doc,removeparam=si',
-      '||youtube.com/redirect?*^q=http$urlskip=?q +https',
-      'm.youtube.com,youtubekids.com##+js(json-prune, playerAds)',
     ]) {
       expect(classify(line), line).toBeNull();
     }
@@ -56,17 +47,15 @@ describe('FluxShield upstream watch: classification', () => {
 
   it('keeps TV-relevant network, cosmetic and scriptlet rules', () => {
     expect(classify('||youtube.com/youtubei/v1/player/ad_break')?.kind).toBe('network');
-    expect(classify('@@||music.youtube.com^$generichide')?.kind).toBe('network');
     expect(classify(UBO.split('\n')[8] ?? '')?.kind).toBe('network');
     expect(classify(UBO.split('\n')[1] ?? '')?.kind).toBe('cosmetic');
   });
 
   it('extracts ad-data keys and endpoints from scriptlets without their flags', () => {
     const current = extract([{ id: 'ubo/filters.txt', text: UBO }, { id: 'easylist/easylist_specific_block.txt', text: EASYLIST }]);
-    // Scriptlets scoped only to mobile web or Kids are not signals; YouTube Music stays in scope.
-    expect(current.keys).toEqual(['adPlacements', 'adSlots', 'isAd', 'playerAds']);
-    expect(current.endpoints).toEqual(['player', 'playlist', 'reel_watch_sequence', 'watch']);
-    expect(current.scriptlets).toBe(4);
+    expect(current.keys).toEqual(['adPlacements', 'adSlotRenderer', 'adSlots', 'isAd', 'playerAds']);
+    expect(current.endpoints).toEqual(['get_watch', 'player', 'playlist', 'reel_watch_sequence', 'watch']);
+    expect(current.scriptlets).toBe(5);
     expect(Object.keys(current.rules)).toHaveLength(6);
     expect(current.rules['||youtube.com/pagead/']).toBe('easylist/easylist_specific_block.txt');
   });

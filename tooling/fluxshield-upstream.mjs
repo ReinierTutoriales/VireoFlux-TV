@@ -32,13 +32,8 @@ export const SOURCES = [
   ['easyprivacy/easyprivacy_allowlist.txt', `${EASYLIST}easyprivacy/easyprivacy_allowlist.txt`],
 ].map(([id, url]) => ({ id, url }));
 
-/** The TV client is one document at https://www.youtube.com/tv; YouTube Music stays in scope (owner, 2026-12-22). */
-const YT_HOST = /^(?:www\.|music\.)?youtube\.com$/;
-const YT_RESOURCE = /(?:^|[|./:*])(?:youtube\.com|youtubei|googlevideo\.com|ytimg\.com)/;
-/** Other YouTube surfaces (Kids, mobile web, embeds, Studio): the TV client never loads them. */
-const OTHER_YT_HOST = /(?:^|[|./:*@])(?:(?:m|tv|studio|ads|gaming)\.youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtube\.googleapis\.com)/;
-/** Link cleaning for browser navigations; the TV client does not navigate to shared links. */
-const LINK_CLEANING = /(?:^|,)(?:removeparam|urlskip)=/;
+const YT_HOST = /^(?:[a-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)$/;
+const YT_RESOURCE = /(?:^|[|./:*])(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtubei|googlevideo\.com|ytimg\.com)/;
 const DECISIONS = new Set(['adopted', 'covered', 'rejected']);
 const PRUNE_SCRIPTLETS = new Set(['json-prune', 'json-prune-fetch-response', 'json-prune-xhr-response']);
 const SET_SCRIPTLETS = new Set(['set', 'set-constant']);
@@ -69,8 +64,7 @@ function endpointsFrom(arg) {
 
 /**
  * Classifies one filter line. Returns null when the line does not concern the YouTube TV client:
- * comments, other sites, other YouTube products, link cleaning, and cosmetic rules for non-TV
- * elements (the TV client renders `ytlr-*`).
+ * comments, other sites, and cosmetic rules for non-TV elements (the TV client renders `ytlr-*`).
  * @param {string} line
  */
 export function classify(line) {
@@ -114,9 +108,7 @@ export function classify(line) {
   const domains = /(?:^|,)domain=([^,]+)/.exec(options)?.[1]?.split('|').filter((d) => !d.startsWith('~')) ?? [];
   const onYoutube = domains.some((d) => YT_HOST.test(d));
   if (domains.length > 0 && !onYoutube) return null;
-  const plain = pattern.replace(/\\/g, '');
-  if (!onYoutube && !YT_RESOURCE.test(plain)) return null;
-  if (OTHER_YT_HOST.test(plain) || LINK_CLEANING.test(options)) return null;
+  if (!onYoutube && !YT_RESOURCE.test(pattern.replace(/\\/g, ''))) return null;
   const replaced = /(?:^|,)replace=\/"?([A-Za-z][A-Za-z0-9_]*)/.exec(options)?.[1];
   return { kind: 'network', rule, keys: replaced ? [replaced] : [], endpoints: [] };
 }

@@ -9,8 +9,7 @@ Status: accepted. The daily watcher and the signed rules channel are active. The
 
 ## Decision
 - **Daily detection.** The `fluxshield-upstream-watch` workflow runs `node tooling/fluxshield-upstream.mjs check` every day. It extracts the YouTube TV-relevant rules of the eight reference files and compares them with `engine/content-filter/upstream/youtube-rules.lock.json`.
-  - Network rules count when their pattern or `domain=` names `youtube.com`, `www.youtube.com` (the host of the TV client) or `music.youtube.com` (YouTube Music stays in scope). Rules for other YouTube surfaces (Kids, mobile web, embeds on `youtube-nocookie.com`, Studio, `tv.youtube.com`, `ads.youtube.com`, `youtube.googleapis.com`) and link cleaning (`removeparam`, `urlskip`) are out of scope (owner decision, 2026-12-22).
-  - Cosmetic rules and scriptlets count only when their host list includes one of those three hosts.
+  - Network rules count when their pattern or `domain=` names a YouTube host.
   - Cosmetic rules count when they target TV client elements (`ytlr`).
   - Scriptlets count only through the ad-data keys they remove and the endpoints they match. Changes to scriptlet text alone are not review signals.
 - **Read-only signal.** The workflow has `contents: read`, never edits rules and never opens pull requests. A changed upstream set fails the run, and its step summary lists each change. Upstream text is parsed as data, never executed, and printed only on indented lines, so it cannot start a workflow command.

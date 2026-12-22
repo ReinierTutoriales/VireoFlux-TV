@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewed": "2026-12-22",
+  "reviewed": "2026-12-05",
   "rules": {
     "*_ad_$media,domain=youtube.com,3p": {
       "source": "ubo/filters.txt",
@@ -17,7 +17,17 @@
       "decision": "rejected",
       "note": "bound to a timestamp range; would block every stream once expire reaches 1.8e9 (January 2027)"
     },
+    "://youtube.com/@*?si=$doc,removeparam=si": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
     "@@||music.youtube.com^$generichide": {
+      "source": "easylist/easylist_allowlist.txt",
+      "decision": "rejected",
+      "note": "disables generic cosmetic filters; FluxShield packages no generic cosmetic rules"
+    },
+    "@@||tv.youtube.com^$generichide": {
       "source": "easylist/easylist_allowlist.txt",
       "decision": "rejected",
       "note": "disables generic cosmetic filters; FluxShield packages no generic cosmetic rules"
@@ -36,6 +46,16 @@
       "source": "ubo/filters.txt",
       "decision": "rejected",
       "note": "procedural and locale-dependent; ad tiles are pruned as adSlotRenderer"
+    },
+    "||ads.youtube.com^$badfilter": {
+      "source": "ubo/unbreak.txt",
+      "decision": "rejected",
+      "note": "concerns ads.youtube.com, which the TV client does not load"
+    },
+    "||ads.youtube.com^$domain=~ads.youtube.com": {
+      "source": "ubo/unbreak.txt",
+      "decision": "rejected",
+      "note": "concerns ads.youtube.com, which the TV client does not load"
     },
     "||googlesyndication.com^$domain=blogto.com|youtube.com": {
       "source": "easylist/easylist_specific_block.txt",
@@ -79,6 +99,31 @@
       "decision": "covered",
       "note": "adPlacements and adSlots are pruned natively by !vf-prune rules; the TV client does not call /watch?, /playlist? or get_watch"
     },
+    "||youtube-nocookie.com/api/stats/atr?ns=": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "embedded-player host, not loaded by the TV client"
+    },
+    "||youtube-nocookie.com/api/stats/qoe?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "embedded-player host, not loaded by the TV client"
+    },
+    "||youtube-nocookie.com/ptracking?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "embedded-player host, not loaded by the TV client"
+    },
+    "||youtube-nocookie.com/robots.txt?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "embedded-player host, not loaded by the TV client"
+    },
+    "||youtube-nocookie.com/youtubei/v1/log_event?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "embedded-player host, not loaded by the TV client"
+    },
     "||youtube.com/api/stats/ads?": {
       "source": "easyprivacy/easyprivacy_specific.txt",
       "decision": "covered",
@@ -106,6 +151,16 @@
       "decision": "rejected",
       "note": "get_video and get_video_info are not requested by the current TV client (no reference in its scripts)"
     },
+    "||youtube.com/live/$doc,removeparam=is": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
+    "||youtube.com/live/$doc,removeparam=si": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
     "||youtube.com/pagead/": {
       "source": "easylist/easylist_specific_block.txt",
       "decision": "covered",
@@ -118,6 +173,11 @@
       "decision": "rejected",
       "note": "not requested by the current TV client (no reference in its scripts)"
     },
+    "||youtube.com/post/$doc,removeparam=si": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
     "||youtube.com/ptracking?html5=1&video_id=*&cpn=*&ei=*&ptk=youtube_*&pltype=content": {
       "source": "easyprivacy/easyprivacy_specific.txt",
       "decision": "covered",
@@ -125,10 +185,20 @@
       "as_rule": "||youtube.com/ptracking^$xmlhttprequest,ping,image",
       "sample": "ping\thttps://www.youtube.com/ptracking?html5=1&video_id=ABCDEFGHIJK&cpn=1&ei=1&ptk=youtube_tv&pltype=content"
     },
+    "||youtube.com/redirect?*^q=http$urlskip=?q +https": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
     "||youtube.com/set_awesome?": {
       "source": "easyprivacy/easyprivacy_specific.txt",
       "decision": "rejected",
       "note": "not requested by the current TV client (no reference in its scripts)"
+    },
+    "||youtube.com/shorts/$doc,removeparam=si": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
     },
     "||youtube.com/youtubei/v1/get_watch?$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",
@@ -150,10 +220,43 @@
       "decision": "adopted",
       "as": "||youtube.com/youtubei/v1/player/ad_break",
       "note": "own rule for the endpoint confirmed in the TV player script; no EasyList text is reused beyond the endpoint address"
+    },
+    "||youtube.com^$removeparam=pp": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
+    },
+    "||youtube.googleapis.com/youtubei/v1/log_event?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "host not used by the TV client; its telemetry goes to www.youtube.com and is blocked by the adopted log_event rule"
+    },
+    "||youtubekids.com/api/stats/ads?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "separate product host, not loaded by the TV client"
+    },
+    "||youtubekids.com/api/stats/qoe?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "separate product host, not loaded by the TV client"
+    },
+    "||youtubekids.com/ptracking?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "separate product host, not loaded by the TV client"
+    },
+    "||youtubekids.com/youtubei/v1/log_event?": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "rejected",
+      "note": "separate product host, not loaded by the TV client"
     }
   },
   "pruneKeys": {
     "adPlacements": {
+      "decision": "covered"
+    },
+    "adSlotRenderer": {
       "decision": "covered"
     },
     "adSlots": {
