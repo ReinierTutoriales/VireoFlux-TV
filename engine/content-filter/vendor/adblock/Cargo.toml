@@ -1,8 +1,8 @@
-# Library targets and feature definitions from adblock 0.13.10 (MPL-2.0).
+# Library targets and feature definitions from adblock 0.14.0 (MPL-2.0).
 [package]
 edition = "2024"
 name = "adblock"
-version = "0.13.10"
+version = "0.14.0"
 build = false
 publish = false
 license = "MPL-2.0"
