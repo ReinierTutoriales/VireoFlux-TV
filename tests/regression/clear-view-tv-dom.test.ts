@@ -743,6 +743,9 @@ describe('channel playback order', () => {
     '<ytlr-shelf-renderer>' + readFixture('tile-home.html') + '</ytlr-shelf-renderer>',
   );
   const tile = root.querySelector('yt-lockup-view-model') as unknown as Element;
+  // The captured cards come from different rows; give them the indexes of one row.
+  const at = (name: string, index: number): string =>
+    readFixture(`tile-${name}.html`).replace(/suBZzb-item-\d+/g, '').replace('class="', `class="suBZzb-item-${index} `);
 
   it('continues from the selected card and stops at the section boundary', () => {
     const sequence = new ChannelSequence();
@@ -757,8 +760,8 @@ describe('channel playback order', () => {
   });
 
   it('keeps individually wrapped cards together within their semantic section', () => {
-    const wrapped = parseHtmlFragment('<section><div>' + readFixture('tile-search.html') +
-      '</div><div>' + readFixture('tile-watch-next.html') + '</div></section>' +
+    const wrapped = parseHtmlFragment('<section><div>' + at('search', 0) +
+      '</div><div>' + at('watch-next', 1) + '</div></section>' +
       '<section>' + readFixture('tile-home.html') + '</section>');
     const sequence = new ChannelSequence();
     const open = vi.fn(() => true);
@@ -769,6 +772,60 @@ describe('channel playback order', () => {
     sequence.follow(watch, 'ANxg71I37yQ');
     expect(sequence.finish('ANxg71I37yQ', open)).toBe(true);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows the client index when the list recycles cards out of DOM order', () => {
+    // Observed on the live client after moving left: DOM order 8 7 6 5 4 3 2, focus on 5.
+    const recycled = parseHtmlFragment('<ytlr-horizontal-list-renderer>' + at('watch-next', 4) +
+      at('home', 3) + at('search', 2) + '</ytlr-horizontal-list-renderer>');
+    const selected = recycled.querySelectorAll('ytlr-tile-renderer, yt-lockup-view-model')[2] as unknown as Element;
+    const sequence = new ChannelSequence();
+    const open = vi.fn(() => true);
+    sequence.capture(channel, selected);
+    sequence.follow(watch, 'K3_qRceb8u0');
+    expect(sequence.finish('K3_qRceb8u0', open)).toBe(true);
+    expect(open).toHaveBeenCalledExactlyOnceWith('YJ6MBae2ODE');
+    sequence.follow(new URL('?v=YJ6MBae2ODE', watch), 'YJ6MBae2ODE');
+    expect(sequence.finish('YJ6MBae2ODE', open)).toBe(true);
+    expect(open).toHaveBeenLastCalledWith('ANxg71I37yQ');
+  });
+
+  it('continues through loaded cards the client has not rendered, up to a playlist or Short', () => {
+    const list = parseHtmlFragment('<ytlr-horizontal-list-renderer>' + at('search', 1) +
+      '</ytlr-horizontal-list-renderer>').querySelector('ytlr-horizontal-list-renderer');
+    const card = list?.querySelector('yt-lockup-view-model');
+    const tileData = (videoId: string, playlistId?: string): Record<string, unknown> => ({
+      onSelectCommand: { watchEndpoint: { videoId, ...(playlistId ? { playlistId } : {}) } },
+    });
+    const selected = tileData('K3_qRceb8u0');
+    const items = [{ tileRenderer: tileData('YJ6MBae2ODE') }, { tileRenderer: selected },
+      { tileRenderer: tileData('ANxg71I37yQ') }, { tileRenderer: tileData('dQw4w9WgXcQ') },
+      { tileRenderer: { onSelectCommand: { reelWatchEndpoint: { videoId: 'MsmzgBwz2vM' } } } },
+      { tileRenderer: tileData('iBSXzLx78f4') }];
+    Object.assign(list ?? {}, { __instance: { props: { data: { items } } } });
+    Object.assign(card ?? {}, { __instance: { props: { data: selected } } });
+    const sequence = new ChannelSequence();
+    const open = vi.fn(() => true);
+    sequence.capture(channel, card as unknown as Element);
+    let current = 'K3_qRceb8u0';
+    for (const next of ['ANxg71I37yQ', 'dQw4w9WgXcQ']) {
+      sequence.follow(new URL(`?v=${current}`, watch), current);
+      expect(sequence.finish(current, open)).toBe(true);
+      expect(open).toHaveBeenLastCalledWith(next);
+      current = next;
+    }
+    sequence.follow(new URL(`?v=${current}`, watch), current);
+    expect(sequence.finish(current, open)).toBe(true);
+    expect(open).toHaveBeenCalledTimes(2);
+
+    items[3] = { tileRenderer: tileData('dQw4w9WgXcQ', 'PL123') };
+    open.mockClear();
+    sequence.capture(channel, card as unknown as Element);
+    sequence.follow(watch, 'K3_qRceb8u0');
+    expect(sequence.finish('K3_qRceb8u0', open)).toBe(true);
+    sequence.follow(new URL('?v=ANxg71I37yQ', watch), 'ANxg71I37yQ');
+    expect(sequence.finish('ANxg71I37yQ', open)).toBe(true);
+    expect(open).toHaveBeenCalledExactlyOnceWith('ANxg71I37yQ');
   });
 
   it('leaves Home, explicit playlists and replacement navigation to the host', () => {
