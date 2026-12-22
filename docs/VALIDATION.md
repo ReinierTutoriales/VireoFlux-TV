@@ -1799,6 +1799,15 @@ Build review before dispatch (cobalt-engine runs on `main` from 2026-12-18 to 20
 
 Release validation requires a gold ARMv7 APK and verification of its signature and version. The owner then uses it on TV; problems found are reported and fixed.
 
+### 0.1.22 release candidate
+
+Version 0.1.22 maps to Android version code 122. Source changes since the unpublished 0.1.21 draft (`7a0326c`):
+- The [runtime audit fixes](#runtime-audit-fixes-2026-12-22): queue order, hidden channels in search, Screen off between videos, frame-rate fallback and menu corrections.
+- The on-screen audio format no longer disappears when one itag repeats across languages or stable-volume (DRC) variants. The player's selected track narrows the match. When only the DRC flag differs, the shared codec and layout are named. Two tests in `native-services.test.ts` fail on the previous code.
+- The unified logo in the launcher, FluxUI and Settings.
+
+It also carries the [0.1.21 changes](#0121-release-candidate), which were never published. The engine must be rebuilt. Release validation requires a gold ARMv7 APK and verification of its signature and version. The owner chose on 2026-12-22 to publish without a draft or a TV check first, so the TV checks above follow publication.
+
 ### 0.1.21 release candidate
 
 Version 0.1.21 maps to Android version code 121. Source changes since 0.1.20 (`f6cf9c6`):
@@ -1922,4 +1931,4 @@ Baseline 970a75f. Owner request: audit the 0.1.21 draft while it runs, then fix 
 - **Removed.** The bridge guard key `autoFrameRateEnabled`, which no native code reads; `FluxUpdate.canInstallFromWeb`, used only by a test; the `display.restoreOnExit` setting, which had no menu row (the rate is always restored); the segment `actionType` field, always `skip`; and misplaced comments.
 - **Kept.** The quality list still has no Automatic entry, by [owner decision](#quality-list-without-an-automatic-entry-2026-12-20). Test-only accessors stay, as [decided on 2026-12-07](evidence/2026-12-07-host-audits.md).
 - **Checks.** `npm run check`: documentation checks, types, lint, 381 tests, bundle. Rust: format, Clippy and 74 tests. The new or changed tests for the queue, black screen, frame rate, player menu, skip notice and hidden channel were run against the previous code and fail there. In Chromium: menu rows, choices, D-pad, skips, queue, hidden channel, frame rate and Screen off with the new bundle. Run with Node.js 22.24.0, not the pinned 26.15.1.
-- **Pending.** The engine must be rebuilt to carry the bundle and the bundled list. The signed rules channel still serves generation `1797305912`; merging to `main` starts the signing workflow for `1797979006`, which waits for the owner's review. On TV: a queue of three videos, a hidden channel in search, home and suggestions, Screen off across autoplay, and Match frame rate at 30 and 60 fps.
+- **Pending.** The engine must be rebuilt to carry the bundle and the bundled list. The signed rules channel serves generation `1797979006` since 2026-12-22. On TV: a queue of three videos, a hidden channel in search, home and suggestions, Screen off across autoplay, and Match frame rate at 30 and 60 fps.
