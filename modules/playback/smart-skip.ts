@@ -19,7 +19,6 @@ const MANUAL_SKIP_PHASES: ReadonlySet<string> = new Set(['playing', 'paused', 'b
 export interface SponsorSegment {
   readonly uuid: string;
   readonly category: SponsorCategory;
-  readonly actionType: 'skip' | 'mute' | 'full';
   readonly startSec: number;
   readonly endSec: number;
   readonly policy: SkipPolicy;
@@ -61,7 +60,6 @@ interface CacheEntry {
 interface RawValidatedSegment {
   readonly uuid: string;
   readonly category: SponsorCategory;
-  readonly actionType: 'skip' | 'mute' | 'full';
   readonly startSec: number;
   readonly endSec: number;
 }
@@ -90,6 +88,7 @@ export class SmartSkipModule implements FeatureModule {
   private readonly readMediaTime: (() => number | undefined) | undefined;
   private readonly onSeekTo: (targetTimeSec: number, sessionId: number) => void;
   private readonly onManualPrompt: ((prompt: ManualSkipPrompt) => void) | undefined;
+  private readonly onAutoSkip: ((category: SponsorCategory) => void) | undefined;
 
   private readonly cache = new Map<string, CacheEntry>();
   private readonly skippedUuidsInSession = new Set<string>();
@@ -112,6 +111,8 @@ export class SmartSkipModule implements FeatureModule {
     readonly readMediaTime?: () => number | undefined;
     readonly onSeekTo: (targetTimeSec: number, sessionId: number) => void;
     readonly onManualPrompt?: (prompt: ManualSkipPrompt) => void;
+    /** Called after a segment was skipped without asking. */
+    readonly onAutoSkip?: (category: SponsorCategory) => void;
   }) {
     this.config = deps.config;
     this.playback = deps.playback;
@@ -120,6 +121,7 @@ export class SmartSkipModule implements FeatureModule {
     this.scheduler = deps.scheduler ?? defaultScheduler;
     this.onSeekTo = deps.onSeekTo;
     this.onManualPrompt = deps.onManualPrompt;
+    this.onAutoSkip = deps.onAutoSkip;
   }
 
   public initialize(): void {
@@ -190,6 +192,12 @@ export class SmartSkipModule implements FeatureModule {
   public dispose(): void {
     this.disable();
     this.cache.clear();
+  }
+
+  /** Whether the playing video has a skip that can be undone. */
+  public canUndoSkip(): boolean {
+    return this.lastSkipRecord !== null &&
+      this.lastSkipRecord.sessionId === this.playback.getSnapshot().sessionId;
   }
 
   public undoLastSkip(): boolean {
@@ -417,13 +425,13 @@ export class SmartSkipModule implements FeatureModule {
       return;
     }
 
-    if (segment.policy === 'auto') {
-      this.skipPast(snapshot, segment);
+    if (segment.policy === 'auto' && this.skipPast(snapshot, segment)) {
+      this.onAutoSkip?.(segment.category);
     }
   }
 
   /**
-   * Skips a segment the user accepted from its prompt, with the same undo record and saved time as
+   * Skips a segment the user accepted from its prompt, with the same undo record as
    * an automatic skip. Declines when the prompt's video is no longer playing or the segment is over.
    */
   public acceptManualSkip(prompt: ManualSkipPrompt): boolean {
@@ -566,7 +574,6 @@ function extractMatchingVideoSegments(
       results.push({
         uuid,
         category: category as SponsorCategory,
-        actionType: 'skip',
         startSec,
         endSec,
       });

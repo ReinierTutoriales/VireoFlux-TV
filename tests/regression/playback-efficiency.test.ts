@@ -352,7 +352,7 @@ describe('Frame rate request in flight', () => {
     const store = new ConfigurationStore();
     await store.update((s) => ({
       ...s,
-      display: { ...s.display, enabled: true, autoFrameRate: true, switchHoldMs: 1000, seamlessOnly: false, restoreOnExit: true },
+      display: { ...s.display, enabled: true, autoFrameRate: true, switchHoldMs: 1000, seamlessOnly: false },
     }));
     const playback = new PlaybackStateMachine();
     playback.startSession({ videoId: 'video_inflight_01', durationSec: 120 });

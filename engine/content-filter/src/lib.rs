@@ -1658,6 +1658,42 @@ mod tests {
         assert!(is_balanced_json(&out), "{out}");
     }
 
+    #[test]
+    fn packaged_rule_drops_lockups_of_hidden_channels_only() {
+        // Lockup and menu structure as observed in a live TV search response (2026-12-22), where
+        // every result was a lockup; ids are placeholders in the observed form.
+        let lockup = |video: &str, channel: &str| {
+            format!(
+                r#"{{"lockupViewModel":{{"contentId":"{video}","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","rendererContext":{{"commandContext":{{"onLongPress":{{"innertubeCommand":{{"showMenuCommand":{{"menu":{{"menuRenderer":{{"items":[{{"menuNavigationItemRenderer":{{"navigationEndpoint":{{"watchEndpoint":{{"videoId":"{video}"}}}}}}}},{{"menuNavigationItemRenderer":{{"navigationEndpoint":{{"browseEndpoint":{{"browseId":"{channel}"}}}}}}}}]}}}}}}}}}}}}}}}}}}"#
+            )
+        };
+        let a = "UCaaaaaaaaaaaaaaaaaaaaaa";
+        let b = "UCbbbbbbbbbbbbbbbbbbbbbb";
+        let body = format!(
+            r#"{{"contents":[{},{},{}]}}"#,
+            lockup("v1", a),
+            lockup("v2", b),
+            lockup("v3", a)
+        );
+        let handle = default_handle();
+        for endpoint in ["search", "browse", "next"] {
+            let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}");
+            assert_eq!(
+                prune(handle, &url, "", body.as_bytes()).0,
+                VireofluxResponseStatus::Unchanged
+            );
+            let options = format!("channel.hidden={a}");
+            let (status, out) = prune(handle, &url, &options, body.as_bytes());
+            assert_eq!(status, VireofluxResponseStatus::Pruned);
+            let out = String::from_utf8(out).unwrap();
+            assert!(
+                !out.contains(a) && out.contains(b) && out.contains(r#""v2""#),
+                "{out}"
+            );
+            assert!(is_balanced_json(&out), "{out}");
+        }
+    }
+
     /// Bracket balance check for pruned output, enough to show no partial element remains.
     fn is_balanced_json(text: &str) -> bool {
         let mut depth = 0i32;

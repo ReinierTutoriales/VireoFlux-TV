@@ -267,6 +267,7 @@ describe('SmartSkipModule acceptance', () => {
     });
 
     let mediaTime = 6;
+    const announced: string[] = [];
     const skip = new SmartSkipModule({
       readMediaTime: () => mediaTime,
       config,
@@ -274,6 +275,7 @@ describe('SmartSkipModule acceptance', () => {
       fetchFn,
       scheduler,
       onSeekTo: (to, sessionId) => seeks.push({ to, sessionId }),
+      onAutoSkip: (category) => announced.push(category),
     });
     skip.enable();
 
@@ -308,9 +310,13 @@ describe('SmartSkipModule acceptance', () => {
     scheduler.advanceBy(50);
     expect(seeks).toEqual([{ to: 25, sessionId: snapshot.sessionId }]);
 
+    expect(announced).toEqual(['sponsor']);
+    expect(skip.canUndoSkip()).toBe(true);
+
     // Undo restores prior position and does not trap user in an immediate auto-skip loop.
     expect(skip.undoLastSkip()).toBe(true);
     expect(seeks[1]).toEqual({ to: 10, sessionId: snapshot.sessionId });
+    expect(skip.canUndoSkip()).toBe(false);
 
     playback.updateSession({
       sessionId: snapshot.sessionId,
@@ -338,9 +344,9 @@ describe('SmartSkipModule acceptance', () => {
 
     const normalized = normalizeSegmentsByPolicy(
       [
-        { uuid: 'a1', category: 'intro', actionType: 'skip', startSec: 0, endSec: 12 },
-        { uuid: 'a2', category: 'sponsor', actionType: 'skip', startSec: 10, endSec: 20 },
-        { uuid: 'm1', category: 'selfpromo', actionType: 'skip', startSec: 18, endSec: 30 },
+        { uuid: 'a1', category: 'intro', startSec: 0, endSec: 12 },
+        { uuid: 'a2', category: 'sponsor', startSec: 10, endSec: 20 },
+        { uuid: 'm1', category: 'selfpromo', startSec: 18, endSec: 30 },
       ],
       policies,
       100,

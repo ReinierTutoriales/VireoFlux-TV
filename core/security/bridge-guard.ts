@@ -344,7 +344,6 @@ function isValidFrameRatePayload(payload: Readonly<Record<string, unknown>>): bo
 
 const ALLOWED_NATIVE_SETTING_KEYS: ReadonlySet<string> = new Set([
   'contentEngineEnabled',
-  'autoFrameRateEnabled',
 ]);
 
 function isValidSettingsWritePayload(payload: Readonly<Record<string, unknown>>): boolean {

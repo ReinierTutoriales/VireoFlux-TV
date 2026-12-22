@@ -124,7 +124,6 @@ export interface FluxDisplaySettings {
   readonly enabled: boolean;
   readonly autoFrameRate: boolean;
   readonly seamlessOnly: boolean;
-  readonly restoreOnExit: boolean;
   /** Dims the screen after this many minutes of playback without remote input; 0 is off. */
   readonly dimAfterMinutes: number;
   /**
@@ -214,10 +213,6 @@ export class WebStorageAdapter implements StorageAdapter {
   }
 }
 
-/**
- * Returns a persistent adapter when Web Storage is usable; otherwise falls back to memory so the
- * runtime still starts (for example when the WebView denies storage access).
- */
 /** Native copy of the settings that Android backup carries to a new or reset TV. */
 export interface SettingsSnapshotMirror {
   read(): string;
@@ -369,7 +364,6 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     enabled: false,
     autoFrameRate: false,
     seamlessOnly: false,
-    restoreOnExit: true,
     dimAfterMinutes: 0,
     switchHoldMs: 0,
   },
@@ -690,10 +684,6 @@ function migrateSettings(raw: unknown): {
         typeof raw['schemaVersion'] === 'number' && raw['schemaVersion'] >= 6
           ? readBoolean(displayRaw['seamlessOnly'], DEFAULT_SETTINGS.display.seamlessOnly)
           : DEFAULT_SETTINGS.display.seamlessOnly,
-      restoreOnExit: readBoolean(
-        displayRaw['restoreOnExit'],
-        DEFAULT_SETTINGS.display.restoreOnExit,
-      ),
       dimAfterMinutes: readStep(
         displayRaw['dimAfterMinutes'],
         DIM_AFTER_MINUTES_STEPS,
