@@ -100,7 +100,6 @@ export class SmartSkipModule implements FeatureModule {
   private pendingTimer: unknown = null;
   private fetchController: AbortController | null = null;
   private lastSkipRecord: SkipExecutionRecord | null = null;
-  private savedSecondsTotal = 0;
   private consecutiveFailures = 0;
   private backoffUntilMs = 0;
   private enabled = false;
@@ -193,10 +192,6 @@ export class SmartSkipModule implements FeatureModule {
     this.cache.clear();
   }
 
-  public getSavedSeconds(): number {
-    return Math.round(this.savedSecondsTotal * 100) / 100;
-  }
-
   public undoLastSkip(): boolean {
     const record = this.lastSkipRecord;
     const snap = this.playback.getSnapshot();
@@ -204,8 +199,6 @@ export class SmartSkipModule implements FeatureModule {
       return false;
     }
     this.lastSkipRecord = null;
-    const restoredDuration = Math.max(0, record.toSec - record.fromSec);
-    this.savedSecondsTotal = Math.max(0, this.savedSecondsTotal - restoredDuration);
     // Keep segment UUID in skippedUuidsInSession so immediate auto-skip does not trap user in a loop.
     this.skippedUuidsInSession.add(record.segmentUuid);
     this.onSeekTo(record.fromSec, snap.sessionId);
@@ -458,9 +451,6 @@ export class SmartSkipModule implements FeatureModule {
       fromSec,
       toSec,
     };
-    if (this.config.get().smartSkip.trackSavedTime) {
-      this.savedSecondsTotal += toSec - fromSec;
-    }
     this.onSeekTo(toSec, snapshot.sessionId);
     return true;
   }

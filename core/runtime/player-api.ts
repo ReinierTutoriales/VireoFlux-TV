@@ -157,29 +157,3 @@ export function selectOriginalAudio(api: Partial<TvPlayerApi> | null, language =
     return 'unavailable';
   }
 }
-
-/**
- * Shows or hides the player's own playback information panel (codec, resolution, dropped
- * frames, buffer health). Returns the new visibility, or null when the player offers no panel.
- */
-export function togglePlaybackInfo(api: Partial<TvPlayerApi> | null): boolean | null {
-  if (
-    !api ||
-    typeof api.showVideoInfo !== 'function' ||
-    typeof api.hideVideoInfo !== 'function' ||
-    typeof api.isVideoInfoVisible !== 'function'
-  ) {
-    return null;
-  }
-  try {
-    const visible = api.isVideoInfoVisible() === true;
-    if (visible) {
-      api.hideVideoInfo();
-    } else {
-      api.showVideoInfo();
-    }
-    return !visible;
-  } catch {
-    return null;
-  }
-}

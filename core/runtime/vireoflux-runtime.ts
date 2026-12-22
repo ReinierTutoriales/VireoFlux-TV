@@ -37,7 +37,7 @@ import { StitchedAdSkipper } from '../../modules/playback/stitched-ad-skipper.js
 import { FluxUpdateModule, type SupportedAbi } from '../../modules/update/flux-update.js';
 
 import { MediaSessionBinding } from './media-session-binding.js';
-import { findPlayerApi, selectOriginalAudio, uniqueAudioLanguages, togglePlaybackInfo, type OriginalAudioResult } from './player-api.js';
+import { findPlayerApi, selectOriginalAudio, uniqueAudioLanguages, type OriginalAudioResult } from './player-api.js';
 
 const featureKeys = [
   'smartSpeed',
@@ -49,6 +49,9 @@ const featureKeys = [
   'update',
 ] as const;
 type FeatureKey = (typeof featureKeys)[number];
+/** Speed and captions always run: with their default values they leave the player as it is. */
+const isModuleOn = (settings: VireoFluxSettings, key: FeatureKey): boolean =>
+  key === 'smartSpeed' || key === 'captions' || settings[key].enabled;
 
 export interface VireoFluxRuntimeOptions {
   readonly storage?: StorageAdapter;
@@ -248,7 +251,7 @@ export class VireoFluxRuntime {
       getContext,
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
-        actionItem('discover.clear', 'Discovery', 'Clear discovery history',
+        actionItem('discover.clear', 'Interface', 'Clear playback history',
           'Forget all local plays on this TV', async () => {
             try {
               await this.discovery.clear();
@@ -285,23 +288,6 @@ export class VireoFluxRuntime {
             });
             if (!formats?.length) return this.ui.text('audio.unknown');
             return this.ui.text('audio.available', { total: formats.length, formats: formats.join('  ·  ') });
-          },
-        ),
-        actionItem(
-          'playback.info',
-          'Video',
-          'Playback info',
-          "Shows or hides the player's panel: codec, resolution and frames",
-          async () => {
-            const video = this.player.getActiveVideo();
-            const visible = togglePlaybackInfo(findPlayerApi(video));
-            if (visible === null) return this.ui.text('playback.infoUnavailable');
-            if (!visible) return this.ui.text('playback.infoHidden');
-            const lines = options?.getOutputLines?.();
-            if (lines && video && video.videoWidth > 0 && video.videoHeight > 0) {
-              return this.ui.text('playback.sizes', { lines, size: `${video.videoWidth}×${video.videoHeight}` });
-            }
-            return this.ui.text('playback.infoShown');
           },
         ),
         actionItem(
@@ -520,16 +506,6 @@ export class VireoFluxRuntime {
               return channelId ? !s.smartSkip.channelAllowlist.includes(channelId) : false;
             },
             unavailable: () => (this.playback.getSnapshot().channelId ? null : 'channel.unknown'),
-          },
-        ),
-        infoItem(
-          'smartSkip.savedTime',
-          'Skip',
-          'Time saved',
-          'Time skipped since the app started',
-          () => {
-            const total = Math.floor(this.smartSkip.getSavedSeconds());
-            return this.ui.text('skip.savedTime', { minutes: Math.floor(total / 60), seconds: total % 60 });
           },
         ),
         actionItem(
@@ -767,7 +743,7 @@ export class VireoFluxRuntime {
    * The next session within AUTOPLAY_WINDOW_MS without remote input is then the host's autoplay.
    */
   public noteAutoplayEnd(videoId: string): void {
-    this.autoplayEnd = this.config.get().ui.freshAutoplay ? { videoId, at: Date.now() } : null;
+    this.autoplayEnd = { videoId, at: Date.now() };
   }
 
   /** Remote input: a session that follows is the user's choice, never replaced. */
@@ -777,7 +753,7 @@ export class VireoFluxRuntime {
 
   /** A card was selected: keep that screen's cards as the source of fresh replacements. */
   public captureDiscoveryPool(): void {
-    if (this.config.get().ui.freshAutoplay && this.discoveryDocument) {
+    if (this.discoveryDocument) {
       this.discovery.capturePool(discoveryCards(this.discoveryDocument));
     }
   }
@@ -787,16 +763,15 @@ export class VireoFluxRuntime {
   private freshenAutoplay(videoId: string): void {
     const end = this.autoplayEnd;
     this.autoplayEnd = null;
-    const { freshAutoplay, discoveryEnabled, discoveryDays } = this.config.get().ui;
     // Local history loads on the first session, well before any autoplay can follow it.
-    if (discoveryEnabled) void this.discovery.load();
+    void this.discovery.load();
     const automatic = end !== null && end.videoId !== videoId && Date.now() - end.at <= AUTOPLAY_WINDOW_MS;
-    const repeat = freshAutoplay && automatic && this.discovery.isRepeat(videoId, discoveryDays, discoveryEnabled);
+    const repeat = automatic && this.discovery.isRepeat(videoId);
     this.discovery.notePlay(videoId);
     if (!repeat || this.queue.getCurrentIndex() + 1 < this.queue.getItems().length) return;
     const excluded = [videoId, end.videoId, ...this.queue.getItems().map((item) => item.videoId)];
     const cards = this.discoveryDocument ? discoveryCards(this.discoveryDocument) : [];
-    const pick = this.discovery.pick(cards, excluded, discoveryDays, discoveryEnabled);
+    const pick = this.discovery.pick(cards, excluded);
     if (pick) this.openVideo({ videoId: pick });
   }
 
@@ -841,7 +816,7 @@ export class VireoFluxRuntime {
     }
 
     this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
-      if (this.config.get().ui.discoveryEnabled) this.discovery.observe(previous, current);
+      this.discovery.observe(previous, current);
       if (previous.sessionId !== current.sessionId && current.videoId) this.freshenAutoplay(current.videoId);
       if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
           previous.playbackRate !== current.playbackRate) {
@@ -850,7 +825,7 @@ export class VireoFluxRuntime {
     });
 
     this.configSub = this.config.onChange(({ previous, current }) => {
-      const changed = featureKeys.filter((key) => previous[key].enabled !== current[key].enabled);
+      const changed = featureKeys.filter((key) => isModuleOn(previous, key) !== isModuleOn(current, key));
       if (changed.length > 0) {
         this.queueModuleEnablement(current, changed);
       }
@@ -906,7 +881,7 @@ export class VireoFluxRuntime {
     const transition = this.settingsQueue.then(async () => {
       if (!this.shutdown) {
         for (const key of keys) {
-          await this.registry.setEnabled(this[key].id, settings[key].enabled);
+          await this.registry.setEnabled(this[key].id, isModuleOn(settings, key));
         }
       }
     });

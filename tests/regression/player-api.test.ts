@@ -3,7 +3,6 @@ import {
   uniqueAudioLanguages,
   findPlayerApi,
   selectOriginalAudio,
-  togglePlaybackInfo,
   type PlayerAudioTrack,
 } from '../../core/runtime/player-api.js';
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
@@ -81,24 +80,6 @@ describe('player API lookup and playback info', () => {
     expect(findPlayerApi(null)).toBeNull();
   });
 
-  it("toggles the player's own information panel", () => {
-    let visible = false;
-    const api = {
-      isVideoInfoVisible: () => visible,
-      showVideoInfo: vi.fn(() => {
-        visible = true;
-      }),
-      hideVideoInfo: vi.fn(() => {
-        visible = false;
-      }),
-    };
-    expect(togglePlaybackInfo(api)).toBe(true);
-    expect(togglePlaybackInfo(api)).toBe(false);
-    expect(api.showVideoInfo).toHaveBeenCalledOnce();
-    expect(api.hideVideoInfo).toHaveBeenCalledOnce();
-    expect(togglePlaybackInfo(null)).toBeNull();
-    expect(togglePlaybackInfo({ showVideoInfo: () => undefined })).toBeNull();
-  });
 });
 
 describe('original audio in the runtime', () => {
@@ -110,30 +91,6 @@ describe('original audio in the runtime', () => {
       readyState: 4, seeking: false, paused: false, ended: false, error: null,
     }) as unknown as HTMLVideoElement;
   }
-
-  it('reports the output and video separately only on demand', async () => {
-    let visible = false;
-    const runtime = new VireoFluxRuntime({ getOutputLines: () => 2160 });
-    await runtime.start();
-    try {
-      runtime.ui.enable();
-      const video = boundVideo({
-        showVideoInfo: () => { visible = true; },
-        hideVideoInfo: () => { visible = false; },
-        isVideoInfoVisible: () => visible,
-      });
-      Object.assign(video, { videoWidth: 1920, videoHeight: 1080 });
-      runtime.player.bind(video, { videoId: 'abcDEF12345' });
-      const toast = vi.spyOn(runtime.ui, 'showActionToast');
-      const index = runtime.ui.getItemIndex('playback.info');
-      await runtime.ui.activateRow(index);
-      expect(toast.mock.calls[0]?.[0]).toMatch(/2160.*1920×1080/);
-      await runtime.ui.activateRow(index);
-      expect(toast.mock.calls[1]?.[0]).toBe(runtime.ui.text('playback.infoHidden'));
-    } finally {
-      await runtime.dispose();
-    }
-  });
 
   it('keeps the current track and applies a saved language once on the next title', async () => {
     const runtime = new VireoFluxRuntime();

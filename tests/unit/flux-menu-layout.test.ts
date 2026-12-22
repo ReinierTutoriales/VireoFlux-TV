@@ -6,7 +6,7 @@ import { actionItem, FluxUIModule, MENU_ROW_IDS } from '../../modules/interface/
 /** Menu redesign 2026-12-20: TV Material 3 settings lists with switches, lists and sections only. */
 
 const PAGES = [
-  'Protection', 'Video', 'Audio', 'Playback', 'Skip', 'Captions', 'Display', 'Clarity', 'Discovery',
+  'Protection', 'Video', 'Audio', 'Playback', 'Skip', 'Captions', 'Display', 'Clarity',
   'Interface', 'Updates', 'Support',
 ];
 
