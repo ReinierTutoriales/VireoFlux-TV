@@ -231,6 +231,17 @@ The pinned engine implements the standard HTMLVideoElement Picture-in-Picture AP
 
 Host evidence: `tests/regression/picture-in-picture.test.ts` covers enter and exit, unsupported engines and videos, missing or unloaded videos, contained rejections, deduplicated presses, the overlay closing before the action runs, contiguous menu grouping and the runtime command. Device gates: PiP entry from the menu during playback, return to full screen, Home while in PiP, and behavior on devices without PiP support.
 
+## Unified Vireo logo (2026-12-22)
+
+The owner approved one logo for the three Vireo apps: a ring around a folded V with a play mark, the app name and "Android TV", in Google Sans Flex Bold. It replaces the artwork of the 2026-12-14 section below.
+
+- The [card](../assets/brand/vireoflux-readme.svg) is 1280 × 480 with transparent rounded corners. The [TV banner](../assets/brand/vireoflux-banner.svg) is 320 × 180 (160 × 90 dp), opaque to every edge. It sets the name on two lines so that the emblem is 140 units high and the artwork keeps a margin of 12 units on the left. The previous emblem was 88 units high.
+- The adaptive icon ring is 70 dp, because the [TV icon guidelines](https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines) state that the inner 72 dp are never clipped. The legacy icon ring is 47 of 48 dp. The fold and the ring use vector gradients (API 24, the minimum here).
+- FluxUI uses a one-colour version. The Settings thumbnail is in full colour and its encoded size grows from 6,080 to 44,292 bytes.
+- The Android brand guidelines ask for prior approval to use "Android TV" to market a product ([brand guidelines](https://developer.android.com/distribute/tools/promote/brand)). The owner chose this text; approval is an open item before distribution.
+
+Host checks: `--check` matches, `npm run check` passes and the XML was previewed in Chromium at 160 × 90 and 400 × 225. Not verified: `aapt2` compilation, the engine build and the appearance on a TV.
+
 ## Rounded launcher artwork (2026-12-14)
 
 The previous opaque rectangle and full-bleed legacy icon hid the outline. The [README artwork](../assets/brand/vireoflux-readme.svg) is a vector reconstruction of the supplied reference. Its 1272 × 538 black plate has transparent corners. The [TV banner](../assets/brand/vireoflux-banner.svg) scales the same geometry uniformly to 286.2 × 121.05 within a 320 × 180 viewport (160 × 90 dp). It retains the independent TV badge. The 48 dp legacy icon uses a circular backing. Adaptive launchers control their own mask. The 65 dp ring remains within the 66 dp safe area on 108 dp layers. See [TV launcher guidance](https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines) and [adaptive icon layers](https://developer.android.com/develop/ui/views/launch/icon_design_adaptive).
