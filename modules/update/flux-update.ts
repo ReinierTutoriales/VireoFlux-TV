@@ -35,7 +35,6 @@ const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
  */
 export class FluxUpdateModule implements FeatureModule {
   public readonly id = 'flux-update';
-  public readonly canInstallFromWeb = false as const;
 
   private readonly config: ConfigurationStore;
   /** Installed version reported by native, or null until it is known. */
