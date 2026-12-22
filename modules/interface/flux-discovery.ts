@@ -6,15 +6,22 @@ import { extractVideoIdFromElement } from './clear-view-observer.js';
 const HISTORY = 'vireoflux.discovery.v1';
 const DAY = 86_400_000;
 const LIMIT = 500;
+const POOL = 100;
+const TILE = 'ytlr-tile-renderer, yt-lockup-view-model';
 
-interface Candidate {
+export interface Candidate {
   videoId: string;
   channel: string;
 }
 
-// Read only on explicit request. A channel label is a diversity hint, never a track identifier.
+/** Whether a card selection starts at this element; a cheap check before reading the screen. */
+export function isDiscoveryCard(target: Element | null): boolean {
+  return target?.closest?.(TILE) != null;
+}
+
+// Read on card selection and on a repeated autoplay. A channel label is a diversity hint, never a track identifier.
 export function discoveryCards(doc: Document): Candidate[] {
-  const cards = doc.querySelectorAll<HTMLElement>('ytlr-tile-renderer, yt-lockup-view-model');
+  const cards = doc.querySelectorAll<HTMLElement>(TILE);
   const result: Candidate[] = [];
   for (let i = 0; i < Math.min(cards.length, 100); i++) {
     const card = cards[i];
@@ -29,6 +36,12 @@ export function discoveryCards(doc: Document): Candidate[] {
 
 export class FluxDiscovery {
   private readonly recent = new Map<string, number>();
+  // Every video started since the app opened, kept in memory only, so repeats are caught without local history.
+  private readonly played = new Set<string>();
+  // Cards of the screen the last video was chosen from: the source of fresh replacements.
+  private pool: readonly Candidate[] = [];
+  // Channel labels of the last three started videos that appeared in the pool.
+  private channels: string[] = [];
   private session = -1;
   private seconds = 0;
   private writes = Promise.resolve();
@@ -56,6 +69,31 @@ export class FluxDiscovery {
     } catch {
       // A damaged or unavailable local history must never block playback.
     }
+  }
+
+  /** Records a started video in this app session's memory. */
+  public notePlay(videoId: string): void {
+    if (!VIDEO_ID.test(videoId)) return;
+    this.played.delete(videoId);
+    this.played.add(videoId);
+    for (const id of this.played) {
+      if (this.played.size <= LIMIT) break;
+      this.played.delete(id);
+    }
+    const channel = this.pool.find((card) => card.videoId === videoId)?.channel;
+    if (channel) this.channels = [channel, ...this.channels.filter((known) => known !== channel)].slice(0, 3);
+  }
+
+  /** Keeps the cards of the screen a video was chosen from. */
+  public capturePool(cards: readonly Candidate[]): void {
+    if (cards.length) this.pool = cards.slice(0, POOL);
+  }
+
+  /** Played in this app session, or within `days` when local history is on. */
+  public isRepeat(videoId: string, days: number, history: boolean): boolean {
+    if (this.played.has(videoId)) return true;
+    const time = history ? this.recent.get(videoId) : undefined;
+    return time !== undefined && time <= Date.now() && time > Date.now() - days * DAY;
   }
 
   public observe(previous: PlaybackSessionSnapshot, current: PlaybackSessionSnapshot): void {
@@ -86,6 +124,8 @@ export class FluxDiscovery {
   public async clear(): Promise<void> {
     await this.load();
     this.recent.clear();
+    this.played.clear();
+    this.channels = [];
     this.seconds = 0;
     return this.save();
   }
@@ -96,29 +136,21 @@ export class FluxDiscovery {
     return this.writes;
   }
 
-  public select(cards: readonly Candidate[], excluded: readonly string[], days: number): string[] {
+  /**
+   * Picks a fresh video from `cards`, then from the kept pool. Unplayed titles come first, then the
+   * least recently played, and a channel other than the last few played wins over host order.
+   */
+  public pick(cards: readonly Candidate[], excluded: readonly string[], days: number, history: boolean): string | null {
     const seen = new Set(excluded);
-    const now = Date.now();
-    const eligible = cards.filter(({ videoId }) => {
+    const eligible = [...cards, ...this.pool].filter(({ videoId }) => {
       if (seen.has(videoId) || !VIDEO_ID.test(videoId)) return false;
       seen.add(videoId);
-      const time = this.recent.get(videoId);
-      return time === undefined || time > now || time <= now - days * DAY;
+      return !this.isRepeat(videoId, days, history);
     });
-    // Prefer unseen titles, then the least recently played. Preserve host order for ties.
-    eligible.sort((a, b) => (this.recent.get(a.videoId) ?? 0) - (this.recent.get(b.videoId) ?? 0));
-    const channels = new Set<string>();
-    const picks: string[] = [];
-    for (const item of eligible) {
-      if (item.channel && channels.has(item.channel)) continue;
-      channels.add(item.channel);
-      picks.push(item.videoId);
-      if (picks.length === 5) return picks;
-    }
-    for (const item of eligible) {
-      if (!picks.includes(item.videoId)) picks.push(item.videoId);
-      if (picks.length === 5) break;
-    }
-    return picks;
+    const age = (id: string): number => (history ? this.recent.get(id) ?? 0 : 0);
+    // Stable sort: host order breaks ties.
+    eligible.sort((a, b) => age(a.videoId) - age(b.videoId));
+    const fresh = eligible.find(({ channel }) => !channel || !this.channels.includes(channel));
+    return (fresh ?? eligible[0])?.videoId ?? null;
   }
 }

@@ -1,5 +1,6 @@
 import { VIDEO_LEVELS, outputLevel } from '../configuration/video-quality.js';
 import { ChannelSequence } from './channel-sequence.js';
+import { isDiscoveryCard } from '../../modules/interface/flux-discovery.js';
 import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
 import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
@@ -519,12 +520,6 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       : {}),
     getBridgeContext: bridgeContext,
     onDiagnosticError: (message) => log('module.error', { message }),
-    onSearchMusic: (videoId, query) => {
-      const details = videoId ? readPlayerMetadata(doc, videoId)?.response['videoDetails'] : null;
-      const author = isRecord(details) ? details['author'] : null;
-      const channel = typeof author === 'string' ? author.replace(/\s+/gu, ' ').trim().slice(0, 80) : '';
-      return tvAdapter?.dispatchSearch(channel ? `${channel} ${query}` : query) ?? false;
-    },
     onOpenQueuedVideo: (item) => tvAdapter?.dispatchWatchVideo(item.videoId) ?? false,
     onManualSkipPrompt: (prompt) => {
       const category = localizeSkipCategory(runtime.ui.getLocale(), prompt.segment.category);
@@ -1281,13 +1276,17 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       if (route.origin !== url.origin) return;
       const focused = target?.closest && target !== doc.body ? target : doc.activeElement;
       channel.capture(route, focused);
+      if (isDiscoveryCard(focused)) runtime.captureDiscoveryPool();
     };
     doc.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.repeat) selectCard(event);
     }, { capture: true, signal });
     doc.addEventListener('click', selectCard, { capture: true, signal });
     // The client shows its controls, shelves and menus on remote input; the HUD steps aside.
-    doc.addEventListener('keydown', () => runtime.notePlayerHudInput(), { capture: true, signal });
+    doc.addEventListener('keydown', () => {
+      runtime.notePlayerHudInput();
+      runtime.noteDiscoveryInput();
+    }, { capture: true, signal });
     doc.addEventListener('ended', (event) => {
       const video = runtime.player.getActiveVideo();
       if (!video || event.target !== video || !video.ended ||
@@ -1300,7 +1299,14 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         channel.clear();
         return;
       }
-      if (!channel.finish(videoId, (id) => tvAdapter?.dispatchWatchVideo(id) ?? false)) return;
+      if (!channel.finish(videoId, (id) => tvAdapter?.dispatchWatchVideo(id) ?? false)) {
+        // The host continues on its own. An explicit playlist is the user's order; a generated mix
+        // (list IDs starting with RD) is autoplay like any other recommendation.
+        const route = tvRoute(url);
+        const list = route.searchParams.get('list') ?? route.searchParams.get('playlistId');
+        if (list === null || list.startsWith('RD')) runtime.noteAutoplayEnd(videoId);
+        return;
+      }
       // The host's ended listener would start an unrelated recommendation. Deliver the
       // consumed event to our session explicitly, including the final card of the row.
       event.stopPropagation();

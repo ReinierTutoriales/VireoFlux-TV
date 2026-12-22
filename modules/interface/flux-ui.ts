@@ -776,13 +776,19 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     }),
   ),
   boolItem(
+    'ui.freshAutoplay', 'Discovery', 'Fresh autoplay',
+    'When autoplay repeats a video, play a new one from this screen instead',
+    (s) => s.ui.freshAutoplay,
+    (s) => ({ ...s, ui: { ...s.ui, freshAutoplay: !s.ui.freshAutoplay } }),
+  ),
+  boolItem(
     'ui.discoveryEnabled', 'Discovery', 'Local playback history',
     'Remember videos after 30 seconds on this TV across accounts',
     (s) => s.ui.discoveryEnabled,
     (s) => ({ ...s, ui: { ...s.ui, discoveryEnabled: !s.ui.discoveryEnabled } }),
   ),
   listItem(
-    'ui.discoveryDays', 'Discovery', 'Avoid repeats', 'Skip recently played videos in discoveries',
+    'ui.discoveryDays', 'Discovery', 'Avoid repeats', 'Also count videos played on earlier days',
     (s) => s.ui.discoveryEnabled,
     () => DISCOVERY_DAYS,
     (s) => s.ui.discoveryDays,
@@ -886,11 +892,8 @@ const MENU_LAYOUT: readonly FluxUIPageLayout[] = [
     sections: [{ title: null, rows: ['clearView.enabled', 'clearView.replaceTitles', 'clearView.replaceThumbnails'] }],
   },
   {
-    category: 'Discovery', title: 'FluxDiscovery', icon: 'generic', summaryId: 'ui.discoveryEnabled',
-    sections: [
-      { title: null, rows: ['ui.discoveryEnabled', 'ui.discoveryDays', 'discover.clear'] },
-      { title: 'section.thisScreen', rows: ['discover.play', 'discover.queue', 'discover.mix', 'discover.search'] },
-    ],
+    category: 'Discovery', title: 'FluxDiscovery', icon: 'generic', summaryId: 'ui.freshAutoplay',
+    sections: [{ title: null, rows: ['ui.freshAutoplay', 'ui.discoveryEnabled', 'ui.discoveryDays', 'discover.clear'] }],
   },
   {
     category: 'Interface', title: 'FluxUI', icon: 'interface', summaryId: 'ui.locale',

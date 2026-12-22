@@ -157,6 +157,8 @@ export type FluxUITheme = 'amoled' | 'standard';
 export const DISCOVERY_DAYS = [1, 7, 30, 90] as const;
 
 export interface FluxUISettings {
+  /** Replaces an automatic next video already played in this session (or recent history) with a fresh card. */
+  readonly freshAutoplay: boolean;
   readonly discoveryEnabled: boolean;
   readonly discoveryDays: number;
   readonly enabled: boolean;
@@ -398,6 +400,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     clock24Hour: false,
     reduceMotion: false,
     locale: 'auto',
+    freshAutoplay: true,
     discoveryEnabled: false,
     discoveryDays: 7,
     numberKeySeek: false,
@@ -749,6 +752,7 @@ function migrateSettings(raw: unknown): {
       clock24Hour: readBoolean(uiRaw['clock24Hour'], DEFAULT_SETTINGS.ui.clock24Hour),
       reduceMotion: readBoolean(uiRaw['reduceMotion'], DEFAULT_SETTINGS.ui.reduceMotion),
       locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
+      freshAutoplay: readBoolean(uiRaw['freshAutoplay'], DEFAULT_SETTINGS.ui.freshAutoplay),
       discoveryEnabled: readBoolean(uiRaw['discoveryEnabled'], false),
       discoveryDays: DISCOVERY_DAYS.find((days) => days === uiRaw['discoveryDays']) ?? DEFAULT_SETTINGS.ui.discoveryDays,
       numberKeySeek: readBoolean(uiRaw['numberKeySeek'], DEFAULT_SETTINGS.ui.numberKeySeek),

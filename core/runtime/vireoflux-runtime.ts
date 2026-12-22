@@ -78,7 +78,6 @@ export interface VireoFluxRuntimeOptions {
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   /** Opens a queued video; returns false when it could not be opened. */
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
-  readonly onSearchMusic?: (videoId: string | null, query: string) => boolean;
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
   readonly onDiagnosticError?: (message: string) => void;
 }
@@ -88,6 +87,9 @@ export interface VireoFluxRuntimeOptions {
  * TV client, long enough for a short browse of the controls to pass without the HUD on top.
  */
 export const PLAYER_HUD_REST_MS = 5000;
+
+/** Longest gap between a natural end and the next session for that session to count as autoplay. */
+export const AUTOPLAY_WINDOW_MS = 60_000;
 
 const DEFAULT_BRIDGE_CONTEXT: BridgeCallContext = {
   origin: 'https://www.youtube.com',
@@ -113,6 +115,10 @@ export class VireoFluxRuntime {
   public readonly commands: FluxCommandDispatcher;
   public readonly playback: PlaybackStateMachine;
   private readonly discovery: FluxDiscovery;
+  private readonly discoveryDocument: Document | undefined;
+  private readonly openVideo: (item: QueuedVideoItem) => boolean;
+  // The last natural end that nothing else continued; the next session within the window is autoplay.
+  private autoplayEnd: { readonly videoId: string; readonly at: number } | null = null;
   private readonly playingAudio: VireoFluxRuntimeOptions['getPlayingAudio'];
   public readonly queue: FluxPlaybackQueue;
   public readonly player: MediaSessionBinding;
@@ -148,16 +154,14 @@ export class VireoFluxRuntime {
     const storage = options?.storage ?? new InMemoryStorageAdapter();
     this.config = new ConfigurationStore(storage);
     this.discovery = new FluxDiscovery(storage);
+    this.openVideo = options?.onOpenQueuedVideo ?? (() => false);
     this.bridge = new FluxBridgeClient({
       ...(options?.allowedOrigins !== undefined ? { allowedOrigins: options.allowedOrigins } : {}),
       ...(options?.bridgeTransport !== undefined ? { transport: options.bridgeTransport } : {}),
     });
     this.commands = new FluxCommandDispatcher();
     this.playback = new PlaybackStateMachine();
-    this.queue = new FluxPlaybackQueue(
-      this.playback,
-      options?.onOpenQueuedVideo ?? (() => false),
-    );
+    this.queue = new FluxPlaybackQueue(this.playback, this.openVideo);
     this.registry = new ModuleRegistry({
       onModuleError: (moduleId, op, err) => {
         const msg = err instanceof Error ? err.message : String(err);
@@ -217,6 +221,7 @@ export class VireoFluxRuntime {
         : typeof document !== 'undefined'
           ? document
           : null;
+    this.discoveryDocument = doc ?? undefined;
     this.captions = new FluxCaptionsModule({ config: this.config, document: doc });
     this.pictureInPicture = new FluxPictureInPicture({
       document: doc,
@@ -227,40 +232,6 @@ export class VireoFluxRuntime {
       playback: this.playback,
       getDimAfterMinutes: () => this.config.get().display.dimAfterMinutes,
     });
-    const discover = async (mode: 'play' | 'mix' | 'queue'): Promise<string | null> => {
-      const { discoveryEnabled } = this.config.get().ui;
-      const session = this.playback.getSnapshot().sessionId;
-      if (!discoveryEnabled) return this.ui.text('discover.disabled');
-      await this.discovery.load();
-      const { discoveryDays, discoveryEnabled: enabled } = this.config.get().ui;
-      if (this.shutdown || !enabled || session !== this.playback.getSnapshot().sessionId) return null;
-      if (mode === 'mix' && this.queue.getCurrentIndex() + 1 < this.queue.getItems().length) {
-        return this.ui.text('discover.pending');
-      }
-      const excluded = this.queue.getItems().map((item) => item.videoId);
-      const current = this.playback.getSnapshot().videoId;
-      if (current) excluded.push(current);
-      const picks = this.discovery.select(doc ? discoveryCards(doc) : [], excluded, discoveryDays);
-      const first = picks[0];
-      if (!first) return this.ui.text('discover.empty');
-      if (mode === 'play') {
-        return this.ui.text(options?.onOpenQueuedVideo?.({ videoId: first }) ? 'discover.playing' : 'discover.failed');
-      }
-      if (mode === 'mix') {
-        const count = this.queue.startMix(picks);
-        if (!count) return this.ui.text('discover.failed');
-        this.syncPlayerHud();
-        return this.ui.text('discover.started', { count });
-      }
-      let count = 0;
-      for (const videoId of picks) {
-        if (!this.queue.add({ videoId })) break;
-        count++;
-      }
-      if (!count) return this.ui.text('discover.full');
-      this.syncPlayerHud();
-      return this.ui.text('discover.added', { count });
-    };
     this.share = new FluxShareOverlay(doc);
     this.ui = new FluxUIModule({
       getAudioLanguages: () => uniqueAudioLanguages(findPlayerApi(this.player.getActiveVideo())),
@@ -277,18 +248,6 @@ export class VireoFluxRuntime {
       getContext,
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
-        actionItem('discover.search', 'Discovery', 'Find new music',
-          'Opens search with the current channel when available. Leaves playback', async () => {
-            const videoId = this.playback.getSnapshot().videoId;
-            return options?.onSearchMusic?.(videoId, this.ui.text('discover.query'))
-              ? null : this.ui.text('discover.searchFailed');
-          }),
-        actionItem('discover.mix', 'Discovery', 'Start a mix',
-          'Play up to five videos from these results in sequence', () => discover('mix'), { exclusive: true }),
-        actionItem('discover.play', 'Discovery', 'Play a discovery',
-          'Open a video from this screen now. Try it in Music', () => discover('play')),
-        actionItem('discover.queue', 'Discovery', 'Add discoveries',
-          'Append up to five videos from this screen, varying channels', () => discover('queue')),
         actionItem('discover.clear', 'Discovery', 'Clear discovery history',
           'Forget all local plays on this TV', async () => {
             try {
@@ -803,6 +762,44 @@ export class VireoFluxRuntime {
     this.syncPlayerHud();
   }
 
+  /**
+   * A video ended and the host will continue on its own (no queue, channel row or explicit playlist).
+   * The next session within AUTOPLAY_WINDOW_MS without remote input is then the host's autoplay.
+   */
+  public noteAutoplayEnd(videoId: string): void {
+    this.autoplayEnd = this.config.get().ui.freshAutoplay ? { videoId, at: Date.now() } : null;
+  }
+
+  /** Remote input: a session that follows is the user's choice, never replaced. */
+  public noteDiscoveryInput(): void {
+    this.autoplayEnd = null;
+  }
+
+  /** A card was selected: keep that screen's cards as the source of fresh replacements. */
+  public captureDiscoveryPool(): void {
+    if (this.config.get().ui.freshAutoplay && this.discoveryDocument) {
+      this.discovery.capturePool(discoveryCards(this.discoveryDocument));
+    }
+  }
+
+  // Host autoplay that lands on a video already played is replaced by a fresh card from the
+  // current screen or the screen the user chose from. Otherwise the host's choice stands.
+  private freshenAutoplay(videoId: string): void {
+    const end = this.autoplayEnd;
+    this.autoplayEnd = null;
+    const { freshAutoplay, discoveryEnabled, discoveryDays } = this.config.get().ui;
+    // Local history loads on the first session, well before any autoplay can follow it.
+    if (discoveryEnabled) void this.discovery.load();
+    const automatic = end !== null && end.videoId !== videoId && Date.now() - end.at <= AUTOPLAY_WINDOW_MS;
+    const repeat = freshAutoplay && automatic && this.discovery.isRepeat(videoId, discoveryDays, discoveryEnabled);
+    this.discovery.notePlay(videoId);
+    if (!repeat || this.queue.getCurrentIndex() + 1 < this.queue.getItems().length) return;
+    const excluded = [videoId, end.videoId, ...this.queue.getItems().map((item) => item.videoId)];
+    const cards = this.discoveryDocument ? discoveryCards(this.discoveryDocument) : [];
+    const pick = this.discovery.pick(cards, excluded, discoveryDays, discoveryEnabled);
+    if (pick) this.openVideo({ videoId: pick });
+  }
+
   /** Remote input: hide the HUD until the remote has rested for PLAYER_HUD_REST_MS. */
   public notePlayerHudInput(): void {
     const resting = this.hudInputTimer === null;
@@ -845,6 +842,7 @@ export class VireoFluxRuntime {
 
     this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
       if (this.config.get().ui.discoveryEnabled) this.discovery.observe(previous, current);
+      if (previous.sessionId !== current.sessionId && current.videoId) this.freshenAutoplay(current.videoId);
       if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
           previous.playbackRate !== current.playbackRate) {
         this.syncPlayerHud();

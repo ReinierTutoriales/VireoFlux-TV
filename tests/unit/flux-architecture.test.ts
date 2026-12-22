@@ -1148,18 +1148,6 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     adapter.dispose();
   });
 
-  it('sends only a bounded, nonempty search to the TV command resolver', () => {
-    const resolveCommand = vi.fn(() => true);
-    const doc = { defaultView: { _yttv: { main: { instance: { resolveCommand } } } } } as unknown as Document;
-    const adapter = new TvCommandAdapter(doc, new FluxCommandDispatcher(), (key) => key);
-    expect(adapter.dispatchSearch('  ')).toBe(false);
-    expect(adapter.dispatchSearch('a'.repeat(151))).toBe(false);
-    expect(adapter.dispatchSearch('new music releases')).toBe(true);
-    expect(resolveCommand).toHaveBeenCalledExactlyOnceWith({ searchEndpoint: { query: 'new music releases' } });
-    adapter.dispose();
-    expect(adapter.dispatchSearch('music')).toBe(false);
-  });
-
   it('reports a watch command the client refuses or throws on as not opened', () => {
     // Regression: dispatchWatchVideo answered true whatever the client did, so the queue advanced.
     for (const answer of [false, 'throw'] as const) {
