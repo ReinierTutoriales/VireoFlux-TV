@@ -51,11 +51,11 @@ describe('VireoFlux TV brand assets', () => {
     }
   });
 
-  it('keeps the emblem inside the adaptive icon safe zone and the banner at TV size', () => {
+  it('fills the visible area of the adaptive icon without crossing its mask and keeps the banner at TV size', () => {
     const foreground = readFileSync(join(ANDROID, 'drawable/ic_app_foreground.xml'), 'utf8');
     expect(foreground).toContain('android:viewportWidth="108"');
-    // Outer ring radius 32.5 dp around the centre: diameter 65 dp, inside the 66 dp safe zone.
-    expect(foreground).toContain('M21.5,54a32.5,32.5 0 1,0 65,0');
+    // Outer ring radius 35 dp around the centre: 70 dp of the 72 dp every launcher mask shows.
+    expect(foreground).toContain('M19,54A35,35 0 1,1 89,54');
     const banner = readFileSync(join(ANDROID, 'drawable/app_banner.xml'), 'utf8');
     expect(banner).toContain('android:width="160dp" android:height="90dp"');
     expect(banner).toContain('android:viewportWidth="320" android:viewportHeight="180"');
@@ -68,19 +68,21 @@ describe('VireoFlux TV brand assets', () => {
     const svg = readFileSync(join(ROOT, 'assets/brand/vireoflux-banner.svg'), 'utf8');
     const readme = readFileSync(join(ROOT, 'assets/brand/vireoflux-readme.svg'), 'utf8');
     const paths = [...banner.matchAll(/android:pathData="([^"]+)"/g)].map((match) => match[1]);
-    expect(paths.length).toBe(6);
+    expect(paths.length).toBe(12);
     for (const path of paths) expect(svg).toContain(`d="${path}"`);
-    expect(paths[0]).toBe('M0,0h320v180h-320Z');
-    expect(readme).toContain('viewBox="0 0 1280 548"');
-    expect(readme).toMatch(/d="M194,5H1086a190,190/);
+    expect(paths[0]).toBe('M0,0H320V180H0Z');
+    expect(readme).toContain('viewBox="0 0 1280 480"');
+    expect(readme).toMatch(/d="M120,0H1160A120,120/);
     expect(readme).not.toContain('<rect');
     const legacy = readFileSync(join(ANDROID, 'mipmap/ic_app.xml'), 'utf8');
     expect(legacy).not.toContain('@drawable/ic_app_background');
-    expect(legacy).toContain('M2,24a22,22');
+    expect(legacy).toContain('M0.5,24A23.5,23.5');
     // Overlapping font contours need nonzero fill. Only the inner ring reverses winding.
     expect(banner).not.toContain('evenOdd');
     expect(svg + readme).not.toContain('evenodd');
-    expect(paths[1]).toMatch(/ 0 1,0 .* 0 1,1 /);
+    expect(paths[2]).toMatch(/ 0 1,1 .* 0 1,0 /);
+    // The emblem spans 140 of the 180 units, so the artwork does not sit small in the tile.
+    expect(paths[2]).toMatch(/^M12,90A70,70 /);
   });
 
   it('uses the emblem as the settings panel mark', () => {
