@@ -66,6 +66,12 @@ CYAN = "#05F1F5"
 WORD = "#FFFFFF"
 BADGE = "#008083"
 SAFE_RADIUS_DP = 32.5      # inside the 66 dp safe zone
+# Intrinsic size multiplier for every Android vector. Launchers that cache artwork as a bitmap of
+# the drawable's intrinsic size (instead of drawing it at the tile size) then scale that bitmap up
+# to the tile and its focus zoom, which blurs edges and text. Declaring twice the guideline size
+# makes them rasterize at 2x and only ever scale down. Viewports, proportions and the safe zone
+# are unchanged; launchers that draw at their own tile size are unaffected.
+INTRINSIC_SCALE = 2
 
 
 def fmt(value: float) -> str:
@@ -161,10 +167,12 @@ HEADER = ("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
 
 
 def vector(width: int, height: int, layers: list[tuple[str, str]], density: int = 1) -> str:
+    """`density` is viewport units per guideline dp; the declared size is INTRINSIC_SCALE times that."""
     paths = "".join(f'    <path android:fillColor="{color}" '
                     f'android:pathData="{path}" />\n' for color, path in layers)
+    dp_w, dp_h = width * INTRINSIC_SCALE // density, height * INTRINSIC_SCALE // density
     return (HEADER + '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
-            f'    android:width="{width // density}dp" android:height="{height // density}dp"\n'
+            f'    android:width="{dp_w}dp" android:height="{dp_h}dp"\n'
             f'    android:viewportWidth="{width}" android:viewportHeight="{height}">\n'
             + paths + "</vector>\n")
 

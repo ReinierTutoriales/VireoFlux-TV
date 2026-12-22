@@ -239,6 +239,8 @@ The ring uses opposite contour directions so the centre stays open with normal w
 
 Host checks: generated outputs match, six resources compile with Build Tools 36 AAPT2, eight patches apply at Cobalt 27.lts.30, and Chromium previews cover 160 × 90 and 320 × 180. The launcher may add its own tile background. Verify the launcher, system startup icon and Settings on an installed APK.
 
+**Launcher sharpness (2026-12-22).** The owner reported that the launcher artwork has the right proportions but looks soft and noisy on the TV. The vector sources are clean at every size, so the cause is a hypothesis, not a reproduction: a launcher that caches the drawable as a bitmap of its intrinsic size (160 × 90 dp, 320 × 180 px at xhdpi) and then enlarges that bitmap to its tile and focus zoom softens edges and the small TV badge. `tooling/build-brand-assets.py` now declares every Android vector at twice the guideline size (`INTRINSIC_SCALE = 2`): banner 320 × 180 dp, adaptive layers 216 dp, legacy icon 96 dp. Viewports, path data, the 160 × 90 proportion and the 66 dp safe zone are unchanged, so a launcher that draws at its own tile size renders the same pixels, and one that rasterizes at intrinsic size gets a 2× bitmap that it only scales down. Host checks: generator reproduces the previous outputs before the change, `--check` passes after it, the six resources compile with AAPT2 9.5.3, `brand-assets.test.ts` passes. Device gate: compare the home-screen tile and its focused state on both TVs against 0.1.20; if a launcher shows the banner at its intrinsic size instead of its tile size, revert `INTRINSIC_SCALE` to 1.
+
 ## FluxUI settings panel
 
 ### Repeated remote navigation (2026-12-14)
