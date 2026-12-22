@@ -64,7 +64,7 @@ FluxSeek (number-key percentage jumps), FluxDim (idle dimming and screen off), F
 
 ## Channel playback
 
-Selecting a video with OK or a click on a recognized channel page follows the rendered order of that section. Explicit playlists and pending queue entries take priority. The sequence ends at the last recognized card. [Validation](VALIDATION.md#channel-playback)
+Selecting a video with OK or a click on a recognized channel page follows that section's order through every card the client has loaded for it, not only the cards on screen. Rows whose cards carry their own playlist are left to the client's playlist. Explicit playlists and pending queue entries take priority. The sequence ends at the last recognized card. [Validation](VALIDATION.md#channel-playback)
 
 ## FluxDiscovery
 
