@@ -327,6 +327,11 @@ interface PlayerStatsElement extends Element {
   setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
 }
 
+/** Regular frame intervals averaged when the player reports no frame rate. */
+const FPS_PROBE_FRAMES = 12;
+/** Frame callbacks one measurement may use before it gives up. */
+const MAX_FPS_PROBE_CALLBACKS = 48;
+
 /** Route video ids kept to recognize an element that still holds an earlier video. */
 const MAX_RECENT_ROUTE_IDS = 8;
 
@@ -524,7 +529,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     onManualSkipPrompt: (prompt) => {
       const category = localizeSkipCategory(runtime.ui.getLocale(), prompt.segment.category);
       runtime.ui.showSkipPrompt(runtime.ui.text('skip.prompt', { category }), () => {
-        // Through SmartSkip, so the skip can be undone and counts as saved time like an automatic one.
+        // Through SmartSkip, so the skip can be undone like an automatic one.
         runtime.smartSkip.acceptManualSkip(prompt);
       });
     },
@@ -853,7 +858,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         return;
       }
       totalCallbacks += 1;
-      if (totalCallbacks > 16) {
+      if (totalCallbacks > MAX_FPS_PROBE_CALLBACKS) {
         // A playing video may send no further event: measure again now instead of waiting.
         if (allowRetry()) probeVideoFps(video, sessionId);
         return;
@@ -879,22 +884,16 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       prevMediaTime = meta.mediaTime;
       prevPresentedFrames = frames ?? null;
 
-      if (deltas.length < 3) {
+      if (deltas.length < FPS_PROBE_FRAMES) {
         handle = video.requestVideoFrameCallback(onFrame);
         return;
       }
-      const sorted = [...deltas].sort((a, b) => a - b);
-      const minDelta = sorted[0];
-      const maxDelta = sorted[sorted.length - 1];
-      const spread = minDelta !== undefined && maxDelta !== undefined ? maxDelta - minDelta : 0;
-      if (spread > 0.004 && deltas.length < 6) {
-        handle = video.requestVideoFrameCallback(onFrame);
-        return;
-      }
-      const medianDelta = sorted[Math.floor(sorted.length / 2)];
-      if (medianDelta !== undefined && medianDelta > 0) {
-        void runtime.display.applyVideoFrameRate(1 / medianDelta, video);
-      }
+      // Media times can be rounded to the millisecond, so one interval reads 30 fps as 30.3. The
+      // mean cancels the rounding; intervals far from the median span a skipped frame.
+      const median = [...deltas].sort((a, b) => a - b)[Math.floor(deltas.length / 2)] ?? 0;
+      const regular = deltas.filter((delta) => Math.abs(delta - median) <= median * 0.25);
+      const total = regular.reduce((sum, delta) => sum + delta, 0);
+      if (total > 0) void runtime.display.applyVideoFrameRate(regular.length / total, video);
     };
     handle = video.requestVideoFrameCallback(onFrame);
   };
@@ -1157,6 +1156,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key),
         () => channel.clear(), {
           playerManaged: () => protectedTitle !== null || Boolean(runtime.player.getActiveVideo()?.mediaKeys),
+          available: (command) => command === 'skip.undo'
+            ? runtime.smartSkip.canUndoSkip() : runtime.queue.getPending().length > 0,
           onPlayerLevel: (level) => {
             const video = runtime.player.getActiveVideo();
             const player = video && findPlayer(video, 'setPlaybackQualityRange');

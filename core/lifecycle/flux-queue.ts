@@ -63,6 +63,16 @@ export class FluxPlaybackQueue {
     return this.items;
   }
 
+  /** Entries that have not played yet, in order. */
+  public getPending(): readonly QueuedVideoItem[] {
+    return this.items.slice(this.currentIndex + 1);
+  }
+
+  public clear(): void {
+    this.items.length = 0;
+    this.currentIndex = -1;
+  }
+
   public next(): boolean {
     return this.openAt(this.currentIndex + 1);
   }
@@ -74,7 +84,6 @@ export class FluxPlaybackQueue {
   public dispose(): void {
     this.sub?.();
     this.sub = null;
-    this.items.length = 0;
-    this.currentIndex = -1;
+    this.clear();
   }
 }

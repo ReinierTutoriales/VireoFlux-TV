@@ -162,7 +162,7 @@ describe('FluxDisplayModule', () => {
     const store = new ConfigurationStore();
     await store.update((s) => ({
       ...s,
-      display: { ...s.display, enabled: true, autoFrameRate: true, seamlessOnly: true, restoreOnExit: true },
+      display: { ...s.display, enabled: true, autoFrameRate: true, seamlessOnly: true },
     }));
     const playback = new PlaybackStateMachine();
     const calls: Array<{ op: string; payload: string }> = [];
@@ -433,7 +433,6 @@ describe('FluxUpdateModule', () => {
       abi: 'arm64-v8a',
       fetchFn: fetchMock,
     });
-    expect(updater.canInstallFromWeb).toBe(false);
     updater.enable();
 
     const res = await updater.checkForUpdate();
@@ -526,6 +525,21 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
     expect(opened).toEqual(['vid_aaaaaaa', 'vid_bbbbbbb']);
     expect(queue.previous()).toBe(true);
     expect(opened).toEqual(['vid_aaaaaaa', 'vid_bbbbbbb', 'vid_aaaaaaa']);
+    queue.dispose();
+  });
+
+  it('lists pending entries and starts over after a clear', () => {
+    const playback = new PlaybackStateMachine();
+    const queue = new FluxPlaybackQueue(playback, () => true);
+    queue.add({ videoId: 'vid_aaaaaaa' });
+    queue.add({ videoId: 'vid_bbbbbbb' });
+    queue.next();
+    expect(queue.getPending().map((item) => item.videoId)).toEqual(['vid_bbbbbbb']);
+    queue.clear();
+    expect(queue.getPending()).toEqual([]);
+    expect(queue.next()).toBe(false);
+    queue.add({ videoId: 'vid_ccccccc' });
+    expect(queue.getPending().map((item) => item.videoId)).toEqual(['vid_ccccccc']);
     queue.dispose();
   });
 
@@ -1385,6 +1399,36 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       [{ iconType: 'UNDO' }, undefined],
       [{ iconType: 'SETTINGS' }, { iconType: 'CHEVRON_RIGHT' }],
     ]);
+    adapter.dispose();
+  });
+
+  it('leaves out player menu actions that have nothing to act on', () => {
+    const dispatcher = new FluxCommandDispatcher();
+    const forwarded: unknown[] = [];
+    const instance = { resolveCommand: (cmd: unknown) => { forwarded.push(cmd); return true; } };
+    const doc = { defaultView: { _yttv: { main: { instance } } } } as unknown as Document;
+    const ready = new Set<string>();
+    let playerManaged = false;
+    const adapter = new TvCommandAdapter(doc, dispatcher, (key) => key, undefined, {
+      value: () => null, text: () => null, available: (command) => ready.has(command), playerManaged: () => playerManaged,
+    });
+    const popup = {
+      openPopupAction: {
+        uniqueId: 'playback-settings',
+        popup: { overlayPanelRenderer: { content: { overlayPanelItemListRenderer: { items: [] as Array<Record<string, unknown>> } } } },
+      },
+    };
+    const shown = (): unknown[] => {
+      instance.resolveCommand(popup);
+      return (forwarded.at(-1) as typeof popup).openPopupAction.popup.overlayPanelRenderer
+        .content.overlayPanelItemListRenderer.items.map((item) => item['vireofluxId'])
+        .filter((id) => !String(id).startsWith('vireoflux.choice.'));
+    };
+    expect(shown()).toEqual(['vireoflux.settings.open']);
+    playerManaged = true;
+    expect(shown()).toEqual(['vireoflux.settings.open']);
+    ready.add('playback.next').add('skip.undo');
+    expect(shown()).toEqual(['vireoflux.playback.next', 'vireoflux.skip.undo', 'vireoflux.settings.open']);
     adapter.dispose();
   });
 

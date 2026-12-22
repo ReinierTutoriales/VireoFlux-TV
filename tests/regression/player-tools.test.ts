@@ -9,7 +9,7 @@ import {
 import { DocumentCommandAdapter } from '../../core/commands/document-command-adapter.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
-import { FluxDim } from '../../modules/display/flux-dim.js';
+import { BLACK_SCREEN_WAIT_MS, FluxDim } from '../../modules/display/flux-dim.js';
 import { encodeQr, QR_MAX_BYTES } from '../../modules/interface/flux-qr.js';
 import {
   FluxShareOverlay,
@@ -316,7 +316,7 @@ describe('FluxDim', () => {
       view.dispatchEvent(Object.assign(new Event('keyup'), { key: 'Enter' }));
       expect(key(view, 'Enter').defaultPrevented).toBe(false);
 
-      // Pausing cancels dimming; the black screen survives pauses but not the end of playback.
+      // Pausing cancels dimming; the black screen survives pauses and the change to another video.
       playback.updateSession({ sessionId, phase: 'paused' });
       vi.advanceTimersByTime(10 * 60_000);
       expect(dim.getState()).toBe('off');
@@ -324,10 +324,23 @@ describe('FluxDim', () => {
       playback.updateSession({ sessionId, phase: 'playing' });
       expect(dim.getState()).toBe('black');
       playback.updateSession({ sessionId, phase: 'ended' });
+      vi.advanceTimersByTime(BLACK_SCREEN_WAIT_MS - 1);
+      expect(dim.getState()).toBe('black');
+      const next = playback.startSession({ videoId: 'zyxWVU98765', durationSec: 600 }).snapshot.sessionId;
+      playback.updateSession({ sessionId: next, phase: 'playing' });
+      vi.advanceTimersByTime(10 * 60_000);
+      expect(dim.getState()).toBe('black');
+
+      // Nothing follows: the picture returns, also when the element is released in between.
+      playback.updateSession({ sessionId: next, phase: 'ended' });
+      vi.advanceTimersByTime(BLACK_SCREEN_WAIT_MS / 2);
+      playback.resetToIdle();
+      vi.advanceTimersByTime(BLACK_SCREEN_WAIT_MS / 2);
       expect(dim.getState()).toBe('off');
 
       // Turning the setting off cancels a pending dim.
-      playback.updateSession({ sessionId, phase: 'playing' });
+      const last = playback.startSession({ videoId: 'abcDEF12345', durationSec: 600 }).snapshot.sessionId;
+      playback.updateSession({ sessionId: last, phase: 'playing' });
       minutes = 0;
       dim.refresh();
       vi.advanceTimersByTime(60 * 60_000);

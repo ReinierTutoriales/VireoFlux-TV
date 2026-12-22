@@ -24,6 +24,8 @@ import {
   FluxPictureInPicture,
 } from '../../modules/display/flux-picture-in-picture.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
+import { findCardTitle } from '../../modules/interface/clear-view-observer.js';
+import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
 import { FluxUIModule, actionItem, infoItem, listItem } from '../../modules/interface/flux-ui.js';
 import { FluxCaptionsModule } from '../../modules/playback/flux-captions.js';
 import {
@@ -91,6 +93,9 @@ export interface VireoFluxRuntimeOptions {
  */
 export const PLAYER_HUD_REST_MS = 5000;
 
+/** Queued videos named in the menu; the rest are counted. */
+const MAX_LISTED_QUEUE = 3;
+
 /** Longest gap between a natural end and the next session for that session to count as autoplay. */
 export const AUTOPLAY_WINDOW_MS = 60_000;
 
@@ -101,10 +106,6 @@ const DEFAULT_BRIDGE_CONTEXT: BridgeCallContext = {
 };
 
 /**
- * Cohesive VireoFlux TV local runtime wiring single-owner configuration, security guard,
- * FluxBridge, FluxCommand, playback session state machine, and lifecycle-managed modules.
- */
-/**
  * Whether a seek command can act: a playback session bound to a video. Unbinding keeps the session
  * id with the phase `idle`, and a failed load cannot seek.
  */
@@ -112,6 +113,10 @@ function isSeekable(snap: PlaybackSessionSnapshot): boolean {
   return snap.sessionId > 0 && snap.phase !== 'idle' && snap.phase !== 'error';
 }
 
+/**
+ * Cohesive VireoFlux TV local runtime wiring single-owner configuration, security guard,
+ * FluxBridge, FluxCommand, playback session state machine, and lifecycle-managed modules.
+ */
 export class VireoFluxRuntime {
   public readonly config: ConfigurationStore;
   public readonly bridge: FluxBridgeClient;
@@ -200,6 +205,11 @@ export class VireoFluxRuntime {
       ...(options?.onManualSkipPrompt !== undefined
         ? { onManualPrompt: options.onManualSkipPrompt }
         : {}),
+      onAutoSkip: (category) => {
+        this.ui.showActionToast(this.ui.text('toast.skipped', {
+          category: localizeSkipCategory(this.ui.getLocale(), category),
+        }));
+      },
     });
     this.clearView = new ClearViewModule({
       config: this.config,
@@ -260,6 +270,23 @@ export class VireoFluxRuntime {
               return this.ui.text('discover.clearFailed');
             }
           }, { keepOpen: true, exclusive: true, confirm: true }),
+        infoItem('playback.queue', 'Playback', 'Up next', 'Videos waiting to play', () => {
+          const pending = this.queue.getPending();
+          if (pending.length === 0) return this.ui.text('queue.empty');
+          const shown = pending.slice(0, MAX_LISTED_QUEUE).map((item, index) => `${index + 1}. ${item.title ?? item.videoId}`);
+          const more = pending.length - shown.length;
+          return [...shown, ...(more > 0 ? [`+${more}`] : [])].join('  ·  ');
+        }),
+        actionItem('playback.clearQueue', 'Playback', 'Clear queue',
+          'Removes every queued video; the current one keeps playing', () => {
+            this.queue.clear();
+            this.syncPlayerHud();
+            return Promise.resolve(this.ui.text('queue.cleared'));
+          }, {
+            keepOpen: true,
+            confirm: true,
+            unavailable: () => (this.queue.getPending().length === 0 ? 'queue.empty' : null),
+          }),
         ...codecItems(options?.hardwareVideoCodecs ?? []),
         infoItem(
           'playback.videoState',
@@ -446,7 +473,7 @@ export class VireoFluxRuntime {
             });
             return count === 0
               ? this.ui.text('channel.noneHidden')
-              : this.ui.text('channel.hiddenCleared', { count });
+              : this.ui.text(count === 1 ? 'channel.shown' : 'channel.hiddenCleared', { count });
           },
           {
             keepOpen: true,
@@ -678,7 +705,7 @@ export class VireoFluxRuntime {
       description: 'Append video to Flux playback queue',
       validateArgs: isValidQueuePayload,
       execute: (item) => {
-        const added = this.queue.add(item);
+        const added = this.queue.add(this.withTitle(item));
         if (added) {
           this.syncPlayerHud();
           this.ui.showActionToast(
@@ -694,7 +721,7 @@ export class VireoFluxRuntime {
       description: 'Insert video next in Flux playback queue',
       validateArgs: isValidQueuePayload,
       execute: (item) => {
-        const added = this.queue.insertNext(item);
+        const added = this.queue.insertNext(this.withTitle(item));
         if (added) {
           this.syncPlayerHud();
           this.ui.showActionToast(this.ui.text('toast.queueNext'));
@@ -736,6 +763,12 @@ export class VireoFluxRuntime {
     if (this.hudOnWatch === onWatch) return;
     this.hudOnWatch = onWatch;
     this.syncPlayerHud();
+  }
+
+  /** The client's menu names only the video; its title comes from the card the menu was opened on. */
+  private withTitle(item: QueuedVideoItem): QueuedVideoItem {
+    const title = item.title ?? (this.discoveryDocument && findCardTitle(this.discoveryDocument, item.videoId));
+    return title ? { ...item, title } : item;
   }
 
   /**

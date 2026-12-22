@@ -203,7 +203,7 @@ export class FluxDisplayModule implements FeatureModule {
       after.phase === 'idle' ||
       after.phase === 'ended'
     ) {
-      if (this.lastRequestedFps === null && this.config.get().display.restoreOnExit) {
+      if (this.lastRequestedFps === null) {
         await this.bridge.restoreFrameRate(this.getContext());
       }
       return false;
@@ -341,9 +341,7 @@ export class FluxDisplayModule implements FeatureModule {
     if (!this.needsRestore) return;
     this.needsRestore = false;
     this.lastRequestedFps = null;
-    if (this.config.get().display.restoreOnExit) {
-      await this.bridge.restoreFrameRate(this.getContext());
-    }
+    await this.bridge.restoreFrameRate(this.getContext());
   }
 }
 
@@ -358,10 +356,11 @@ function distinctRates(rates: readonly number[] | undefined): number {
 
 function normalizeFrameRate(fps: number): number {
   const standards = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 119.88, 120];
-  // The nearest standard rate: 24 and 23.976 are both within the tolerance of each other.
+  // The nearest standard rate within 1%: 24 and 23.976 are both within the tolerance of each other,
+  // and a rate measured from media times rounded to the millisecond is a little off.
   let nearest: number | null = null;
   for (const std of standards) {
-    if (Math.abs(fps - std) <= 0.04 && (nearest === null || Math.abs(fps - std) < Math.abs(fps - nearest))) {
+    if (Math.abs(fps - std) <= std * 0.01 && (nearest === null || Math.abs(fps - std) < Math.abs(fps - nearest))) {
       nearest = std;
     }
   }

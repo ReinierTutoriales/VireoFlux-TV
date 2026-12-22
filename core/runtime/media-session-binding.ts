@@ -66,7 +66,9 @@ export class MediaSessionBinding {
     }
     if (this.onVideoResize) video.addEventListener('resize', this.onVideoResize, { signal });
     video.addEventListener('emptied', () => this.unbind(), { signal });
-    update(mediaPhase());
+    // The client changes the route, and its player reports the new id, while the element still holds
+    // the finished media of the previous video. That end belongs to the replaced session.
+    if (!video.ended) update(mediaPhase());
   }
 
   /** The video element of the active playback session, if any. */
