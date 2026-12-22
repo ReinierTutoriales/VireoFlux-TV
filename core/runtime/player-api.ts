@@ -76,6 +76,18 @@ export function alternateAudioRole(format: Record<string, unknown>): 'AD' | 'VB'
   return undefined;
 }
 
+/** The id of the audio track the player has selected, or null when it reports none. */
+export function currentAudioTrackId(api: Partial<TvPlayerApi> | null): string | null {
+  try {
+    const track: unknown = api?.getAudioTrack?.();
+    if (!isPlayerAudioTrack(track)) return null;
+    const id = track.getId();
+    return typeof id === 'string' && id.length > 0 && id.length <= 40 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 // Offer only languages that selection can resolve without guessing a track role.
 export function uniqueAudioLanguages(api: Partial<TvPlayerApi> | null): string[] {
   try {

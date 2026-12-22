@@ -21,7 +21,7 @@ import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
 import { encodeResponseOptions } from '../../modules/content/response-options.js';
 import { effectiveVideoCodec, VireoFluxRuntime } from './vireoflux-runtime.js';
-import { alternateAudioRole, findPlayerWith } from './player-api.js';
+import { alternateAudioRole, currentAudioTrackId, findPlayerApi, findPlayerWith } from './player-api.js';
 import { latestValueSync } from './latest-value-sync.js';
 import {
   disablePlayerResizeAnimation,
@@ -168,7 +168,7 @@ const AUDIO_CODEC_NAMES: Readonly<Record<string, string>> = {
 };
 
 /** Short label of one audio format: codec, channel layout and DRC, or null when not audio. */
-function audioFormatLabel(format: unknown): string | null {
+function audioFormatLabel(format: unknown, drc = true): string | null {
   if (!isRecord(format)) return null;
   const mime = format['mimeType'];
   const count = format['audioChannels'];
@@ -177,7 +177,7 @@ function audioFormatLabel(format: unknown): string | null {
   const codec = /codecs="(opus|mp4a\.40\.2|ac-3|ec-3)"/.exec(mime.slice(0, 100))?.[1];
   const name = codec ? AUDIO_CODEC_NAMES[codec] : undefined;
   const layout = count === 2 ? '2.0' : count === 6 ? '5.1' : count === 1 ? '1.0' : `${count} ch`;
-  return [name, layout, format['isDrc'] === true ? 'DRC' : undefined,
+  return [name, layout, drc && format['isDrc'] === true ? 'DRC' : undefined,
     alternateAudioRole(format)].filter(Boolean).join(' ');
 }
 
@@ -213,24 +213,37 @@ export function availableAudioFormats(streams: unknown): string[] {
 
 /**
  * The audio format playing now: the audio itag the player's stats report (`codec (itag)` after
- * the slash), matched to this title's formats. Null when either is missing.
+ * the slash), matched to this title's formats. One itag can repeat across languages and across
+ * the normal and stable-volume (DRC) variants of one track: the player's current track narrows
+ * the languages, and when only the DRC flag still differs the shared codec and layout are named
+ * without it. Null when nothing identifies one label.
  */
-export function playingAudioFormat(streams: unknown, statsCodecs: unknown): string | null {
-  if (typeof statsCodecs !== 'string' || statsCodecs.length > 200) return null;
-  return audioFormatLabel(activeFormat(streams, statsCodecs, false));
+export function playingAudioFormat(streams: unknown, statsCodecs: unknown, trackId?: string | null): string | null {
+  const matches = activeFormats(streams, statsCodecs, false, trackId);
+  for (const drc of [true, false]) {
+    const labels = new Set(matches.map((format) => audioFormatLabel(format, drc)));
+    const [only] = labels;
+    if (labels.size === 1 && only) return only;
+  }
+  return null;
 }
 
-function activeFormat(streams: unknown, codecs: unknown, video: boolean): Record<string, unknown> | null {
-  if (typeof codecs !== 'string' || codecs.length > 200) return null;
+function activeFormats(streams: unknown, codecs: unknown, video: boolean,
+  trackId?: string | null): Record<string, unknown>[] {
+  if (typeof codecs !== 'string' || codecs.length > 200) return [];
   const id = (video ? /^\s*[\w.-]+\s*\((\d{1,4})\)/ : /\/\s*[\w.-]+\s*\((\d{1,4})\)/).exec(codecs)?.[1];
-  if (!id) return null;
-  let match: Record<string, unknown> | null = null;
-  for (const f of adaptiveFormats(streams)) {
-    if (!isRecord(f) || String(f['itag']) !== id) continue;
-    if (match) return null; // Shared itag across languages or DRC variants.
-    match = f;
-  }
-  return match;
+  if (!id) return [];
+  const matches = adaptiveFormats(streams).filter((f): f is Record<string, unknown> =>
+    isRecord(f) && String(f['itag']) === id);
+  if (matches.length < 2 || !trackId) return matches;
+  const track = matches.filter((f) => isRecord(f['audioTrack']) && f['audioTrack']['id'] === trackId);
+  return track.length > 0 ? track : matches;
+}
+
+function activeFormat(streams: unknown, codecs: unknown, video: boolean,
+  trackId?: string | null): Record<string, unknown> | null {
+  const matches = activeFormats(streams, codecs, video, trackId);
+  return matches.length === 1 ? matches[0] ?? null : null; // Still shared: no single format.
 }
 
 const TRANSFER = new Map([[3, 'SDR'], [6, 'HDR PQ'], [7, 'HDR HLG']]);
@@ -243,7 +256,7 @@ function bounded(value: unknown, limit: number): number {
 
 /** A point-in-time read. An offered format or a saved preference never establishes output. */
 export function playbackReport(video: Pick<HTMLVideoElement, 'videoWidth' | 'videoHeight'>,
-  streams: unknown, codecs: unknown, native: unknown, lines: number | undefined) {
+  streams: unknown, codecs: unknown, native: unknown, lines: number | undefined, trackId?: string | null) {
   const out = isRecord(native) ? native : {};
   const width = bounded(video.videoWidth, 16384);
   const height = bounded(video.videoHeight, 16384);
@@ -251,7 +264,7 @@ export function playbackReport(video: Pick<HTMLVideoElement, 'videoWidth' | 'vid
   const transfer = TRANSFER.get(bounded(out['transfer'], 32)) ?? '—';
   const decoder = width && height && out['width'] === width && out['height'] === height ? `${size} · ${transfer}` : '—';
   const f = activeFormat(streams, codecs, true);
-  const a = activeFormat(streams, codecs, false);
+  const a = activeFormat(streams, codecs, false, trackId);
   const mime = f?.['mimeType'];
   const codec = typeof mime === 'string' && mime.startsWith('video/') ?
     /codecs="(vp09|vp9|av01|avc1|hvc1|hev1)(?:[."])/.exec(mime.slice(0, 100))?.[1] : undefined;
@@ -265,7 +278,7 @@ export function playbackReport(video: Pick<HTMLVideoElement, 'videoWidth' | 'vid
     if (height) levels.add(height);
   }
   const rate = bounded(a?.['bitrate'], 10000000);
-  const track = audioFormatLabel(a);
+  const track = a ? audioFormatLabel(a) : playingAudioFormat(streams, codecs, trackId);
   const channels = bounded(out['channels'], 32);
   const hz = bounded(out['rate'], 768000);
   return {
@@ -503,12 +516,14 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         if (raw && raw.length <= 512) output = JSON.parse(raw);
       } catch { /* Output can disappear during a route change. */ }
       const codecs = readPlayer(video, 'getStatsForNerds', (player) => player.getStatsForNerds?.()?.codecs);
-      return playbackReport(video, response['streamingData'], codecs, output, outputLines);
+      return playbackReport(video, response['streamingData'], codecs, output, outputLines,
+        currentAudioTrackId(findPlayerApi(video)));
     },
     getAudioFormats: (id) => availableAudioFormats(readPlayerMetadata(doc, id)?.response['streamingData']),
     getPlayingAudio: (video, id) => playingAudioFormat(
       readPlayerMetadata(doc, id)?.response['streamingData'],
       readPlayer(video, 'getStatsForNerds', (player) => player.getStatsForNerds?.()?.codecs),
+      currentAudioTrackId(findPlayerApi(video)),
     ),
     ...(nativeBridge?.resumePendingUpdate
       ? { resumePendingUpdate: () => nativeBridge.resumePendingUpdate?.() === true }
