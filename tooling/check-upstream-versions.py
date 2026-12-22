@@ -160,9 +160,9 @@ def open_proposals(repo):
 
 # Last reviewed service revisions. These are API references, never runtime dependencies.
 PROVIDERS = {
-    "ajayyy/SponsorBlock": ("6e7015fc8d063c5e07be150b543bc2c34f9c38da", "FluxSkip"),
-    "ajayyy/SponsorBlockServer": ("5998555809b0b38e4c148966247065680a44fc21", "FluxSkip / FluxClarity"),
-    "ajayyy/DeArrow": ("74edf6c247b3f9b38989e9aba459dd1e3660cc8a", "FluxClarity"),
+    "ajayyy/SponsorBlock": ("c3005f7d2e25e834d48b627a680a47de16002d19", "FluxSkip"),
+    "ajayyy/SponsorBlockServer": ("ecea80933fe0e43e6b12a78e15b90c868fc784d4", "FluxSkip / FluxClarity"),
+    "ajayyy/DeArrow": ("f91a7d5989922bd25d200b4b4e5eee65035878cb", "FluxClarity"),
     "ajayyy/DeArrowThumbnailCache": ("bff85db180aa4c59d7168fe8171b0e9fc15edc4f", "FluxClarity thumbnails"),
 }
 
