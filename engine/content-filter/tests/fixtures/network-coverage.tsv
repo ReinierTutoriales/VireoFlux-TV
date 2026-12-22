@@ -2,3 +2,7 @@ script	https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js
 xmlhttprequest	https://www.youtube.com/api/stats/ads?ad=1
 image	https://www.youtube.com/pagead/adview?x=1
 ping	https://www.youtube.com/ptracking?html5=1&video_id=ABCDEFGHIJK&cpn=1&ei=1&ptk=youtube_tv&pltype=content
+xmlhttprequest	https://redirector.googlevideo.com/initplayback?source=youtube&oeis=1&c=TVHTML5&oad=3200
+script	https://static.doubleclick.net/instream/ad_status.js
+xmlhttprequest	https://www.youtube.com/pagead/adview?ai=x
+xmlhttprequest	https://www.youtube.com/youtubei/v1/log_event?prettyPrint=false
