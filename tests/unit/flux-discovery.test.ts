@@ -126,4 +126,18 @@ describe('FluxDiscovery', () => {
     expect(await restore()).toHaveLength(3);
     await next.dispose();
   });
+  it('records no local history while Fresh autoplay, its only reader, is off', async () => {
+    const storage = new InMemoryStorageAdapter();
+    const runtime = new VireoFluxRuntime({ storage });
+    await runtime.start();
+    await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, freshAutoplay: false, discoveryEnabled: true } }));
+    runtime.playback.startSession({ videoId: '00000000000' });
+    const { sessionId } = runtime.playback.getSnapshot();
+    runtime.playback.updateSession({ sessionId, phase: 'playing' });
+    for (let i = 0; i <= 31; i++) runtime.playback.updateSession({ sessionId, currentTimeSec: 120 + i });
+    await runtime.dispose();
+    const discovery = new FluxDiscovery(storage);
+    await discovery.load();
+    expect(discovery.isRepeat('00000000000', 30, true)).toBe(false);
+  });
 });

@@ -248,7 +248,7 @@ export class VireoFluxRuntime {
       getContext,
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
-        actionItem('discover.clear', 'Discovery', 'Clear discovery history',
+        actionItem('discover.clear', 'Discovery', 'Clear playback history',
           'Forget all local plays on this TV', async () => {
             try {
               await this.discovery.clear();
@@ -789,7 +789,7 @@ export class VireoFluxRuntime {
     this.autoplayEnd = null;
     const { freshAutoplay, discoveryEnabled, discoveryDays } = this.config.get().ui;
     // Local history loads on the first session, well before any autoplay can follow it.
-    if (discoveryEnabled) void this.discovery.load();
+    if (freshAutoplay && discoveryEnabled) void this.discovery.load();
     const automatic = end !== null && end.videoId !== videoId && Date.now() - end.at <= AUTOPLAY_WINDOW_MS;
     const repeat = freshAutoplay && automatic && this.discovery.isRepeat(videoId, discoveryDays, discoveryEnabled);
     this.discovery.notePlay(videoId);
@@ -841,7 +841,8 @@ export class VireoFluxRuntime {
     }
 
     this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
-      if (this.config.get().ui.discoveryEnabled) this.discovery.observe(previous, current);
+      const { freshAutoplay, discoveryEnabled } = this.config.get().ui;
+      if (freshAutoplay && discoveryEnabled) this.discovery.observe(previous, current);
       if (previous.sessionId !== current.sessionId && current.videoId) this.freshenAutoplay(current.videoId);
       if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
           previous.playbackRate !== current.playbackRate) {

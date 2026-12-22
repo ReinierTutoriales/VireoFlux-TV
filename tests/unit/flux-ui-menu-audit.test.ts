@@ -14,6 +14,12 @@ describe('FluxUI menu audit 2026-12-19', () => {
       expect(disabledDependency(id, { ...s, smartSpeed: { ...s.smartSpeed, enabled: true } })).toBeNull();
     }
     expect(disabledDependency('ui.discoveryDays', { ...s, ui: { ...s.ui, discoveryEnabled: false } })).toBe('dependency.discovery');
+    // Local history only feeds Fresh autoplay (menu review 2026-12-22).
+    for (const id of ['ui.discoveryEnabled', 'ui.discoveryDays']) {
+      expect(disabledDependency(id, { ...s, ui: { ...s.ui, freshAutoplay: false, discoveryEnabled: true } })).toBe('dependency.freshAutoplay');
+    }
+    expect(disabledDependency('ui.discoveryEnabled', { ...s, ui: { ...s.ui, freshAutoplay: true } })).toBeNull();
+    expect(disabledDependency('discover.clear', { ...s, ui: { ...s.ui, freshAutoplay: false } })).toBeNull();
     for (const id of ['captions.textColor', 'captions.backgroundColor', 'captions.edgeStyle']) {
       expect(disabledDependency(id, { ...s, captions: { ...s.captions, enabled: false } })).toBe('dependency.captions');
     }

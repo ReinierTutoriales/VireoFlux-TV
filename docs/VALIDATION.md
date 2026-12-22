@@ -1426,7 +1426,7 @@ Contract (`ui.freshAutoplay`, default on):
 - A new session within 60 seconds (`AUTOPLAY_WINDOW_MS`) of a noted end is autoplay. If it repeats a played video and no queue entry is pending, VireoFlux opens one card through the existing watch command. That card is the first fresh one among the rendered cards and the cards kept from the last card selection, up to 100. A channel label outside the last three played comes first. The replacement session is never replaced, so this cannot loop. Without a fresh card the host's choice stands.
 - Selecting a card (Enter or click inside `ytlr-tile-renderer` or `yt-lockup-view-model`) keeps that screen's cards. Other keys read nothing.
 
-Local history ([Web Storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) on the TV origin) is unchanged. It is opt-in and shared across accounts. It keeps only IDs and timestamps under a separate key outside the native settings backup, up to 500 IDs and 90 days. A session is recorded after 30 seconds of media progress between playing samples. Clear discovery history also clears the session memory.
+Local history ([Web Storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) on the TV origin) is unchanged. It is opt-in and shared across accounts. It keeps only IDs and timestamps under a separate key outside the native settings backup, up to 500 IDs and 90 days. A session is recorded after 30 seconds of media progress between playing samples. Clear playback history also clears the session memory.
 
 Host checks on `f6cf9c6` plus this change: `npm run check` passed (docs, types, lint, 374 tests, bundle). `tests/unit/flux-discovery.test.ts` covers replacement of a repeat with a card from another channel and acceptance of fresh autoplay. It also covers no loop after a replacement, remote input, a pending queue, the 60-second window, the disabled setting, the kept pool and history windows with history on and off. `tests/regression/clear-view-tv-dom.test.ts` checks card selection on captured TV cards.
 
@@ -1712,7 +1712,7 @@ Owner review of `b6a319d` and `2a14eb3` found three changes against earlier owne
   - Per-channel actions are drawn as switches with the current channel's state: speed for this channel, hide this channel, skips on this channel. They are disabled while no channel is known.
   - Information rows show their text under the label, read when the page opens: playing video, audio in this video, rule version, time saved.
   - Rows whose switch is off are disabled. They are dimmed and show the reason; OK does nothing.
-  - Restore settings, Reset settings, Show hidden channels and Clear discovery history ask Cancel or Confirm first, with Cancel focused.
+  - Restore settings, Reset settings, Show hidden channels and Clear playback history ask Cancel or Confirm first, with Cancel focused.
   - Left returns one level, as Back does.
   - The main menu summarizes FluxVideo with the quality, FluxAudio with the format and FluxUI with the menu language.
 - **Bugs fixed.**
@@ -1828,3 +1828,13 @@ Baseline 2f0acfb. The registry build of [0.13.10](https://github.com/brave/adblo
 Verification for the matcher update. The signed generation 1797305912 matched the bundled rules byte for byte. The reference extension's master at 5f4b98cf0 differed from 1.78.0 only in browser auto-update behavior. No extension code is shipped. The development report now checks libc-0.2 and smallvec v1 alongside their default branches. Compared 55 of 56 registry source rows against their default heads. The SeaHash upstream returned HTTP 403, and long histories were sampled. A separate registry index check found no withdrawn pins. The advisory scan against 1,666 entries at 0be408651 reported zero vulnerabilities.
 
 Passed 371 client tests, type checks, lint, bundle build, offline watcher tests, 71 Rust tests in each profile, format and Clippy checks, and the Linux module smoke test. The NDK r28 links for armeabi-v7a and arm64-v8a passed export and hardening checks with 22 C functions. Android execution and the complete APK are pending.
+
+## Menu review (2026-12-22)
+
+Owner request: check that the settings menu is in order, that every option works, and remove what makes no sense; behavior that should be the client's normal behavior is not a menu option. Baseline: PR 217 head (`4935be3`), which already removed the four manual FluxDiscovery actions.
+
+- **Method (static).** Every row of the 12 pages was traced to the code that reads its setting or runs its action. Every setting row has a consumer outside the menu; every action reaches its module. No row was found broken, and no row duplicates another's effect.
+- **Rows without effect, not marked.** After PR 217, local history is read only by Fresh autoplay (`freshenAutoplay` in `core/runtime/vireoflux-runtime.ts`). With Fresh autoplay off, "Local playback history" kept recording plays that nothing read, and "Avoid repeats" changed nothing. Both now show "Requires Fresh autoplay", and plays are recorded and history is loaded only while both switches are on. "Clear playback history" stays usable at any time.
+- **Leftover text.** "Clear discovery history" and its Spanish description named FluxDiscovery's removed actions; they now say playback history. Seven `value.*` audio strings (stereo, highest, lowest, Opus, AAC, AC-3, E-AC-3) were unreachable: no list offers those raw values since the audio rows became one list.
+- **Kept, owner's choice.** Rows that work but could be dropped on preference are listed in the PR, not removed.
+- **Checks.** `npm run check`: docs and locks, type check, lint, 375 tests, bundle. The two new cases ("records no local history while Fresh autoplay, its only reader, is off" in `flux-discovery`, the Fresh autoplay dependency in `flux-ui-menu-audit`) fail on the previous source and pass now. Device check pending: with Fresh autoplay off, the two history rows read disabled.

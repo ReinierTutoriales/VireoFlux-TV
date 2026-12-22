@@ -329,6 +329,8 @@ export function disabledDependency(id: string, settings: VireoFluxSettings): Flu
   // Pitch and channel speeds apply only through the speed module.
   if ((id === 'smartSpeed.defaultRate' || id === 'smartSpeed.preservesPitch' || id === 'smartSpeed.channelRate') &&
       !settings.smartSpeed.enabled) return 'dependency.speed';
+  // Local history only feeds Fresh autoplay; without it nothing reads the history.
+  if ((id === 'ui.discoveryEnabled' || id === 'ui.discoveryDays') && !settings.ui.freshAutoplay) return 'dependency.freshAutoplay';
   if (id === 'ui.discoveryDays' && !settings.ui.discoveryEnabled) return 'dependency.discovery';
   if ((id === 'display.seamlessOnly' || id === 'display.switchHoldMs') &&
       !(settings.display.enabled && settings.display.autoFrameRate)) return 'dependency.display';
