@@ -1,6 +1,6 @@
 # Pending work and implementation plan
 
-Updated 2026-12-21. Source version: `0.1.20`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
+Updated 2026-12-22. Source version: `0.1.21`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
 
 ## 1. Open gates on delivered work
 
@@ -11,7 +11,8 @@ Updated 2026-12-21. Source version: `0.1.20`. See the [latest published APK](htt
 | Release 0.1.13 | [Published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.13) from `c6d3e55`, code 113 ([release checks](VALIDATION.md#0113-release-2026-12-16)). [Owner device audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) on TV B: no crash, stable memory, resize fix confirmed, 60 fps playback smooth; 25 fps stayed at 60 Hz with "Seamless only" as designed. | Deferred, not a gate: a 25 or 24 fps video with "Seamless only" off to exercise patch 0009 after a refresh switch. | Owner with maintainer |
 | Player settings and output | [Output checks](VALIDATION.md#playback-output-and-quality-policies), with [one quality and one audio list restored](VALIDATION.md#one-quality-and-one-audio-list-restored-2026-12-20): the player's Calidad row and own list share the saved quality; the surround toggle shares the saved channels. | Build with patch 0011. Check the Calidad row and list check marks, real format selection, HDR transfer, surround toggle, stereo and passthrough on both TVs. | Owner with maintainer |
 | Release 0.1.19 | Published [v0.1.19](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.19) from `6a6cff4`, code 119. | None. | Done |
-| Release 0.1.20 | Candidate source prepared with code 120. | Build the engine (FluxShield Rust changes), verify signature, then on TV play a free movie with DRM followed by a clear video. See [candidate checks](VALIDATION.md#0120-release-candidate). | Owner with maintainer |
+| Release 0.1.21 | Candidate source prepared with code 121. | Build the engine (FluxShield adblock 0.14.0), verify signature, then use on TV. See [candidate checks](VALIDATION.md#0121-release-candidate). | Owner with maintainer |
+| Release 0.1.20 | Published [v0.1.20](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.20) from `f6cf9c6`, code 120. | Device checks continue in 0.1.21. | Done |
 | Release 0.1.18 | [Published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.18) with code 118. | Check upgrade retention and playback on TV. See [candidate checks](VALIDATION.md#0118-release-candidate). | Owner with maintainer |
 | Release 0.1.17 | [Published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.17) from `7bf4801`, code 117. | Device checks continue in 0.1.18. | Owner with maintainer |
 | Release 0.1.16 | [Published](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.16) from `6781ce3`, code 116. | Device checks continue in 0.1.17. | Owner with maintainer |
