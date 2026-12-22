@@ -1,7 +1,6 @@
 import { VIDEO_LEVELS, outputLevel } from '../../core/configuration/video-quality.js';
 import {
   ALL_SPONSOR_CATEGORIES,
-  DISCOVERY_DAYS,
   effectiveAudioCodec,
   AUDIO_LANGUAGES,
   VIDEO_FPS_LIMITS,
@@ -37,7 +36,6 @@ export type FluxUISettingCategory =
   | 'Protection'
   | 'Playback'
   | 'Video'
-  | 'Discovery'
   | 'Audio'
   | 'Skip'
   | 'Clarity'
@@ -325,11 +323,6 @@ export function disabledDependency(id: string, settings: VireoFluxSettings): Flu
   if (id.startsWith('smartSkip.policy.') && !settings.smartSkip.enabled) return 'dependency.skip';
   if (id === 'smartSkip.channelExemption' && !settings.smartSkip.enabled) return 'dependency.skip';
   if (id.startsWith('clearView.replace') && !settings.clearView.enabled) return 'dependency.clarity';
-  if (id.startsWith('captions.') && id !== 'captions.enabled' && !settings.captions.enabled) return 'dependency.captions';
-  // Pitch and channel speeds apply only through the speed module.
-  if ((id === 'smartSpeed.defaultRate' || id === 'smartSpeed.preservesPitch' || id === 'smartSpeed.channelRate') &&
-      !settings.smartSpeed.enabled) return 'dependency.speed';
-  if (id === 'ui.discoveryDays' && !settings.ui.discoveryEnabled) return 'dependency.discovery';
   if ((id === 'display.seamlessOnly' || id === 'display.switchHoldMs') &&
       !(settings.display.enabled && settings.display.autoFrameRate)) return 'dependency.display';
   if (id === 'ui.clock24Hour' && !settings.ui.showClock) return 'dependency.clock';
@@ -485,14 +478,6 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     ),
     multi: true,
   },
-  boolItem(
-    'smartSpeed.enabled',
-    'Playback',
-    'Custom speed',
-    'Remembers speed and per-channel presets',
-    (s) => s.smartSpeed.enabled,
-    (s) => ({ ...s, smartSpeed: { ...s.smartSpeed, enabled: !s.smartSpeed.enabled } }),
-  ),
   listItem(
     'smartSpeed.defaultRate',
     'Playback',
@@ -666,14 +651,6 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     (value) => offOr(value, `${value} min`),
     (s, dimAfterMinutes) => ({ ...s, display: { ...s.display, dimAfterMinutes } }),
   ),
-  boolItem(
-    'captions.enabled',
-    'Captions',
-    'Caption style',
-    'Applies the chosen caption style; language stays with the player',
-    (s) => s.captions.enabled,
-    (s) => ({ ...s, captions: { ...s.captions, enabled: !s.captions.enabled } }),
-  ),
   listItem(
     'captions.fontSizePercent',
     'Captions',
@@ -775,26 +752,6 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       update: { ...s.update, enabled: true, autoCheck: !(s.update.enabled && s.update.autoCheck) },
     }),
   ),
-  boolItem(
-    'ui.freshAutoplay', 'Discovery', 'Fresh autoplay',
-    'When autoplay repeats a video, play a new one from this screen instead',
-    (s) => s.ui.freshAutoplay,
-    (s) => ({ ...s, ui: { ...s.ui, freshAutoplay: !s.ui.freshAutoplay } }),
-  ),
-  boolItem(
-    'ui.discoveryEnabled', 'Discovery', 'Local playback history',
-    'Remember videos after 30 seconds on this TV across accounts',
-    (s) => s.ui.discoveryEnabled,
-    (s) => ({ ...s, ui: { ...s.ui, discoveryEnabled: !s.ui.discoveryEnabled } }),
-  ),
-  listItem(
-    'ui.discoveryDays', 'Discovery', 'Avoid repeats', 'Also count videos played on earlier days',
-    (s) => s.ui.discoveryEnabled,
-    () => DISCOVERY_DAYS,
-    (s) => s.ui.discoveryDays,
-    (value) => (value === 1 ? '24 h' : `${value} d`),
-    (s, discoveryDays) => ({ ...s, ui: { ...s.ui, discoveryDays } }),
-  ),
 ];
 const OVERLAY_ID = 'vireoflux-tv-settings-overlay';
 const CLOCK_ID = 'vireoflux-tv-clock';
@@ -846,7 +803,7 @@ const MENU_LAYOUT: readonly FluxUIPageLayout[] = [
     category: 'Video', title: 'FluxVideo', icon: 'quality', summaryId: 'smartSpeed.preferredQuality',
     sections: [
       { title: null, rows: ['smartSpeed.preferredQuality', 'smartSpeed.preferredCodec', 'smartSpeed.videoFpsLimit'] },
-      { title: 'section.onScreen', rows: ['ui.showResolution', 'playback.info'] },
+      { title: 'section.onScreen', rows: ['ui.showResolution'] },
       { title: 'section.nowPlaying', rows: ['playback.videoState'] },
     ],
   },
@@ -859,9 +816,9 @@ const MENU_LAYOUT: readonly FluxUIPageLayout[] = [
     ],
   },
   {
-    category: 'Playback', title: 'FluxPlayback', icon: 'speed', summaryId: 'smartSpeed.enabled',
+    category: 'Playback', title: 'FluxPlayback', icon: 'speed', summaryId: 'smartSpeed.defaultRate',
     sections: [
-      { title: null, rows: ['smartSpeed.enabled', 'smartSpeed.defaultRate', 'smartSpeed.channelRate', 'smartSpeed.preservesPitch'] },
+      { title: null, rows: ['smartSpeed.defaultRate', 'smartSpeed.channelRate', 'smartSpeed.preservesPitch'] },
       { title: 'section.controls', rows: ['ui.numberKeySeek', 'playback.share'] },
     ],
   },
@@ -870,14 +827,12 @@ const MENU_LAYOUT: readonly FluxUIPageLayout[] = [
     sections: [
       { title: null, rows: ['smartSkip.enabled', 'smartSkip.channelExemption'] },
       { title: 'section.categories', rows: ALL_SPONSOR_CATEGORIES.map((category) => `smartSkip.policy.${category}`) },
-      { title: 'section.activity', rows: ['smartSkip.savedTime'] },
     ],
   },
   {
-    category: 'Captions', title: 'FluxCaptions', icon: 'captions', summaryId: 'captions.enabled',
+    category: 'Captions', title: 'FluxCaptions', icon: 'captions', summaryId: 'captions.fontSizePercent',
     sections: [
-      { title: null, rows: ['captions.enabled'] },
-      { title: 'section.style', rows: ['captions.fontSizePercent', 'captions.textColor', 'captions.backgroundColor', 'captions.edgeStyle'] },
+      { title: null, rows: ['captions.fontSizePercent', 'captions.textColor', 'captions.backgroundColor', 'captions.edgeStyle'] },
     ],
   },
   {
@@ -892,15 +847,11 @@ const MENU_LAYOUT: readonly FluxUIPageLayout[] = [
     sections: [{ title: null, rows: ['clearView.enabled', 'clearView.replaceTitles', 'clearView.replaceThumbnails'] }],
   },
   {
-    category: 'Discovery', title: 'FluxDiscovery', icon: 'generic', summaryId: 'ui.freshAutoplay',
-    sections: [{ title: null, rows: ['ui.freshAutoplay', 'ui.discoveryEnabled', 'ui.discoveryDays', 'discover.clear'] }],
-  },
-  {
     category: 'Interface', title: 'FluxUI', icon: 'interface', summaryId: 'ui.locale',
     sections: [
       { title: null, rows: ['ui.locale', 'ui.theme', 'ui.reduceMotion'] },
       { title: 'section.clock', rows: ['ui.showClock', 'ui.clock24Hour'] },
-      { title: 'section.backup', rows: ['ui.restoreSettings', 'ui.resetSettings'] },
+      { title: 'section.backup', rows: ['ui.restoreSettings', 'ui.resetSettings', 'discover.clear'] },
     ],
   },
   {

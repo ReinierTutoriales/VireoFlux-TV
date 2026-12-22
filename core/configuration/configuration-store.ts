@@ -53,7 +53,6 @@ export const VIDEO_CODEC_PREFERENCES = ['auto', 'av1', 'vp9', 'avc'] as const;
 export type VideoCodecPreference = (typeof VIDEO_CODEC_PREFERENCES)[number];
 
 export interface SmartSpeedSettings {
-  readonly enabled: boolean;
   readonly defaultRate: number;
   readonly preservesPitch: boolean;
   readonly presets: readonly number[];
@@ -75,7 +74,6 @@ export interface SmartSkipSettings {
   readonly apiBaseUrl: string;
   readonly categoryPolicies: Readonly<Record<SponsorCategory, SkipPolicy>>;
   readonly channelAllowlist: readonly string[];
-  readonly trackSavedTime: boolean;
 }
 
 export interface ClearViewSettings {
@@ -145,7 +143,6 @@ export const SWITCH_HOLD_MS_STEPS: readonly number[] = [0, 500, 1000, 1500, 2000
 export type CaptionEdgeStyle = 'none' | 'drop-shadow' | 'raised' | 'depressed' | 'uniform';
 
 export interface FluxCaptionsSettings {
-  readonly enabled: boolean;
   readonly fontSizePercent: number;
   readonly textColor: string;
   readonly backgroundColor: string;
@@ -154,13 +151,7 @@ export interface FluxCaptionsSettings {
 
 export type FluxUITheme = 'amoled' | 'standard';
 
-export const DISCOVERY_DAYS = [1, 7, 30, 90] as const;
-
 export interface FluxUISettings {
-  /** Replaces an automatic next video already played in this session (or recent history) with a fresh card. */
-  readonly freshAutoplay: boolean;
-  readonly discoveryEnabled: boolean;
-  readonly discoveryDays: number;
   readonly enabled: boolean;
   /** `amoled`: pure black VireoFlux surfaces; TV client surfaces are never painted (they would hide the video). */
   readonly theme: FluxUITheme;
@@ -322,7 +313,6 @@ function createPrimarySettingsStorage(view: { readonly localStorage?: Storage } 
 const DEFAULT_SETTINGS: VireoFluxSettings = {
   schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
   smartSpeed: {
-    enabled: true,
     defaultRate: 1,
     preservesPitch: true,
     presets: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
@@ -353,7 +343,6 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
       filler: 'off',
     },
     channelAllowlist: [],
-    trackSavedTime: true,
   },
   clearView: {
     enabled: false,
@@ -385,7 +374,6 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     switchHoldMs: 0,
   },
   captions: {
-    enabled: false,
     fontSizePercent: 100,
     textColor: '#FFFFFF',
     backgroundColor: 'rgba(0, 0, 0, 0.75)',
@@ -400,9 +388,6 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     clock24Hour: false,
     reduceMotion: false,
     locale: 'auto',
-    freshAutoplay: true,
-    discoveryEnabled: false,
-    discoveryDays: 7,
     numberKeySeek: false,
   },
   update: {
@@ -410,6 +395,9 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
     autoCheck: true,
   },
 };
+
+/** Initial caption values; while they are stored, the player's own caption style applies. */
+export const DEFAULT_CAPTION_STYLE: FluxCaptionsSettings = DEFAULT_SETTINGS.captions;
 
 interface SettingsEvents {
   readonly changed: {
@@ -600,7 +588,6 @@ function migrateSettings(raw: unknown): {
   const settings: VireoFluxSettings = {
     schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
     smartSpeed: {
-      enabled: readBoolean(smartSpeedRaw['enabled'], DEFAULT_SETTINGS.smartSpeed.enabled),
       defaultRate: clampRate(smartSpeedRaw['defaultRate'], DEFAULT_SETTINGS.smartSpeed.defaultRate),
       preservesPitch: readBoolean(
         smartSpeedRaw['preservesPitch'],
@@ -629,10 +616,6 @@ function migrateSettings(raw: unknown): {
       ),
       categoryPolicies: sanitizeCategoryPolicies(smartSkipRaw['categoryPolicies']),
       channelAllowlist: sanitizeIdList(smartSkipRaw['channelAllowlist']),
-      trackSavedTime: readBoolean(
-        smartSkipRaw['trackSavedTime'],
-        DEFAULT_SETTINGS.smartSkip.trackSavedTime,
-      ),
     },
     clearView: {
       enabled: readBoolean(clearViewRaw['enabled'], DEFAULT_SETTINGS.clearView.enabled),
@@ -723,7 +706,6 @@ function migrateSettings(raw: unknown): {
       ),
     },
     captions: {
-      enabled: readBoolean(captionsRaw['enabled'], DEFAULT_SETTINGS.captions.enabled),
       fontSizePercent: clampInt(
         captionsRaw['fontSizePercent'],
         50,
@@ -752,9 +734,6 @@ function migrateSettings(raw: unknown): {
       clock24Hour: readBoolean(uiRaw['clock24Hour'], DEFAULT_SETTINGS.ui.clock24Hour),
       reduceMotion: readBoolean(uiRaw['reduceMotion'], DEFAULT_SETTINGS.ui.reduceMotion),
       locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
-      freshAutoplay: readBoolean(uiRaw['freshAutoplay'], DEFAULT_SETTINGS.ui.freshAutoplay),
-      discoveryEnabled: readBoolean(uiRaw['discoveryEnabled'], false),
-      discoveryDays: DISCOVERY_DAYS.find((days) => days === uiRaw['discoveryDays']) ?? DEFAULT_SETTINGS.ui.discoveryDays,
       numberKeySeek: readBoolean(uiRaw['numberKeySeek'], DEFAULT_SETTINGS.ui.numberKeySeek),
     },
     update: {

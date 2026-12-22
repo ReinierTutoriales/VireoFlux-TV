@@ -878,7 +878,7 @@ it('measures again at once when the frame callbacks ran out during a buffering s
   }
 });
 
-it.each(['2160p', '144p'] as const)('restores %s and HDR from either storage copy with custom speed off', async (preferredQuality) => {
+it.each(['2160p', '144p'] as const)('restores %s and HDR from either storage copy', async (preferredQuality) => {
   const { ConfigurationStore, InMemoryStorageAdapter, MirroredSettingsStorage } = await import('../../core/configuration/configuration-store.js');
   let snapshot = '';
   const mirror = { read: () => snapshot, write: (value: string) => { snapshot = value; return true; } };
@@ -886,13 +886,13 @@ it.each(['2160p', '144p'] as const)('restores %s and HDR from either storage cop
   const storage = new MirroredSettingsStorage(primary, mirror);
   const store = new ConfigurationStore(storage);
   await store.update((s) => ({
-    ...s, smartSpeed: { ...s.smartSpeed, enabled: false, preferredQuality, preferHdr: true },
+    ...s, smartSpeed: { ...s.smartSpeed, preferredQuality, preferHdr: true },
   }));
   storage.flush();
   const recovered = new MirroredSettingsStorage(new InMemoryStorageAdapter(), mirror);
   for (const source of [primary, recovered]) {
     expect((await new ConfigurationStore(source).load()).smartSpeed).toMatchObject({
-      enabled: false, preferredQuality, preferHdr: true,
+      preferredQuality, preferHdr: true,
     });
   }
 });
@@ -1373,5 +1373,92 @@ it('remembers encryption before binding without writing even an automatic range 
   } finally {
     view.dispatchEvent(new Event('pagehide'));
     bind.mockRestore();
+  }
+});
+
+async function fixedQualityDocument() {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
+  const read = ConfigurationStore.prototype.get;
+  const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
+    this: InstanceType<typeof ConfigurationStore>,
+  ) {
+    const current = read.call(this);
+    return { ...current, smartSpeed: { ...current.smartSpeed, preferredQuality: '2160p' } };
+  });
+  const video = Object.assign(videoFixture(), { readyState: 0, tagName: 'VIDEO', isConnected: true });
+  const title = { id: 'abcDEF12345', streamingData: {} as Record<string, unknown> };
+  const player = Object.assign(new EventTarget(), {
+    setPlaybackQualityRange: vi.fn(),
+    getAvailableQualityLevels: () => ['hd2160', 'hd1080'],
+    getPlayerResponse: () => ({ videoDetails: { videoId: title.id }, streamingData: title.streamingData }),
+    querySelector: () => video,
+  });
+  Object.assign(video, { closest: () => player });
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible',
+    getElementsByTagName: () => ({ length: 1, item: () => video }),
+    querySelector: () => player, getElementById: () => player,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { get href() { return 'https://www.youtube.com/tv#/watch?v=' + title.id; } }, document: doc,
+  });
+  Object.assign(view, { top: view });
+  vi.useFakeTimers();
+  activateTvDocument(view as unknown as Window);
+  await vi.advanceTimersByTimeAsync(50);
+  return {
+    video, title, player, view, calls: player.setPlaybackQualityRange.mock.calls,
+    send: (name: string) => doc.dispatchEvent(Object.defineProperty(new Event(name), 'target', { value: video })),
+    dispose: () => {
+      view.dispatchEvent(new Event('pagehide'));
+      vi.useRealTimers();
+      config.mockRestore();
+    },
+  };
+}
+
+it('sets a clear title and frees a protected one before the first metadata', async () => {
+  const page = await fixedQualityDocument();
+  try {
+    expect(page.calls).toEqual([]);
+    page.player.dispatchEvent(new Event('onPlaybackQualityChange'));
+    expect(page.calls).toEqual([['hd2160', 'hd2160']]);
+    page.title.id = 'newDEF12345';
+    page.title.streamingData = { adaptiveFormats: [{ drmFamilies: ['WIDEVINE'] }] };
+    page.view.dispatchEvent(new Event('hashchange'));
+    page.player.dispatchEvent(new Event('onPlaybackQualityChange'));
+    expect(page.calls).toEqual([['hd2160', 'hd2160'], ['auto', 'auto']]);
+    page.send('loadstart');
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(page.calls).toHaveLength(2);
+  } finally {
+    page.dispose();
+  }
+});
+
+it('lets a title that never starts at the fixed quality adapt, also after its source reloads', async () => {
+  const page = await fixedQualityDocument();
+  try {
+    page.player.dispatchEvent(new Event('videodatachange'));
+    page.send('loadstart');
+    await vi.advanceTimersByTimeAsync(7900);
+    expect(page.calls).toEqual([['hd2160', 'hd2160']]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(page.calls.at(-1)).toEqual(['tiny', 'hd2160']);
+    // The range change reloads the source: a new session of the same title keeps adapting.
+    for (let reload = 0; reload < 2; reload += 1) {
+      Object.assign(page.video, { readyState: 4 });
+      page.send('loadedmetadata');
+      page.video.dispatchEvent(new Event('emptied'));
+    }
+    expect(page.calls.slice(1).every(([min]) => min === 'tiny')).toBe(true);
+    // The next title starts at the chosen quality again.
+    page.title.id = 'newDEF12345';
+    page.view.dispatchEvent(new Event('hashchange'));
+    page.send('loadedmetadata');
+    expect(page.calls.at(-1)).toEqual(['hd2160', 'hd2160']);
+  } finally {
+    page.dispose();
   }
 });

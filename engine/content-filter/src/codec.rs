@@ -11,6 +11,9 @@ const MAX_PLAYER_BYTES: usize = 512 * 1024;
 // A clear title with many dubbed audio tracks can exceed 128 formats. Only DRM,
 // not list size, leaves a title to the player; the body bound limits memory.
 const MAX_FORMATS: usize = 512;
+// Audio itags the TV player can select (its itag table, player e03ac44d). It drops
+// others before it asks the decoder: a title left with only 249 or 139 never starts.
+const PLAYER_AUDIO: [u32; 8] = [140, 141, 250, 251, 328, 380, 600, 774];
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -339,7 +342,8 @@ fn plan(
         if audio_pref != 0
             && let Some(audio) = f.audio()
         {
-            if (!tagged || !audio.track.is_empty())
+            if PLAYER_AUDIO.contains(&f.itag)
+                && (!tagged || !audio.track.is_empty())
                 && supported(&format!(
                     "{}; channels={}; bitrate={}",
                     f.mime_type, audio.channels, audio.bitrate
@@ -650,6 +654,34 @@ mod tests {
         }
         assert!(super::plan(body.as_bytes(), None, false, 64, |m| !m.contains("128000")).is_none());
         assert!(super::plan(body.as_bytes(), None, false, 16, |m| !m.contains("mp4a")).is_none());
+    }
+
+    #[test]
+    fn audio_the_tv_player_ignores_never_replaces_a_playable_track() {
+        let mid = STEREO.replace("251", "250").replace("128000", "64000");
+        let low = STEREO.replace("251", "249").replace("128000", "50000");
+        let aac = STEREO.replace("webm", "mp4").replace("opus", "mp4a.40.2");
+        let aac_low = aac.replace("251", "139").replace("128000", "48000");
+        let aac = aac.replace("251", "140");
+        let body = player(&[STEREO, &mid, &low]);
+        let mut bytes = body.into_bytes();
+        let edits = super::plan(&bytes, None, false, 2 | 8 | 128, |_| true).unwrap();
+        let len = edits.compact(&mut bytes).unwrap();
+        // 249 stays listed, but only beside the track the player can choose.
+        assert_eq!(&bytes[..len], player(&[&mid, &low]).as_bytes());
+        for body in [player(&[STEREO, &low]), player(&[&aac, &aac_low])] {
+            assert!(super::plan(body.as_bytes(), None, false, 128, |_| true).is_none());
+        }
+        assert!(
+            super::plan(
+                player(&[STEREO, &aac_low]).as_bytes(),
+                None,
+                false,
+                16,
+                |_| true
+            )
+            .is_none()
+        );
     }
 
     #[test]

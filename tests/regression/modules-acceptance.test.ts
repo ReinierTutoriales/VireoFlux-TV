@@ -307,12 +307,10 @@ describe('SmartSkipModule acceptance', () => {
     mediaTime = 10;
     scheduler.advanceBy(50);
     expect(seeks).toEqual([{ to: 25, sessionId: snapshot.sessionId }]);
-    expect(skip.getSavedSeconds()).toBeCloseTo(15, 1);
 
     // Undo restores prior position and does not trap user in an immediate auto-skip loop.
     expect(skip.undoLastSkip()).toBe(true);
     expect(seeks[1]).toEqual({ to: 10, sessionId: snapshot.sessionId });
-    expect(skip.getSavedSeconds()).toBe(0);
 
     playback.updateSession({
       sessionId: snapshot.sessionId,
@@ -663,11 +661,11 @@ describe('VireoFluxRuntime acceptance', () => {
     const subscribe = vi.spyOn(runtime.config, 'onChange');
     try {
       await Promise.all([runtime.start(), runtime.start()]);
-      // The runtime and SmartSpeed each subscribe during startup.
-      expect(subscribe).toHaveBeenCalledTimes(2);
+      // The runtime, SmartSpeed and FluxCaptions each subscribe during startup.
+      expect(subscribe).toHaveBeenCalledTimes(3);
       await runtime.start();
       expect(read).toHaveBeenCalledTimes(1);
-      expect(subscribe).toHaveBeenCalledTimes(2);
+      expect(subscribe).toHaveBeenCalledTimes(3);
     } finally {
       await runtime.dispose();
     }
@@ -680,11 +678,11 @@ describe('VireoFluxRuntime acceptance', () => {
       const transition = vi.spyOn(runtime.registry, 'setEnabled');
       await runtime.config.update((settings) => ({
         ...settings,
-        smartSpeed: { ...settings.smartSpeed, enabled: false },
+        smartSkip: { ...settings.smartSkip, enabled: true },
         clearView: { ...settings.clearView, enabled: true },
       }));
       await vi.waitFor(() => expect(runtime.registry.getStatus('clear-view')?.state).toBe('enabled'));
-      expect(transition.mock.calls).toEqual([['smart-speed', false], ['clear-view', true]]);
+      expect(transition.mock.calls).toEqual([['smart-skip', true], ['clear-view', true]]);
     } finally {
       await runtime.dispose();
     }

@@ -1,12 +1,13 @@
-import type {
-  ConfigurationStore,
-  FluxCaptionsSettings,
+import {
+  DEFAULT_CAPTION_STYLE,
+  type ConfigurationStore,
+  type FluxCaptionsSettings,
 } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/runtime/document-stylesheet.js';
 
-export type CaptionStyle = Omit<FluxCaptionsSettings, 'enabled'>;
+export type CaptionStyle = FluxCaptionsSettings;
 
 const CAPTION_STYLE_ID = 'vireoflux-caption-style';
 
@@ -27,7 +28,12 @@ export function captionStyleCss(style: CaptionStyle): string {
   );
 }
 
-/** FluxCaptions: applies the stored caption style while it is enabled. */
+function sameStyle(a: CaptionStyle, b: CaptionStyle): boolean {
+  return a.fontSizePercent === b.fontSizePercent && a.textColor === b.textColor &&
+    a.backgroundColor === b.backgroundColor && a.edgeStyle === b.edgeStyle;
+}
+
+/** FluxCaptions: applies the stored caption style once any value differs from the initial ones. */
 export class FluxCaptionsModule implements FeatureModule {
   public readonly id = 'flux-captions';
 
@@ -65,8 +71,9 @@ export class FluxCaptionsModule implements FeatureModule {
   }
 
   private apply(): void {
-    const { enabled, ...style } = this.config.get().captions;
-    if (!enabled || !this.doc) {
+    const style = this.config.get().captions;
+    // The initial values leave the player's own caption style in place.
+    if (sameStyle(style, DEFAULT_CAPTION_STYLE) || !this.doc) {
       this.clear();
       return;
     }

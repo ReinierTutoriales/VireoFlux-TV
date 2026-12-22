@@ -624,14 +624,21 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     return findPlayerWith(video, method) as PlayerStatsElement | null;
   };
 
-  let adaptiveSession = -1;
+  // Kept per title, not per session: on the TV client a range change reloads the media source of
+  // the same title, which starts another session.
+  let currentTitle: string | null = null;
+  let adaptive = false;
   let adaptiveCeiling: string | undefined;
   let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   const cancelRecovery = (): void => {
     clearTimeout(recoveryTimer);
     recoveryTimer = undefined;
   };
-  signal.addEventListener('abort', cancelRecovery, { once: true });
+  let startTimer: ReturnType<typeof setTimeout> | undefined;
+  signal.addEventListener('abort', () => {
+    cancelRecovery();
+    clearTimeout(startTimer);
+  }, { once: true });
 
   // Drop only a range we set on this player. Forget it before a possibly reentrant call.
   function releaseQuality(player: PlayerStatsElement): void {
@@ -646,7 +653,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
 
   // A protected title can replace its media element or temporarily lose its response during retries.
   let protectedTitle: string | null = null;
-  let playerSelection: { session: number; level: string } | undefined;
+  let playerSelection: { title: string | null; level: string } | undefined;
   const applyPreferredVideoQuality = (
     video: HTMLVideoElement, sessionId: number, response: Record<string, unknown> | undefined,
   ): void => {
@@ -657,24 +664,24 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     const { preferredQuality: pref = 'auto', preferHdr, videoFpsLimit = 'auto' } = runtime.config.get().smartSpeed;
     // A native selection may specify a particular format at this level. Leave it in charge
     // for this title and apply only its portable resolution on subsequent titles.
-    if (playerSelection?.session === sessionId && playerSelection.level === pref) return;
+    if (playerSelection?.title === currentTitle && playerSelection?.level === pref) return;
     playerSelection = undefined;
     const chosen = QUALITY_API_MAP.get(pref);
     let ceiling = chosen ?? autoCeiling;
     let requested: string | undefined;
-    if (sessionId === adaptiveSession && adaptiveCeiling) ceiling = adaptiveCeiling;
+    if (adaptive && adaptiveCeiling) ceiling = adaptiveCeiling;
     try {
       if (pref === 'auto' && supportsHdr && preferHdr) {
         ceiling = offeredHdrLevel(response, outputLines) ?? ceiling;
       }
-      if (response && (videoFpsLimit !== 'auto' || (pref !== 'auto' && sessionId !== adaptiveSession))) {
+      if (response && (videoFpsLimit !== 'auto' || (pref !== 'auto' && !adaptive))) {
         const offered = player.getAvailableQualityLevels?.();
         if (Array.isArray(offered) && offered.length <= 32) {
           const cap = VIDEO_LEVELS.find(([, , api]) => api === ceiling)?.[0] ?? Infinity;
           const withinRate = videoFpsLimit === 'auto' ? undefined
             : preferredFpsLevel(response, offered, Number(videoFpsLimit), cap);
           ceiling = withinRate ?? ceiling;
-          if (pref !== 'auto' && sessionId !== adaptiveSession) {
+          if (pref !== 'auto' && !adaptive) {
             requested = withinRate ?? VIDEO_LEVELS.find(([height, , api]) => height <= cap && offered.includes(api))?.[2];
           }
         }
@@ -712,7 +719,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (recoveryTimer !== undefined || video.ended || video.paused || video.seeking || doc.visibilityState === 'hidden') return;
     const player = findPlayer(video, 'setPlaybackQualityRange');
     const range = player && qualityByPlayer.get(player);
-    if (!player || !range?.fixed || range.sessionId === adaptiveSession) return;
+    if (!player || !range?.fixed || adaptive) return;
     const time = video.currentTime;
     const start = frameCounters(video);
     recoveryTimer = setTimeout(() => {
@@ -736,12 +743,31 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     const player = findPlayer(video, 'setPlaybackQualityRange');
     const range = player && qualityByPlayer.get(player);
     if (protectedTitle || video.mediaKeys || !range?.fixed || range.sessionId !== runtime.playback.getSnapshot().sessionId ||
-        range.sessionId === adaptiveSession) return;
-    adaptiveSession = range.sessionId;
-    adaptiveCeiling = range.ceiling;
+        adaptive) return;
+    requestAdaptive(video, range.sessionId, range.ceiling, reason);
+  }
+
+  function requestAdaptive(video: HTMLVideoElement, sessionId: number, ceiling: string | undefined, reason: string): void {
+    adaptive = true;
+    adaptiveCeiling = ceiling;
     cancelRecovery();
-    log('playback.adaptiveRequested', { session: adaptiveSession, reason });
-    applyPreferredVideoQuality(video, adaptiveSession, undefined);
+    log('playback.adaptiveRequested', { session: sessionId, reason });
+    applyPreferredVideoQuality(video, sessionId, undefined);
+  }
+
+  // A fixed level can fail before the first metadata, when no session exists to observe. One check
+  // per source load lets the player pick a lower level instead of retrying the fixed one.
+  function watchStart(video: HTMLVideoElement): void {
+    clearTimeout(startTimer);
+    const title = currentTitle;
+    if (!title || adaptive) return;
+    startTimer = setTimeout(() => {
+      const player = findPlayer(video, 'setPlaybackQualityRange');
+      const range = player && qualityByPlayer.get(player);
+      if (signal.aborted || currentTitle !== title || adaptive || protectedTitle || video.mediaKeys || !range?.fixed ||
+          doc.visibilityState === 'hidden' || !video.isConnected || video.paused || video.readyState > 0) return;
+      requestAdaptive(video, range.sessionId, range.ceiling, 'start');
+    }, 8000);
   }
 
   /**
@@ -918,12 +944,50 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     doc.addEventListener(event, noteEncryption, { capture: true, signal });
   }
 
+  // The TV player reports these once a title's response is ready, before its first media request.
+  const PLAYER_DATA_EVENTS = ['onPlaybackQualityChange', 'videodatachange'] as const;
+  let dataPlayer: HTMLElement | null = null;
+  const watchPlayerData = (): void => {
+    const player = doc.getElementById?.(TV_PLAYER_ELEMENT_ID) ?? null;
+    if (player === dataPlayer || typeof player?.addEventListener !== 'function') return;
+    unwatchPlayerData();
+    dataPlayer = player;
+    for (const event of PLAYER_DATA_EVENTS) player.addEventListener(event, onPlayerData);
+  };
+  const unwatchPlayerData = (): void => {
+    for (const event of PLAYER_DATA_EVENTS) dataPlayer?.removeEventListener(event, onPlayerData);
+  };
+  const onPlayerData = (): void => {
+    if (signal.aborted) return;
+    const id = watchId(new URL(view.location.href));
+    if (!id || protectedTitle === id) return;
+    const response = readPlayerMetadata(doc, id)?.response;
+    if (!response) return;
+    if (protectedStreams(response['streamingData'])) {
+      sync();
+      return;
+    }
+    // A player without our range yet gets it now; after the metadata it would reload the source.
+    const video = dataPlayer?.querySelector('video');
+    const player = video && video.readyState === 0 && !video.mediaKeys && findPlayer(video, 'setPlaybackQualityRange');
+    if (player && currentTitle === id && !qualityByPlayer.has(player)) {
+      applyPreferredVideoQuality(video, runtime.playback.getSnapshot().sessionId, response);
+    }
+  };
+  signal.addEventListener('abort', unwatchPlayerData, { once: true });
+
   const channel = new ChannelSequence();
   const syncVideo = (): void => {
     const current = new URL(view.location.href);
     const id = current.pathname === '/tv' || current.pathname.startsWith('/tv/')
       ? watchId(current) : null;
     if (protectedTitle !== id) protectedTitle = null;
+    if (currentTitle !== id) {
+      currentTitle = id;
+      adaptive = false;
+      adaptiveCeiling = undefined;
+    }
+    watchPlayerData();
     runtime.setPlayerHudRoute(id !== null);
     if (id) {
       channel.follow(tvRoute(current), id);
@@ -957,6 +1021,9 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         protectedStreams(streams))) {
       protectedTitle = id;
       cancelRecovery();
+      // Before its first media request, so the previous title's range never picks its format.
+      const player = video && findPlayer(video, 'setPlaybackQualityRange');
+      if (player) releaseQuality(player);
     }
     if (id && video && (video.readyState > 0 || video.error !== null)) {
       runtime.player.bind(video, { videoId: id, channelId: metadata?.channelId ?? null });
@@ -1095,7 +1162,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
             const player = video && findPlayer(video, 'setPlaybackQualityRange');
             if (!player) return;
             releaseQuality(player);
-            playerSelection = { session: runtime.playback.getSnapshot().sessionId, level };
+            playerSelection = { title: currentTitle, level };
           },
           value: (item) => runtime.ui.choiceValue(item),
           text: (item) => runtime.ui.choiceValueText(item),
@@ -1185,7 +1252,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           previous.smartSpeed.preferHdr !== current.smartSpeed.preferHdr) {
         // A new FPS cap must supersede a native selection even at the same resolution.
         if (previous.smartSpeed.videoFpsLimit !== current.smartSpeed.videoFpsLimit) playerSelection = undefined;
-        adaptiveSession = -1;
+        adaptive = false;
         adaptiveCeiling = undefined;
         sync();
       }
@@ -1216,6 +1283,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     for (const event of ['loadedmetadata', 'playing']) {
       doc.addEventListener(event, sync, { capture: true, signal });
     }
+    doc.addEventListener('loadstart', (event) => {
+      const video = event.target as HTMLVideoElement | null;
+      if (video?.tagName === 'VIDEO' && findPlayer(video, 'setPlaybackQualityRange')) watchStart(video);
+    }, { capture: true, signal });
     const handleBuffering = (event: Event): void => {
       const video = runtime.player.getActiveVideo();
       if (!video || event.target !== video || video.seeking || video.paused || video.ended ||
