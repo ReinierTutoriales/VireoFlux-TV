@@ -17,10 +17,20 @@
       "decision": "rejected",
       "note": "bound to a timestamp range; would block every stream once expire reaches 1.8e9 (January 2027)"
     },
+    "@@||music.youtube.com^$generichide": {
+      "source": "easylist/easylist_allowlist.txt",
+      "decision": "rejected",
+      "note": "disables generic cosmetic filters; FluxShield packages no generic cosmetic rules"
+    },
     "@@||www.youtube.com^$generichide": {
       "source": "easylist/easylist_allowlist.txt",
       "decision": "rejected",
       "note": "disables generic cosmetic filters; FluxShield packages no generic cosmetic rules"
+    },
+    "@@||youtube.com/get_video_info?$xmlhttprequest,domain=music.youtube.com|tv.youtube.com": {
+      "source": "easylist/easylist_specific_block.txt",
+      "decision": "rejected",
+      "note": "get_video and get_video_info are not requested by the current TV client (no reference in its scripts)"
     },
     "youtube.com##.ytlr-horizontal-list-renderer__items > .yt-virtual-list__container > .yt-virtual-list__item--visible.yt-virtual-list__item--selected.yt-virtual-list__item:has-text(Ad)": {
       "source": "ubo/filters.txt",

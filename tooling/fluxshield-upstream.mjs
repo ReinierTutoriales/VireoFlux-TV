@@ -32,11 +32,11 @@ export const SOURCES = [
   ['easyprivacy/easyprivacy_allowlist.txt', `${EASYLIST}easyprivacy/easyprivacy_allowlist.txt`],
 ].map(([id, url]) => ({ id, url }));
 
-/** The TV client is one document at https://www.youtube.com/tv. */
-const YT_HOST = /^(?:www\.)?youtube\.com$/;
+/** The TV client is one document at https://www.youtube.com/tv; YouTube Music stays in scope (owner, 2026-12-22). */
+const YT_HOST = /^(?:www\.|music\.)?youtube\.com$/;
 const YT_RESOURCE = /(?:^|[|./:*])(?:youtube\.com|youtubei|googlevideo\.com|ytimg\.com)/;
-/** Other YouTube products and surfaces (Music, Kids, mobile web, embeds, Studio): the TV client never loads them. */
-const OTHER_YT_HOST = /(?:^|[|./:*@])(?:(?:music|m|tv|studio|ads|gaming)\.youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtube\.googleapis\.com)/;
+/** Other YouTube surfaces (Kids, mobile web, embeds, Studio): the TV client never loads them. */
+const OTHER_YT_HOST = /(?:^|[|./:*@])(?:(?:m|tv|studio|ads|gaming)\.youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtube\.googleapis\.com)/;
 /** Link cleaning for browser navigations; the TV client does not navigate to shared links. */
 const LINK_CLEANING = /(?:^|,)(?:removeparam|urlskip)=/;
 const DECISIONS = new Set(['adopted', 'covered', 'rejected']);
