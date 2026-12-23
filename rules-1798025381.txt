@@ -1,7 +1,7 @@
 [Adblock Plus 2.0]
-! Title: VireoFlux TV Local Baseline Network & Cosmetic Rules
+! Title: VireoPlayTV Local Baseline Network & Cosmetic Rules
 ! License: GPL-3.0-only
-! Homepage: https://github.com/ReinierTutoriales/VireoFlux-TV
+! Homepage: https://github.com/ReinierTutoriales/VireoPlayTV
 ! Description: Offline network and pure-CSS cosmetic rule snapshot verified by SHA-256 before compilation.
 ! Executable scriptlets are rejected at validation and engine parse boundaries.
 
@@ -25,6 +25,13 @@
 ! Mid-roll ad-break requests. The endpoint was confirmed in the TV player script (player 05692067,
 ! 2026-12-05). The rule states only that endpoint address; EasyList lists the same endpoint.
 ||youtube.com/youtubei/v1/player/ad_break
+! The older mid-roll request. A live player response for the TV client carried its address in
+! `adBreakServiceRenderer.getAdBreakUrl` (2026-12-23). The prune rules remove that schedule; this
+! covers a schedule they miss.
+||youtube.com/get_midroll_info
+! Audience panel measurement: device token, registration and playback logging. The client asks for
+! it only after its eligibility probe fails, and plays without it (client script, 2026-12-23).
+||userpaneltv-pa.googleapis.com^$xmlhttprequest
 @@||googlevideo.com^
 @@||accounts.google.com^
 @@||ytimg.com^
@@ -63,6 +70,10 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune browse element tvMastheadRenderer
 ! Ad entries in the Shorts sequence.
 !vf-prune reel/* element command.reelWatchEndpoint.adClientParams.isAd=true
+! Shopping cards over the video. Other timely actions (up next, skip intro, music) are kept.
+!vf-prune next element timelyActionRenderer.type="TIMELY_ACTION_TYPE_SHOPPING"
+! Promotion bar over the video, delivered in player messages and in the watch overlay.
+!vf-prune player,next member mealbarPromoRenderer
 ! FluxClarity options.
 !vf-prune player,next member paidContentOverlay if clarity.paid-overlay
 !vf-prune player,next member endscreen if clarity.end-screen
@@ -81,6 +92,8 @@ www.youtube.com##ytlr-tv-masthead-renderer
 ! FluxFeed hidden channels: tiles whose long-press menu opens a hidden channel (TV client browse
 ! response observed 2026-12-07; every video tile carried its channel id at this path).
 !vf-prune browse,search,next element tileRenderer.onLongPressCommand.showMenuCommand.menu.menuRenderer.items[].menuNavigationItemRenderer.navigationEndpoint.browseEndpoint.browseId=@ if channel.hidden
+! The same menu on lockup cards, which carried every search result in a live response on 2026-12-22.
+!vf-prune browse,search,next element lockupViewModel.rendererContext.commandContext.onLongPress.innertubeCommand.showMenuCommand.menu.menuRenderer.items[].menuNavigationItemRenderer.navigationEndpoint.browseEndpoint.browseId=@ if channel.hidden
 ! FluxGuide options: side menu entries, matched by the destination each entry opens.
 ! The Shorts entry opens the Shorts player instead of a browse page, so it follows the Shorts option.
 !vf-prune guide element guideEntryRenderer.navigationEndpoint.reelWatchEndpoint if feed.shorts
