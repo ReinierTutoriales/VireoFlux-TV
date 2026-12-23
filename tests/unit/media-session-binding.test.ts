@@ -1266,12 +1266,16 @@ it.each(['earlyFormats', 'licenseInfos', 'drmParams', 'drmFamilies', 'mediaKeys'
   async (marker) => {
     const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
     const audio = vi.spyOn(VireoFluxRuntime.prototype, 'applyOriginalAudio');
+    const { FluxDisplayModule } = await import('../../modules/display/flux-display.js');
+    const wantsRate = vi.spyOn(FluxDisplayModule.prototype, 'wantsVideoFrameRate').mockReturnValue(true);
+    const frameRate = vi.spyOn(FluxDisplayModule.prototype, 'applyVideoFrameRate').mockResolvedValue(true);
     const video = videoFixture();
     let videoId = 'abcDEF12345';
     let streamingData: Record<string, unknown> = {};
     const player = {
       setPlaybackQualityRange: vi.fn(),
       getPlayerResponse: () => ({ videoDetails: { videoId }, streamingData }),
+      getStatsForNerds: () => ({ resolution: '1920x1080@24' }),
     };
     Object.assign(video, { closest: () => player });
     const doc = Object.assign(new EventTarget(), {
@@ -1285,11 +1289,18 @@ it.each(['earlyFormats', 'licenseInfos', 'drmParams', 'drmFamilies', 'mediaKeys'
         getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 1920, height: 1080 } }),
       },
     });
-    Object.assign(view, { top: view });
+    const saved = JSON.stringify({ schemaVersion: 6, smartSpeed: { defaultRate: 1.5 } });
+    Object.assign(view, {
+      top: view,
+      localStorage: { getItem: (key: string) => key === 'vireoflux.settings' ? saved : null, setItem: vi.fn(), removeItem: vi.fn() },
+    });
     try {
       activateTvDocument(view as unknown as Window);
       await vi.waitFor(() => expect(player.setPlaybackQualityRange).toHaveBeenCalled());
+      await vi.waitFor(() => expect(video.playbackRate).toBe(1.5));
+      expect(frameRate).toHaveBeenCalled();
       audio.mockClear();
+      frameRate.mockClear();
       if (marker === 'encrypted' || marker === 'waitingforkey') {
         doc.dispatchEvent(Object.defineProperty(new Event(marker), 'target', { value: video }));
       } else {
@@ -1308,15 +1319,26 @@ it.each(['earlyFormats', 'licenseInfos', 'drmParams', 'drmFamilies', 'mediaKeys'
       doc.dispatchEvent(new Event('playing'));
       doc.dispatchEvent(new Event('visibilitychange'));
       expect(audio).not.toHaveBeenCalled();
+      expect(frameRate).not.toHaveBeenCalled();
+      expect([video.playbackRate, video.defaultPlaybackRate]).toEqual([1, 1]);
+      // A speed chosen in the player stays.
+      Object.assign(video, { playbackRate: 1.25 });
+      video.dispatchEvent(new Event('ratechange'));
+      doc.dispatchEvent(new Event('playing'));
+      expect(video.playbackRate).toBe(1.25);
       expect(player.setPlaybackQualityRange.mock.calls).toEqual([['tiny', 'hd1080'], ['auto', 'auto']]);
       Object.assign(video, { mediaKeys: null });
       videoId = 'xyzDEF12345';
       doc.dispatchEvent(new Event('playing'));
       expect(player.setPlaybackQualityRange.mock.calls.at(-1)).toEqual(['tiny', 'hd1080']);
       expect(audio).toHaveBeenCalledOnce();
+      expect(video.playbackRate).toBe(1.5);
+      expect(frameRate).toHaveBeenCalled();
     } finally {
       view.dispatchEvent(new Event('pagehide'));
       audio.mockRestore();
+      wantsRate.mockRestore();
+      frameRate.mockRestore();
     }
   },
 );

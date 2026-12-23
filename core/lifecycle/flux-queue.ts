@@ -38,8 +38,17 @@ export class FluxPlaybackQueue {
     return true;
   }
 
+  /** Room for one more entry: at the limit, the oldest entry already played gives way. */
+  private makeRoom(): boolean {
+    if (this.items.length < MAX_QUEUE_ITEMS) return true;
+    if (this.currentIndex < 1) return false;
+    this.items.shift();
+    this.currentIndex -= 1;
+    return true;
+  }
+
   public add(item: QueuedVideoItem): boolean {
-    if (!item.videoId || this.items.length >= MAX_QUEUE_ITEMS) {
+    if (!item.videoId || !this.makeRoom()) {
       return false;
     }
     this.items.push(item);
@@ -47,7 +56,7 @@ export class FluxPlaybackQueue {
   }
 
   public insertNext(item: QueuedVideoItem): boolean {
-    if (!item.videoId || this.items.length >= MAX_QUEUE_ITEMS) {
+    if (!item.videoId || !this.makeRoom()) {
       return false;
     }
     const insertPos = Math.max(0, this.currentIndex + 1);

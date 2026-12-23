@@ -190,7 +190,7 @@ describe('FluxUI list scrolling', () => {
     }
     expect(layoutReads).toBe(0);
 
-    // Open FluxSkip (10 rows and the Categories header at 720p) and move to the last row.
+    // Open FluxSkip (11 rows and the Categories header at 720p) and move to the last row.
     expect(ui.openPage('Skip')).toBe(true);
     const rows = () => getChildren(trackNode)?.filter((node) => String(node.className).includes('vireoflux-setting-row'));
     expect(getChildren(trackNode)?.filter((node) => node.className === 'vf-section')).toHaveLength(1);
@@ -207,7 +207,7 @@ describe('FluxUI list scrolling', () => {
         fn({ key: 'ArrowDown', repeat: false, preventDefault: () => undefined, stopImmediatePropagation: () => undefined });
       }
     }
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-350px)');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
     expect(edges()).toMatchObject({ 'data-more-above': 'true', 'data-more-below': 'false', 'data-glide': 'true' });
 
     // A held key (repeat) snaps the list instead of gliding behind the focus.
@@ -222,7 +222,7 @@ describe('FluxUI list scrolling', () => {
     expect(getStyle(trackNode)?.transform).toBe('');
     expect(edges()).toMatchObject({ 'data-more-above': 'false', 'data-glide': 'false' });
     press('ArrowDown', false, 12);
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-350px)');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
     expect(edges()).toMatchObject({ 'data-glide': 'true' });
 
     // On the TV the engine never sets repeat: key-downs with no key-up in between are a held key.
@@ -239,14 +239,14 @@ describe('FluxUI list scrolling', () => {
       tvKey('keydown', 'ArrowDown');
       tvKey('keyup', 'ArrowDown');
     }
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-350px)');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
     expect(edges()).toMatchObject({ 'data-glide': 'true' });
 
     // Resize from 720p to 1080p (1.5x): scroll offset must recalculate so the last row stays inside the list.
     scale = 1.5;
     if (supported) reflow();
     else for (const fn of listeners.get('resize') ?? []) fn({});
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-525px)');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-630px)');
     expect(edges()).toMatchObject({ 'data-glide': 'false' });
     const scrollEl = getChildren(listNode)?.[1];
     expect((scrollEl?.attrs as Record<string, string> | undefined)?.['data-visible']).toBe('true');
@@ -257,24 +257,24 @@ describe('FluxUI list scrolling', () => {
 
     // Changing Skip adds or removes dependency text without a viewport resize.
     const thumb = getChildren(scrollEl)?.[0];
-    expect(getStyle(thumb)?.height).toBe('344px');
+    expect(getStyle(thumb)?.height).toBe('315px');
     rowPitch = 90;
     await store.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }));
     expect(descriptions()?.[0]).not.toContain('Activa');
     expect(categoryLabel()).not.toContain('Requiere Saltar segmentos');
-    expect(getStyle(thumb)?.height).toBe('267px');
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-836px)');
+    expect(getStyle(thumb)?.height).toBe('245px');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-971px)');
     rowPitch = 70;
     await store.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }));
-    expect(getStyle(thumb)?.height).toBe('344px');
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-525px)');
+    expect(getStyle(thumb)?.height).toBe('315px');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-630px)');
 
     // A font substitution changes row heights with no resize or settings event.
     if (supported) {
       expect(observed.size).toBe(2);
       rowPitch = 90;
       reflow();
-      expect(getStyle(trackNode)?.transform).toBe('translateY(-836px)');
+      expect(getStyle(trackNode)?.transform).toBe('translateY(-971px)');
     }
     // The short Clarity page fits, even after a long page was scrolled.
     rowReads = 0;

@@ -9,7 +9,7 @@ export type FluxMenuLabel = (key: FluxMessageKey) => string;
 export interface FluxMenuState {
   readonly playerManaged?: () => boolean;
   /** Whether a playback action has something to act on now; its row is left out otherwise. */
-  readonly available?: (command: 'playback.next' | 'skip.undo') => boolean;
+  readonly available?: (command: 'playback.next' | 'skip.undo' | 'skip.highlight') => boolean;
   readonly onPlayerLevel?: (level: string) => void;
   readonly value: (itemId: string) => string | null;
   readonly text: (itemId: string) => string | null;
@@ -132,6 +132,7 @@ const PLAYBACK_ENTRIES = [
   ['vireoflux.choice.quality', 'menu.maxQuality', 'flux.ui.openChoice', { icon: 'VIDEO_QUALITY', opensPanel: true }],
   ['vireoflux.choice.audio', 'menu.audioFormat', 'flux.ui.openChoice', { icon: 'AUDIOTRACK', opensPanel: true }],
   ['vireoflux.playback.next', 'menu.next', 'flux.playback.next', { icon: 'SKIP_NEXT', opensPanel: false }],
+  ['vireoflux.skip.highlight', 'menu.highlight', 'flux.skip.highlight', { icon: 'SKIP_NEXT', opensPanel: false }],
   ['vireoflux.skip.undo', 'menu.undoSkip', 'flux.skip.undo', { icon: 'UNDO', opensPanel: false }],
   ['vireoflux.settings.open', 'menu.settings', 'flux.ui.toggleSettings', { icon: 'SETTINGS', opensPanel: true }],
 ] as const;
@@ -191,6 +192,7 @@ function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel, m
   const ownQuality = playback && overlay && menu !== undefined && adoptQualityRow(items, menu);
   for (const [id, key, action, look] of playback ? PLAYBACK_ENTRIES : QUEUE_ENTRIES) {
     if ((id === 'vireoflux.playback.next' && available?.('playback.next') === false) ||
+        (id === 'vireoflux.skip.highlight' && available?.('skip.highlight') !== true) ||
         (id === 'vireoflux.skip.undo' && available?.('skip.undo') === false)) continue;
     const item = CHOICE_ROWS[id];
     if (item) {

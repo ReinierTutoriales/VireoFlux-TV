@@ -51,9 +51,18 @@ const defaultScheduler: Scheduler = {
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
-interface CacheEntry {
-  readonly etag?: string | null;
+interface VideoMarks {
   readonly segments: readonly RawValidatedSegment[];
+  readonly highlight: HighlightMark | null;
+}
+
+interface HighlightMark {
+  readonly uuid: string;
+  readonly timeSec: number;
+}
+
+interface CacheEntry extends VideoMarks {
+  readonly etag?: string | null;
   readonly expiresAtMs: number;
 }
 
@@ -70,6 +79,12 @@ const POSITIVE_TTL_MS = 10 * 60 * 1000;
 const NEGATIVE_TTL_MS = 2 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 128;
 const MIN_SEGMENT_LENGTH_SEC = 0.25;
+const HIGHLIGHT_CATEGORY = 'poi_highlight';
+/** A highlight closer than this is about to play anyway. */
+const MIN_HIGHLIGHT_LEAD_SEC = 10;
+/** Keeps the highlight prompt from replacing a segment prompt that is still on screen. */
+const PROMPT_GAP_MS = 6500;
+const NO_MARKS: VideoMarks = { segments: [], highlight: null };
 
 /**
  * SmartSkip (SponsorBlock) module.
@@ -89,12 +104,16 @@ export class SmartSkipModule implements FeatureModule {
   private readonly onSeekTo: (targetTimeSec: number, sessionId: number) => void;
   private readonly onManualPrompt: ((prompt: ManualSkipPrompt) => void) | undefined;
   private readonly onAutoSkip: ((category: SponsorCategory) => void) | undefined;
+  private readonly onHighlightPrompt: ((sessionId: number) => void) | undefined;
 
   private readonly cache = new Map<string, CacheEntry>();
   private readonly skippedUuidsInSession = new Set<string>();
   private readonly cleanups: DisposeFn[] = [];
 
   private activeSegments: readonly SponsorSegment[] = [];
+  private highlight: HighlightMark | null = null;
+  private highlightPrompted = false;
+  private lastPromptAtMs = -PROMPT_GAP_MS;
   private activeSessionId = 0;
   private pendingTimer: unknown = null;
   private fetchController: AbortController | null = null;
@@ -113,6 +132,8 @@ export class SmartSkipModule implements FeatureModule {
     readonly onManualPrompt?: (prompt: ManualSkipPrompt) => void;
     /** Called after a segment was skipped without asking. */
     readonly onAutoSkip?: (category: SponsorCategory) => void;
+    /** Called once per video when it has a highlight ahead. */
+    readonly onHighlightPrompt?: (sessionId: number) => void;
   }) {
     this.config = deps.config;
     this.playback = deps.playback;
@@ -122,6 +143,7 @@ export class SmartSkipModule implements FeatureModule {
     this.onSeekTo = deps.onSeekTo;
     this.onManualPrompt = deps.onManualPrompt;
     this.onAutoSkip = deps.onAutoSkip;
+    this.onHighlightPrompt = deps.onHighlightPrompt;
   }
 
   public initialize(): void {
@@ -194,6 +216,23 @@ export class SmartSkipModule implements FeatureModule {
     this.cache.clear();
   }
 
+  /** Whether the playing video has a highlight ahead of the current position. */
+  public canGoToHighlight(): boolean {
+    const snapshot = this.playback.getSnapshot();
+    return this.highlight !== null && snapshot.sessionId > 0 && snapshot.sessionId === this.activeSessionId &&
+      MANUAL_SKIP_PHASES.has(snapshot.phase) && this.isEffectiveEnabled(snapshot) &&
+      (snapshot.durationSec === null || this.highlight.timeSec < snapshot.durationSec) &&
+      this.highlight.timeSec > snapshot.currentTimeSec + MIN_HIGHLIGHT_LEAD_SEC;
+  }
+
+  /** Jumps to the highlight, with the same undo record as a skip. A prompt passes its session. */
+  public goToHighlight(sessionId?: number): boolean {
+    const snapshot = this.playback.getSnapshot();
+    const mark = this.highlight;
+    if (!mark || !this.canGoToHighlight() || (sessionId !== undefined && sessionId !== snapshot.sessionId)) return false;
+    return this.seekWithUndo(snapshot, mark.uuid, mark.timeSec);
+  }
+
   /** Whether the playing video has a skip that can be undone. */
   public canUndoSkip(): boolean {
     return this.lastSkipRecord !== null &&
@@ -226,7 +265,7 @@ export class SmartSkipModule implements FeatureModule {
         (!snapshot.channelId || settings.channelAllowlist.includes(snapshot.channelId))) {
       return false;
     }
-    return Object.values(settings.categoryPolicies).some((policy) => policy !== 'off');
+    return settings.highlight || Object.values(settings.categoryPolicies).some((policy) => policy !== 'off');
   }
 
   private async handleSessionStarted(
@@ -246,7 +285,7 @@ export class SmartSkipModule implements FeatureModule {
     sessionSignal.addEventListener('abort', onAbort, { once: true });
 
     try {
-      const rawSegments = await this.loadSegmentsForVideo(
+      const marks = await this.loadMarksForVideo(
         snapshot.videoId,
         controller.signal,
       );
@@ -254,21 +293,20 @@ export class SmartSkipModule implements FeatureModule {
       if (controller.signal.aborted || !this.enabled || current.sessionId !== snapshot.sessionId) {
         return;
       }
-      const policies = this.config.get().smartSkip.categoryPolicies;
-      this.activeSegments = normalizeSegmentsByPolicy(rawSegments, policies, current.durationSec);
+      const { categoryPolicies: policies, highlight } = this.config.get().smartSkip;
+      this.activeSegments = normalizeSegmentsByPolicy(marks.segments, policies, current.durationSec);
+      this.highlight = highlight ? marks.highlight : null;
       this.recomputeSchedule(current);
     } finally {
       sessionSignal.removeEventListener('abort', onAbort);
     }
   }
 
-  private async loadSegmentsForVideo(
-    videoId: string,
-    signal: AbortSignal,
-  ): Promise<readonly RawValidatedSegment[]> {
-    const { apiBaseUrl, categoryPolicies } = this.config.get().smartSkip;
-    const activeCategories = ALL_SPONSOR_CATEGORIES.filter((category) => categoryPolicies[category] !== 'off');
-    if (signal.aborted || activeCategories.length === 0) return [];
+  private async loadMarksForVideo(videoId: string, signal: AbortSignal): Promise<VideoMarks> {
+    const { apiBaseUrl, categoryPolicies, highlight } = this.config.get().smartSkip;
+    const activeCategories: string[] = ALL_SPONSOR_CATEGORIES.filter((category) => categoryPolicies[category] !== 'off');
+    if (highlight) activeCategories.push(HIGHLIGHT_CATEGORY);
+    if (signal.aborted || activeCategories.length === 0) return NO_MARKS;
 
     const categories = JSON.stringify(activeCategories);
     const cacheKey = JSON.stringify([apiBaseUrl, videoId, categories]);
@@ -278,25 +316,25 @@ export class SmartSkipModule implements FeatureModule {
       // Refresh LRU ordering.
       this.cache.delete(cacheKey);
       this.cache.set(cacheKey, cached);
-      return cached.segments;
+      return cached;
     }
     if (cached) {
       this.cache.delete(cacheKey);
     }
 
     if (now < this.backoffUntilMs) {
-      return [];
+      return NO_MARKS;
     }
 
     const prefix = await videoHashPrefix(videoId);
-    if (signal.aborted) return [];
+    if (signal.aborted) return NO_MARKS;
 
     const endpoint = new URL(
       `/api/skipSegments/${encodeURIComponent(prefix)}`,
       apiBaseUrl,
     );
     endpoint.searchParams.set('categories', categories);
-    endpoint.searchParams.set('actionTypes', '["skip"]');
+    endpoint.searchParams.set('actionTypes', highlight ? '["skip","poi"]' : '["skip"]');
 
     try {
       const response = await this.fetchFn(endpoint.toString(), {
@@ -305,33 +343,33 @@ export class SmartSkipModule implements FeatureModule {
         headers: { Accept: 'application/json', ...(cached?.etag && { 'If-None-Match': cached.etag }) },
       });
 
-      if (signal.aborted) return [];
+      if (signal.aborted) return NO_MARKS;
       const now = this.scheduler.nowMs();
       if (response.status === 304 && cached?.etag) {
         this.consecutiveFailures = 0;
         this.putCache(cacheKey, { ...cached, expiresAtMs: now + POSITIVE_TTL_MS });
-        return cached.segments;
+        return cached;
       }
       if (response.status === 404) {
         this.consecutiveFailures = 0;
         this.putCache(cacheKey, {
-          segments: [],
+          ...NO_MARKS,
           expiresAtMs: now + NEGATIVE_TTL_MS,
         });
-        return [];
+        return NO_MARKS;
       }
 
       if (!response.ok) {
         this.recordProviderFailure();
-        return [];
+        return NO_MARKS;
       }
 
       const payload: unknown = await response.json();
-      if (signal.aborted) return [];
-      const validated = extractMatchingVideoSegments(payload, videoId);
+      if (signal.aborted) return NO_MARKS;
+      const validated = extractMatchingVideoMarks(payload, videoId);
       this.consecutiveFailures = 0;
       this.putCache(cacheKey, {
-        segments: validated,
+        ...validated,
         etag: response.headers.get('etag'),
         expiresAtMs: now + POSITIVE_TTL_MS,
       });
@@ -340,7 +378,7 @@ export class SmartSkipModule implements FeatureModule {
       if (!signal.aborted) {
         this.recordProviderFailure();
       }
-      return [];
+      return NO_MARKS;
     }
   }
 
@@ -365,7 +403,7 @@ export class SmartSkipModule implements FeatureModule {
   private recomputeSchedule(snapshot: PlaybackSessionSnapshot): void {
     this.clearPendingTimer();
     if (
-      this.activeSegments.length === 0 ||
+      (this.activeSegments.length === 0 && this.highlight === null) ||
       snapshot.phase !== 'playing' ||
       snapshot.sessionId === 0 ||
       snapshot.sessionId !== this.activeSessionId ||
@@ -378,12 +416,12 @@ export class SmartSkipModule implements FeatureModule {
     const candidate = this.activeSegments.find(
       (seg) => !this.skippedUuidsInSession.has(seg.uuid) && seg.endSec > nowSec + 0.05,
     );
-    if (!candidate) {
+    if (candidate && nowSec >= candidate.startSec) {
+      this.triggerSegment(snapshot, candidate);
       return;
     }
-
-    if (nowSec >= candidate.startSec) {
-      this.triggerSegment(snapshot, candidate);
+    this.offerHighlight(snapshot);
+    if (!candidate) {
       return;
     }
 
@@ -410,6 +448,13 @@ export class SmartSkipModule implements FeatureModule {
     }, delayMs);
   }
 
+  private offerHighlight(snapshot: PlaybackSessionSnapshot): void {
+    if (this.highlightPrompted || this.scheduler.nowMs() - this.lastPromptAtMs < PROMPT_GAP_MS ||
+        !this.canGoToHighlight()) return;
+    this.highlightPrompted = true;
+    this.onHighlightPrompt?.(snapshot.sessionId);
+  }
+
   private triggerSegment(snapshot: PlaybackSessionSnapshot, segment: SponsorSegment): void {
     if (!this.isEffectiveEnabled(snapshot) || this.skippedUuidsInSession.has(segment.uuid) || !snapshot.videoId) {
       return;
@@ -417,6 +462,7 @@ export class SmartSkipModule implements FeatureModule {
     this.skippedUuidsInSession.add(segment.uuid);
 
     if (segment.policy === 'manual') {
+      this.lastPromptAtMs = this.scheduler.nowMs();
       this.onManualPrompt?.({
         sessionId: snapshot.sessionId,
         segment,
@@ -447,15 +493,18 @@ export class SmartSkipModule implements FeatureModule {
   }
 
   private skipPast(snapshot: PlaybackSessionSnapshot, segment: SponsorSegment): boolean {
+    return this.seekWithUndo(snapshot, segment.uuid, segment.endSec);
+  }
+
+  private seekWithUndo(snapshot: PlaybackSessionSnapshot, segmentUuid: string, toSec: number): boolean {
     const fromSec = snapshot.currentTimeSec;
-    const toSec = segment.endSec;
     if (!snapshot.videoId || toSec <= fromSec + 0.05) {
       return false;
     }
     this.lastSkipRecord = {
       sessionId: snapshot.sessionId,
       videoId: snapshot.videoId,
-      segmentUuid: segment.uuid,
+      segmentUuid,
       fromSec,
       toSec,
     };
@@ -477,6 +526,9 @@ export class SmartSkipModule implements FeatureModule {
       this.fetchController = null;
     }
     this.activeSegments = [];
+    this.highlight = null;
+    this.highlightPrompted = false;
+    this.lastPromptAtMs = -PROMPT_GAP_MS;
     this.activeSessionId = 0;
     this.skippedUuidsInSession.clear();
     this.lastSkipRecord = null;
@@ -524,14 +576,12 @@ export function normalizeSegmentsByPolicy(
   return normalized;
 }
 
-function extractMatchingVideoSegments(
-  payload: unknown,
-  expectedVideoId: string,
-): readonly RawValidatedSegment[] {
+function extractMatchingVideoMarks(payload: unknown, expectedVideoId: string): VideoMarks {
   if (!Array.isArray(payload)) {
-    return [];
+    return NO_MARKS;
   }
   const results: RawValidatedSegment[] = [];
+  let highlight: HighlightMark | null = null;
   for (const entry of payload) {
     if (!isRecord(entry) || entry['videoID'] !== expectedVideoId) {
       continue;
@@ -541,7 +591,7 @@ function extractMatchingVideoSegments(
       continue;
     }
     for (const rawSeg of segments) {
-      if (results.length >= 64) return results;
+      if (results.length >= 64) return { segments: results, highlight };
       if (!isRecord(rawSeg)) {
         continue;
       }
@@ -550,6 +600,13 @@ function extractMatchingVideoSegments(
       const actionType =
         typeof rawSeg['actionType'] === 'string' ? rawSeg['actionType'] : 'skip';
       const bounds = rawSeg['segment'];
+      if (category === HIGHLIGHT_CATEGORY && actionType === 'poi') {
+        const timeSec: unknown = Array.isArray(bounds) ? bounds[0] : undefined;
+        if (!highlight && uuid.length > 0 && typeof timeSec === 'number' && Number.isFinite(timeSec) && timeSec > 0) {
+          highlight = { uuid, timeSec };
+        }
+        continue;
+      }
       if (
         uuid.length === 0 ||
         !SUPPORTED_CATEGORIES.has(category) ||
@@ -579,5 +636,5 @@ function extractMatchingVideoSegments(
       });
     }
   }
-  return results;
+  return { segments: results, highlight };
 }

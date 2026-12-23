@@ -543,6 +543,24 @@ describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
     queue.dispose();
   });
 
+  it('makes room at the limit by dropping the oldest played entry, never a pending one', () => {
+    const playback = new PlaybackStateMachine();
+    const queue = new FluxPlaybackQueue(playback, () => true);
+    const id = (index: number): string => `vid_${String(index).padStart(7, '0')}`;
+    for (let index = 0; index < 100; index += 1) expect(queue.add({ videoId: id(index) })).toBe(true);
+    expect(queue.add({ videoId: id(100) })).toBe(false);
+    queue.next();
+    // The entry that plays now stays: there is nothing older to drop.
+    expect(queue.add({ videoId: id(100) })).toBe(false);
+    queue.next();
+    expect(queue.add({ videoId: id(100) })).toBe(true);
+    expect(queue.insertNext({ videoId: id(101) })).toBe(false);
+    expect(queue.getItems()[queue.getCurrentIndex()]?.videoId).toBe(id(1));
+    expect(queue.getPending()).toHaveLength(99);
+    expect(queue.getPending()[0]?.videoId).toBe(id(2));
+    queue.dispose();
+  });
+
   it('keeps the queue position when a queued video cannot be opened', () => {
     const playback = new PlaybackStateMachine();
     let canOpen = false;
@@ -1429,6 +1447,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(shown()).toEqual(['vireoflux.settings.open']);
     ready.add('playback.next').add('skip.undo');
     expect(shown()).toEqual(['vireoflux.playback.next', 'vireoflux.skip.undo', 'vireoflux.settings.open']);
+    ready.add('skip.highlight');
+    expect(shown()).toEqual([
+      'vireoflux.playback.next', 'vireoflux.skip.highlight', 'vireoflux.skip.undo', 'vireoflux.settings.open',
+    ]);
     adapter.dispose();
   });
 

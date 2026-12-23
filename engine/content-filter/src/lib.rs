@@ -1105,6 +1105,7 @@ mod tests {
     #[test]
     fn fast_forward_only_allows_ad_requests_from_youtube() {
         let rules = b"||youtube.com/youtubei/v1/player/ad_break\n\
+                      ||youtube.com/get_midroll_info\n\
                       ||googlevideo.com/initplayback^$important\n\
                       ||youtube.com/pagead/\n\
                       ||other.test/youtubei/v1/player/ad_break\n";
@@ -1128,6 +1129,7 @@ mod tests {
 
         for url in [
             c"https://www.youtube.com/youtubei/v1/player/ad_break?x=1",
+            c"https://www.youtube.com/get_midroll_info?ei=x&m_pos=0",
             c"https://r1.googlevideo.com/initplayback?x=1&oad=1",
             c"https://r1.googlevideo.com/initplayback?oad=1",
         ] {
@@ -1782,6 +1784,22 @@ mod tests {
         assert_eq!(
             String::from_utf8(out).unwrap(),
             r#"{"messages":[{"other":1}],"v":1}"#
+        );
+
+        // Shopping cards and promotion bars over the video go without any option; the other
+        // timely actions and messages stay.
+        let overlays = br#"{"playerOverlays":{"playerOverlayRenderer":{"timelyActionRenderers":[{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SHOPPING"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_UP_NEXT"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SKIP_INTRO"}}]}},"overlay":{"mealbarPromoRenderer":{"isVisible":true}}}"#;
+        let (status, out) = prune(handle, next, "", overlays);
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            r#"{"playerOverlays":{"playerOverlayRenderer":{"timelyActionRenderers":[{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_UP_NEXT"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SKIP_INTRO"}}]}},"overlay":{}}"#
+        );
+        let messages = br#"{"messages":[{"mealbarPromoRenderer":{}},{"youThereRenderer":{}}]}"#;
+        let (_, out) = prune(handle, player, "", messages);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            r#"{"messages":[{},{"youThereRenderer":{}}]}"#
         );
         // SAFETY: The handle is live and owned by this test.
         unsafe { vireoflux_content_filter_destroy(handle) };

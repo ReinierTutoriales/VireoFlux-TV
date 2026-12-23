@@ -32,6 +32,8 @@ export class SmartSpeedModule implements FeatureModule {
   private applyingInternalChange = false;
   /** While true another module (the stitched ad fallback) owns the rate. */
   private held = false;
+  /** While true (a DRM title) the player keeps its own rate; saved speeds are not applied. */
+  private playerManaged = false;
   private readonly cleanups: DisposeFn[] = [];
 
   private readonly handleExternalRateChange = (): void => {
@@ -184,8 +186,21 @@ export class SmartSpeedModule implements FeatureModule {
     if (!held) this.applyEffectiveRate();
   }
 
+  /** Leaves the rate to the player. Releasing waits for the next title to be attached. */
+  public setPlayerManaged(managed: boolean): void {
+    if (this.playerManaged === managed) return;
+    this.playerManaged = managed;
+    if (managed) this.applyEffectiveRate();
+  }
+
   private applyEffectiveRate(): void {
     if (!this.enabled || !this.mediaTarget || this.held) {
+      return;
+    }
+    if (this.playerManaged) {
+      // The element can still carry the saved speed of the previous title. Only this module sets
+      // the default rate, so another value than 1 is ours to undo.
+      if (this.mediaTarget.defaultPlaybackRate !== 1) this.applySessionRate(1, true);
       return;
     }
     const settings = this.config.get().smartSpeed;

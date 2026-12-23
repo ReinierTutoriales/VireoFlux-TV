@@ -321,7 +321,7 @@ const SHIELD_ROWS: ReadonlySet<string> = new Set([
 export function disabledDependency(id: string, settings: VireoFluxSettings): FluxMessageKey | null {
   if (SHIELD_ROWS.has(id) && !settings.contentFilter.enabled) return 'dependency.shield';
   if (id.startsWith('smartSkip.policy.') && !settings.smartSkip.enabled) return 'dependency.skip';
-  if (id === 'smartSkip.channelExemption' && !settings.smartSkip.enabled) return 'dependency.skip';
+  if ((id === 'smartSkip.channelExemption' || id === 'smartSkip.highlight') && !settings.smartSkip.enabled) return 'dependency.skip';
   if (id.startsWith('clearView.replace') && !settings.clearView.enabled) return 'dependency.clarity';
   if ((id === 'display.seamlessOnly' || id === 'display.switchHoldMs') &&
       !(settings.display.enabled && settings.display.autoFrameRate)) return 'dependency.display';
@@ -569,6 +569,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'Sponsors and intros marked by the SponsorBlock community',
     (s) => s.smartSkip.enabled,
     (s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }),
+  ),
+  boolItem(
+    'smartSkip.highlight',
+    'Skip',
+    'Jump to the highlight',
+    'Offers a button to the main moment when the community marked it',
+    (s) => s.smartSkip.highlight,
+    (s) => ({ ...s, smartSkip: { ...s.smartSkip, highlight: !s.smartSkip.highlight } }),
   ),
   ...ALL_SPONSOR_CATEGORIES.map((category) =>
     listItem(
@@ -820,13 +828,13 @@ const MENU_LAYOUT: readonly FluxUIPageLayout[] = [
     sections: [
       { title: null, rows: ['smartSpeed.defaultRate', 'smartSpeed.channelRate', 'smartSpeed.preservesPitch'] },
       { title: 'section.controls', rows: ['ui.numberKeySeek', 'playback.share'] },
-      { title: 'section.queue', rows: ['playback.queue', 'playback.clearQueue'] },
+      { title: 'section.queue', rows: ['playback.queue', 'playback.playQueue', 'playback.clearQueue'] },
     ],
   },
   {
     category: 'Skip', title: 'FluxSkip', icon: 'skip', summaryId: 'smartSkip.enabled',
     sections: [
-      { title: null, rows: ['smartSkip.enabled', 'smartSkip.channelExemption'] },
+      { title: null, rows: ['smartSkip.enabled', 'smartSkip.highlight', 'smartSkip.channelExemption'] },
       { title: 'section.categories', rows: ALL_SPONSOR_CATEGORIES.map((category) => `smartSkip.policy.${category}`) },
     ],
   },

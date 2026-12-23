@@ -166,7 +166,7 @@ describe('segment categories follow the official server list', () => {
     // The item list is private; the page structure is what this contract checks.
     const { items } = ui as unknown as { items: readonly FluxUISettingItem[] };
     const ids = items.filter((item) => item.category === 'Skip').map((item) => item.id);
-    expect(ids).toEqual(['smartSkip.enabled', ...ALL_SPONSOR_CATEGORIES.map((c) => `smartSkip.policy.${c}`)]);
+    expect(ids).toEqual(['smartSkip.enabled', 'smartSkip.highlight', ...ALL_SPONSOR_CATEGORIES.map((c) => `smartSkip.policy.${c}`)]);
     for (const category of ALL_SPONSOR_CATEGORIES) {
       const fallback = { label: 'x', description: 'x' };
       expect(localizeItemText('es', `smartSkip.policy.${category}`, fallback)).not.toBe(fallback);

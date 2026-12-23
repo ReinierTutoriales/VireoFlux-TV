@@ -25,6 +25,13 @@
 ! Mid-roll ad-break requests. The endpoint was confirmed in the TV player script (player 05692067,
 ! 2026-12-05). The rule states only that endpoint address; EasyList lists the same endpoint.
 ||youtube.com/youtubei/v1/player/ad_break
+! The older mid-roll request. A live player response for the TV client carried its address in
+! `adBreakServiceRenderer.getAdBreakUrl` (2026-12-23). The prune rules remove that schedule; this
+! covers a schedule they miss.
+||youtube.com/get_midroll_info
+! Audience panel measurement: device token, registration and playback logging. The client asks for
+! it only after its eligibility probe fails, and plays without it (client script, 2026-12-23).
+||userpaneltv-pa.googleapis.com^$xmlhttprequest
 @@||googlevideo.com^
 @@||accounts.google.com^
 @@||ytimg.com^
@@ -63,6 +70,10 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune browse element tvMastheadRenderer
 ! Ad entries in the Shorts sequence.
 !vf-prune reel/* element command.reelWatchEndpoint.adClientParams.isAd=true
+! Shopping cards over the video. Other timely actions (up next, skip intro, music) are kept.
+!vf-prune next element timelyActionRenderer.type="TIMELY_ACTION_TYPE_SHOPPING"
+! Promotion bar over the video, delivered in player messages and in the watch overlay.
+!vf-prune player,next member mealbarPromoRenderer
 ! FluxClarity options.
 !vf-prune player,next member paidContentOverlay if clarity.paid-overlay
 !vf-prune player,next member endscreen if clarity.end-screen
