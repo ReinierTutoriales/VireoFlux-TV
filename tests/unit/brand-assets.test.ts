@@ -68,7 +68,7 @@ describe('VireoFlux TV brand assets', () => {
     const svg = readFileSync(join(ROOT, 'assets/brand/vireoflux-banner.svg'), 'utf8');
     const readme = readFileSync(join(ROOT, 'assets/brand/vireoflux-readme.svg'), 'utf8');
     const paths = [...banner.matchAll(/android:pathData="([^"]+)"/g)].map((match) => match[1]);
-    expect(paths.length).toBe(11);
+    expect(paths.length).toBe(16);
     for (const path of paths) expect(svg).toContain(`d="${path}"`);
     expect(paths[0]).toBe('M0,0H320V180H0Z');
     expect(readme).toContain('viewBox="0 0 1280 480"');
@@ -77,7 +77,9 @@ describe('VireoFlux TV brand assets', () => {
     const legacy = readFileSync(join(ANDROID, 'mipmap/ic_app.xml'), 'utf8');
     expect(legacy).not.toContain('@drawable/ic_app_background');
     expect(legacy).toContain('M0.5,24A23.5,23.5');
-    // Overlapping font contours need nonzero fill. Only the inner ring reverses winding.
+    // The lettering is stroked, so every stroke needs round ends and joins.
+    expect(banner.match(/android:strokeLineCap="round" android:strokeLineJoin="round"/g)).toHaveLength(6);
+    // The ring needs nonzero fill. Only its inner edge reverses winding.
     expect(banner).not.toContain('evenOdd');
     expect(svg + readme).not.toContain('evenodd');
     expect(paths[2]).toMatch(/ 0 1,1 .* 0 1,0 /);

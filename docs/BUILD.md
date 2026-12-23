@@ -25,7 +25,7 @@ The official Android TV source build uses the release and commit in [upstream.lo
 
 ## Reproduce brand assets
 
-Use `Pillow==13.0.0` and `resvg_py==0.5.0` in a Python virtual environment. Run `python3 tooling/build-brand-assets.py --check` to compare the tracked assets with a clean generation. Omit `--check` to refresh the previews, FluxUI mark, Settings thumbnail and Android XML together with the generated resource hunks in patch 0002. The lettering outlines are tracked in `assets/brand/lettering.json`. To regenerate them, also install `fontTools==4.69.1` and `uharfbuzz`, download the variable font from the [pinned font source](https://github.com/google/fonts/tree/1179807583d55291a13604e30b6affd988d08bb4/ofl/googlesansflex) and pass it with `--font <font-file>`; the generator verifies its SHA-256.
+Use `Pillow==13.0.0` and `resvg_py==0.5.0` in a Python virtual environment. Run `python3 tooling/build-brand-assets.py --check` to compare the tracked assets with a clean generation. Omit `--check` to refresh the previews, FluxUI mark, Settings thumbnail and Android XML together with the generated resource hunks in patch 0002. The letters are drawn in the generator, so no font is needed.
 
 ## Owned local module toolchain and CI workflows
 - Node.js `26.15.1` (active LTS), `typescript@7.1.2`, `oxlint@1.99.0` with `oxlint-tsgolint@7.1.2000`, `vitest@5.1.2`, and `esbuild@0.28.2` (`target: chrome138` matching Cobalt 27's Chromium `138.0.7204.311` / V8 `13.8.258.54`).
