@@ -1,6 +1,6 @@
 # Pending work and implementation plan
 
-Updated 2026-12-23. Source version: `0.1.23`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoPlayTV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
+Updated 2026-12-23. Source version: `0.1.24`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoPlayTV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
 
 ## 1. Open gates on delivered work
 
@@ -11,7 +11,7 @@ Updated 2026-12-23. Source version: `0.1.23`. See the [latest published APK](htt
 | Release 0.1.13 | [Published](https://github.com/ReinierTutoriales/VireoPlayTV/releases/tag/v0.1.13) from `c6d3e55`, code 113 ([release checks](VALIDATION.md#0113-release-2026-12-16)). [Owner device audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) on TV B: no crash, stable memory, resize fix confirmed, 60 fps playback smooth; 25 fps stayed at 60 Hz with "Seamless only" as designed. | Deferred, not a gate: a 25 or 24 fps video with "Seamless only" off to exercise patch 0009 after a refresh switch. | Owner with maintainer |
 | Player settings and output | [Output checks](VALIDATION.md#playback-output-and-quality-policies), with [one quality and one audio list restored](VALIDATION.md#one-quality-and-one-audio-list-restored-2026-12-20): the player's Calidad row and own list share the saved quality; the surround toggle shares the saved channels. | Build with patch 0011. Check the Calidad row and list check marks, real format selection, HDR transfer, surround toggle, stereo and passthrough on both TVs. | Owner with maintainer |
 | Release 0.1.19 | Published [v0.1.19](https://github.com/ReinierTutoriales/VireoPlayTV/releases/tag/v0.1.19) from `6a6cff4`, code 119. | None. | Done |
-| Release 0.1.23 | First release under `com.reiniertutoriales.vireoplaytv`, code 123. Publication without a draft approved by the owner on 2026-12-23. | Gold build on `main`, then `release-apk`. TV checks follow publication. See [candidate checks](VALIDATION.md#0123-release-candidate). | Owner with maintainer |
+| Release 0.1.24 | Candidate for Android ARMv7, code 124. | After integration, build `android-arm` gold `full-apk` from main and run the [candidate checks](VALIDATION.md#0124-release-candidate). | Owner with maintainer |
 | Second runtime audit | [Queue fixes, new FluxShield rules and dependency updates](VALIDATION.md#second-runtime-audit-2026-12-23), after 0.1.22. | Merged; the bundle ships in 0.1.23. The same rules are signed as generation `1798025381`. | Owner with maintainer |
 | Release 0.1.22 | Published [v0.1.22](https://github.com/ReinierTutoriales/VireoPlayTV/releases/tag/v0.1.22), code 122. | TV checks follow publication (owner decision, 2026-12-22). See [candidate checks](VALIDATION.md#0122-release-candidate). | Owner |
 | Release 0.1.21 | Signed draft from `7a0326c`, code 121. Not published; replaced by 0.1.22. | None. | Done |

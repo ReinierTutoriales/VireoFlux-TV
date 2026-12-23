@@ -1798,6 +1798,14 @@ Build review before dispatch (cobalt-engine runs on `main` from 2026-12-18 to 20
 
 Release validation requires a gold ARMv7 APK and verification of its signature and version. The owner then uses it on TV; problems found are reported and fixed.
 
+### 0.1.24 release candidate
+
+Base `6cb86e4` includes #231. The signed rules channel already carries generation `1798050937`. The APK build and device checks are pending.
+
+- Build `android-arm` gold `full-apk` from the integrated commit. Verify version 0.1.24 (124), package and signing certificate before installing over 0.1.23. Check that preferences survive.
+- Check TV startup and combined `get_watch` responses for playable videos and intact recommendation tiles.
+- Replay the same video with ad fast-forward off and then on. Check that normal playback resumes and the next title starts normally when the player reuses the video element. On protected titles verify mute-only behavior during ads and restored audio afterward.
+
 ### 0.1.23 release candidate
 
 Version 0.1.23 maps to Android version code 123. Source changes since 0.1.22:
