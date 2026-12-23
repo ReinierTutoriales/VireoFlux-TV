@@ -169,7 +169,7 @@ def notes(*lines: str) -> str:
 def release(draft: bool, **overrides) -> dict:
     value = {
         "draft": draft,
-        "name": f"VireoFlux TV {VERSION}",
+        "name": f"VireoPlayTV {VERSION}",
         "target_commitish": SHA,
         "body": notes(f"{DIGEST}  {APK}"),
         "assets": [{"name": APK, "size": len(APK_BYTES), "digest": f"sha256:{DIGEST}",
