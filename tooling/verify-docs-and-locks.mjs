@@ -216,7 +216,7 @@ for (const docFile of canonicalIdentityDocs) {
   const text = fs.readFileSync(docFile, 'utf8');
   const rel = path.relative(root, docFile);
   assert(text.includes('ReinierTutoriales'), `${rel} must declare owner ReinierTutoriales`);
-  assert(text.includes('VireoFlux TV'), `${rel} must declare product VireoFlux TV`);
+  assert(text.includes('VireoPlayTV'), `${rel} must declare product VireoPlayTV`);
   assert(
     text.includes('com.reiniertutoriales.vireofluxtv'),
     `${rel} must declare Android package com.reiniertutoriales.vireofluxtv`,
@@ -253,7 +253,7 @@ function collectScannableFiles(dir) {
 const ownerRepoRegex = /github\.com\/ReinierTutoriales\/([A-Za-z0-9_.-]+)/g;
 const ownerPkgRegex = /\bcom\.reiniertutoriales\.([a-z0-9_]+)/g;
 const inferredPersonalNameRegex = /\bReinier\s+[A-Z][a-z]+/;
-const nonCanonicalVireoRegex = /\bVireo(?!Flux)[A-Z][A-Za-z0-9_]*/;
+const nonCanonicalVireoRegex = /\bVireo(?!Flux|PlayTV\b)[A-Z][A-Za-z0-9_]*/;
 const personalMailRegex = /[A-Za-z0-9._%+-]+@(?:gmail|hotmail|outlook|yahoo|icloud|protonmail|proton)\.[A-Za-z]{2,}/i;
 const aiIdentityRegex = /\b(?:Anthropic|ChatGPT|OpenAI|Antigravity|Copilot)\b|noreply@anthropic\.com/i;
 

@@ -806,7 +806,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(textOf(menuRows[8], 'vf-state')).toBe('Auto');
     expect(textOf(menuRows[9], 'vf-state')).toBe('On');
     // The FluxShield state is shown once, on its row; the header carries only the product name.
-    expect(textOf(livePanel(), 'vf-title')).toBe('VireoFlux TV');
+    expect(textOf(livePanel(), 'vf-title')).toBe('VireoPlayTV');
     expect(walk(livePanel()).some((c) => c.className === 'vf-status')).toBe(false);
     expect(fakeDoc.activeElement).toBe(menuRows[0]);
 
@@ -1227,7 +1227,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const labels = popupCmd.openPopupAction.popup.menuRenderer.items.map(
       (i) => (i['menuNavigationItemRenderer'] as { text: { simpleText: string } }).text.simpleText,
     );
-    expect(labels).toEqual(['Siguiente en la cola', 'Deshacer salto', 'VireoFlux TV']);
+    expect(labels).toEqual(['Siguiente en la cola', 'Deshacer salto', 'VireoPlayTV']);
 
     // Card context menu containing a watchEndpoint videoId gets idempotent Play Next & Add to Flux Queue items.
     const cardMenuCmd = {

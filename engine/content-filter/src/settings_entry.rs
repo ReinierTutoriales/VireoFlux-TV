@@ -1,8 +1,8 @@
-//! VireoFlux TV section in the TV client's Settings page.
+//! VireoPlayTV section in the TV client's Settings page.
 //!
 //! The Settings page is built from the `youtubei/v1/account/get_setting` response, whose
-//! top-level `items` array lists the setting categories. One fixed category holding a "VireoFlux TV
-//! settings" action is added as the first item, so the VireoFlux TV settings panel is reachable with the D-pad on
+//! top-level `items` array lists the setting categories. One fixed category holding a "VireoPlayTV
+//! settings" action is added as the first item, so the VireoPlayTV settings panel is reachable with the D-pad on
 //! every remote, including those without a Menu key.
 //!
 //! The category is fixed data compiled into the module: it is not read from rule lists, and its
@@ -40,14 +40,14 @@ macro_rules! entry_json {
 
 /// English entry; the default for every language without its own entry.
 pub(crate) const ENTRY_EN: &[u8] = entry_json!(
-    "VireoFlux TV settings",
+    "VireoPlayTV settings",
     "Ad blocking, segment skipping, playback, captions and appearance",
     "Open settings"
 )
 .as_bytes();
 /// Spanish entry.
 pub(crate) const ENTRY_ES: &[u8] = entry_json!(
-    "Ajustes de VireoFlux TV",
+    "Ajustes de VireoPlayTV",
     "Bloqueo de anuncios, salto de segmentos, reproducción, subtítulos y apariencia",
     "Abrir ajustes"
 )
@@ -60,7 +60,7 @@ pub(crate) const MAX_ENTRY_LEN: usize = if ENTRY_EN.len() > ENTRY_ES.len() {
 };
 
 /// The entry for a BCP 47 or POSIX locale such as `es-US` or `es_ES`; English otherwise. The
-/// VireoFlux TV panel resolves its own language from the same system locale.
+/// VireoPlayTV panel resolves its own language from the same system locale.
 pub(crate) fn entry(locale: &str) -> &'static [u8] {
     let language = locale.trim().as_bytes();
     if language.len() >= 2

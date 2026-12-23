@@ -1,8 +1,8 @@
-# VireoFlux TV
+# VireoPlayTV
 
-<img src="assets/brand/vireoflux-readme.svg" alt="VireoFlux TV" width="640">
+<img src="assets/brand/vireoflux-readme.svg" alt="VireoPlayTV" width="640">
 
-VireoFlux TV is an independent client for YouTube on Android TV and Google TV. It runs on Cobalt and provides playback controls and settings designed for a TV remote.
+VireoPlayTV is an independent client for YouTube on Android TV and Google TV. It runs on Cobalt and provides playback controls and settings designed for a TV remote.
 
 ## Download and install
 
@@ -26,4 +26,4 @@ The published APK is for **32-bit ARM (`armeabi-v7a`)**. Open the release notes 
 | [Project rules](AGENTS.md) · [Roadmap](docs/ROADMAP.md) | Development workflow and planned work |
 
 ## License
-Original VireoFlux TV software is licensed under [GPL-3.0-only](LICENSE). Third-party components retain their applicable licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Prior valid grants remain unaffected.
+Original VireoPlayTV software is licensed under [GPL-3.0-only](LICENSE). Third-party components retain their applicable licenses and notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Prior valid grants remain unaffected.

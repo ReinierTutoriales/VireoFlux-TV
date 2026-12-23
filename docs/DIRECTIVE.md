@@ -1,11 +1,11 @@
-# VireoFlux TV — Directiva maestra de ingeniería, desarrollo y optimización integral
+# VireoPlayTV — Directiva maestra de ingeniería, desarrollo y optimización integral
 
 > **Estado:** Documento rector de arquitectura e ingeniería del producto. Para el estado verificado de implementación, compilación y pruebas físicas en dispositivos Android TV, consultar [ROADMAP.md](ROADMAP.md) y [VALIDATION.md](VALIDATION.md).
 
 ## 1. Identidad y objetivo
 
 **Propietario en GitHub:** `ReinierTutoriales` (usar siempre `ReinierTutoriales` para referirse a la cuenta propietaria, sin inferir una identidad personal a partir del nombre de usuario)  
-**Producto:** VireoFlux TV  
+**Producto:** VireoPlayTV  
 **Identificador de paquete Android:** `com.reiniertutoriales.vireofluxtv`  
 **Repositorio oficial:** [ReinierTutoriales/VireoFlux-TV](https://github.com/ReinierTutoriales/VireoFlux-TV)  
 **Plataforma:** Android TV y Google TV  

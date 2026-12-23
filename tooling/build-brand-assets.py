@@ -300,7 +300,7 @@ def settings_thumbnail():
     import io
     import resvg_py
     from PIL import Image
-    source = svg(960, 960, emblem(480, 480, 476), "VireoFlux TV")
+    source = svg(960, 960, emblem(480, 480, 476), "VireoPlayTV")
     image = Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=source)))).convert("RGBA")
     image = image.resize((240, 240), Image.Resampling.BOX)
     png = io.BytesIO()
@@ -338,10 +338,10 @@ def outputs(lettering):
             "@drawable/ic_app_background", "@drawable/ic_app_foreground", "@drawable/ic_app_monochrome"),
     }
     return {
-        "assets/brand/vireoflux-readme.svg": svg(1280, 480, logo(lettering), "VireoFlux TV"),
-        "assets/brand/vireoflux-emblem.svg": svg(512, 512, emblem(256, 256, 255), "VireoFlux TV"),
-        "assets/brand/vireoflux-icon.svg": svg(48, 48, emblem(24, 24, 23.5, small=True), "VireoFlux TV"),
-        "assets/brand/vireoflux-banner.svg": svg(320, 180, banner(lettering), "VireoFlux TV"),
+        "assets/brand/vireoflux-readme.svg": svg(1280, 480, logo(lettering), "VireoPlayTV"),
+        "assets/brand/vireoflux-emblem.svg": svg(512, 512, emblem(256, 256, 255), "VireoPlayTV"),
+        "assets/brand/vireoflux-icon.svg": svg(48, 48, emblem(24, 24, 23.5, small=True), "VireoPlayTV"),
+        "assets/brand/vireoflux-banner.svg": svg(320, 180, banner(lettering), "VireoPlayTV"),
         "modules/interface/flux-brand.ts": brand_ts(),
         "engine/content-filter/src/settings-brand.png.base64": settings_thumbnail(),
         PATCH: patched(android),

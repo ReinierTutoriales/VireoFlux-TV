@@ -1,6 +1,6 @@
 # Architecture
 
-The official repository is [ReinierTutoriales/VireoFlux-TV](https://github.com/ReinierTutoriales/VireoFlux-TV). VireoFlux TV uses the official Cobalt Android TV configuration with Starboard media. The upstream release, commit and coupled toolchain are recorded in [upstream.lock](../engine/cobalt/upstream.lock). The Android application ID is `com.reiniertutoriales.vireofluxtv`. Decisions and rationale are recorded in [ADR 0001](adr/0001-runtime-selection.md), [ADR 0002](adr/0002-cobalt-androidtv-integration-and-security.md) and [ADR 0003](adr/0003-fluxshield-shared-module.md).
+The official repository is [ReinierTutoriales/VireoFlux-TV](https://github.com/ReinierTutoriales/VireoFlux-TV). VireoPlayTV uses the official Cobalt Android TV configuration with Starboard media. The upstream release, commit and coupled toolchain are recorded in [upstream.lock](../engine/cobalt/upstream.lock). The Android application ID is `com.reiniertutoriales.vireofluxtv`. Decisions and rationale are recorded in [ADR 0001](adr/0001-runtime-selection.md), [ADR 0002](adr/0002-cobalt-androidtv-integration-and-security.md) and [ADR 0003](adr/0003-fluxshield-shared-module.md).
 
 ## Runtime layers
 

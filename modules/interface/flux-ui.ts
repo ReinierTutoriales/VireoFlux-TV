@@ -702,7 +702,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     'ui.theme',
     'Interface',
     'AMOLED black',
-    'Pure black VireoFlux panels; saves power on OLED screens',
+    'Pure black VireoPlayTV panels; saves power on OLED screens',
     (s) => s.ui.theme === 'amoled',
     (s) => ({ ...s, ui: { ...s.ui, theme: s.ui.theme === 'amoled' ? 'standard' : 'amoled' } }),
   ),
