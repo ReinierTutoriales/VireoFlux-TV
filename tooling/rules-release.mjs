@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 export const MAX_RULES_BYTES = 2 * 1024 * 1024;
-const HEADER = 'vireoflux-rules 1';
+const HEADER = 'vireoplay-rules 1';
 const SPKI_ED25519_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
 /**
@@ -102,7 +102,7 @@ export function verifyRelease(dir, anchors) {
     throw new Error('manifest signature is not trusted');
   }
   const match =
-    /^vireoflux-rules 1\ngeneration ([1-9]\d*)\nsize ([1-9]\d*)\nsha256 ([0-9a-f]{64})\n(?:grammar ([2-9]|[1-9]\d+)\n)?$/.exec(
+    /^vireoplay-rules 1\ngeneration ([1-9]\d*)\nsize ([1-9]\d*)\nsha256 ([0-9a-f]{64})\n(?:grammar ([2-9]|[1-9]\d+)\n)?$/.exec(
       manifest.toString('ascii'),
     );
   if (!match) throw new Error('manifest is not canonical');

@@ -7,7 +7,7 @@ index b9266f00c1fe34213a7a1bed6f24be07a5463b21..dc527f685b83961d3cf11dd9438d4ef3
    output = cobalt_manifest
    variables = [
 -    "manifest_package=dev.cobalt.coat",
-+    "manifest_package=com.reiniertutoriales.vireofluxtv",
++    "manifest_package=com.reiniertutoriales.vireoplaytv",
 +    "launcher_label=VireoPlayTV",
 +    # Empty, not "false": template variables are strings and only an empty one is falsy.
 +    # No advertising ID permission, so Android 13+ returns a zeroed ID to the page.

@@ -19,7 +19,7 @@ describe('validation plan', () => {
 
   it('requires an engine build for patches, locks, native filter sources and build scripts', () => {
     for (const file of [
-      'engine/cobalt/patches/0004-vireoflux-runtime-bridge.patch',
+      'engine/cobalt/patches/0004-vireoplay-runtime-bridge.patch',
       'engine/cobalt/upstream.lock',
       'engine/content-filter/src/lib.rs',
       'engine/content-filter/keys/rules-signing.pub',

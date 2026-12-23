@@ -9,7 +9,7 @@ index 5f475c1..969f888 100644
 -    deps += [ "android:cobalt_apk" ]
 +    deps += [
 +      "android:cobalt_apk",
-+      "//cobalt/browser/vireoflux_content_engine:vireoflux_content_engine_unittests($host_toolchain)",
++      "//cobalt/browser/vireoplay_content_engine:vireoplay_content_engine_unittests($host_toolchain)",
 +    ]
    } else if (is_ios && target_platform == "tvos") {
      deps += [ ":cobalt" ]
@@ -34,7 +34,7 @@ index f1c7588..b9266f0 100644
    sources = [
      "apk/app/src/app/java/dev/cobalt/app/CobaltApplication.java",
      "apk/app/src/app/java/dev/cobalt/app/MainActivity.java",
-+    "apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java",
++    "apk/app/src/app/java/dev/cobalt/app/VireoPlayRulesUpdater.java",
    ]
  }
  
@@ -43,16 +43,16 @@ index f1c7588..b9266f0 100644
 -  renaming_sources = [ "$root_out_dir/fonts/fonts.xml" ]
 -  renaming_destinations = [ "fonts/fonts.xml" ]
 +  renaming_sources = [
-+    "$root_gen_dir/vireoflux/default-rules.txt",
++    "$root_gen_dir/vireoplay/default-rules.txt",
 +    "$root_out_dir/fonts/fonts.xml",
 +  ]
 +  renaming_destinations = [
-+    "vireoflux/default-rules.txt",
++    "vireoplay/default-rules.txt",
 +    "fonts/fonts.xml",
 +  ]
    disable_compression = true
    deps = [
-+    "//cobalt/browser/vireoflux_content_engine:stage_default_rules",
++    "//cobalt/browser/vireoplay_content_engine:stage_default_rules",
      "//starboard/content/fonts:copy_font_data",
      "//starboard/content/fonts:fonts_xml",
    ]
@@ -103,12 +103,12 @@ index cfc24f8..111dc2d 100644
 + * exposes the D-pad-accessible VireoPlayTV Settings dialog for Content Engine.
   */
  public class MainActivity extends CobaltActivity {
-+  @VisibleForTesting static final String PREFS_NAME = "vireoflux_settings";
++  @VisibleForTesting static final String PREFS_NAME = "vireoplay_settings";
 +  @VisibleForTesting static final String PREF_CONTENT_ENGINE_ENABLED = "content_engine_enabled";
 +
 +  private boolean mSettingsKeyArmed = false;
 +  @Nullable private AlertDialog mSettingsDialog;
-+  @Nullable private VireoFluxRulesUpdater mRulesUpdater;
++  @Nullable private VireoPlayRulesUpdater mRulesUpdater;
  
    @Override
    protected StarboardBridge createStarboardBridge(String[] args, String startDeepLink) {
@@ -118,7 +118,7 @@ index cfc24f8..111dc2d 100644
      super.onCreate(savedInstanceState);
 +    CobaltContentBrowserClient.setContentEngineEnabled(readPersistedContentEngineEnabled());
 +    mRulesUpdater =
-+        new VireoFluxRulesUpdater(this, getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE));
++        new VireoPlayRulesUpdater(this, getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE));
 +  }
 +
 +  @Override
@@ -185,14 +185,14 @@ index cfc24f8..111dc2d 100644
 +      boolean shouldOpen = mSettingsKeyArmed && !event.isCanceled();
 +      mSettingsKeyArmed = false;
 +      if (shouldOpen) {
-+        showVireoFluxSettingsDialog();
++        showVireoPlaySettingsDialog();
 +      }
 +      return true;
 +    }
 +    return super.onKeyUp(keyCode, event);
 +  }
 +
-+  private void showVireoFluxSettingsDialog() {
++  private void showVireoPlaySettingsDialog() {
 +    if (isFinishing() || isDestroyed()) {
 +      return;
 +    }
@@ -201,12 +201,12 @@ index cfc24f8..111dc2d 100644
 +    }
 +
 +    boolean currentEnabled = CobaltContentBrowserClient.isContentEngineEnabled();
-+    CharSequence[] items = new CharSequence[] {getString(R.string.vireoflux_content_engine_toggle)};
++    CharSequence[] items = new CharSequence[] {getString(R.string.vireoplay_content_engine_toggle)};
 +    boolean[] checkedItems = new boolean[] {currentEnabled};
 +
 +    mSettingsDialog =
 +        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-+            .setTitle(R.string.vireoflux_settings_title)
++            .setTitle(R.string.vireoplay_settings_title)
 +            .setMultiChoiceItems(
 +                items,
 +                checkedItems,
@@ -215,7 +215,7 @@ index cfc24f8..111dc2d 100644
 +                    applyContentEngineEnabled(isChecked);
 +                  }
 +                })
-+            .setPositiveButton(R.string.vireoflux_settings_close, (dialog, which) -> dialog.dismiss())
++            .setPositiveButton(R.string.vireoplay_settings_close, (dialog, which) -> dialog.dismiss())
 +            .setOnDismissListener(
 +                dialog -> {
 +                  mSettingsDialog = null;
@@ -228,11 +228,11 @@ index cfc24f8..111dc2d 100644
 +    mSettingsDialog.show();
    }
  }
-diff --git a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java
+diff --git a/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoPlayRulesUpdater.java b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoPlayRulesUpdater.java
 new file mode 100644
 index 0000000..6a86c51
 --- /dev/null
-+++ b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java
++++ b/cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoPlayRulesUpdater.java
 @@ -0,0 +1,402 @@
 +package dev.cobalt.app;
 +
@@ -267,11 +267,11 @@ index 0000000..6a86c51
 + * generation that is not newer than the highest one ever activated is ignored (rollback
 + * protection). Any failure keeps the active rules.
 + */
-+final class VireoFluxRulesUpdater {
-+  private static final String TAG = "VireoFluxRules";
++final class VireoPlayRulesUpdater {
++  private static final String TAG = "VireoPlayRules";
 +  @VisibleForTesting
 +  static final String CHANNEL_URL =
-+      "https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/";
++      "https://raw.githubusercontent.com/ReinierTutoriales/VireoPlayTV/rules-channel/";
 +  @VisibleForTesting static final long CHECK_INTERVAL_MS = 12L * 60 * 60 * 1000;
 +  private static final int MAX_MANIFEST_BYTES = 256;
 +  private static final int SIGNATURE_BYTES = 64;
@@ -311,7 +311,7 @@ index 0000000..6a86c51
 +  private final ScheduledThreadPoolExecutor mExecutor =
 +      new ScheduledThreadPoolExecutor(1,
 +          runnable -> {
-+            Thread thread = new Thread(runnable, "VireoFluxRules");
++            Thread thread = new Thread(runnable, "VireoPlayRules");
 +            thread.setDaemon(true);
 +            thread.setPriority(Thread.MIN_PRIORITY);
 +            return thread;
@@ -324,10 +324,10 @@ index 0000000..6a86c51
 +        if (MainActivity.PREF_CONTENT_ENGINE_ENABLED.equals(key)) restartCheck();
 +      };
 +
-+  VireoFluxRulesUpdater(Context context, SharedPreferences prefs) {
++  VireoPlayRulesUpdater(Context context, SharedPreferences prefs) {
 +    mExecutor.setRemoveOnCancelPolicy(true);
 +    mPrefs = prefs;
-+    mDir = new File(context.getFilesDir(), "vireoflux-rules");
++    mDir = new File(context.getFilesDir(), "vireoplay-rules");
 +  }
 +
 +  synchronized void onStart() {
@@ -597,7 +597,7 @@ index 0000000..6a86c51
 +      connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
 +      connection.setReadTimeout(READ_TIMEOUT_MS);
 +      connection.setUseCaches(false);
-+      connection.setRequestProperty("User-Agent", "VireoFluxTV-Rules");
++      connection.setRequestProperty("User-Agent", "VireoPlayTV-Rules");
 +      int code = connection.getResponseCode();
 +      if (code != HttpURLConnection.HTTP_OK) {
 +        throw new IOException(name + ": HTTP " + code);
@@ -725,7 +725,7 @@ index 74c728b..1d06128 100644
      "//cobalt/browser/performance",
      "//cobalt/browser/performance/public/mojom",
      "//cobalt/browser/user_agent",
-+    "//cobalt/browser/vireoflux_content_engine",
++    "//cobalt/browser/vireoplay_content_engine",
      "//cobalt/build/configs:buildflags",
      "//cobalt/common/features",
      "//cobalt/media/service",
@@ -737,7 +737,7 @@ index 6781748..4a5cf92 100644
  #include "cobalt/browser/metrics/cobalt_stability_metrics_helper.h"
  #include "cobalt/browser/metrics/cobalt_storage_metrics_helper.h"
  #include "cobalt/browser/switches.h"
-+#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
++#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
  #include "cobalt/memory/cobalt_memory_attribution_manager.h"
  #include "cobalt/shell/browser/migrate_storage_record/migration_manager.h"
  #include "cobalt/shell/browser/shell_content_browser_client.h"
@@ -745,7 +745,7 @@ index 6781748..4a5cf92 100644
  }
  
  int CobaltBrowserMainParts::PreMainMessageLoopRun() {
-+  vireoflux::ContentEngineService::GetInstance()->InitializeBundledRulesAsync();
++  vireoplay::ContentEngineService::GetInstance()->InitializeBundledRulesAsync();
    StartMetricsRecording();
    LogStabilityMetricsCapacity("PreMainMessageLoopRun");
  
@@ -767,8 +767,8 @@ index 7326022..ad06f77 100644
  #include "cobalt/browser/user_agent/user_agent_platform_info.h"
 +#include "base/android/jni_array.h"
 +#include "base/android/jni_string.h"
-+#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
-+#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
++#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
++#include "cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h"
  #include "cobalt/build/configs/buildflags.h"
  #include "cobalt/common/features/starboard_features_initialization.h"
  #include "cobalt/media/service/platform_window_provider_service.h"
@@ -778,41 +778,41 @@ index 7326022..ad06f77 100644
  }
 +
 +static jboolean JNI_CobaltContentBrowserClient_IsContentEngineEnabled(JNIEnv*) {
-+  return vireoflux::ContentEngineService::GetInstance()->IsEnabled();
++  return vireoplay::ContentEngineService::GetInstance()->IsEnabled();
 +}
 +
 +static void JNI_CobaltContentBrowserClient_SetContentEngineEnabled(
 +    JNIEnv*,
 +    jboolean enabled) {
-+  vireoflux::ContentEngineService::GetInstance()->SetEnabled(
++  vireoplay::ContentEngineService::GetInstance()->SetEnabled(
 +      static_cast<bool>(enabled));
 +}
 +
 +static void JNI_CobaltContentBrowserClient_SetVideoCodecPreference(
 +    JNIEnv* env,
 +    const jni_zero::JavaParamRef<jstring>& j_preference) {
-+  vireoflux::ContentEngineService::GetInstance()->SetVideoCodecPreference(
++  vireoplay::ContentEngineService::GetInstance()->SetVideoCodecPreference(
 +      base::android::ConvertJavaStringToUTF8(env, j_preference));
 +}
 +
 +static void JNI_CobaltContentBrowserClient_SetAudioPreference(
 +    JNIEnv* env,
 +    const jni_zero::JavaParamRef<jstring>& j_preference) {
-+  vireoflux::ContentEngineService::GetInstance()->SetAudioPreference(
++  vireoplay::ContentEngineService::GetInstance()->SetAudioPreference(
 +      base::android::ConvertJavaStringToUTF8(env, j_preference));
 +}
 +
 +static void JNI_CobaltContentBrowserClient_SetContentEngineResponseOptions(
 +    JNIEnv* env,
 +    const jni_zero::JavaParamRef<jstring>& j_options) {
-+  vireoflux::ContentEngineService::GetInstance()->SetResponseOptions(
++  vireoplay::ContentEngineService::GetInstance()->SetResponseOptions(
 +      base::android::ConvertJavaStringToUTF8(env, j_options));
 +}
 +
 +static jlong JNI_CobaltContentBrowserClient_GetContentEngineGeneration(
 +    JNIEnv*) {
 +  return static_cast<jlong>(
-+      vireoflux::ContentEngineService::GetInstance()->ActiveGeneration());
++      vireoplay::ContentEngineService::GetInstance()->ActiveGeneration());
 +}
 +
 +static base::android::ScopedJavaLocalRef<jstring>
@@ -821,14 +821,14 @@ index 7326022..ad06f77 100644
 +    const jni_zero::JavaParamRef<jstring>& j_url) {
 +  std::string url_str = base::android::ConvertJavaStringToUTF8(env, j_url);
 +  std::string selectors =
-+      vireoflux::ContentEngineService::GetInstance()
++      vireoplay::ContentEngineService::GetInstance()
 +          ->GetCosmeticSelectorsJson(GURL(url_str));
 +  return base::android::ConvertUTF8ToJavaString(env, selectors);
 +}
 +
 +static jboolean JNI_CobaltContentBrowserClient_IsRulesChannelAvailable(
 +    JNIEnv*) {
-+  return vireoflux::ContentEngineService::IsRulesChannelAvailable();
++  return vireoplay::ContentEngineService::IsRulesChannelAvailable();
 +}
 +
 +static base::android::ScopedJavaLocalRef<jlongArray>
@@ -842,7 +842,7 @@ index 7326022..ad06f77 100644
 +  base::android::JavaByteArrayToByteVector(env, j_signature, &signature);
 +  uint64_t generation = 0;
 +  size_t size = 0;
-+  if (!vireoflux::ContentEngineService::VerifyRulesManifest(
++  if (!vireoplay::ContentEngineService::VerifyRulesManifest(
 +          manifest, signature, &generation, &size)) {
 +    return base::android::ScopedJavaLocalRef<jlongArray>();
 +  }
@@ -863,7 +863,7 @@ index 7326022..ad06f77 100644
 +  base::android::JavaByteArrayToByteVector(env, j_signature, &signature);
 +  base::android::JavaByteArrayToByteVector(env, j_rules, &rules);
 +  return static_cast<jlong>(
-+      vireoflux::ContentEngineService::GetInstance()->ApplySignedRules(
++      vireoplay::ContentEngineService::GetInstance()->ApplySignedRules(
 +          manifest, signature, rules));
 +}
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -873,97 +873,97 @@ index 7326022..ad06f77 100644
      bool* disable_secure_dns,
      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner) {
-+  vireoflux::MaybeInterceptURLLoaderFactory(
++  vireoplay::MaybeInterceptURLLoaderFactory(
 +      factory_builder, request_initiator,
 +      type == URLLoaderFactoryType::kNavigation);
    if (base::FeatureList::IsEnabled(features::kCobaltSkipTrustedHeaderClient)) {
      // With kCobaltSkipTrustedHeaderClient, the network service adds the client
      // hint headers itself (see ConfigureNetworkContextParams()).
-diff --git a/cobalt/browser/vireoflux_content_engine/BUILD.gn b/cobalt/browser/vireoflux_content_engine/BUILD.gn
+diff --git a/cobalt/browser/vireoplay_content_engine/BUILD.gn b/cobalt/browser/vireoplay_content_engine/BUILD.gn
 new file mode 100644
 index 0000000..4174966
 --- /dev/null
-+++ b/cobalt/browser/vireoflux_content_engine/BUILD.gn
++++ b/cobalt/browser/vireoplay_content_engine/BUILD.gn
 @@ -0,0 +1,205 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
 +  # System-absolute path to VireoPlayTV's engine/content-filter directory.
-+  vireoflux_content_filter_dir = rebase_path("//../../../engine/content-filter")
++  vireoplay_content_filter_dir = rebase_path("//../../../engine/content-filter")
 +}
 +
 +if (current_os == "android" && current_cpu == "arm64") {
-+  _vireoflux_rust_target = "aarch64-linux-android"
++  _vireoplay_rust_target = "aarch64-linux-android"
 +} else if (current_os == "android" && current_cpu == "arm") {
-+  _vireoflux_rust_target = "armv7-linux-androideabi"
++  _vireoplay_rust_target = "armv7-linux-androideabi"
 +} else if (current_os == "android" && current_cpu == "x86") {
-+  _vireoflux_rust_target = "i686-linux-android"
++  _vireoplay_rust_target = "i686-linux-android"
 +} else if (current_os == "android" && current_cpu == "x64") {
-+  _vireoflux_rust_target = "x86_64-linux-android"
++  _vireoplay_rust_target = "x86_64-linux-android"
 +} else if (current_os == "linux" && current_cpu == "x64") {
-+  _vireoflux_rust_target = "x86_64-unknown-linux-gnu"
++  _vireoplay_rust_target = "x86_64-unknown-linux-gnu"
 +} else if (current_os == "linux" && current_cpu == "arm64") {
-+  _vireoflux_rust_target = "aarch64-unknown-linux-gnu"
++  _vireoplay_rust_target = "aarch64-unknown-linux-gnu"
 +} else {
 +  assert(
 +      false,
-+      "Unsupported VireoFlux Content Engine toolchain: $current_os/$current_cpu")
++      "Unsupported VireoPlay Content Engine toolchain: $current_os/$current_cpu")
 +}
 +
-+_vireoflux_static_lib = "$vireoflux_content_filter_dir/target/$_vireoflux_rust_target/release/libvireoflux_content_filter.a"
-+_vireoflux_exports = [
-+  "vireoflux_content_filter_blocks",
-+  "vireoflux_content_filter_cosmetic_selectors",
-+  "vireoflux_content_filter_create",
-+  "vireoflux_content_filter_destroy",
-+  "vireoflux_content_filter_generation",
-+  "vireoflux_content_filter_replace",
-+  "vireoflux_content_filter_prune_response",
-+  "vireoflux_content_filter_request_applies",
-+  "vireoflux_content_filter_response_applies",
-+  "vireoflux_content_filter_rewrite_request",
-+  "vireoflux_content_filter_stream_applies",
-+  "vireoflux_content_filter_stream_rewrite",
-+  "vireoflux_prefer_formats",
-+  "vireoflux_request_max_bytes",
-+  "vireoflux_request_max_growth",
-+  "vireoflux_response_max_bytes",
-+  "vireoflux_rules_channel_available",
-+  "vireoflux_rules_manifest_verify",
-+  "vireoflux_settings_entry_applies",
-+  "vireoflux_settings_entry_insert",
-+  "vireoflux_settings_entry_max_growth",
-+  "vireoflux_stream_policy_max_bytes",
++_vireoplay_static_lib = "$vireoplay_content_filter_dir/target/$_vireoplay_rust_target/release/libvireoplay_content_filter.a"
++_vireoplay_exports = [
++  "vireoplay_content_filter_blocks",
++  "vireoplay_content_filter_cosmetic_selectors",
++  "vireoplay_content_filter_create",
++  "vireoplay_content_filter_destroy",
++  "vireoplay_content_filter_generation",
++  "vireoplay_content_filter_replace",
++  "vireoplay_content_filter_prune_response",
++  "vireoplay_content_filter_request_applies",
++  "vireoplay_content_filter_response_applies",
++  "vireoplay_content_filter_rewrite_request",
++  "vireoplay_content_filter_stream_applies",
++  "vireoplay_content_filter_stream_rewrite",
++  "vireoplay_prefer_formats",
++  "vireoplay_request_max_bytes",
++  "vireoplay_request_max_growth",
++  "vireoplay_response_max_bytes",
++  "vireoplay_rules_channel_available",
++  "vireoplay_rules_manifest_verify",
++  "vireoplay_settings_entry_applies",
++  "vireoplay_settings_entry_insert",
++  "vireoplay_settings_entry_max_growth",
++  "vireoplay_stream_policy_max_bytes",
 +]
 +
 +config("content_filter_ffi_config") {
 +  include_dirs = [
-+    "$vireoflux_content_filter_dir/include",
++    "$vireoplay_content_filter_dir/include",
 +    "$root_gen_dir",
 +  ]
 +}
 +
 +# FluxShield module boundary: the Rust filter and its own Rust std live in
-+# libvireoflux_content_filter.so, which exports only the C ABI declared in
++# libvireoplay_content_filter.so, which exports only the C ABI declared in
 +# content_filter.h. Cobalt's Rust std never shares a symbol namespace with it,
 +# and a filter-only change relinks this module alone; dependents relink only
 +# when the exported ABI (.TOC) changes.
 +shared_library("content_filter") {
-+  output_name = "vireoflux_content_filter"
-+  _version_script = "$vireoflux_content_filter_dir/content_filter.exports"
++  output_name = "vireoplay_content_filter"
++  _version_script = "$vireoplay_content_filter_dir/content_filter.exports"
 +  inputs = [
-+    "$vireoflux_content_filter_dir/include/content_filter.h",
++    "$vireoplay_content_filter_dir/include/content_filter.h",
 +    _version_script,
-+    _vireoflux_static_lib,
++    _vireoplay_static_lib,
 +  ]
 +  ldflags =
 +      [ "-Wl,--version-script=" + rebase_path(_version_script, root_build_dir) ]
-+  foreach(symbol, _vireoflux_exports) {
++  foreach(symbol, _vireoplay_exports) {
 +    # Pull each exported member out of the archive; the module has no objects.
 +    # tooling/check-content-filter-module.sh keeps this list equal to the header.
 +    ldflags += [ "-Wl,-u,$symbol" ]
 +  }
-+  libs = [ _vireoflux_static_lib ]
++  libs = [ _vireoplay_static_lib ]
 +  if (is_linux) {
 +    libs += [
 +      "dl",
@@ -990,11 +990,11 @@ index 0000000..4174966
 +
 +action("stage_default_rules") {
 +  script = "stage_default_rules.py"
-+  _rules_src = "$vireoflux_content_filter_dir/lists/default-rules.txt"
-+  _sha_src = "$vireoflux_content_filter_dir/lists/default-rules.sha256"
-+  _rules_out = "$root_gen_dir/vireoflux/default-rules.txt"
++  _rules_src = "$vireoplay_content_filter_dir/lists/default-rules.txt"
++  _sha_src = "$vireoplay_content_filter_dir/lists/default-rules.sha256"
++  _rules_out = "$root_gen_dir/vireoplay/default-rules.txt"
 +  _header_out =
-+      "$root_gen_dir/cobalt/browser/vireoflux_content_engine/default_rules_digest.h"
++      "$root_gen_dir/cobalt/browser/vireoplay_content_engine/default_rules_digest.h"
 +
 +  inputs = [
 +    _rules_src,
@@ -1016,10 +1016,10 @@ index 0000000..4174966
 +action("stage_verification_rules") {
 +  testonly = true
 +  script = "stage_default_rules.py"
-+  _rules_src = "$vireoflux_content_filter_dir/tests/fixtures/verification-rules.txt"
-+  _sha_src = "$vireoflux_content_filter_dir/tests/fixtures/verification-rules.sha256"
-+  _rules_out = "$root_gen_dir/vireoflux/test/verification-rules.txt"
-+  _header_out = "$root_gen_dir/cobalt/browser/vireoflux_content_engine/verification_rules_digest.h"
++  _rules_src = "$vireoplay_content_filter_dir/tests/fixtures/verification-rules.txt"
++  _sha_src = "$vireoplay_content_filter_dir/tests/fixtures/verification-rules.sha256"
++  _rules_out = "$root_gen_dir/vireoplay/test/verification-rules.txt"
++  _header_out = "$root_gen_dir/cobalt/browser/vireoplay_content_engine/verification_rules_digest.h"
 +
 +  inputs = [
 +    _rules_src,
@@ -1038,7 +1038,7 @@ index 0000000..4174966
 +  ]
 +}
 +
-+source_set("vireoflux_content_engine") {
++source_set("vireoplay_content_engine") {
 +  sources = [
 +    "content_engine_service.cc",
 +    "content_engine_service.h",
@@ -1065,15 +1065,15 @@ index 0000000..4174966
 +}
 +
 +if (is_android) {
-+  executable("vireoflux_content_filter_arm64_smoke") {
++  executable("vireoplay_content_filter_arm64_smoke") {
 +    testonly = true
-+    sources = [ "$vireoflux_content_filter_dir/tests/network_smoke.cc" ]
++    sources = [ "$vireoplay_content_filter_dir/tests/network_smoke.cc" ]
 +    deps = [ ":content_filter_ffi" ]
 +  }
 +}
 +
 +if (current_toolchain == host_toolchain || !is_android) {
-+  executable("vireoflux_content_engine_unittests") {
++  executable("vireoplay_content_engine_unittests") {
 +    testonly = true
 +    sources = [ "content_engine_unittest.cc" ]
 +    configs += [ "//build/config/gcc:rpath_for_built_shared_libraries" ]
@@ -1081,7 +1081,7 @@ index 0000000..4174966
 +      ":content_filter_ffi",
 +      ":stage_default_rules",
 +      ":stage_verification_rules",
-+      ":vireoflux_content_engine",
++      ":vireoplay_content_engine",
 +      "//base/test:test_support",
 +      "//mojo/core/embedder",
 +      "//mojo/core/test:run_all_unittests",
@@ -1090,13 +1090,13 @@ index 0000000..4174966
 +    ]
 +  }
 +}
-diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
+diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.cc b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
 new file mode 100644
 index 0000000..ce9d2a2
 --- /dev/null
-+++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.cc
++++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
 @@ -0,0 +1,553 @@
-+#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
++#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
 +
 +#include <optional>
 +#include <string>
@@ -1116,7 +1116,7 @@ index 0000000..ce9d2a2
 +#include "base/task/thread_pool.h"
 +#include "base/threading/scoped_blocking_call.h"
 +#include "build/build_config.h"
-+#include "cobalt/browser/vireoflux_content_engine/default_rules_digest.h"
++#include "cobalt/browser/vireoplay_content_engine/default_rules_digest.h"
 +#include "content_filter.h"
 +
 +#if BUILDFLAG(IS_ANDROID)
@@ -1125,12 +1125,12 @@ index 0000000..ce9d2a2
 +#include "base/files/scoped_file.h"
 +#endif
 +
-+namespace cobalt::vireoflux {
++namespace cobalt::vireoplay {
 +
 +namespace {
 +
 +#if BUILDFLAG(IS_ANDROID)
-+constexpr char kBundledApkAssetPath[] = "assets/vireoflux/default-rules.txt";
++constexpr char kBundledApkAssetPath[] = "assets/vireoplay/default-rules.txt";
 +#endif
 +
 +bool IsPlayerResponse(std::string_view url) {
@@ -1162,10 +1162,10 @@ index 0000000..ce9d2a2
 +      return service->LoadOrReplaceSnapshot(1, mapped_asset.bytes(),
 +                                            kDefaultRulesSha256);
 +    }
-+    LOG(ERROR) << "VireoFlux ContentEngine: failed to mmap APK asset "
++    LOG(ERROR) << "VireoPlay ContentEngine: failed to mmap APK asset "
 +               << kBundledApkAssetPath;
 +  } else {
-+    LOG(WARNING) << "VireoFlux ContentEngine: APK asset not found at "
++    LOG(WARNING) << "VireoPlay ContentEngine: APK asset not found at "
 +                 << kBundledApkAssetPath;
 +  }
 +  return false;
@@ -1175,7 +1175,7 @@ index 0000000..ce9d2a2
 +  std::optional<std::vector<uint8_t>> bytes =
 +      base::ReadFileToBytes(fallback_path);
 +  if (!bytes.has_value()) {
-+    LOG(ERROR) << "VireoFlux ContentEngine: bundled rules unavailable at "
++    LOG(ERROR) << "VireoPlay ContentEngine: bundled rules unavailable at "
 +               << fallback_path;
 +    return false;
 +  }
@@ -1188,19 +1188,19 @@ index 0000000..ce9d2a2
 +class ContentEngineService::RefCountedFilterHandle
 +    : public base::RefCountedThreadSafe<RefCountedFilterHandle> {
 + public:
-+  explicit RefCountedFilterHandle(VireofluxContentFilter* handle)
++  explicit RefCountedFilterHandle(VireoplayContentFilter* handle)
 +      : handle_(handle) {}
 +
 +  RefCountedFilterHandle(const RefCountedFilterHandle&) = delete;
 +  RefCountedFilterHandle& operator=(const RefCountedFilterHandle&) = delete;
 +
-+  VireofluxContentFilter* get() const { return handle_; }
++  VireoplayContentFilter* get() const { return handle_; }
 +
 + private:
 +  friend class base::RefCountedThreadSafe<RefCountedFilterHandle>;
-+  ~RefCountedFilterHandle() { vireoflux_content_filter_destroy(handle_); }
++  ~RefCountedFilterHandle() { vireoplay_content_filter_destroy(handle_); }
 +
-+  VireofluxContentFilter* const handle_;
++  VireoplayContentFilter* const handle_;
 +};
 +
 +// static
@@ -1225,7 +1225,7 @@ index 0000000..ce9d2a2
 +      base::BindOnce(
 +          [](ContentEngineService* service) {
 +            if (!service->EnsureBundledRulesLoaded()) {
-+              LOG(ERROR) << "VireoFlux ContentEngine: failed to initialize "
++              LOG(ERROR) << "VireoPlay ContentEngine: failed to initialize "
 +                            "bundled baseline rules.";
 +            }
 +          },
@@ -1265,7 +1265,7 @@ index 0000000..ce9d2a2
 +    if (generation != 1) {
 +      return false;
 +    }
-+    VireofluxContentFilter* raw = vireoflux_content_filter_create(
++    VireoplayContentFilter* raw = vireoplay_content_filter_create(
 +        rules.data(), rules.size(), expected_sha256.data());
 +    if (!raw) {
 +      return false;
@@ -1274,7 +1274,7 @@ index 0000000..ce9d2a2
 +    base::AutoLock auto_lock(lock_);
 +    if (!active_handle_) {
 +      active_handle_ = std::move(created);
-+      active_generation_ = vireoflux_content_filter_generation(raw);
++      active_generation_ = vireoplay_content_filter_generation(raw);
 +      return true;
 +    }
 +    existing_handle = active_handle_;
@@ -1283,7 +1283,7 @@ index 0000000..ce9d2a2
 +    }
 +  }
 +
-+  if (!vireoflux_content_filter_replace(existing_handle->get(), generation,
++  if (!vireoplay_content_filter_replace(existing_handle->get(), generation,
 +                                        rules.data(), rules.size(),
 +                                        expected_sha256.data())) {
 +    return false;
@@ -1298,7 +1298,7 @@ index 0000000..ce9d2a2
 +
 +// static
 +bool ContentEngineService::IsRulesChannelAvailable() {
-+  return vireoflux_rules_channel_available();
++  return vireoplay_rules_channel_available();
 +}
 +
 +// static
@@ -1309,7 +1309,7 @@ index 0000000..ce9d2a2
 +    size_t* size) {
 +  uint8_t sha256[32];
 +  return signature.size() == 64 &&
-+         vireoflux_rules_manifest_verify(manifest.data(), manifest.size(),
++         vireoplay_rules_manifest_verify(manifest.data(), manifest.size(),
 +                                         signature.data(), generation, size,
 +                                         sha256);
 +}
@@ -1324,11 +1324,11 @@ index 0000000..ce9d2a2
 +  uint64_t generation = 0;
 +  size_t size = 0;
 +  uint8_t sha256[32];
-+  if (!vireoflux_rules_manifest_verify(manifest.data(), manifest.size(),
++  if (!vireoplay_rules_manifest_verify(manifest.data(), manifest.size(),
 +                                       signature.data(), &generation, &size,
 +                                       sha256) ||
 +      rules.size() != size) {
-+    LOG(WARNING) << "VireoFlux ContentEngine: rejected signed rule update.";
++    LOG(WARNING) << "VireoPlay ContentEngine: rejected signed rule update.";
 +    return 0;
 +  }
 +  if (!EnsureBundledRulesLoaded() ||
@@ -1373,7 +1373,7 @@ index 0000000..ce9d2a2
 +    return false;
 +  }
 +
-+  return vireoflux_content_filter_blocks(
++  return vireoplay_content_filter_blocks(
 +      handle->get(), request_url.spec().c_str(), source_url.c_str(),
 +      resource_type.empty() ? "other" : resource_type.c_str(),
 +      method.empty() ? "GET" : method.c_str(),
@@ -1433,7 +1433,7 @@ index 0000000..ce9d2a2
 +}
 +
 +bool ContentEngineService::IsSettingsEntryRequest(const GURL& url) {
-+  return url.is_valid() && vireoflux_settings_entry_applies(url.spec().c_str());
++  return url.is_valid() && vireoplay_settings_entry_applies(url.spec().c_str());
 +}
 +
 +size_t ContentEngineService::JsonBufferLimit(const GURL& url) const {
@@ -1441,7 +1441,7 @@ index 0000000..ce9d2a2
 +    return 0;
 +  }
 +  if (IsSettingsEntryRequest(url)) {
-+    return vireoflux_response_max_bytes();
++    return vireoplay_response_max_bytes();
 +  }
 +  // Keep codec-only buffering within the Rust selector's own budget.
 +  constexpr size_t kCodecMaxBytes = 512 * 1024;
@@ -1460,10 +1460,10 @@ index 0000000..ce9d2a2
 +    handle = active_handle_;
 +    options = response_options_;
 +  }
-+  if (handle && vireoflux_content_filter_response_applies(
++  if (handle && vireoplay_content_filter_response_applies(
 +                    handle->get(), url.spec().c_str(),
 +                    options ? options->data.c_str() : nullptr)) {
-+    return vireoflux_response_max_bytes();
++    return vireoplay_response_max_bytes();
 +  }
 +  return codec_limit;
 +}
@@ -1477,7 +1477,7 @@ index 0000000..ce9d2a2
 +    base::AutoLock auto_lock(lock_);
 +    handle = active_handle_;
 +  }
-+  return handle && vireoflux_content_filter_stream_applies(
++  return handle && vireoplay_content_filter_stream_applies(
 +                       handle->get(), url.spec().c_str());
 +}
 +
@@ -1485,7 +1485,7 @@ index 0000000..ce9d2a2
 +    const GURL& url,
 +    base::span<const uint8_t> body) const {
 +  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid() ||
-+      body.empty() || body.size() > vireoflux_request_max_bytes()) {
++      body.empty() || body.size() > vireoplay_request_max_bytes()) {
 +    return std::nullopt;
 +  }
 +  scoped_refptr<RefCountedFilterHandle> handle;
@@ -1497,21 +1497,21 @@ index 0000000..ce9d2a2
 +  }
 +  const std::string& spec = url.spec();
 +  const char* response_options = options ? options->data.c_str() : nullptr;
-+  if (!handle || !vireoflux_content_filter_request_applies(
++  if (!handle || !vireoplay_content_filter_request_applies(
 +                     handle->get(), spec.c_str(), response_options)) {
 +    return std::nullopt;
 +  }
-+  std::vector<uint8_t> marked(body.size() + vireoflux_request_max_growth());
++  std::vector<uint8_t> marked(body.size() + vireoplay_request_max_growth());
 +  size_t marked_length = 0;
-+  if (vireoflux_content_filter_rewrite_request(
++  if (vireoplay_content_filter_rewrite_request(
 +          handle->get(), spec.c_str(), response_options, body.data(),
 +          body.size(), marked.data(), marked.size(),
-+          &marked_length) != VIREOFLUX_RESPONSE_PRUNED ||
++          &marked_length) != VIREOPLAY_RESPONSE_PRUNED ||
 +      marked_length > marked.size()) {
 +    return std::nullopt;
 +  }
 +  marked.resize(marked_length);
-+  DVLOG(1) << "VireoFlux ContentEngine: marked a player request";
++  DVLOG(1) << "VireoPlay ContentEngine: marked a player request";
 +  return marked;
 +}
 +
@@ -1525,11 +1525,11 @@ index 0000000..ce9d2a2
 +    options = response_options_;
 +  }
 +  if (handle && enabled_.load(std::memory_order_acquire) && !body.empty() &&
-+      vireoflux_content_filter_stream_rewrite(
++      vireoplay_content_filter_stream_rewrite(
 +          handle->get(), url.c_str(), reinterpret_cast<uint8_t*>(body.data()),
 +          body.size())) {
 +    // Same length, only the wait values changed.
-+    DVLOG(1) << "VireoFlux ContentEngine: capped a streaming wait";
++    DVLOG(1) << "VireoPlay ContentEngine: capped a streaming wait";
 +    return body;
 +  }
 +  if (handle && enabled_.load(std::memory_order_acquire)) {
@@ -1537,13 +1537,13 @@ index 0000000..ce9d2a2
 +    // other status leaves the body untouched, so no second buffer is needed.
 +    uint8_t* data = reinterpret_cast<uint8_t*>(body.data());
 +    size_t rewritten_length = 0;
-+    VireofluxResponseStatus status = vireoflux_content_filter_prune_response(
++    VireoplayResponseStatus status = vireoplay_content_filter_prune_response(
 +        handle->get(), url.c_str(), options ? options->data.c_str() : nullptr,
 +        data, body.size(), data,
 +        body.size(), &rewritten_length);
-+    if (status == VIREOFLUX_RESPONSE_PRUNED &&
++    if (status == VIREOPLAY_RESPONSE_PRUNED &&
 +        rewritten_length <= body.size()) {
-+      DVLOG(1) << "VireoFlux ContentEngine: pruned "
++      DVLOG(1) << "VireoPlay ContentEngine: pruned "
 +               << (body.size() - rewritten_length)
 +               << " bytes from a TV response";
 +      body.resize(rewritten_length);
@@ -1552,7 +1552,7 @@ index 0000000..ce9d2a2
 +  const uint8_t codec = video_codec_.load(std::memory_order_relaxed);
 +  const uint8_t audio = audio_preference_.load(std::memory_order_relaxed);
 +  if ((codec || audio) && IsPlayerResponse(url)) {
-+    const size_t length = vireoflux_prefer_formats(
++    const size_t length = vireoplay_prefer_formats(
 +        reinterpret_cast<uint8_t*>(body.data()), body.size(), codec,
 +        audio, &SupportsClearFormat);
 +    if (length > 0 && length < body.size()) {
@@ -1567,19 +1567,19 @@ index 0000000..ce9d2a2
 +std::string ContentEngineService::AddSettingsEntry(const std::string& url,
 +                                                   const std::string& locale,
 +                                                   std::string body) {
-+  if (body.empty() || !vireoflux_settings_entry_applies(url.c_str())) {
++  if (body.empty() || !vireoplay_settings_entry_applies(url.c_str())) {
 +    return body;
 +  }
-+  std::string rewritten(body.size() + vireoflux_settings_entry_max_growth(),
++  std::string rewritten(body.size() + vireoplay_settings_entry_max_growth(),
 +                        '\0');
 +  size_t rewritten_length = 0;
 +  const std::string effective_locale = locale.empty() ? SystemLocale() : locale;
-+  VireofluxResponseStatus status = vireoflux_settings_entry_insert(
++  VireoplayResponseStatus status = vireoplay_settings_entry_insert(
 +      url.c_str(), effective_locale.c_str(),
 +      reinterpret_cast<const uint8_t*>(body.data()), body.size(),
 +      reinterpret_cast<uint8_t*>(rewritten.data()), rewritten.size(),
 +      &rewritten_length);
-+  if (status != VIREOFLUX_RESPONSE_PRUNED ||
++  if (status != VIREOPLAY_RESPONSE_PRUNED ||
 +      rewritten_length > rewritten.size()) {
 +    return body;
 +  }
@@ -1616,13 +1616,13 @@ index 0000000..ce9d2a2
 +
 +  std::string buffer(16 * 1024, '\0');
 +  size_t out_len = 0;
-+  VireofluxCosmeticStatus status = vireoflux_content_filter_cosmetic_selectors(
++  VireoplayCosmeticStatus status = vireoplay_content_filter_cosmetic_selectors(
 +      handle->get(), document_url.spec().c_str(), buffer.data(), buffer.size(),
 +      &out_len);
-+  if (status == VIREOFLUX_COSMETIC_EMPTY) {
++  if (status == VIREOPLAY_COSMETIC_EMPTY) {
 +    return make_payload("empty", generation, base::Value::List());
 +  }
-+  if (status != VIREOFLUX_COSMETIC_OK || out_len == 0) {
++  if (status != VIREOPLAY_COSMETIC_OK || out_len == 0) {
 +    return make_payload("error", generation, base::Value::List());
 +  }
 +  buffer.resize(out_len);
@@ -1648,15 +1648,15 @@ index 0000000..ce9d2a2
 +  async_init_scheduled_.store(false, std::memory_order_release);
 +}
 +
-+}  // namespace cobalt::vireoflux
-diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service.h b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
++}  // namespace cobalt::vireoplay
+diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.h b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
 new file mode 100644
 index 0000000..b0f5950
 --- /dev/null
-+++ b/cobalt/browser/vireoflux_content_engine/content_engine_service.h
++++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
 @@ -0,0 +1,151 @@
-+#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
-+#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
++#ifndef COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
++#define COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
 +#include <atomic>
 +#include <cstdint>
@@ -1672,10 +1672,10 @@ index 0000000..b0f5950
 +#include "base/thread_annotations.h"
 +#include "url/gurl.h"
 +
-+namespace cobalt::vireoflux {
++namespace cobalt::vireoplay {
 +
 +// Process-wide coordinator owning the verified Brave `adblock-rust` network
-+// matcher handle (`VireofluxContentFilter`) behind a reference-counted lifetime
++// matcher handle (`VireoplayContentFilter`) behind a reference-counted lifetime
 +// guard so concurrent network readers never block rule compilation and handle
 +// teardown waits for all in-flight evaluations to finish.
 +class ContentEngineService {
@@ -1686,7 +1686,7 @@ index 0000000..b0f5950
 +  ContentEngineService& operator=(const ContentEngineService&) = delete;
 +
 +  // Schedules asynchronous verification and compilation of the bundled local
-+  // baseline rule list (`assets/vireoflux/default-rules.txt`) on ThreadPool.
++  // baseline rule list (`assets/vireoplay/default-rules.txt`) on ThreadPool.
 +  void InitializeBundledRulesAsync();
 +
 +  // Synchronously loads the bundled local baseline rule list if no snapshot is
@@ -1758,7 +1758,7 @@ index 0000000..b0f5950
 +  // Returns the player request body marked as playback without ads, when
 +  // enabled and the active snapshot marks player requests (`!vf-request`) under
 +  // the current options; std::nullopt leaves the request unchanged. Reads at
-+  // most vireoflux_request_max_bytes(), so it may run on the request sequence.
++  // most vireoplay_request_max_bytes(), so it may run on the request sequence.
 +  std::optional<std::vector<uint8_t>> MarkPlayerRequest(
 +      const GURL& url,
 +      base::span<const uint8_t> body) const;
@@ -1803,31 +1803,31 @@ index 0000000..b0f5950
 +      GUARDED_BY(lock_);
 +};
 +
-+}  // namespace cobalt::vireoflux
++}  // namespace cobalt::vireoplay
 +
-+#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
-diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_service_android.cc b/cobalt/browser/vireoflux_content_engine/content_engine_service_android.cc
++#endif  // COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
+diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service_android.cc b/cobalt/browser/vireoplay_content_engine/content_engine_service_android.cc
 new file mode 100644
 index 0000000..641def6
 --- /dev/null
-+++ b/cobalt/browser/vireoflux_content_engine/content_engine_service_android.cc
++++ b/cobalt/browser/vireoplay_content_engine/content_engine_service_android.cc
 @@ -0,0 +1,11 @@
-+#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
++#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
 +
 +#include "starboard/media.h"
 +
-+namespace cobalt::vireoflux {
++namespace cobalt::vireoplay {
 +
 +bool ContentEngineService::SupportsClearFormat(const char* mime) {
 +  return SbMediaCanPlayMimeAndKeySystem(mime, "") == kSbMediaSupportTypeProbably;
 +}
 +
-+}  // namespace cobalt::vireoflux
-diff --git a/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
++}  // namespace cobalt::vireoplay
+diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
 new file mode 100644
 index 0000000..4b01d30
 --- /dev/null
-+++ b/cobalt/browser/vireoflux_content_engine/content_engine_unittest.cc
++++ b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
 @@ -0,0 +1,887 @@
 +#include <algorithm>
 +#include <array>
@@ -1844,10 +1844,10 @@ index 0000000..4b01d30
 +#include "base/json/json_reader.h"
 +#include "base/run_loop.h"
 +#include "base/test/task_environment.h"
-+#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
-+#include "cobalt/browser/vireoflux_content_engine/default_rules_digest.h"
-+#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
-+#include "cobalt/browser/vireoflux_content_engine/verification_rules_digest.h"
++#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
++#include "cobalt/browser/vireoplay_content_engine/default_rules_digest.h"
++#include "cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h"
++#include "cobalt/browser/vireoplay_content_engine/verification_rules_digest.h"
 +#include "content_filter.h"
 +#include "mojo/public/cpp/base/big_buffer.h"
 +#include "mojo/public/cpp/bindings/pending_receiver.h"
@@ -1877,7 +1877,7 @@ index 0000000..4b01d30
 +#include "url/gurl.h"
 +#include "url/origin.h"
 +
-+namespace cobalt::vireoflux {
++namespace cobalt::vireoplay {
 +namespace {
 +
 +constexpr char kPlayerUrl[] =
@@ -2368,7 +2368,7 @@ index 0000000..4b01d30
 +TEST_F(ContentEngineEndToEndTest, LimitsNetworkFilteringToTheTvServiceOrigin) {
 +  FakeTerminalURLLoaderFactory terminal;
 +  auto tv_factory = BuildInterceptedFactory(&terminal);
-+  const GURL blocked("https://tracker.vireoflux.invalid/ad.js");
++  const GURL blocked("https://tracker.vireoplay.invalid/ad.js");
 +  using Dest = network::mojom::RequestDestination;
 +  EXPECT_EQ(
 +      ExecuteRequest(tv_factory.get(), blocked, Dest::kScript, nullptr, kTvOrigin),
@@ -2446,7 +2446,7 @@ index 0000000..4b01d30
 +}
 +
 +TEST_F(ContentEngineEndToEndTest,
-+       AddsVireoFluxCategoryToSettingsEvenWithFluxShieldOff) {
++       AddsVireoPlayCategoryToSettingsEvenWithFluxShieldOff) {
 +  const GURL settings(
 +      "https://www.youtube.com/youtubei/v1/account/get_setting?prettyPrint=false");
 +  const std::string original =
@@ -2460,12 +2460,12 @@ index 0000000..4b01d30
 +    const std::string delivered =
 +        FetchJson(&terminal, settings, kTvOrigin, original, &error);
 +    EXPECT_EQ(error, net::OK);
-+    const size_t category = delivered.find("SETTING_CAT_VIREOFLUX_TV");
++    const size_t category = delivered.find("SETTING_CAT_VIREOPLAY_TV");
 +    const size_t device = delivered.find("SETTING_CAT_TVHTML5_DEVICE");
 +    ASSERT_NE(category, std::string::npos) << delivered;
 +    ASSERT_NE(device, std::string::npos);
 +    EXPECT_LT(category, device);
-+    EXPECT_EQ(delivered.find("SETTING_CAT_VIREOFLUX_TV", category + 1),
++    EXPECT_EQ(delivered.find("SETTING_CAT_VIREOPLAY_TV", category + 1),
 +              std::string::npos);
 +  }
 +  service->SetEnabled(true);
@@ -2510,7 +2510,7 @@ index 0000000..4b01d30
 +       StreamsOverBudgetPlayerResponseThroughUnchanged) {
 +  FakeTerminalURLLoaderFactory terminal;
 +  std::string oversized = R"({"playerAds":[1],"pad":")";
-+  oversized.append(vireoflux_response_max_bytes(), 'a');
++  oversized.append(vireoplay_response_max_bytes(), 'a');
 +  oversized.append(R"("})");
 +  int error = net::ERR_IO_PENDING;
 +  const std::string delivered =
@@ -2525,17 +2525,17 @@ index 0000000..4b01d30
 +  FakeTerminalURLLoaderFactory terminal;
 +  auto factory = BuildInterceptedFactory(&terminal);
 +
-+  // 1. Blocked rule (`||tracker.vireoflux.invalid^`) never reaches terminal.
++  // 1. Blocked rule (`||tracker.vireoplay.invalid^`) never reaches terminal.
 +  EXPECT_EQ(ExecuteRequest(factory.get(),
-+                           GURL("https://tracker.vireoflux.invalid/pixel.js"),
++                           GURL("https://tracker.vireoplay.invalid/pixel.js"),
 +                           network::mojom::RequestDestination::kScript),
 +            net::ERR_BLOCKED_BY_CLIENT);
 +  EXPECT_EQ(terminal.terminal_requests(), 0);
 +
-+  // 2. Exception rule (`@@||tracker.vireoflux.invalid/allowed^`) succeeds.
++  // 2. Exception rule (`@@||tracker.vireoplay.invalid/allowed^`) succeeds.
 +  EXPECT_EQ(
 +      ExecuteRequest(factory.get(),
-+                     GURL("https://tracker.vireoflux.invalid/allowed/sdk.js"),
++                     GURL("https://tracker.vireoplay.invalid/allowed/sdk.js"),
 +                     network::mojom::RequestDestination::kScript),
 +      net::OK);
 +  EXPECT_EQ(terminal.terminal_requests(), 1);
@@ -2545,7 +2545,7 @@ index 0000000..4b01d30
 +       BlocksRedirectHopToFilteredDestinationBeforeFollowRedirect) {
 +  FakeTerminalURLLoaderFactory terminal;
 +  terminal.SetRedirectTarget(
-+      GURL("https://redirect-hop.vireoflux.invalid/bounce"));
++      GURL("https://redirect-hop.vireoplay.invalid/bounce"));
 +  auto factory = BuildInterceptedFactory(&terminal);
 +
 +  TestURLLoaderClient client;
@@ -2563,7 +2563,7 @@ index 0000000..4b01d30
 +       AllowsAllowedRedirectAndForwardsFollowRedirect) {
 +  FakeTerminalURLLoaderFactory terminal;
 +  terminal.SetRedirectTarget(
-+      GURL("https://tracker.vireoflux.invalid/allowed/final.js"));
++      GURL("https://tracker.vireoplay.invalid/allowed/final.js"));
 +  auto factory = BuildInterceptedFactory(&terminal);
 +
 +  TestURLLoaderClient client;
@@ -2585,7 +2585,7 @@ index 0000000..4b01d30
 +  service->SetEnabled(false);
 +  EXPECT_FALSE(service->IsEnabled());
 +  EXPECT_EQ(ExecuteRequest(factory.get(),
-+                           GURL("https://tracker.vireoflux.invalid/pixel.js"),
++                           GURL("https://tracker.vireoplay.invalid/pixel.js"),
 +                           network::mojom::RequestDestination::kScript),
 +            net::OK);
 +  EXPECT_EQ(terminal.terminal_requests(), 1);
@@ -2593,7 +2593,7 @@ index 0000000..4b01d30
 +  service->SetEnabled(true);
 +  EXPECT_TRUE(service->IsEnabled());
 +  EXPECT_EQ(ExecuteRequest(factory.get(),
-+                           GURL("https://tracker.vireoflux.invalid/pixel.js"),
++                           GURL("https://tracker.vireoplay.invalid/pixel.js"),
 +                           network::mojom::RequestDestination::kScript),
 +            net::ERR_BLOCKED_BY_CLIENT);
 +  EXPECT_EQ(terminal.terminal_requests(), 1);
@@ -2607,7 +2607,7 @@ index 0000000..4b01d30
 +  ASSERT_EQ(service->ActiveGeneration(), 1u);
 +
 +  const std::string corrupt_candidate =
-+      "@@||tracker.vireoflux.invalid^\n||cdn.example.com^\n";
++      "@@||tracker.vireoplay.invalid^\n||cdn.example.com^\n";
 +  std::array<uint8_t, 32> wrong_sha256 = kVerificationRulesSha256;
 +  wrong_sha256[0] ^= 0xff;
 +
@@ -2617,7 +2617,7 @@ index 0000000..4b01d30
 +
 +  // Generation 1 rules remain intact: tracker stays blocked, cdn stays allowed.
 +  EXPECT_EQ(ExecuteRequest(factory.get(),
-+                           GURL("https://tracker.vireoflux.invalid/pixel.js"),
++                           GURL("https://tracker.vireoplay.invalid/pixel.js"),
 +                           network::mojom::RequestDestination::kScript),
 +            net::ERR_BLOCKED_BY_CLIENT);
 +  EXPECT_EQ(ExecuteRequest(factory.get(), GURL("https://cdn.example.com/ok.js"),
@@ -2634,17 +2634,17 @@ index 0000000..4b01d30
 +  // owner's anchor is packaged, so the channel is available and still refuses
 +  // it.
 +  const std::string manifest =
-+      "vireoflux-rules 1\ngeneration 1733400000\nsize 112\n"
++      "vireoplay-rules 1\ngeneration 1733400000\nsize 112\n"
 +      "sha256 f0c69cc0644b8623ab5765e9329097c6260b4f3819bc7ae1df99d92fbc05ef4e\n";
 +  const std::array<uint8_t, 64> signature = {
-+      0x0a, 0xe2, 0x57, 0xb9, 0xff, 0xf0, 0x6e, 0xb1,
-+      0x2a, 0x76, 0x6b, 0xf1, 0x8f, 0xa2, 0x05, 0xf1,
-+      0x03, 0x25, 0xbf, 0x43, 0xd6, 0x23, 0xa6, 0x28,
-+      0x48, 0x50, 0x6e, 0x19, 0x8e, 0xea, 0xc8, 0x13,
-+      0x5d, 0x40, 0xf7, 0xd4, 0x6c, 0x22, 0x12, 0xc3,
-+      0x5c, 0x2d, 0x02, 0x4b, 0xd6, 0xf3, 0xbd, 0x0f,
-+      0xfd, 0x52, 0x89, 0x1d, 0x14, 0x5e, 0xab, 0x4f,
-+      0xda, 0xa9, 0x8d, 0x5c, 0xf4, 0x01, 0x2f, 0x00};
++      0x35, 0x42, 0x63, 0x6e, 0xf6, 0x12, 0x68, 0x5c,
++      0x5b, 0x7b, 0x26, 0x71, 0x71, 0xbe, 0xb9, 0x3a,
++      0x5f, 0xd8, 0xac, 0xb3, 0x0d, 0x53, 0x24, 0xa8,
++      0x8e, 0x03, 0x96, 0x50, 0x44, 0x77, 0x80, 0x88,
++      0xdc, 0xc1, 0x40, 0xa8, 0xdc, 0x72, 0x8a, 0xdc,
++      0xaa, 0x1c, 0x0c, 0xbe, 0x81, 0x57, 0x21, 0x77,
++      0x96, 0xe8, 0x52, 0xec, 0xa0, 0xa4, 0x61, 0x22,
++      0xdb, 0x36, 0x70, 0x23, 0x0f, 0xcc, 0x00, 0x0d};
 +  const std::string rules(112, ' ');
 +  uint64_t generation = 7;
 +  size_t size = 7;
@@ -2680,7 +2680,7 @@ index 0000000..4b01d30
 +  EXPECT_EQ(terminal.terminal_requests(), 0);
 +  // Fixture hosts are not in the production snapshot.
 +  EXPECT_EQ(ExecuteRequest(factory.get(),
-+                           GURL("https://tracker.vireoflux.invalid/pixel.js"),
++                           GURL("https://tracker.vireoplay.invalid/pixel.js"),
 +                           network::mojom::RequestDestination::kScript),
 +            net::OK);
 +  EXPECT_EQ(terminal.terminal_requests(), 1);
@@ -2705,24 +2705,24 @@ index 0000000..4b01d30
 +}
 +
 +TEST_F(ContentEngineEndToEndTest, ReportsCosmeticSelectorsOfVerificationSnapshot) {
-+  // The verification snapshot hides `.vireoflux-ad-slot` on its cosmetic host.
-+  EXPECT_EQ(CosmeticStatus(GURL("https://cosmetic.vireoflux.invalid/watch")),
++  // The verification snapshot hides `.vireoplay-ad-slot` on its cosmetic host.
++  EXPECT_EQ(CosmeticStatus(GURL("https://cosmetic.vireoplay.invalid/watch")),
 +            "ok");
 +  ContentEngineService::GetInstance()->SetEnabled(false);
-+  EXPECT_EQ(CosmeticStatus(GURL("https://cosmetic.vireoflux.invalid/watch")),
++  EXPECT_EQ(CosmeticStatus(GURL("https://cosmetic.vireoplay.invalid/watch")),
 +            "empty");
 +  ContentEngineService::GetInstance()->SetEnabled(true);
 +}
 +
 +}  // namespace
-+}  // namespace cobalt::vireoflux
-diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
++}  // namespace cobalt::vireoplay
+diff --git a/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
 index 0000000..656ead1
 --- /dev/null
-+++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.cc
++++ b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
 @@ -0,0 +1,737 @@
-+#include "cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h"
++#include "cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
 +#include <cstdint>
@@ -2741,7 +2741,7 @@ index 0000000..656ead1
 +#include "base/task/sequenced_task_runner.h"
 +#include "base/task/task_traits.h"
 +#include "base/task/thread_pool.h"
-+#include "cobalt/browser/vireoflux_content_engine/content_engine_service.h"
++#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
 +#include "content_filter.h"
 +#include "mojo/public/cpp/base/big_buffer.h"
 +#include "mojo/public/cpp/bindings/pending_receiver.h"
@@ -2770,7 +2770,7 @@ index 0000000..656ead1
 +#include "url/gurl.h"
 +#include "url/url_constants.h"
 +
-+namespace cobalt::vireoflux {
++namespace cobalt::vireoplay {
 +
 +namespace {
 +
@@ -2813,8 +2813,8 @@ index 0000000..656ead1
 +// HTTP(S) request passed the initial load check, so redirect hops are
 +// re-evaluated before FollowRedirect can proceed. Authorized TV API responses
 +// with a prune rule for the current options are buffered up to
-+// vireoflux_response_max_bytes(), and small streaming responses with a wait
-+// cap up to vireoflux_stream_policy_max_bytes(). Both are rewritten off the
++// vireoplay_response_max_bytes(), and small streaming responses with a wait
++// cap up to vireoplay_stream_policy_max_bytes(). Both are rewritten off the
 +// calling sequence and re-served through a new data pipe; every other response
 +// keeps its original pipe.
 +class RedirectFilteringURLLoader final
@@ -3066,7 +3066,7 @@ index 0000000..656ead1
 +    // never beyond the streaming limit: a response that turns out larger (for
 +    // example after decompression) carries media and streams on at once.
 +    if (head.mime_type == "application/vnd.yt-ump") {
-+      const size_t limit = vireoflux_stream_policy_max_bytes();
++      const size_t limit = vireoplay_stream_policy_max_bytes();
 +      return head.content_length > 0 &&
 +                     head.content_length <= static_cast<int64_t>(limit) &&
 +                     ContentEngineService::GetInstance()
@@ -3458,15 +3458,15 @@ index 0000000..656ead1
 +          std::move(initiator_url), is_navigation));
 +}
 +
-+}  // namespace cobalt::vireoflux
-diff --git a/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h
++}  // namespace cobalt::vireoplay
+diff --git a/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h
 new file mode 100644
 index 0000000..528efb0
 --- /dev/null
-+++ b/cobalt/browser/vireoflux_content_engine/filtering_url_loader_factory.h
++++ b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h
 @@ -0,0 +1,31 @@
-+#ifndef COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
-+#define COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
++#ifndef COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
++#define COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
 +
 +#include <string>
 +#include <string_view>
@@ -3475,7 +3475,7 @@ index 0000000..528efb0
 +#include "services/network/public/mojom/fetch_api.mojom-shared.h"
 +#include "url/origin.h"
 +
-+namespace cobalt::vireoflux {
++namespace cobalt::vireoplay {
 +
 +// Maps Chromium Fetch `RequestDestination` and factory context to Adblock Plus /
 +// Brave `adblock-rust` network resource type strings.
@@ -3493,17 +3493,17 @@ index 0000000..528efb0
 +    const url::Origin& factory_initiator,
 +    bool is_navigation);
 +
-+}  // namespace cobalt::vireoflux
++}  // namespace cobalt::vireoplay
 +
-+#endif  // COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
-diff --git a/cobalt/browser/vireoflux_content_engine/stage_default_rules.py b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
++#endif  // COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_FILTERING_URL_LOADER_FACTORY_H_
+diff --git a/cobalt/browser/vireoplay_content_engine/stage_default_rules.py b/cobalt/browser/vireoplay_content_engine/stage_default_rules.py
 new file mode 100644
 index 0000000..6d8dead
 --- /dev/null
-+++ b/cobalt/browser/vireoflux_content_engine/stage_default_rules.py
++++ b/cobalt/browser/vireoplay_content_engine/stage_default_rules.py
 @@ -0,0 +1,93 @@
 +#!/usr/bin/env python3
-+"""Verifies and stages a VireoFlux Content Engine rule snapshot.
++"""Verifies and stages a VireoPlay Content Engine rule snapshot.
 +
 +The optional fifth argument names the generated constants (k<Name>Sha256 and
 +kStaged<Name>Path). It defaults to DefaultRules, the packaged snapshot; tests
@@ -3570,7 +3570,7 @@ index 0000000..6d8dead
 +
 +  out_header_path.parent.mkdir(parents=True, exist_ok=True)
 +  guard = (
-+      "COBALT_BROWSER_VIREOFLUX_CONTENT_ENGINE_"
++      "COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_"
 +      + re.sub(r"[^A-Z0-9]", "_", out_header_path.name.upper())
 +      + "_"
 +  )
@@ -3581,12 +3581,12 @@ index 0000000..6d8dead
 +      "#include <array>\n"
 +      "#include <cstdint>\n"
 +      '#include "build/build_config.h"\n\n'
-+      "namespace cobalt::vireoflux {\n\n"
++      "namespace cobalt::vireoplay {\n\n"
 +      f"inline constexpr std::array<uint8_t, 32> k{name}Sha256 = {{{byte_literals}}};\n"
 +      "#if !BUILDFLAG(IS_ANDROID)\n"
 +      f'inline constexpr char kStaged{name}Path[] = "{escaped_staged}";\n'
 +      "#endif\n\n"
-+      "}  // namespace cobalt::vireoflux\n\n"
++      "}  // namespace cobalt::vireoplay\n\n"
 +      f"#endif  // {guard}\n",
 +      encoding="utf-8",
 +  )
@@ -3615,9 +3615,9 @@ index 0000000..d103e50
 @@ -0,0 +1,6 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
-+    <string name="vireoflux_settings_title">Ajustes de VireoPlayTV</string>
-+    <string name="vireoflux_content_engine_toggle">FluxShield (bloqueo de anuncios)</string>
-+    <string name="vireoflux_settings_close">Cerrar</string>
++    <string name="vireoplay_settings_title">Ajustes de VireoPlayTV</string>
++    <string name="vireoplay_content_engine_toggle">FluxShield (bloqueo de anuncios)</string>
++    <string name="vireoplay_settings_close">Cerrar</string>
 +</resources>
 diff --git a/cobalt/shell/android/java/res/values/strings.xml b/cobalt/shell/android/java/res/values/strings.xml
 index 58dd9d4..5983d05 100644
@@ -3627,7 +3627,7 @@ index 58dd9d4..5983d05 100644
      <string name="starboard_missing_account">Account not available:\n%1$s</string>
      <!-- Toast message shown when the user has denied permission to get device accounts. -->
      <string name="starboard_accounts_permission">Sign in requires Contacts permission to be granted in system settings.</string>
-+    <string name="vireoflux_settings_title">VireoPlayTV Settings</string>
-+    <string name="vireoflux_content_engine_toggle">FluxShield (ad blocking)</string>
-+    <string name="vireoflux_settings_close">Close</string>
++    <string name="vireoplay_settings_title">VireoPlayTV Settings</string>
++    <string name="vireoplay_content_engine_toggle">FluxShield (ad blocking)</string>
++    <string name="vireoplay_settings_close">Close</string>
  </resources>

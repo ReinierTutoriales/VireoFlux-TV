@@ -65,8 +65,8 @@ describe('VireoPlayTV brand assets', () => {
 
   it('keeps the TV banner full-bleed opaque and preserves the rounded README artwork', () => {
     const banner = readFileSync(join(ANDROID, 'drawable/app_banner.xml'), 'utf8');
-    const svg = readFileSync(join(ROOT, 'assets/brand/vireoflux-banner.svg'), 'utf8');
-    const readme = readFileSync(join(ROOT, 'assets/brand/vireoflux-readme.svg'), 'utf8');
+    const svg = readFileSync(join(ROOT, 'assets/brand/vireoplay-banner.svg'), 'utf8');
+    const readme = readFileSync(join(ROOT, 'assets/brand/vireoplay-readme.svg'), 'utf8');
     const paths = [...banner.matchAll(/android:pathData="([^"]+)"/g)].map((match) => match[1]);
     expect(paths.length).toBe(16);
     for (const path of paths) expect(svg).toContain(`d="${path}"`);

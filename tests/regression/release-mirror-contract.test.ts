@@ -13,7 +13,7 @@ const DIGEST = createHash('sha256').update(APK_BYTES).digest('hex');
 
 describe('release mirror written by release-apk', () => {
   it('is read by FluxUpdate as the verified APK and digest', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'vireoflux-mirror-'));
+    const dir = mkdtempSync(join(tmpdir(), 'vireoplay-mirror-'));
     try {
       // Runs the real workflow step against stand-ins and keeps the mirror of each published scenario.
       execFileSync('python3', ['tooling/test-release-promotion.py', '--emit-mirror', dir], { stdio: 'pipe' });
@@ -34,8 +34,8 @@ describe('release mirror written by release-apk', () => {
           status: 'update_available',
           update: {
             version: '9.9.9',
-            assetName: 'VireoFlux-TV-9.9.9-armeabi-v7a-gold.apk',
-            assetUrl: 'https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v9.9.9/VireoFlux-TV-9.9.9-armeabi-v7a-gold.apk',
+            assetName: 'VireoPlayTV-9.9.9-armeabi-v7a-gold.apk',
+            assetUrl: 'https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v9.9.9/VireoPlayTV-9.9.9-armeabi-v7a-gold.apk',
             sha256: DIGEST,
           },
         });

@@ -1,6 +1,6 @@
 param(
   [string]$Device = "192.168.1.197:5555",
-  [string]$Package = "com.reiniertutoriales.vireofluxtv",
+  [string]$Package = "com.reiniertutoriales.vireoplaytv",
   [string]$Activity = "dev.cobalt.app.MainActivity",
   [string]$Label = "baseline",
   [int]$Reps = 3,
@@ -97,7 +97,7 @@ adb -s $Device shell dumpsys meminfo $Package |
   Select-String -Pattern "TOTAL PSS:|TOTAL RSS:|TOTAL SWAP|Native Heap|Dalvik Heap|Graphics|GL mtrack" |
   ForEach-Object { $_.Line } | Tee-Object -FilePath $Report -Append
 adb -s $Device shell top -b -n $TopSamples -d 1 |
-  Select-String -Pattern "vireoflux|PID" -CaseSensitive:$false |
+  Select-String -Pattern "vireoplay|PID" -CaseSensitive:$false |
   ForEach-Object { $_.Line } | Tee-Object -FilePath $Report -Append
 
 Write-Section "3. Playback capture (same video, autoplay previews off)"
@@ -128,12 +128,12 @@ if ($PeakKiB -gt 0) {
 
 "--- top -b -n $TopSamples (playback) ---" | Tee-Object -FilePath $Report -Append
 adb -s $Device shell top -b -n $TopSamples -d 1 |
-  Select-String -Pattern "vireoflux|PID" -CaseSensitive:$false |
+  Select-String -Pattern "vireoplay|PID" -CaseSensitive:$false |
   ForEach-Object { $_.Line } | Tee-Object -FilePath $Report -Append
 
 "--- dumpsys SurfaceFlinger (layers and active size) ---" | Tee-Object -FilePath $Report -Append
 adb -s $Device shell dumpsys SurfaceFlinger |
-  Select-String -Pattern "vireoflux|SurfaceView|BufferStateLayer|activeBuffer|frameRate|refresh-rate" -CaseSensitive:$false -Context 0,1 |
+  Select-String -Pattern "vireoplay|SurfaceView|BufferStateLayer|activeBuffer|frameRate|refresh-rate" -CaseSensitive:$false -Context 0,1 |
   ForEach-Object { $_.Line } | Tee-Object -FilePath $Report -Append
 
 "--- dumpsys media.codec (active codecs) ---" | Tee-Object -FilePath $Report -Append
@@ -146,7 +146,7 @@ adb -s $Device logcat -d |
   ForEach-Object { Redact-Line $_ } |
   Set-Content -Path $LogFile -Encoding UTF8
 
-Select-String -Path $LogFile -Pattern "MediaCodec|c2\.|decoded_frames|preroll|VireoFlux|Chromium|Starboard" |
+Select-String -Path $LogFile -Pattern "MediaCodec|c2\.|decoded_frames|preroll|VireoPlay|Chromium|Starboard" |
   Select-Object -First 150 | ForEach-Object { $_.Line } | Tee-Object -FilePath $Report -Append
 
 Write-Host "Saved report: $Report"

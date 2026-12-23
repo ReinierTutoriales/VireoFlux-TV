@@ -16,7 +16,7 @@ index 9b70ba6..5a24897 100644
        "apk/app/src/main/java/dev/cobalt/coat/ArtworkLoader.java",
        "apk/app/src/main/java/dev/cobalt/coat/CobaltA11yHelper.java",
        "apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java",
-+      "apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java",
++      "apk/app/src/main/java/dev/cobalt/coat/VireoPlayUpdater.java",
        "apk/app/src/main/java/dev/cobalt/coat/CobaltMediaSession.java",
        "apk/app/src/main/java/dev/cobalt/coat/NetworkStatus.java",
        "apk/app/src/main/java/dev/cobalt/coat/PlatformError.java",
@@ -25,26 +25,26 @@ index b795cbf..be94e55 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -176,6 +176,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
-       "/repos/ReinierTutoriales/VireoFlux-TV/releases/latest";
-   private static final String VIREOFLUX_CHANNEL_RELEASE_PATH =
-       "/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json";
-+  private final VireoFluxUpdater mVireoFluxUpdater = new VireoFluxUpdater(this);
-   private final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();
-   private final ExecutorService mVireoFluxCommunityExecutor =
+       "/repos/ReinierTutoriales/VireoPlayTV/releases/latest";
+   private static final String VIREOPLAY_CHANNEL_RELEASE_PATH =
+       "/ReinierTutoriales/VireoPlayTV/rules-channel/latest-release.json";
++  private final VireoPlayUpdater mVireoPlayUpdater = new VireoPlayUpdater(this);
+   private final AtomicInteger mVireoPlayCommunityInFlight = new AtomicInteger();
+   private final ExecutorService mVireoPlayCommunityExecutor =
        Executors.newFixedThreadPool(
 @@ -1372,6 +1373,20 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      }
    }
  
-+  private static JSONObject fetchVireoFluxUpdateMetadata() throws JSONException, IOException {
++  private static JSONObject fetchVireoPlayUpdateMetadata() throws JSONException, IOException {
 +    JSONObject detail = new JSONObject(performCommunityRequest(
-+        "update", "https://api.github.com" + VIREOFLUX_RELEASES_PATH, "",
-+        VIREOFLUX_COMMUNITY_JSON));
++        "update", "https://api.github.com" + VIREOPLAY_RELEASES_PATH, "",
++        VIREOPLAY_COMMUNITY_JSON));
 +    int status = detail.optInt("status");
 +    if (status == 0 || status == 403 || status == 429 || status >= 500) {
 +      detail = new JSONObject(performCommunityRequest(
-+          "update", "https://raw.githubusercontent.com" + VIREOFLUX_CHANNEL_RELEASE_PATH, "",
-+          VIREOFLUX_COMMUNITY_JSON));
++          "update", "https://raw.githubusercontent.com" + VIREOPLAY_CHANNEL_RELEASE_PATH, "",
++          VIREOPLAY_COMMUNITY_JSON));
 +    }
 +    if (detail.optInt("status") != 200) throw new IOException("Release metadata unavailable");
 +    return new JSONObject(detail.getString("body"));
@@ -60,7 +60,7 @@ index b795cbf..be94e55 100644
 +    // Web content can only request the native consent dialog, with no URL or APK arguments.
 +    @CobaltJavaScriptInterface
 +    public boolean resumePendingUpdate() {
-+      return isCallerAuthorized() && mActivity.mVireoFluxUpdater.hasPendingInstall()
++      return isCallerAuthorized() && mActivity.mVireoPlayUpdater.hasPendingInstall()
 +          && showUpdateDialog();
 +    }
 +
@@ -68,9 +68,9 @@ index b795cbf..be94e55 100644
 +    public boolean showUpdateDialog() {
 +      if (!isCallerAuthorized()) return false;
 +      mActivity.runOnUiThread(() -> {
-+        if (isCallerAuthorized() && mActivity.isVireoFluxBundleActive(mActivity.getActiveWebContents())) {
-+          mActivity.mVireoFluxUpdater.show(
-+              CobaltActivity::fetchVireoFluxUpdateMetadata, mActivity::vireofluxPackagedAbi);
++        if (isCallerAuthorized() && mActivity.isVireoPlayBundleActive(mActivity.getActiveWebContents())) {
++          mActivity.mVireoPlayUpdater.show(
++              CobaltActivity::fetchVireoPlayUpdateMetadata, mActivity::vireoplayPackagedAbi);
 +        }
 +      });
 +      return true;
@@ -82,17 +82,17 @@ index b795cbf..be94e55 100644
 @@ -1865,7 +1899,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        unregisterDisplayListener();
      }
-     mVireoFluxDisplayGeneration.incrementAndGet();
-     clearVireoFluxPendingFrameRate();
-+    mVireoFluxUpdater.close();
-     mVireoFluxCommunityExecutor.shutdownNow();
-     if (mVireoFluxObserver != null) {
-       mVireoFluxObserver.observe(null);
-diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
+     mVireoPlayDisplayGeneration.incrementAndGet();
+     clearVireoPlayPendingFrameRate();
++    mVireoPlayUpdater.close();
+     mVireoPlayCommunityExecutor.shutdownNow();
+     if (mVireoPlayObserver != null) {
+       mVireoPlayObserver.observe(null);
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoPlayUpdater.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoPlayUpdater.java
 new file mode 100644
 index 0000000..3e3ef53
 --- /dev/null
-+++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoPlayUpdater.java
 @@ -0,0 +1,635 @@
 +package dev.cobalt.coat;
 +
@@ -135,9 +135,9 @@ index 0000000..3e3ef53
 +import org.json.JSONObject;
 +
 +/** Native, user-confirmed updates from the official release repository. */
-+public final class VireoFluxUpdater {
++public final class VireoPlayUpdater {
 +  private static final String DOWNLOAD_ROOT =
-+      "https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/";
++      "https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/";
 +  private static final String RELEASE_SIGNER =
 +      "788e8e56af532fd6dde7fcbe5ae997d4db5e67a19764f3aba6138c798d530d48";
 +  private static final long MAX_APK_BYTES = 256L * 1024 * 1024;
@@ -146,7 +146,7 @@ index 0000000..3e3ef53
 +  private static final Pattern VERSION = Pattern.compile("[0-9]{1,5}\\.[0-9]{1,2}\\.[0-9]{1,2}");
 +
 +  // Activity interactions and installer broadcasts both run on the main thread.
-+  private static WeakReference<VireoFluxUpdater> sActiveUpdater = new WeakReference<>(null);
++  private static WeakReference<VireoPlayUpdater> sActiveUpdater = new WeakReference<>(null);
 +  private static volatile int sCommittedSession = -1;
 +  private static Intent sPendingConfirmation;
 +  private static int sPendingConfirmationSession = -1;
@@ -158,7 +158,7 @@ index 0000000..3e3ef53
 +  private boolean downloading;
 +  private volatile int preparedSession = -1;
 +
-+  VireoFluxUpdater(Activity activity) {
++  VireoPlayUpdater(Activity activity) {
 +    this.activity = activity;
 +  }
 +
@@ -319,7 +319,7 @@ index 0000000..3e3ef53
 +      throw new IOException("Invalid version");
 +    }
 +    String version = tag.substring(1);
-+    String fileName = "VireoFlux-TV-" + version + "-" + abi + "-gold.apk";
++    String fileName = "VireoPlayTV-" + version + "-" + abi + "-gold.apk";
 +    String url = DOWNLOAD_ROOT + tag + "/" + fileName;
 +    JSONArray assets = release.getJSONArray("assets");
 +    JSONObject asset = null;
@@ -411,10 +411,10 @@ index 0000000..3e3ef53
 +  }
 +
 +  private static File updateArchive(File directory, String digest, long size) throws IOException {
-+    String name = "vireoflux-update-" + digest.toLowerCase(Locale.ROOT) + ".apk";
++    String name = "vireoplay-update-" + digest.toLowerCase(Locale.ROOT) + ".apk";
 +    File apk = new File(directory, name);
 +    File[] leftovers = directory.listFiles((dir, file) ->
-+        file.startsWith("vireoflux-update-") && file.endsWith(".apk") && !file.equals(name));
++        file.startsWith("vireoplay-update-") && file.endsWith(".apk") && !file.equals(name));
 +    if (leftovers != null) {
 +      for (File leftover : leftovers) {
 +        if (!leftover.delete() && leftover.exists()) throw new IOException("Could not remove the old APK");
@@ -510,7 +510,7 @@ index 0000000..3e3ef53
 +        connection.setInstanceFollowRedirects(false);
 +        connection.setConnectTimeout(10_000);
 +        connection.setReadTimeout(15_000);
-+        connection.setRequestProperty("User-Agent", "VireoFluxTV");
++        connection.setRequestProperty("User-Agent", "VireoPlayTV");
 +        connection.setRequestProperty("Accept-Encoding", "identity");
 +        if (offset > 0) connection.setRequestProperty("Range", "bytes=" + offset + "-");
 +        int status = connection.getResponseCode();
@@ -704,7 +704,7 @@ index 0000000..3e3ef53
 +          sCommittedSession = session;
 +          sPendingConfirmationSession = session;
 +          sPendingConfirmation = confirm;
-+          VireoFluxUpdater active = sActiveUpdater.get();
++          VireoPlayUpdater active = sActiveUpdater.get();
 +          if (active != null && !active.closed) {
 +            if (active.activity.hasWindowFocus()) {
 +              active.openConfirmation(confirm);
@@ -748,7 +748,7 @@ index cdd70e8..de73ff3 100644
          <profileable android:shell="true" android:enabled="true" />
          {% endif %}
 +        {% if enable_apk_updater %}
-+        <receiver android:name="dev.cobalt.coat.VireoFluxUpdater$InstallResult"
++        <receiver android:name="dev.cobalt.coat.VireoPlayUpdater$InstallResult"
 +                  android:exported="false"/>
 +        {% endif %}
          {% block main_activity %}

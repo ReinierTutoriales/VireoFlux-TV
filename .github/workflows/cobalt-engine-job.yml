@@ -169,7 +169,7 @@ jobs:
           # Pinned source timestamps hide content changes, so the saved state is only
           # valid for the exact commit and Cobalt pin that produced it.
           expected="$GITHUB_SHA $(sha256sum engine/cobalt/upstream.lock | cut -d ' ' -f 1)"
-          recorded="$(cat "$OUT_DIR/.vireoflux-resume-source" 2>/dev/null || true)"
+          recorded="$(cat "$OUT_DIR/.vireoplay-resume-source" 2>/dev/null || true)"
           if [[ "$recorded" != "$expected" ]]; then
             echo "::error::Saved out/ state was built from '$recorded', not '$expected'."
             exit 1
@@ -247,7 +247,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "$GITHUB_SHA $(sha256sum engine/cobalt/upstream.lock | cut -d ' ' -f 1)" \
-            > "$OUT_DIR/.vireoflux-resume-source"
+            > "$OUT_DIR/.vireoplay-resume-source"
           # POSIX archives keep nanosecond mtimes, which the build state records.
           tar --format=posix --zstd -cf "$RUNNER_TEMP/cobalt-out-state.tar.zst" -C "$OUT_DIR" .
           ls -lh "$RUNNER_TEMP/cobalt-out-state.tar.zst"
@@ -304,8 +304,8 @@ jobs:
           COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
-          apk_file=$(jq -r .apk_file ".work/cobalt/src/out/${PLATFORM}_${BUILD_TYPE}/vireoflux-artifact-manifest.json")
-          [[ "$apk_file" =~ ^VireoFlux-TV-[0-9.]+-[a-z0-9_-]+-(devel|qa|gold)\.apk$ ]]
+          apk_file=$(jq -r .apk_file ".work/cobalt/src/out/${PLATFORM}_${BUILD_TYPE}/vireoplay-artifact-manifest.json")
+          [[ "$apk_file" =~ ^VireoPlayTV-[0-9.]+-[a-z0-9_-]+-(devel|qa|gold)\.apk$ ]]
           echo "name=${apk_file%.apk}-${COMMIT:0:7}" >> "$GITHUB_OUTPUT"
           echo "APK file: \`$apk_file\`" >> "$GITHUB_STEP_SUMMARY"
 
@@ -315,9 +315,9 @@ jobs:
         with:
           name: ${{ steps.artifact.outputs.name }}
           path: |
-            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/apks/VireoFlux-TV-*.apk
+            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/apks/VireoPlayTV-*.apk
             .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/gen/build_info.json
-            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/vireoflux-artifact-manifest.json
-            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/vireoflux-apk-size.json
+            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/vireoplay-artifact-manifest.json
+            .work/cobalt/src/out/${{ inputs.platform }}_${{ inputs.build_type }}/vireoplay-apk-size.json
           if-no-files-found: error
           retention-days: 30

@@ -6,8 +6,8 @@
 
 **Propietario en GitHub:** `ReinierTutoriales` (usar siempre `ReinierTutoriales` para referirse a la cuenta propietaria, sin inferir una identidad personal a partir del nombre de usuario)  
 **Producto:** VireoPlayTV  
-**Identificador de paquete Android:** `com.reiniertutoriales.vireofluxtv`  
-**Repositorio oficial:** [ReinierTutoriales/VireoFlux-TV](https://github.com/ReinierTutoriales/VireoFlux-TV)  
+**Identificador de paquete Android:** `com.reiniertutoriales.vireoplaytv`  
+**Repositorio oficial:** [ReinierTutoriales/VireoPlayTV](https://github.com/ReinierTutoriales/VireoPlayTV)  
 **Plataforma:** Android TV y Google TV  
 **Licencia:** GPL-3.0-only
 
@@ -50,7 +50,7 @@ Cobalt, Chromium, Blink, V8, Starboard y sus dependencias deben actualizarse coo
 
 | Componente | Responsabilidad | Estado actual en código |
 |---|---|---|
-| FluxCore | Núcleo, ciclo de vida y activación por documento | Implementado en `core/runtime/` (`VireoFluxRuntime`, `activateTvDocument`) |
+| FluxCore | Núcleo, ciclo de vida y activación por documento | Implementado en `core/runtime/` (`VireoPlayRuntime`, `activateTvDocument`) |
 | FluxCommand | Sistema tipado de comandos y adaptadores | Implementado en `core/commands/flux-command.ts` |
 | FluxSettings | Configuración tipada, versionada (v3) y migraciones | Implementado en `core/configuration/configuration-store.ts` |
 | FluxBridge | Frontera nativa validada (origen, frame, esquema) | Implementado en `core/security/` + parche `0004` |

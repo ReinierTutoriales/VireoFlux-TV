@@ -5,7 +5,7 @@
 //! when the rule text needs a newer rule syntax:
 //!
 //! ```text
-//! vireoflux-rules 1
+//! vireoplay-rules 1
 //! generation <decimal, 1..=u64::MAX, no leading zeros>
 //! size <decimal byte length of the rule text, 1..=MAX_RULES_BYTES>
 //! sha256 <64 lowercase hex digits of the rule text digest>
@@ -21,7 +21,7 @@
 
 use ed25519_dalek::{Signature, VerifyingKey};
 
-const HEADER: &str = "vireoflux-rules 1";
+const HEADER: &str = "vireoplay-rules 1";
 /// Highest rule syntax this engine reads. Grammar 2 adds list-valued options and the `=@`
 /// prune test (ADR 0005). Raise it with every syntax extension, together with
 /// `requiredGrammar` in `tooling/rules-release.mjs`.
@@ -300,7 +300,7 @@ mod tests {
         fn replace_header(self) -> Vec<u8> {
             String::from_utf8(self)
                 .unwrap()
-                .replace(HEADER, "vireoflux-rules 2")
+                .replace(HEADER, "vireoplay-rules 2")
                 .into_bytes()
         }
     }

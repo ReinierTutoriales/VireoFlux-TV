@@ -3,7 +3,7 @@ index 307cda6..a4be6ea 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -1628,6 +1628,20 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
-       return "VireoFluxNativeBridge";
+       return "VireoPlayNativeBridge";
      }
 
 +    // VireoPlayTV: snapshot on explicit request. No device IDs, names, URLs or playback history.

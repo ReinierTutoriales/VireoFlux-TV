@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
@@ -22,7 +22,7 @@ describe('Playback session ownership', () => {
   });
 
   it('skips HUD work on clock-only events while preserving playback rate updates', async () => {
-    const runtime = new VireoFluxRuntime({ document: null });
+    const runtime = new VireoPlayRuntime({ document: null });
     await runtime.start();
     try {
       const hud = vi.spyOn(runtime, 'syncPlayerHud');
@@ -326,8 +326,8 @@ describe('Frame rate matching turned on with Display', () => {
   it('is accepted once the runtime has enabled the Display module', async () => {
     // Regression: turning Display on probed before its module was enabled, so nothing was measured
     // until the next playing event.
-    const { VireoFluxRuntime } = await import('../../core/runtime/vireoflux-runtime.js');
-    const rt = new VireoFluxRuntime({ bridgeTransport: { invoke: () => true } });
+    const { VireoPlayRuntime } = await import('../../core/runtime/vireoplay-runtime.js');
+    const rt = new VireoPlayRuntime({ bridgeTransport: { invoke: () => true } });
     await rt.start();
     try {
       const seen: boolean[] = [];

@@ -220,7 +220,7 @@ fi
 
 content_filter_dir="$root/engine/content-filter"
 has_content_engine_gn=false
-if [[ -f "$src_dir/cobalt/browser/vireoflux_content_engine/BUILD.gn" ]]; then
+if [[ -f "$src_dir/cobalt/browser/vireoplay_content_engine/BUILD.gn" ]]; then
   has_content_engine_gn=true
 fi
 
@@ -253,12 +253,12 @@ fi
 package_modules=false
 if [[ "$configure_only" == false && "$smoke_targets" == false && "$content_engine_tests" == false ]]; then
   package_modules=true
-  if [[ "${VIREOFLUX_HOST_BUILT_MODULES:-0}" != 1 ]]; then
+  if [[ "${VIREOPLAY_HOST_BUILT_MODULES:-0}" != 1 ]]; then
     (cd "$root" && npm ci --no-audit --no-fund && npm run build:modules)
   fi
-  module_assets="$src_dir/cobalt/android/vireoflux_modules"
+  module_assets="$src_dir/cobalt/android/vireoplay_modules"
   mkdir -p "$module_assets"
-  install -m 644 "$root/dist/modules/"{vireoflux-modules.js,manifest.json} "$module_assets/"
+  install -m 644 "$root/dist/modules/"{vireoplay-modules.js,manifest.json} "$module_assets/"
 fi
 
 if [[ "$resumable" == true ]]; then
@@ -277,7 +277,7 @@ if [[ "$resumable" == true ]]; then
     # test sources and the locked, reproducible Rust archives cargo rebuilt above.
     find "$content_filter_dir" -path "$content_filter_dir/target" -prune -o \
       -exec touch -h -c -d "@$source_epoch" -- {} +
-    find "$content_filter_dir/target" -name 'libvireoflux_content_filter*.a' \
+    find "$content_filter_dir/target" -name 'libvireoplay_content_filter*.a' \
       -exec touch -h -c -d "@$source_epoch" -- {} +
   fi
   echo "Pinned source timestamps in $((SECONDS - started)) s"
@@ -315,10 +315,10 @@ fi
     sed -i -E "s/^symbol_level = [0-9]+/symbol_level = ${symbol_level}/" "$out_rel/args.gn"
   fi
   if [[ "$has_content_engine_gn" == true ]]; then
-    sed -i -E '/^vireoflux_content_filter_dir = /d' "$out_rel/args.gn"
-    printf 'vireoflux_content_filter_dir = "%s"\n' "$content_filter_dir" >> "$out_rel/args.gn"
-    sed -i -E '/^vireoflux_package_modules = /d' "$out_rel/args.gn"
-    printf 'vireoflux_package_modules = %s\n' "$package_modules" >> "$out_rel/args.gn"
+    sed -i -E '/^vireoplay_content_filter_dir = /d' "$out_rel/args.gn"
+    printf 'vireoplay_content_filter_dir = "%s"\n' "$content_filter_dir" >> "$out_rel/args.gn"
+    sed -i -E '/^vireoplay_package_modules = /d' "$out_rel/args.gn"
+    printf 'vireoplay_package_modules = %s\n' "$package_modules" >> "$out_rel/args.gn"
   fi
   gn gen "$out_rel" --check
   echo "=== Effective GN args ($out_rel) ==="
@@ -343,10 +343,10 @@ if [[ "$smoke_targets" == true ]]; then
   if [[ "$has_content_engine_gn" == true ]]; then
     smoke_list+=(
       cobalt/android:browser_jni_headers
-      cobalt/browser/vireoflux_content_engine:stage_default_rules
+      cobalt/browser/vireoplay_content_engine:stage_default_rules
     )
     # Defined for every Android CPU; the name predates the other ABIs.
-    smoke_list+=(cobalt/browser/vireoflux_content_engine:vireoflux_content_filter_arm64_smoke)
+    smoke_list+=(cobalt/browser/vireoplay_content_engine:vireoplay_content_filter_arm64_smoke)
   fi
   (
     cd "$src_dir"
@@ -366,15 +366,15 @@ if [[ "$content_engine_tests" == true ]]; then
     # Validate Java's direct classpath before scheduling the native test build.
     autoninja -C "$out_rel" cobalt/android:cobalt_apk_java__validate
     autoninja -C "$out_rel" \
-      cobalt/browser/vireoflux_content_engine:stage_default_rules \
-      cobalt/browser/vireoflux_content_engine:vireoflux_content_filter_arm64_smoke \
-      cobalt/browser/vireoflux_content_engine:vireoflux_content_engine \
+      cobalt/browser/vireoplay_content_engine:stage_default_rules \
+      cobalt/browser/vireoplay_content_engine:vireoplay_content_filter_arm64_smoke \
+      cobalt/browser/vireoplay_content_engine:vireoplay_content_engine \
       cobalt/shell/android:cobalt_shell_java_resources \
       cobalt/android:cobalt_browser_java__compile_java \
       cobalt/android:cobalt_main_java__compile_java \
       cobalt/android:cobalt_apk_java__compile_java \
-      clang_x64/vireoflux_content_engine_unittests
-    "./$out_rel/clang_x64/vireoflux_content_engine_unittests"
+      clang_x64/vireoplay_content_engine_unittests
+    "./$out_rel/clang_x64/vireoplay_content_engine_unittests"
   )
   echo "Content Engine $platform targets, Android TV Java/JNI, and host C++ GTest suite passed at $src_dir/$out_rel"
   exit 0
@@ -427,11 +427,11 @@ case "$platform" in
   android-x86) apk_abi="x86" ;;
   *) echo "Unsupported platform '$platform'" >&2; exit 1 ;;
 esac
-apk_path="$src_dir/$out_rel/apks/VireoFlux-TV-${version_name}-${apk_abi}-${build_type}.apk"
-rm -f "$src_dir/$out_rel"/apks/VireoFlux-TV-*.apk
+apk_path="$src_dir/$out_rel/apks/VireoPlayTV-${version_name}-${apk_abi}-${build_type}.apk"
+rm -f "$src_dir/$out_rel"/apks/VireoPlayTV-*.apk
 ln "$built_apk" "$apk_path"
 
-manifest_out="$src_dir/$out_rel/vireoflux-artifact-manifest.json"
+manifest_out="$src_dir/$out_rel/vireoplay-artifact-manifest.json"
 python3 - "$lock" "$platform" "$build_type" "$apk_path" "$manifest_out" "$root/dist/modules/manifest.json" <<'PY'
 import hashlib
 import json

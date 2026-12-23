@@ -14,13 +14,13 @@ const lock = JSON.parse(
 const outDir = path.join(root, 'dist/modules');
 fs.mkdirSync(outDir, { recursive: true });
 
-const bundleFile = path.join(outDir, 'vireoflux-modules.js');
+const bundleFile = path.join(outDir, 'vireoplay-modules.js');
 await build({
   entryPoints: [path.join(root, 'core/runtime/tv-document.ts')],
   outfile: bundleFile,
   bundle: true,
   format: 'iife',
-  globalName: 'VireoFluxRuntime',
+  globalName: 'VireoPlayRuntime',
   target: ['chrome138'],
   platform: 'browser',
   sourcemap: false,
@@ -41,7 +41,7 @@ const manifest = {
   cobaltRelease: lock.release,
   cobaltCommit: lock.commit,
   targetEngine: `Chromium ${lock.chromium} / V8 ${lock.v8}`,
-  bundleFile: 'vireoflux-modules.js',
+  bundleFile: 'vireoplay-modules.js',
   bundleBytes: bundleBytes.byteLength,
   bundleSha256,
 };
@@ -53,5 +53,5 @@ fs.writeFileSync(
 );
 
 console.log(
-  `Bundled vireoflux-modules.js (${bundleBytes.byteLength} bytes, sha256=${bundleSha256}).`,
+  `Bundled vireoplay-modules.js (${bundleBytes.byteLength} bytes, sha256=${bundleSha256}).`,
 );

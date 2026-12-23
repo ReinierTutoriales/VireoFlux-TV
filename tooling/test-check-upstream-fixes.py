@@ -71,7 +71,7 @@ files = watch.patched_files(names)
 # Modified and deleted upstream files count; files a patch creates do not.
 assert "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java" in files
 assert "cobalt/shell/android/java/res/mipmap-hdpi/ic_app.png" in files
-assert not any(path.endswith("vireoflux_backup_rules.xml") for path in files)
+assert not any(path.endswith("vireoplay_backup_rules.xml") for path in files)
 
 assert watch.first_pr("android: Fix X (#14074)\n\nFollow-up to #13394") == "14074"
 assert watch.first_pr("Update DEPS") is None
@@ -110,7 +110,7 @@ assert [entry["pr"] for _, entry in found] == ["14372"], found
 tracked = entries + [("0010-example.patch", "The pinned Cobalt LTS includes PR #14372.")]
 statuses = {name: (status, prs) for name, status, prs in watch.removal_status(tracked, {"14372"})}
 assert statuses["0010-example.patch"] == ("met", ["14372"])
-assert statuses["0001-vireoflux-content-engine.patch"] == ("manual", [])
+assert statuses["0001-vireoplay-content-engine.patch"] == ("manual", [])
 assert watch.removal_status(tracked, lts_prs)[-1] == ("0010-example.patch", "pending", ["14372"])
 
 pair = [("pair.patch", "Requires #14372 and #13156")]
@@ -128,11 +128,11 @@ def fake_api(endpoint, **params):
 
 watch.api = fake_api
 watch.compatibility = lambda revision, paths, patch_names: (
-    [(name, name != "0006-vireoflux-native-services.patch",
+    [(name, name != "0006-vireoplay-native-services.patch",
       ["cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java"] if name.startswith("0006") else [],
       name.startswith("0003")) for name in patch_names], [])
 text = watch.report({"commit": "pin", "release": "27.lts.30"})
-assert "| `0006-vireoflux-native-services.patch` | no | `cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java` | - |" in text
+assert "| `0006-vireoplay-native-services.patch` | no | `cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java` | - |" in text
 assert "| `0003-package-local-modules.patch` | yes | - | yes |" in text
 assert "[#14372](https://github.com/youtube/cobalt/pull/14372)" in text
 assert "| `0002-tv-launcher-identity.patch` | manual | - | Upstream exposes" in text

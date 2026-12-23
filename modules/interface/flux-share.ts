@@ -6,8 +6,8 @@ import {
 import { keyRepeatTracker, type KeyRepeatTracker } from '../../core/runtime/key-repeat.js';
 import { encodeQr } from './flux-qr.js';
 
-const OVERLAY_ID = 'vireoflux-share-overlay';
-const STYLE_ID = 'vireoflux-share-styles';
+const OVERLAY_ID = 'vireoplay-share-overlay';
+const STYLE_ID = 'vireoplay-share-styles';
 const MODULE_PX = 8;
 const QUIET_ZONE = 4;
 const AUTO_CLOSE_MS = 60_000;
@@ -23,7 +23,7 @@ export const FLUX_SHARE_CSS =
 /** Owner donation page (PayPal.Me), shown as given by the owner. */
 export const SUPPORT_URL = 'https://www.paypal.com/paypalme/ReinierTutoriales';
 /** Official repository: source, releases and the update channel. */
-export const REPOSITORY_URL = 'https://github.com/ReinierTutoriales/VireoFlux-TV';
+export const REPOSITORY_URL = 'https://github.com/ReinierTutoriales/VireoPlayTV';
 /** The only fixed links FluxUI shows as a QR code. */
 const FIXED_LINKS: ReadonlySet<string> = new Set([SUPPORT_URL, REPOSITORY_URL]);
 

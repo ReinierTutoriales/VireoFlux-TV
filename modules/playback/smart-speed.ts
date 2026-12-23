@@ -1,4 +1,4 @@
-import type { ConfigurationStore, VireoFluxSettings } from '../../core/configuration/configuration-store.js';
+import type { ConfigurationStore, VireoPlaySettings } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
@@ -245,7 +245,7 @@ export class SmartSpeedModule implements FeatureModule {
   }
 }
 
-function targetRate(settings: VireoFluxSettings['smartSpeed'], channelId: string | null): number {
+function targetRate(settings: VireoPlaySettings['smartSpeed'], channelId: string | null): number {
   const channelRate = channelId ? settings.channelRates[channelId] : undefined;
   if (channelRate !== undefined && isValidRate(channelRate)) return normalizeRate(channelRate);
   return isValidRate(settings.defaultRate) ? normalizeRate(settings.defaultRate) : 1;

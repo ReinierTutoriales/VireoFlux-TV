@@ -204,10 +204,10 @@ describe('FluxDisplay switch strategy', () => {
   it('resets a stored seamless-only choice once, on migration to schema 6', async () => {
     expect(new ConfigurationStore().get().display.seamlessOnly).toBe(false);
     const storage = new InMemoryStorageAdapter();
-    storage.writeAtomic('vireoflux.settings', JSON.stringify({ schemaVersion: 5, display: { seamlessOnly: true } }));
+    storage.writeAtomic('vireoplay.settings', JSON.stringify({ schemaVersion: 5, display: { seamlessOnly: true } }));
     expect((await new ConfigurationStore(storage).load()).display.seamlessOnly).toBe(false);
     storage.writeAtomic(
-      'vireoflux.settings',
+      'vireoplay.settings',
       JSON.stringify({ schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION, display: { seamlessOnly: true } }),
     );
     expect((await new ConfigurationStore(storage).load()).display.seamlessOnly).toBe(true);

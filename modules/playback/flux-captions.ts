@@ -9,7 +9,7 @@ import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/ru
 
 export type CaptionStyle = FluxCaptionsSettings;
 
-const CAPTION_STYLE_ID = 'vireoflux-caption-style';
+const CAPTION_STYLE_ID = 'vireoplay-caption-style';
 
 /**
  * The TV player draws on-demand captions in its own DOM (`.ytp-caption-segment` with inline

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 
 function videoFixture(): HTMLVideoElement {
   return Object.assign(new EventTarget(), {
@@ -9,7 +9,7 @@ function videoFixture(): HTMLVideoElement {
 }
 
 it('follows the bound video and ignores obsolete media events and seek commands', async () => {
-  const runtime = new VireoFluxRuntime();
+  const runtime = new VireoPlayRuntime();
   await runtime.start();
   const first = videoFixture();
   const next = videoFixture();
@@ -47,7 +47,7 @@ it('plays queued videos one at a time while the element still holds the finished
   // the element still has `ended` set, so each new session ended at once and drained the queue.
   const opened: string[] = [];
   const video = Object.assign(videoFixture(), { ended: false });
-  const runtime = new VireoFluxRuntime({
+  const runtime = new VireoPlayRuntime({
     onOpenQueuedVideo: ({ videoId }) => {
       opened.push(videoId);
       runtime.player.bind(video, { videoId });
@@ -284,7 +284,7 @@ it('bounds Auto quality by the display mode and keeps a chosen maximum as chosen
   });
   const view = Object.assign(new EventTarget(), {
     location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
-    VireoFluxNativeBridge: {
+    VireoPlayNativeBridge: {
       getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 1920, height: 1080 } }),
     },
   });
@@ -330,7 +330,7 @@ it('reads the output mode again when the app returns, so Auto follows a resoluti
   let mode = { width: 1920, height: 1080 };
   const view = Object.assign(new EventTarget(), {
     location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
-    VireoFluxNativeBridge: { getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: mode }) },
+    VireoPlayNativeBridge: { getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: mode }) },
   });
   Object.assign(view, { top: view });
   try {
@@ -377,7 +377,7 @@ it('retries the Auto bound on the next playing event when the player refuses the
   });
   const view = Object.assign(new EventTarget(), {
     location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
-    VireoFluxNativeBridge: {
+    VireoPlayNativeBridge: {
       getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 1920, height: 1080 } }),
     },
   });
@@ -399,7 +399,7 @@ it('retries the Auto bound on the next playing event when the player refuses the
 });
 
 it('follows a late or replaced ad container on the same video without restarting the session', async () => {
-  const runtime = new VireoFluxRuntime();
+  const runtime = new VireoPlayRuntime();
   let root: { classList: { contains: (name: string) => boolean } } | null = null;
   const video = Object.assign(videoFixture(), { muted: false, closest: () => root });
   await runtime.start();
@@ -434,7 +434,7 @@ it('changes ad playback only when opted in and restores the rate when opted out'
   const classes = new Set<string>();
   const root = { classList: { contains: (name: string) => classes.has(name) } };
   const video = Object.assign(videoFixture(), { muted: false, closest: () => root });
-  const runtime = new VireoFluxRuntime();
+  const runtime = new VireoPlayRuntime();
   await runtime.start();
   try {
     await runtime.config.update((c) => ({ ...c, contentFilter: { ...c.contentFilter, enabled: true } }));
@@ -484,16 +484,16 @@ it('reports only the matching native frame-rate completion', async () => {
   const { view } = watchDocument(videoFixture(), 'https://www.youtube.com/tv#/watch?v=aaaaaaaaaaa');
   const setFrameRateHint = vi.fn((_fps: number, _seamless: boolean, _token: number) => true);
   const restoreFrameRate = vi.fn((_token: number) => true);
-  Object.assign(view, { VireoFluxNativeBridge: { setFrameRateHint, restoreFrameRate } });
-  const instances: VireoFluxRuntime[] = [];
-  const start = vi.spyOn(VireoFluxRuntime.prototype, 'start').mockImplementation(async function (
-    this: VireoFluxRuntime,
+  Object.assign(view, { VireoPlayNativeBridge: { setFrameRateHint, restoreFrameRate } });
+  const instances: VireoPlayRuntime[] = [];
+  const start = vi.spyOn(VireoPlayRuntime.prototype, 'start').mockImplementation(async function (
+    this: VireoPlayRuntime,
   ) {
     instances.push(this);
   });
   const ctx = { origin: 'https://www.youtube.com', isTopFrame: true, documentVisibilityState: 'visible' as const };
   const send = (token: number, result: string): void => {
-    view.dispatchEvent(new CustomEvent('vireoflux:frame-rate-result', { detail: { token, result } }));
+    view.dispatchEvent(new CustomEvent('vireoplay:frame-rate-result', { detail: { token, result } }));
   };
   try {
     activateTvDocument(view as unknown as Window);
@@ -570,7 +570,7 @@ it('does not bind the next video while the player still reports the previous one
 
 it('records a load that fails before its metadata', async () => {
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
-  const { VireoFluxRuntime: Runtime } = await import('../../core/runtime/vireoflux-runtime.js');
+  const { VireoPlayRuntime: Runtime } = await import('../../core/runtime/vireoplay-runtime.js');
   const states: string[] = [];
   const start = vi.spyOn(Runtime.prototype, 'start').mockImplementation(async function (this: InstanceType<typeof Runtime>) {
     this.playback.on('stateChanged', ({ current }) => states.push(`${current.phase}:${current.errorCode ?? ''}`));
@@ -595,7 +595,7 @@ it('records a load that fails before its metadata', async () => {
 });
 
 it('reports a seek as not done once no video is bound', async () => {
-  const runtime = new VireoFluxRuntime();
+  const runtime = new VireoPlayRuntime();
   await runtime.start();
   const video = videoFixture();
   try {
@@ -682,7 +682,7 @@ it('does not bind a quickly skipped video to the next route', async () => {
 
 it('records the failure of the next video while the player still reports the previous one', async () => {
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
-  const { VireoFluxRuntime: Runtime } = await import('../../core/runtime/vireoflux-runtime.js');
+  const { VireoPlayRuntime: Runtime } = await import('../../core/runtime/vireoplay-runtime.js');
   const states: string[] = [];
   const start = Runtime.prototype.start;
   const spy = vi.spyOn(Runtime.prototype, 'start').mockImplementation(function (this: InstanceType<typeof Runtime>) {
@@ -709,7 +709,7 @@ it('records the failure of the next video while the player still reports the pre
 });
 
 it('leaves the error phase when the player recovers in place, and seeks again', async () => {
-  const runtime = new VireoFluxRuntime();
+  const runtime = new VireoPlayRuntime();
   await runtime.start();
   const video = videoFixture();
   try {
@@ -751,7 +751,7 @@ it('reads the player API from an ancestor without the player class markers', asy
 });
 
 it('applies a remembered channel speed when metadata arrives in the same session', async () => {
-  const runtime = new VireoFluxRuntime();
+  const runtime = new VireoPlayRuntime();
   await runtime.start();
   try {
     await runtime.smartSpeed.setPlaybackRate(1.5, 'channel');
@@ -773,7 +773,7 @@ it('cancels pending sponsor skips when late metadata identifies an exempt channe
     segments: [{ UUID: 'sponsor-1', category: 'sponsor', actionType: 'skip', segment: [10, 20] }],
   }])));
   const timers = new Set<() => void>();
-  const runtime = new VireoFluxRuntime({
+  const runtime = new VireoPlayRuntime({
     fetchFn, onSeekTo: seek,
     scheduler: {
       nowMs: () => 0,
@@ -813,7 +813,7 @@ it.each([
     videoID: 'abcDEF12345',
     segments: [{ UUID: 'sponsor-1', category: 'sponsor', actionType: 'skip', segment: [0, 20] }],
   }])));
-  const runtime = new VireoFluxRuntime({ fetchFn, onSeekTo: seek });
+  const runtime = new VireoPlayRuntime({ fetchFn, onSeekTo: seek });
   await runtime.start();
   try {
     await runtime.config.update((current) => ({
@@ -995,7 +995,7 @@ it('uses only current HDR levels in Auto and keeps a chosen maximum on resume', 
   });
   const view = Object.assign(new EventTarget(), {
     location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
-    VireoFluxNativeBridge: {
+    VireoPlayNativeBridge: {
       getDeviceCapabilitiesJson: () => JSON.stringify({ supportsHdr, displayMode: { width: 3840, height } }),
     },
   });
@@ -1050,7 +1050,7 @@ it('sends the restored channel choice once through the document bridge', async (
   });
   const view = Object.assign(new EventTarget(), {
     location: new URL('https://www.youtube.com/tv#/home'), document: doc,
-    VireoFluxNativeBridge: {
+    VireoPlayNativeBridge: {
       readSettingsSnapshot: () => JSON.stringify(config.get()),
       storeSettingsSnapshot: () => true,
       setAudioPreference,
@@ -1079,7 +1079,7 @@ it('sends Prefer HDR to native at any quality only when the TV supports HDR', as
     });
     const view = Object.assign(new EventTarget(), {
       location: new URL('https://www.youtube.com/tv#/home'), document: doc,
-      VireoFluxNativeBridge: {
+      VireoPlayNativeBridge: {
         readSettingsSnapshot: () => JSON.stringify(config.get()),
         storeSettingsSnapshot: () => true,
         getDeviceCapabilitiesJson: () => JSON.stringify({ hardwareVideoCodecs: ['vp9', 'avc'], supportsHdr }),
@@ -1098,7 +1098,7 @@ it('sends Prefer HDR to native at any quality only when the TV supports HDR', as
 
 it('shows the playing audio only while its switch is on', async () => {
   const getPlayingAudio = vi.fn(() => 'E-AC-3 5.1');
-  const runtime = new VireoFluxRuntime({ document: null, getPlayingAudio });
+  const runtime = new VireoPlayRuntime({ document: null, getPlayingAudio });
   await runtime.start();
   try {
     const hud = vi.spyOn(runtime.ui, 'updatePlayerHud');
@@ -1120,8 +1120,8 @@ it('keeps the HUD clear of the client screens: watch route, playing and a restin
   // Owner device photos (0.1.16): the resolution HUD stayed over the home rows while a preview
   // played and over the watch-next shelf while the player controls were open.
   vi.useFakeTimers();
-  const { PLAYER_HUD_REST_MS } = await import('../../core/runtime/vireoflux-runtime.js');
-  const runtime = new VireoFluxRuntime({ document: null });
+  const { PLAYER_HUD_REST_MS } = await import('../../core/runtime/vireoplay-runtime.js');
+  const runtime = new VireoPlayRuntime({ document: null });
   await runtime.start();
   try {
     await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, showResolution: true } }));
@@ -1156,7 +1156,7 @@ it('keeps the HUD clear of the client screens: watch route, playing and a restin
 });
 
 it('shows intrinsic video dimensions on resize, never the requested quality or stale video', async () => {
-  const runtime = new VireoFluxRuntime({ document: null });
+  const runtime = new VireoPlayRuntime({ document: null });
   await runtime.start();
   try {
     await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredQuality: '2160p' } }));
@@ -1265,7 +1265,7 @@ it.each(['earlyFormats', 'licenseInfos', 'drmParams', 'drmFamilies', 'mediaKeys'
   'leaves protected playback to the player on %s and resumes preferences on the next clear title',
   async (marker) => {
     const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
-    const audio = vi.spyOn(VireoFluxRuntime.prototype, 'applyOriginalAudio');
+    const audio = vi.spyOn(VireoPlayRuntime.prototype, 'applyOriginalAudio');
     const { FluxDisplayModule } = await import('../../modules/display/flux-display.js');
     const wantsRate = vi.spyOn(FluxDisplayModule.prototype, 'wantsVideoFrameRate').mockReturnValue(true);
     const frameRate = vi.spyOn(FluxDisplayModule.prototype, 'applyVideoFrameRate').mockResolvedValue(true);
@@ -1285,14 +1285,14 @@ it.each(['earlyFormats', 'licenseInfos', 'drmParams', 'drmFamilies', 'mediaKeys'
     });
     const view = Object.assign(new EventTarget(), {
       location: { get href() { return 'https://www.youtube.com/tv#/watch?v=' + videoId; } }, document: doc,
-      VireoFluxNativeBridge: {
+      VireoPlayNativeBridge: {
         getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 1920, height: 1080 } }),
       },
     });
     const saved = JSON.stringify({ schemaVersion: 6, smartSpeed: { defaultRate: 1.5 } });
     Object.assign(view, {
       top: view,
-      localStorage: { getItem: (key: string) => key === 'vireoflux.settings' ? saved : null, setItem: vi.fn(), removeItem: vi.fn() },
+      localStorage: { getItem: (key: string) => key === 'vireoplay.settings' ? saved : null, setItem: vi.fn(), removeItem: vi.fn() },
     });
     try {
       activateTvDocument(view as unknown as Window);
@@ -1363,12 +1363,12 @@ it.each([false, true])(
     });
     const view = Object.assign(new EventTarget(), {
       location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
-      VireoFluxNativeBridge: {
+      VireoPlayNativeBridge: {
         getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 1920, height: 1080 } }),
       },
     });
     Object.assign(view, { top: view });
-    const bind = vi.spyOn(VireoFluxRuntime.prototype, 'syncPlayerHud');
+    const bind = vi.spyOn(VireoPlayRuntime.prototype, 'syncPlayerHud');
     try {
       activateTvDocument(view as unknown as Window);
       await vi.waitFor(() => expect(bind).toHaveBeenCalled());
@@ -1415,7 +1415,7 @@ it('reads HDR levels and audio formats from a large clear list and bounds an ove
   });
   const view = Object.assign(new EventTarget(), {
     location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
-    VireoFluxNativeBridge: {
+    VireoPlayNativeBridge: {
       getDeviceCapabilitiesJson: () => JSON.stringify({ supportsHdr: true, displayMode: { width: 3840, height: 2160 } }),
     },
   });
@@ -1440,12 +1440,12 @@ it('remembers encryption before binding without writing even an automatic range 
   });
   const view = Object.assign(new EventTarget(), {
     location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
-    VireoFluxNativeBridge: {
+    VireoPlayNativeBridge: {
       getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 1920, height: 1080 } }),
     },
   });
   Object.assign(view, { top: view });
-  const bind = vi.spyOn(VireoFluxRuntime.prototype, 'syncPlayerHud');
+  const bind = vi.spyOn(VireoPlayRuntime.prototype, 'syncPlayerHud');
   try {
     activateTvDocument(view as unknown as Window);
     doc.dispatchEvent(Object.defineProperty(new Event('encrypted'), 'target', { value: video }));

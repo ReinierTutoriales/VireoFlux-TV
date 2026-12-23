@@ -1,18 +1,18 @@
 # ADR 0003 — FluxShield as a separate native module
 
-Status: accepted. Engine workflow: [content-engine-tests run 47390542686](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47390542686) and [full-apk run 47391963356](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47391963356) passed. Not yet validated on a device.
+Status: accepted. Engine workflow: [content-engine-tests run 47390542686](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/47390542686) and [full-apk run 47391963356](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/47391963356) passed. Not yet validated on a device.
 
 ## Context
-FluxShield (`engine/content-filter`) is a Rust crate built as a static library. It carries its own Rust standard library. Cobalt links a second Rust standard library into `libchrobalt.so`. When both were linked into the same binary, the link failed with `duplicate symbol: rust_eh_personality` ([run 47311685570](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47311685570)).
+FluxShield (`engine/content-filter`) is a Rust crate built as a static library. It carries its own Rust standard library. Cobalt links a second Rust standard library into `libchrobalt.so`. When both were linked into the same binary, the link failed with `duplicate symbol: rust_eh_personality` ([run 47311685570](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/47311685570)).
 
-[PR #84](https://github.com/ReinierTutoriales/VireoFlux-TV/pull/84) renamed the symbol inside the archive with `llvm-objcopy`. The first full APK was then built in [run 47355066226](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47355066226). That fix still had three costs:
+[PR #84](https://github.com/ReinierTutoriales/VireoPlayTV/pull/84) renamed the symbol inside the archive with `llvm-objcopy`. The first full APK was then built in [run 47355066226](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/47355066226). That fix still had three costs:
 - It rewrote a compiled archive after every Cargo build, outside the GN graph.
 - The filter's internal symbols shared one namespace with Chromium.
 - Any filter change relinked `libchrobalt.so`.
 
 ## Decision
-GN target `content_filter` in [0001-vireoflux-content-engine.patch](../../engine/cobalt/patches/0001-vireoflux-content-engine.patch) links the unmodified Cargo archive into `libvireoflux_content_filter.so`. The module has no C++ sources.
-- [content_filter.exports](../../engine/content-filter/content_filter.exports) exports only `vireoflux_*` and makes every other symbol local, including both Rust standard libraries.
+GN target `content_filter` in [0001-vireoplay-content-engine.patch](../../engine/cobalt/patches/0001-vireoplay-content-engine.patch) links the unmodified Cargo archive into `libvireoplay_content_filter.so`. The module has no C++ sources.
+- [content_filter.exports](../../engine/content-filter/content_filter.exports) exports only `vireoplay_*` and makes every other symbol local, including both Rust standard libraries.
 - `-Wl,-u,<symbol>` for each function in [content_filter.h](../../engine/content-filter/include/content_filter.h) pulls the exported members out of the archive.
 - `content_filter_ffi` is a GN `group` that forwards the header include path and the module dependency. Its consumers are unchanged.
 - `android_apk` packages the module next to `libchrobalt.so` because it is a transitive `shared_library` dependency. The system linker resolves it from `DT_NEEDED`; `cobalt_apk` does not use the Chromium linker.
@@ -26,13 +26,13 @@ GN target `content_filter` in [0001-vireoflux-content-engine.patch](../../engine
 
 ## Contract and checks
 `tooling/check-content-filter-module.sh` links the Cargo archive with the same flags GN uses. It fails when:
-- the `_vireoflux_exports` list in the patch differs from the functions in `content_filter.h`;
+- the `_vireoplay_exports` list in the patch differs from the functions in `content_filter.h`;
 - the module's dynamic exports differ from that set;
 - `tests/network_smoke.cc` does not compile against the module, or (on the host) does not run.
 
 The same script links with Chromium's non-component hardening flags: `--gc-sections`, `-z relro`, `-z now` and `-z noexecstack`. It then applies the APK verifier's ELF check to the module.
 
-CI runs it on the host. `check-content-filter-android.sh` runs it with NDK r28 for ARM64 and ARMv7. `verify-cobalt-apk.py` requires exactly one `lib/<abi>/libvireoflux_content_filter.so` in the APK. It rejects the module if any of these fail:
+CI runs it on the host. `check-content-filter-android.sh` runs it with NDK r28 for ARM64 and ARMv7. `verify-cobalt-apk.py` requires exactly one `lib/<abi>/libvireoplay_content_filter.so` in the APK. It rejects the module if any of these fail:
 - it is a little-endian ELF shared object for the APK's ABI;
 - it has a non-executable `PT_GNU_STACK` and a `PT_GNU_RELRO`;
 - it has immediate binding;
@@ -57,7 +57,7 @@ Over three interleaved rounds, `blocks()` latency and 1 MB pruning throughput va
 
 ## Consequences
 - FluxShield can be changed and tested on its own, through one C ABI, with no Cobalt build. A change to the module's code relinks only the module. Dependents relink only when the exported ABI (the `.TOC`) changes.
-- The APK contains one more native library, loaded at process start. The effect on startup time and APK size has not been measured; it must be measured against [run 47355066226](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47355066226) before any claim is made.
+- The APK contains one more native library, loaded at process start. The effect on startup time and APK size has not been measured; it must be measured against [run 47355066226](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/47355066226) before any claim is made.
 - The module pages are not BTI-marked on Armv8.5+ devices. Removal condition: when the stable Rust `aarch64-linux-android` standard library carries the BTI note, restore `lld_branch_target_hardening` for the module.
 
 ## Temporary matcher source override

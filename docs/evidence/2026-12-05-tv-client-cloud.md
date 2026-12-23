@@ -7,7 +7,7 @@
 ## 1. Task 1 — APK static check (`cobalt-engine` run `47547709820`)
 
 ### Measured facts
-- **Workflow run:** [47547709820](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47547709820) (`headSha = 6ad206313c0f44f6599d201d2489cbcf376fdb6b`, `android-arm64`, `devel`).
+- **Workflow run:** [47547709820](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/47547709820) (`headSha = 6ad206313c0f44f6599d201d2489cbcf376fdb6b`, `android-arm64`, `devel`).
 - **Packaged APK (`Cobalt.apk`):** `230,247,228` bytes, SHA-256 `ec8f2cecf64d2d49eb665f164e6f852c385c215ee8a4d1055f77342c11f112f8`.
 - **`aapt2 dump xmltree --file AndroidManifest.xml Cobalt.apk`:**
   - `package="com.reiniertutoriales.vireofluxtv"`

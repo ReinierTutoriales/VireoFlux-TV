@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import {
   FluxPictureInPicture,
 } from '../../modules/display/flux-picture-in-picture.js';
@@ -152,7 +152,7 @@ describe('FluxUI action rows', () => {
   });
 
   it('exposes picture-in-picture as a menu action', async () => {
-    const runtime = new VireoFluxRuntime({ document: null });
+    const runtime = new VireoPlayRuntime({ document: null });
     expect(runtime.ui.getItemIndex('display.pictureInPicture')).toBeGreaterThanOrEqual(0);
     await runtime.start();
     const toast = vi.spyOn(runtime.ui, 'showActionToast');

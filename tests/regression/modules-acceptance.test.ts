@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
 import {
   SmartSkipModule,
@@ -122,7 +122,7 @@ describe('SmartSpeedModule acceptance', () => {
 describe('SmartSkipModule acceptance', () => {
   it('cancels obsolete lookups before dispatch when restarting the same video', async () => {
     const abortedAtDispatch: boolean[] = [];
-    const runtime = new VireoFluxRuntime({
+    const runtime = new VireoPlayRuntime({
       fetchFn: async (_url, options) => {
         abortedAtDispatch.push(options?.signal?.aborted === true);
         return new Response(null, { status: 404 });
@@ -577,7 +577,7 @@ describe('ClearViewModule acceptance', () => {
   });
 
   it('retains the original presentation of each repeated card when disabled', async () => {
-    const runtime = new VireoFluxRuntime();
+    const runtime = new VireoPlayRuntime();
     try {
       await runtime.start();
       const cards = ['first', 'second'].map((originalTitle) => ({
@@ -726,10 +726,10 @@ describe('ClearViewModule acceptance', () => {
   });
 });
 
-describe('VireoFluxRuntime acceptance', () => {
+describe('VireoPlayRuntime acceptance', () => {
   it('loads configuration and subscribes to settings only during the first start', async () => {
     const read = vi.fn(() => null);
-    const runtime = new VireoFluxRuntime({ storage: { read, writeAtomic: () => undefined } });
+    const runtime = new VireoPlayRuntime({ storage: { read, writeAtomic: () => undefined } });
     const subscribe = vi.spyOn(runtime.config, 'onChange');
     try {
       await Promise.all([runtime.start(), runtime.start()]);
@@ -744,7 +744,7 @@ describe('VireoFluxRuntime acceptance', () => {
   });
 
   it('routes simultaneous setting changes only to their owning modules', async () => {
-    const runtime = new VireoFluxRuntime();
+    const runtime = new VireoPlayRuntime();
     try {
       await runtime.start();
       const transition = vi.spyOn(runtime.registry, 'setEnabled');
@@ -761,7 +761,7 @@ describe('VireoFluxRuntime acceptance', () => {
   });
 
   it('applies a disabling setting after a pending module enable completes', async () => {
-    const runtime = new VireoFluxRuntime();
+    const runtime = new VireoPlayRuntime();
     let finishEnable = () => {};
     const pendingEnable = new Promise<void>((resolve) => { finishEnable = resolve; });
     const originalEnable = runtime.clearView.enable.bind(runtime.clearView);
@@ -791,7 +791,7 @@ describe('VireoFluxRuntime acceptance', () => {
   });
 
   it('waits for pending initialization before disposing modules', async () => {
-    const runtime = new VireoFluxRuntime();
+    const runtime = new VireoPlayRuntime();
     let finishInitialization = () => {};
     const pendingInitialization = new Promise<void>((resolve) => {
       finishInitialization = resolve;
@@ -811,8 +811,8 @@ describe('VireoFluxRuntime acceptance', () => {
     expect(runtime.registry.getStatus('clear-view')?.state).toBe('disposed');
   });
 
-  it('starts and disposes VireoFluxRuntime cleanly with default module states', async () => {
-    const runtime = new VireoFluxRuntime({ fetchFn: async () => new Response('[]', { status: 404 }) });
+  it('starts and disposes VireoPlayRuntime cleanly with default module states', async () => {
+    const runtime = new VireoPlayRuntime({ fetchFn: async () => new Response('[]', { status: 404 }) });
     await runtime.start();
 
     expect(runtime.registry.getStatus('smart-speed')?.state).toBe('enabled');

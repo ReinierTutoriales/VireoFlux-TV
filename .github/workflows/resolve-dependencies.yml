@@ -76,7 +76,7 @@ jobs:
               if not re.fullmatch(r"=\d+\.\d+\.\d+", current):
                   raise ValueError(f"Unsupported dependency pin: {name}")
               request = Request(f"https://crates.io/api/v1/crates/{name}",
-                                headers={"User-Agent": "VireoFlux-dependency-resolution"})
+                                headers={"User-Agent": "VireoPlay-dependency-resolution"})
               with urlopen(request, timeout=30) as response:
                   latest = json.load(response)["crate"]["max_stable_version"]
               if not re.fullmatch(r"\d+\.\d+\.\d+", latest):
@@ -91,13 +91,13 @@ jobs:
           cargo test --locked --release
           cargo build --locked --release
           c++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/network_smoke.cc \
-            target/release/libvireoflux_content_filter.a -ldl -pthread -lm -o target/network_smoke
+            target/release/libvireoplay_content_filter.a -ldl -pthread -lm -o target/network_smoke
           target/network_smoke
       - name: Link the Content Engine smoke test for Android ARM64 and ARMv7
         run: |
           set -euo pipefail
           rustup target add aarch64-linux-android armv7-linux-androideabi
-          ndk_workspace="$(mktemp -d "$RUNNER_TEMP/vireoflux-ndk.XXXXXXXX")"
+          ndk_workspace="$(mktemp -d "$RUNNER_TEMP/vireoplay-ndk.XXXXXXXX")"
           trap 'rm -rf -- "$ndk_workspace"' EXIT
           archive="$ndk_workspace/android-ndk-r28-linux.zip"
           curl --fail --silent --show-error --location --retry 3 \

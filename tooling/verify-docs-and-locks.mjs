@@ -114,7 +114,7 @@ function verifyRuleSnapshot(relativeTxt, { production }) {
     );
     if (production) {
       assert(
-        !trimmed.includes('.invalid') && !trimmed.includes('vireoflux-'),
+        !trimmed.includes('.invalid') && !trimmed.includes('vireoplay-'),
         `${name} must not contain verification fixtures: ${trimmed}`,
       );
     }
@@ -218,12 +218,12 @@ for (const docFile of canonicalIdentityDocs) {
   assert(text.includes('ReinierTutoriales'), `${rel} must declare owner ReinierTutoriales`);
   assert(text.includes('VireoPlayTV'), `${rel} must declare product VireoPlayTV`);
   assert(
-    text.includes('com.reiniertutoriales.vireofluxtv'),
-    `${rel} must declare Android package com.reiniertutoriales.vireofluxtv`,
+    text.includes('com.reiniertutoriales.vireoplaytv'),
+    `${rel} must declare Android package com.reiniertutoriales.vireoplaytv`,
   );
   assert(
-    text.includes('ReinierTutoriales/VireoFlux-TV'),
-    `${rel} must declare official repository ReinierTutoriales/VireoFlux-TV`,
+    text.includes('ReinierTutoriales/VireoPlayTV'),
+    `${rel} must declare official repository ReinierTutoriales/VireoPlayTV`,
   );
 }
 
@@ -252,8 +252,10 @@ function collectScannableFiles(dir) {
 
 const ownerRepoRegex = /github\.com\/ReinierTutoriales\/([A-Za-z0-9_.-]+)/g;
 const ownerPkgRegex = /\bcom\.reiniertutoriales\.([a-z0-9_]+)/g;
+// Dated records keep the identifier that the application had when they were written.
+const datedRecordRegex = /^docs\/(?:VALIDATION\.md$|evidence\/)/;
 const inferredPersonalNameRegex = /\bReinier\s+[A-Z][a-z]+/;
-const nonCanonicalVireoRegex = /\bVireo(?!Flux|PlayTV\b)[A-Z][A-Za-z0-9_]*/;
+const nonCanonicalVireoRegex = /\bVireo(?!Play|Flux)[A-Z][A-Za-z0-9_]*/;
 const personalMailRegex = /[A-Za-z0-9._%+-]+@(?:gmail|hotmail|outlook|yahoo|icloud|protonmail|proton)\.[A-Za-z]{2,}/i;
 const aiIdentityRegex = /\b(?:Anthropic|ChatGPT|OpenAI|Antigravity|Copilot)\b|noreply@anthropic\.com/i;
 
@@ -262,13 +264,13 @@ for (const { full, rel } of collectScannableFiles(root)) {
   for (const match of content.matchAll(ownerRepoRegex)) {
     const repoName = match[1].replace(/\.git$/, '');
     assert(
-      repoName === 'VireoFlux-TV',
+      repoName === 'VireoPlayTV',
       `Non-canonical owner repository reference in ${rel}: ReinierTutoriales/${match[1]}`,
     );
   }
   for (const match of content.matchAll(ownerPkgRegex)) {
     assert(
-      match[1] === 'vireofluxtv',
+      match[1] === 'vireoplaytv' || (match[1] === 'vireofluxtv' && datedRecordRegex.test(rel)),
       `Non-canonical Android package identifier in ${rel}: com.reiniertutoriales.${match[1]}`,
     );
   }

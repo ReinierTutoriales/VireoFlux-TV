@@ -6,19 +6,19 @@ diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
  }
  
 +declare_args() {
-+  vireoflux_package_modules = false
++  vireoplay_package_modules = false
 +}
 +
-+if (vireoflux_package_modules) {
-+  android_assets("vireoflux_modules_assets") {
++if (vireoplay_package_modules) {
++  android_assets("vireoplay_modules_assets") {
 +    sources = []
 +    renaming_sources = [
-+      "vireoflux_modules/vireoflux-modules.js",
-+      "vireoflux_modules/manifest.json",
++      "vireoplay_modules/vireoplay-modules.js",
++      "vireoplay_modules/manifest.json",
 +    ]
 +    renaming_destinations = [
-+      "vireoflux/modules/vireoflux-modules.js",
-+      "vireoflux/modules/manifest.json",
++      "vireoplay/modules/vireoplay-modules.js",
++      "vireoplay/modules/manifest.json",
 +    ]
 +  }
 +}
@@ -31,8 +31,8 @@ diff --git a/cobalt/android/BUILD.gn b/cobalt/android/BUILD.gn
      "//components/metrics:metrics_java",
    ]
 +
-+  if (vireoflux_package_modules) {
-+    deps += [ ":vireoflux_modules_assets" ]
++  if (vireoplay_package_modules) {
++    deps += [ ":vireoplay_modules_assets" ]
 +  }
  
    # This is the packaging strategy used by Chrome on Android L through M. In a

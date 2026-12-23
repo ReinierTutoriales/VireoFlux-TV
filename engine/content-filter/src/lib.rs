@@ -46,7 +46,7 @@ impl Snapshot {
     }
 }
 
-pub struct VireofluxContentFilter {
+pub struct VireoplayContentFilter {
     update: Mutex<()>,
     active: RwLock<Snapshot>,
 }
@@ -57,11 +57,11 @@ pub struct VireofluxContentFilter {
 /// Non-null `rules` and `expected_sha256` must reference `length` and 32 bytes
 /// respectively. Both buffers must remain readable and unchanged for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_create(
+pub unsafe extern "C" fn vireoplay_content_filter_create(
     rules: *const u8,
     length: usize,
     expected_sha256: *const u8,
-) -> *mut VireofluxContentFilter {
+) -> *mut VireoplayContentFilter {
     // SAFETY: Both buffers are provided by the caller for this call.
     let Some(compiled) = (unsafe { compile_snapshot(rules, length, expected_sha256) }) else {
         return ptr::null_mut();
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_create(
     let Some(generation) = channel::initial_generation(digest) else {
         return ptr::null_mut();
     };
-    Box::into_raw(Box::new(VireofluxContentFilter {
+    Box::into_raw(Box::new(VireoplayContentFilter {
         update: Mutex::new(()),
         active: RwLock::new(Snapshot::new(generation, compiled)),
     }))
@@ -83,8 +83,8 @@ pub unsafe extern "C" fn vireoflux_content_filter_create(
 /// A non-null `filter` must be a live handle from the matching constructor.
 /// The buffers have the same requirements as in the constructor.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_replace(
-    filter: *const VireofluxContentFilter,
+pub unsafe extern "C" fn vireoplay_content_filter_replace(
+    filter: *const VireoplayContentFilter,
     generation: u64,
     rules: *const u8,
     length: usize,
@@ -122,10 +122,10 @@ pub unsafe extern "C" fn vireoflux_content_filter_replace(
 /// Returns the active verified rule generation, or `0` if `filter` is null.
 ///
 /// # Safety
-/// When non-null, `filter` must be a live handle from `vireoflux_content_filter_create`.
+/// When non-null, `filter` must be a live handle from `vireoplay_content_filter_create`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_generation(
-    filter: *const VireofluxContentFilter,
+pub unsafe extern "C" fn vireoplay_content_filter_generation(
+    filter: *const VireoplayContentFilter,
 ) -> u64 {
     let Some(filter) = (unsafe { filter.as_ref() }) else {
         return 0;
@@ -205,8 +205,8 @@ struct Compiled {
 /// A non-null `filter` must be a live handle from the matching constructor.
 /// Every non-null string must be readable and NUL-terminated for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_blocks(
-    filter: *const VireofluxContentFilter,
+pub unsafe extern "C" fn vireoplay_content_filter_blocks(
+    filter: *const VireoplayContentFilter,
     url: *const c_char,
     source_url: *const c_char,
     resource_type: *const c_char,
@@ -265,7 +265,7 @@ const MAX_COSMETIC_TOTAL_BYTES: usize = 16 * 1024;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VireofluxCosmeticStatus {
+pub enum VireoplayCosmeticStatus {
     Ok = 0,
     Empty = 1,
     BufferTooSmall = 2,
@@ -278,7 +278,7 @@ unsafe fn write_validated_selectors<'a, I>(
     out_buf: *mut c_char,
     out_cap: usize,
     out_len: *mut usize,
-) -> VireofluxCosmeticStatus
+) -> VireoplayCosmeticStatus
 where
     I: Iterator<Item = &'a str>,
 {
@@ -295,7 +295,7 @@ where
         .take(MAX_COSMETIC_SELECTORS)
         .collect();
     if selectors.is_empty() {
-        return VireofluxCosmeticStatus::Empty;
+        return VireoplayCosmeticStatus::Empty;
     }
     selectors.sort_unstable();
     selectors.dedup();
@@ -312,13 +312,13 @@ where
         accepted_count += 1;
     }
     if accepted_count == 0 {
-        return VireofluxCosmeticStatus::Empty;
+        return VireoplayCosmeticStatus::Empty;
     }
 
     if total_bytes >= out_cap {
         // SAFETY: out_len is non-null and writable.
         unsafe { *out_len = total_bytes + 1 };
-        return VireofluxCosmeticStatus::BufferTooSmall;
+        return VireoplayCosmeticStatus::BufferTooSmall;
     }
 
     // SAFETY: out_cap > total_bytes >= 1 and out_buf is non-null and writable for out_cap bytes.
@@ -336,7 +336,7 @@ where
     out_slice[cursor] = 0;
     // SAFETY: out_len is non-null and writable.
     unsafe { *out_len = cursor };
-    VireofluxCosmeticStatus::Ok
+    VireoplayCosmeticStatus::Ok
 }
 
 /// Writes newline-delimited CSS hide selectors for `url` into `out_buf`.
@@ -345,33 +345,33 @@ where
 /// A non-null `filter` must be a live handle, `url` a NUL-terminated UTF-8 string,
 /// `out_len` a valid writable pointer, and `out_buf` writable for `out_cap` bytes when `out_cap > 0`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_cosmetic_selectors(
-    filter: *const VireofluxContentFilter,
+pub unsafe extern "C" fn vireoplay_content_filter_cosmetic_selectors(
+    filter: *const VireoplayContentFilter,
     url: *const c_char,
     out_buf: *mut c_char,
     out_cap: usize,
     out_len: *mut usize,
-) -> VireofluxCosmeticStatus {
+) -> VireoplayCosmeticStatus {
     if !out_len.is_null() {
         // SAFETY: Caller provides writable out_len when non-null.
         unsafe { *out_len = 0 };
     }
     if filter.is_null() || url.is_null() || out_len.is_null() {
-        return VireofluxCosmeticStatus::InvalidInput;
+        return VireoplayCosmeticStatus::InvalidInput;
     }
     if out_cap > 0 && out_buf.is_null() {
-        return VireofluxCosmeticStatus::InvalidInput;
+        return VireoplayCosmeticStatus::InvalidInput;
     }
 
     // SAFETY: Caller guarantees live handle and NUL-terminated url.
     let (filter, url_res) = unsafe { (&*filter, CStr::from_ptr(url).to_str()) };
     let Ok(url_str) = url_res else {
-        return VireofluxCosmeticStatus::InvalidInput;
+        return VireoplayCosmeticStatus::InvalidInput;
     };
 
     catch_unwind(AssertUnwindSafe(|| {
         let Ok(active) = filter.active.read() else {
-            return VireofluxCosmeticStatus::InternalError;
+            return VireoplayCosmeticStatus::InternalError;
         };
         let resources = active
             .engine
@@ -386,7 +386,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_cosmetic_selectors(
             )
         }
     }))
-    .unwrap_or(VireofluxCosmeticStatus::InternalError)
+    .unwrap_or(VireoplayCosmeticStatus::InternalError)
 }
 
 /// Releases the compiled snapshot.
@@ -395,7 +395,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_cosmetic_selectors(
 /// A non-null `filter` must be a live handle from the matching constructor.
 /// No other call may use it concurrently or after this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_destroy(filter: *mut VireofluxContentFilter) {
+pub unsafe extern "C" fn vireoplay_content_filter_destroy(filter: *mut VireoplayContentFilter) {
     if !filter.is_null() {
         // SAFETY: The caller transfers exclusive ownership of the live handle.
         drop(unsafe { Box::from_raw(filter) });
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_destroy(filter: *mut Vireoflux
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VireofluxResponseStatus {
+pub enum VireoplayResponseStatus {
     Pruned = 0,
     Unchanged = 1,
     BufferTooSmall = 2,
@@ -431,8 +431,8 @@ unsafe fn optional_str<'a>(text: *const c_char) -> Option<&'a str> {
 /// A non-null `filter` must be a live handle. `url` must be NULL or NUL-terminated;
 /// `options` must be NULL or a NUL-terminated comma-separated option list.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_response_applies(
-    filter: *const VireofluxContentFilter,
+pub unsafe extern "C" fn vireoplay_content_filter_response_applies(
+    filter: *const VireoplayContentFilter,
     url: *const c_char,
     options: *const c_char,
 ) -> bool {
@@ -458,9 +458,9 @@ pub unsafe extern "C" fn vireoflux_content_filter_response_applies(
     .unwrap_or(false)
 }
 
-/// Maximum body length, in bytes, that [`vireoflux_content_filter_prune_response`] rewrites.
+/// Maximum body length, in bytes, that [`vireoplay_content_filter_prune_response`] rewrites.
 #[unsafe(no_mangle)]
-pub extern "C" fn vireoflux_response_max_bytes() -> usize {
+pub extern "C" fn vireoplay_response_max_bytes() -> usize {
     response::MAX_RESPONSE_BYTES
 }
 
@@ -478,8 +478,8 @@ pub extern "C" fn vireoflux_response_max_bytes() -> usize {
 /// and `out_buf` writable for `out_cap` bytes when `out_cap > 0`. `body` and `out_buf` must
 /// either be the same pointer or not overlap.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
-    filter: *const VireofluxContentFilter,
+pub unsafe extern "C" fn vireoplay_content_filter_prune_response(
+    filter: *const VireoplayContentFilter,
     url: *const c_char,
     options: *const c_char,
     body: *const u8,
@@ -487,7 +487,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
     out_buf: *mut u8,
     out_cap: usize,
     out_len: *mut usize,
-) -> VireofluxResponseStatus {
+) -> VireoplayResponseStatus {
     if !out_len.is_null() {
         // SAFETY: Caller provides writable out_len when non-null.
         unsafe { *out_len = 0 };
@@ -495,23 +495,23 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
     // SAFETY: The caller keeps the handle live for this call.
     let filter = unsafe { filter.as_ref() };
     if filter.is_none() || url.is_null() || out_len.is_null() || (length > 0 && body.is_null()) {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     }
     if out_cap > 0 && out_buf.is_null() {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     }
     let in_place = length > 0 && ptr::eq(out_buf.cast_const(), body);
     if in_place && out_cap < length {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     }
     if length > response::MAX_RESPONSE_BYTES {
-        return VireofluxResponseStatus::Unchanged;
+        return VireoplayResponseStatus::Unchanged;
     }
     // SAFETY: Both strings are NULL or NUL-terminated per the contract.
     let (Some(url_str), Some(options)) = (unsafe { optional_str(url) }, unsafe {
         optional_str(options)
     }) else {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     };
     let input: &[u8] = if length == 0 {
         &[]
@@ -522,19 +522,19 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
 
     catch_unwind(AssertUnwindSafe(|| {
         let Some(filter) = filter else {
-            return VireofluxResponseStatus::InvalidInput;
+            return VireoplayResponseStatus::InvalidInput;
         };
         let Ok(active) = filter.active.read() else {
-            return VireofluxResponseStatus::InternalError;
+            return VireoplayResponseStatus::InternalError;
         };
         let Some(removals) = active.prune.plan(url_str, &Options::parse(options), input) else {
-            return VireofluxResponseStatus::Unchanged;
+            return VireoplayResponseStatus::Unchanged;
         };
         let rewritten_len = removals.output_len(input.len());
         // SAFETY: out_len is non-null and writable.
         unsafe { *out_len = rewritten_len };
         if rewritten_len > out_cap {
-            return VireofluxResponseStatus::BufferTooSmall;
+            return VireoplayResponseStatus::BufferTooSmall;
         }
         if in_place {
             // SAFETY: out_buf is the body pointer, writable for out_cap >= length bytes, and
@@ -543,8 +543,8 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
             // compact checks the ranges before its first write, so a refusal leaves the body
             // untouched, and on success it returns exactly `rewritten_len`.
             return match removals.compact(buf) {
-                Some(_) => VireofluxResponseStatus::Pruned,
-                None => VireofluxResponseStatus::InternalError,
+                Some(_) => VireoplayResponseStatus::Pruned,
+                None => VireoplayResponseStatus::InternalError,
             };
         }
         if rewritten_len > 0 {
@@ -553,15 +553,15 @@ pub unsafe extern "C" fn vireoflux_content_filter_prune_response(
             let out = unsafe { slice::from_raw_parts_mut(out_buf, rewritten_len) };
             removals.write_kept(input, out);
         }
-        VireofluxResponseStatus::Pruned
+        VireoplayResponseStatus::Pruned
     }))
-    .unwrap_or(VireofluxResponseStatus::InternalError)
+    .unwrap_or(VireoplayResponseStatus::InternalError)
 }
 
-/// Largest streaming response, in bytes, that [`vireoflux_content_filter_stream_rewrite`]
+/// Largest streaming response, in bytes, that [`vireoplay_content_filter_stream_rewrite`]
 /// inspects. The caller buffers only responses that declare a length up to this size.
 #[unsafe(no_mangle)]
-pub extern "C" fn vireoflux_stream_policy_max_bytes() -> usize {
+pub extern "C" fn vireoplay_stream_policy_max_bytes() -> usize {
     stream_policy::MAX_STREAM_POLICY_BYTES
 }
 
@@ -571,8 +571,8 @@ pub extern "C" fn vireoflux_stream_policy_max_bytes() -> usize {
 /// # Safety
 /// A non-null `filter` must be a live handle and `url` NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_stream_applies(
-    filter: *const VireofluxContentFilter,
+pub unsafe extern "C" fn vireoplay_content_filter_stream_applies(
+    filter: *const VireoplayContentFilter,
     url: *const c_char,
 ) -> bool {
     // SAFETY: The caller keeps the handle live for this call.
@@ -602,8 +602,8 @@ pub unsafe extern "C" fn vireoflux_content_filter_stream_applies(
 /// A non-null `filter` must be a live handle, `url` NULL or a NUL-terminated string, and `body`
 /// readable and writable for `length` bytes, with no other access during the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_stream_rewrite(
-    filter: *const VireofluxContentFilter,
+pub unsafe extern "C" fn vireoplay_content_filter_stream_rewrite(
+    filter: *const VireoplayContentFilter,
     url: *const c_char,
     body: *mut u8,
     length: usize,
@@ -637,15 +637,15 @@ pub unsafe extern "C" fn vireoflux_content_filter_stream_rewrite(
     .unwrap_or(false)
 }
 
-/// Largest request body, in bytes, that [`vireoflux_content_filter_rewrite_request`] inspects.
+/// Largest request body, in bytes, that [`vireoplay_content_filter_rewrite_request`] inspects.
 #[unsafe(no_mangle)]
-pub extern "C" fn vireoflux_request_max_bytes() -> usize {
+pub extern "C" fn vireoplay_request_max_bytes() -> usize {
     request_policy::MAX_REQUEST_BYTES
 }
 
-/// Most bytes [`vireoflux_content_filter_rewrite_request`] adds to a request body.
+/// Most bytes [`vireoplay_content_filter_rewrite_request`] adds to a request body.
 #[unsafe(no_mangle)]
-pub extern "C" fn vireoflux_request_max_growth() -> usize {
+pub extern "C" fn vireoplay_request_max_growth() -> usize {
     request_policy::MAX_GROWTH
 }
 
@@ -656,8 +656,8 @@ pub extern "C" fn vireoflux_request_max_growth() -> usize {
 /// A non-null `filter` must be a live handle. `url` and `options` must be NULL or
 /// NUL-terminated strings.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_request_applies(
-    filter: *const VireofluxContentFilter,
+pub unsafe extern "C" fn vireoplay_content_filter_request_applies(
+    filter: *const VireoplayContentFilter,
     url: *const c_char,
     options: *const c_char,
 ) -> bool {
@@ -690,7 +690,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_request_applies(
 /// active snapshot enables it for these `options`.
 ///
 /// On `Pruned` (rewritten), `out_buf` holds the new body and `*out_len` its length, at most
-/// `length + vireoflux_request_max_growth()`. Every other status means the caller must send the
+/// `length + vireoplay_request_max_growth()`. Every other status means the caller must send the
 /// original body unchanged.
 ///
 /// # Safety
@@ -698,8 +698,8 @@ pub unsafe extern "C" fn vireoflux_content_filter_request_applies(
 /// NULL or NUL-terminated, `body` readable for `length` bytes, `out_len` writable, and `out_buf`
 /// writable for `out_cap` bytes without overlapping `body`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_content_filter_rewrite_request(
-    filter: *const VireofluxContentFilter,
+pub unsafe extern "C" fn vireoplay_content_filter_rewrite_request(
+    filter: *const VireoplayContentFilter,
     url: *const c_char,
     options: *const c_char,
     body: *const u8,
@@ -707,59 +707,59 @@ pub unsafe extern "C" fn vireoflux_content_filter_rewrite_request(
     out_buf: *mut u8,
     out_cap: usize,
     out_len: *mut usize,
-) -> VireofluxResponseStatus {
+) -> VireoplayResponseStatus {
     if out_len.is_null() {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     }
     // SAFETY: out_len is non-null and writable.
     unsafe { *out_len = 0 };
     // SAFETY: The caller keeps the handle live for this call.
     let Some(filter) = (unsafe { filter.as_ref() }) else {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     };
     if url.is_null() || body.is_null() || length == 0 || out_buf.is_null() {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     }
     if ptr::eq(out_buf.cast_const(), body)
         || (out_buf.cast_const() < body.wrapping_add(length)
             && body < out_buf.cast_const().wrapping_add(out_cap))
     {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     }
     // SAFETY: Both strings are NULL or NUL-terminated per the contract.
     let (Some(url), Some(options)) = (unsafe { optional_str(url) }, unsafe {
         optional_str(options)
     }) else {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     };
     if length > request_policy::MAX_REQUEST_BYTES {
-        return VireofluxResponseStatus::Unchanged;
+        return VireoplayResponseStatus::Unchanged;
     }
     // SAFETY: body is non-null and readable for length bytes.
     let input = unsafe { slice::from_raw_parts(body, length) };
     catch_unwind(AssertUnwindSafe(|| {
         let Ok(active) = filter.active.read() else {
-            return VireofluxResponseStatus::InternalError;
+            return VireoplayResponseStatus::InternalError;
         };
         let enabled = active
             .no_ad_playback
             .as_ref()
             .is_some_and(|rule| rule.active(&Options::parse(options)));
         let Some(edit) = enabled.then(|| request_policy::plan(url, input)).flatten() else {
-            return VireofluxResponseStatus::Unchanged;
+            return VireoplayResponseStatus::Unchanged;
         };
         let rewritten_len = edit.output_len(length);
         // SAFETY: out_len is non-null and writable.
         unsafe { *out_len = rewritten_len };
         if rewritten_len > out_cap {
-            return VireofluxResponseStatus::BufferTooSmall;
+            return VireoplayResponseStatus::BufferTooSmall;
         }
         // SAFETY: out_buf is writable for out_cap >= rewritten_len bytes and does not overlap.
         let out = unsafe { slice::from_raw_parts_mut(out_buf, rewritten_len) };
         edit.write(input, out);
-        VireofluxResponseStatus::Pruned
+        VireoplayResponseStatus::Pruned
     }))
-    .unwrap_or(VireofluxResponseStatus::InternalError)
+    .unwrap_or(VireoplayResponseStatus::InternalError)
 }
 
 /// Reports whether `url` is the TV settings endpoint that receives the VireoPlayTV category.
@@ -768,7 +768,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_rewrite_request(
 /// # Safety
 /// `url` must be NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_settings_entry_applies(url: *const c_char) -> bool {
+pub unsafe extern "C" fn vireoplay_settings_entry_applies(url: *const c_char) -> bool {
     if url.is_null() {
         return false;
     }
@@ -779,9 +779,9 @@ pub unsafe extern "C" fn vireoflux_settings_entry_applies(url: *const c_char) ->
     catch_unwind(|| settings_entry::applies(url)).unwrap_or(false)
 }
 
-/// Most bytes [`vireoflux_settings_entry_insert`] adds to a body.
+/// Most bytes [`vireoplay_settings_entry_insert`] adds to a body.
 #[unsafe(no_mangle)]
-pub extern "C" fn vireoflux_settings_entry_max_growth() -> usize {
+pub extern "C" fn vireoplay_settings_entry_max_growth() -> usize {
     settings_entry::MAX_ENTRY_LEN + 1
 }
 
@@ -789,7 +789,7 @@ pub extern "C" fn vireoflux_settings_entry_max_growth() -> usize {
 /// language of `locale` (a system locale such as `es-US`; NULL or unknown means English).
 ///
 /// On `Pruned` (rewritten), `out_buf` holds the new body and `*out_len` its length, at most
-/// `length + vireoflux_settings_entry_max_growth()`. Every other status means the caller must
+/// `length + vireoplay_settings_entry_max_growth()`. Every other status means the caller must
 /// deliver the original body unchanged.
 ///
 /// # Safety
@@ -797,7 +797,7 @@ pub extern "C" fn vireoflux_settings_entry_max_growth() -> usize {
 /// readable for `length` bytes, `out_len`
 /// writable, and `out_buf` writable for `out_cap` bytes without overlapping `body`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_settings_entry_insert(
+pub unsafe extern "C" fn vireoplay_settings_entry_insert(
     url: *const c_char,
     locale: *const c_char,
     body: *const u8,
@@ -805,21 +805,21 @@ pub unsafe extern "C" fn vireoflux_settings_entry_insert(
     out_buf: *mut u8,
     out_cap: usize,
     out_len: *mut usize,
-) -> VireofluxResponseStatus {
+) -> VireoplayResponseStatus {
     if out_len.is_null() {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     }
     // SAFETY: out_len is non-null and writable.
     unsafe { *out_len = 0 };
     if url.is_null() || body.is_null() || length == 0 || out_buf.is_null() {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     }
     // SAFETY: url is non-null and NUL-terminated per the contract.
     let Some(url) = (unsafe { optional_str(url) }) else {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     };
     if length > response::MAX_RESPONSE_BYTES {
-        return VireofluxResponseStatus::Unchanged;
+        return VireoplayResponseStatus::Unchanged;
     }
     // SAFETY: body is non-null and readable for length bytes.
     let input = unsafe { slice::from_raw_parts(body, length) };
@@ -827,11 +827,11 @@ pub unsafe extern "C" fn vireoflux_settings_entry_insert(
         || (out_buf.cast_const() < body.wrapping_add(length)
             && body < out_buf.cast_const().wrapping_add(out_cap))
     {
-        return VireofluxResponseStatus::InvalidInput;
+        return VireoplayResponseStatus::InvalidInput;
     }
     catch_unwind(AssertUnwindSafe(|| {
         let Some((point, non_empty)) = settings_entry::insertion_point(url, input) else {
-            return VireofluxResponseStatus::Unchanged;
+            return VireoplayResponseStatus::Unchanged;
         };
         // SAFETY: locale is NULL or NUL-terminated per the contract.
         let entry = settings_entry::entry(unsafe { optional_str(locale) }.unwrap_or(""));
@@ -839,33 +839,33 @@ pub unsafe extern "C" fn vireoflux_settings_entry_insert(
         // SAFETY: out_len is non-null and writable.
         unsafe { *out_len = rewritten_len };
         if rewritten_len > out_cap {
-            return VireofluxResponseStatus::BufferTooSmall;
+            return VireoplayResponseStatus::BufferTooSmall;
         }
         // SAFETY: out_buf is writable for out_cap >= rewritten_len bytes and does not overlap.
         let out = unsafe { slice::from_raw_parts_mut(out_buf, rewritten_len) };
         settings_entry::write(input, entry, point, non_empty, out);
-        VireofluxResponseStatus::Pruned
+        VireoplayResponseStatus::Pruned
     }))
-    .unwrap_or(VireofluxResponseStatus::InternalError)
+    .unwrap_or(VireoplayResponseStatus::InternalError)
 }
 
 /// Returns `true` when the module carries at least one trust anchor for the signed rule channel.
 #[unsafe(no_mangle)]
-pub extern "C" fn vireoflux_rules_channel_available() -> bool {
+pub extern "C" fn vireoplay_rules_channel_available() -> bool {
     catch_unwind(|| !channel::packaged_anchors().is_empty()).unwrap_or(false)
 }
 
 /// Verifies a signed rule manifest against the packaged trust anchors.
 ///
 /// On success writes the generation, the exact rule byte length and the rule SHA-256 digest,
-/// which the caller then passes to [`vireoflux_content_filter_replace`] with the rule text.
+/// which the caller then passes to [`vireoplay_content_filter_replace`] with the rule text.
 /// On failure the outputs are zeroed.
 ///
 /// # Safety
 /// `manifest` must be readable for `length` bytes, `signature` for 64 bytes, `out_generation`
 /// and `out_size` writable, and `out_sha256` writable for 32 bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_rules_manifest_verify(
+pub unsafe extern "C" fn vireoplay_rules_manifest_verify(
     manifest: *const u8,
     length: usize,
     signature: *const u8,
@@ -915,15 +915,15 @@ pub unsafe extern "C" fn vireoflux_rules_manifest_verify(
 #[cfg(test)]
 mod tests {
     use super::{
-        VireofluxContentFilter, VireofluxResponseStatus, vireoflux_content_filter_blocks,
-        vireoflux_content_filter_cosmetic_selectors, vireoflux_content_filter_create,
-        vireoflux_content_filter_destroy, vireoflux_content_filter_generation,
-        vireoflux_content_filter_prune_response, vireoflux_content_filter_replace,
-        vireoflux_content_filter_request_applies, vireoflux_content_filter_response_applies,
-        vireoflux_content_filter_rewrite_request, vireoflux_content_filter_stream_applies,
-        vireoflux_content_filter_stream_rewrite, vireoflux_request_max_bytes,
-        vireoflux_request_max_growth, vireoflux_response_max_bytes,
-        vireoflux_rules_channel_available, vireoflux_rules_manifest_verify,
+        VireoplayContentFilter, VireoplayResponseStatus, vireoplay_content_filter_blocks,
+        vireoplay_content_filter_cosmetic_selectors, vireoplay_content_filter_create,
+        vireoplay_content_filter_destroy, vireoplay_content_filter_generation,
+        vireoplay_content_filter_prune_response, vireoplay_content_filter_replace,
+        vireoplay_content_filter_request_applies, vireoplay_content_filter_response_applies,
+        vireoplay_content_filter_rewrite_request, vireoplay_content_filter_stream_applies,
+        vireoplay_content_filter_stream_rewrite, vireoplay_request_max_bytes,
+        vireoplay_request_max_growth, vireoplay_response_max_bytes,
+        vireoplay_rules_channel_available, vireoplay_rules_manifest_verify,
     };
     use sha2::{Digest, Sha256};
     use std::ffi::{CStr, CString};
@@ -940,14 +940,14 @@ mod tests {
             .count();
         assert!(key_lines > 0, "the owner trust anchor is missing");
         assert_eq!(crate::channel::packaged_anchors().len(), key_lines);
-        assert!(vireoflux_rules_channel_available());
+        assert!(vireoplay_rules_channel_available());
         // The fixture is signed with a test key that is not packaged, so it must be rejected.
         let manifest = include_bytes!("../tests/fixtures/channel/rules.manifest");
         let signature = include_bytes!("../tests/fixtures/channel/rules.manifest.sig");
         let (mut generation, mut size, mut sha) = (7u64, 7usize, [7u8; 32]);
         // SAFETY: All buffers are live locals of the stated sizes.
         let ok = unsafe {
-            vireoflux_rules_manifest_verify(
+            vireoplay_rules_manifest_verify(
                 manifest.as_ptr(),
                 manifest.len(),
                 signature.as_ptr(),
@@ -960,7 +960,7 @@ mod tests {
         assert_eq!((generation, size, sha), (0, 0, [0u8; 32]));
         // SAFETY: Null outputs are rejected before any write.
         assert!(!unsafe {
-            vireoflux_rules_manifest_verify(
+            vireoplay_rules_manifest_verify(
                 manifest.as_ptr(),
                 manifest.len(),
                 signature.as_ptr(),
@@ -974,7 +974,7 @@ mod tests {
     #[test]
     fn native_handle_can_be_shared_between_threads() {
         fn assert_thread_safe<T: Send + Sync>() {}
-        assert_thread_safe::<VireofluxContentFilter>();
+        assert_thread_safe::<VireoplayContentFilter>();
     }
 
     #[test]
@@ -988,17 +988,17 @@ mod tests {
         }
 
         let handle = unsafe {
-            vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
+            vireoplay_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
         };
         assert!(
             !handle.is_null(),
             "bundled default-rules.txt must pass SHA-256 verification"
         );
-        let generation = unsafe { vireoflux_content_filter_generation(handle) };
+        let generation = unsafe { vireoplay_content_filter_generation(handle) };
         assert!(generation > 1);
         for stale in [1, generation - 1, generation] {
             assert!(!unsafe {
-                vireoflux_content_filter_replace(
+                vireoplay_content_filter_replace(
                     handle,
                     stale,
                     rules.as_ptr(),
@@ -1009,7 +1009,7 @@ mod tests {
         }
         let text = std::str::from_utf8(rules).expect("UTF-8 rules");
         assert!(
-            !text.contains(".invalid") && !text.contains("vireoflux-"),
+            !text.contains(".invalid") && !text.contains("vireoplay-"),
             "verification fixtures must stay in tests/fixtures, not the packaged rules"
         );
         for (url, resource_type, method, expected_block) in [
@@ -1070,7 +1070,7 @@ mod tests {
             ),
         ] {
             let blocked = unsafe {
-                vireoflux_content_filter_blocks(
+                vireoplay_content_filter_blocks(
                     handle,
                     url.as_ptr(),
                     c"https://www.youtube.com".as_ptr(),
@@ -1087,7 +1087,7 @@ mod tests {
             let url = CString::new(url).unwrap();
             assert!(
                 unsafe {
-                    vireoflux_content_filter_blocks(
+                    vireoplay_content_filter_blocks(
                         handle,
                         url.as_ptr(),
                         c"https://www.youtube.com".as_ptr(),
@@ -1099,7 +1099,7 @@ mod tests {
                 "{sample}"
             );
         }
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]
@@ -1111,13 +1111,13 @@ mod tests {
                       ||other.test/youtubei/v1/player/ad_break\n";
         let digest = Sha256::digest(rules);
         let handle = unsafe {
-            vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
+            vireoplay_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
         };
         assert!(!handle.is_null());
         let tv = c"https://www.youtube.com";
         let fast_forward = c"feed.shorts,ads.fast-forward";
         let blocks = |url: &CStr, source: &CStr, options: &CStr| unsafe {
-            vireoflux_content_filter_blocks(
+            vireoplay_content_filter_blocks(
                 handle,
                 url.as_ptr(),
                 source.as_ptr(),
@@ -1147,7 +1147,7 @@ mod tests {
         ] {
             assert!(blocks(url, tv, fast_forward), "{url:?}");
         }
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]
@@ -1164,7 +1164,7 @@ mod tests {
             "fixture SHA-256 file is stale"
         );
         let handle = unsafe {
-            vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
+            vireoplay_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
         };
         assert!(!handle.is_null());
 
@@ -1174,7 +1174,7 @@ mod tests {
             let c_kind = CString::new(kind).unwrap();
             let c_method = CString::new("GET").unwrap();
             unsafe {
-                vireoflux_content_filter_blocks(
+                vireoplay_content_filter_blocks(
                     handle,
                     c_url.as_ptr(),
                     c_source.as_ptr(),
@@ -1186,36 +1186,36 @@ mod tests {
         };
 
         assert!(check(
-            "https://tracker.vireoflux.invalid/collect.js",
+            "https://tracker.vireoplay.invalid/collect.js",
             "https://app.example.com/",
             "script",
         ));
         assert!(!check(
-            "https://tracker.vireoflux.invalid/allowed/bootstrap.js",
+            "https://tracker.vireoplay.invalid/allowed/bootstrap.js",
             "https://app.example.com/",
             "script",
         ));
         assert!(check(
-            "https://telemetry-beacon.vireoflux.invalid/event",
+            "https://telemetry-beacon.vireoplay.invalid/event",
             "https://app.example.com/",
             "xmlhttprequest",
         ));
         assert!(!check(
-            "https://telemetry-beacon.vireoflux.invalid/healthcheck.json",
+            "https://telemetry-beacon.vireoplay.invalid/healthcheck.json",
             "https://app.example.com/",
             "xmlhttprequest",
         ));
         assert!(check(
-            "https://redirect-hop.vireoflux.invalid/landing",
+            "https://redirect-hop.vireoplay.invalid/landing",
             "https://app.example.com/",
             "subdocument",
         ));
         let mut css_buf = vec![0 as std::ffi::c_char; 2048];
         let mut out_len = 0usize;
-        // Verify cosmetic exception (#@#) excludes `.vireoflux-exempted-slot`.
-        let cosmetic_url = CString::new("https://cosmetic.vireoflux.invalid/watch").unwrap();
+        // Verify cosmetic exception (#@#) excludes `.vireoplay-exempted-slot`.
+        let cosmetic_url = CString::new("https://cosmetic.vireoplay.invalid/watch").unwrap();
         let status_ex = unsafe {
-            vireoflux_content_filter_cosmetic_selectors(
+            vireoplay_content_filter_cosmetic_selectors(
                 handle,
                 cosmetic_url.as_ptr(),
                 css_buf.as_mut_ptr(),
@@ -1223,14 +1223,14 @@ mod tests {
                 &mut out_len,
             )
         };
-        assert_eq!(status_ex, super::VireofluxCosmeticStatus::Ok);
+        assert_eq!(status_ex, super::VireoplayCosmeticStatus::Ok);
         let ex_str = unsafe { std::ffi::CStr::from_ptr(css_buf.as_ptr()) }
             .to_str()
             .unwrap();
-        assert!(ex_str.contains(".vireoflux-ad-slot"));
-        assert!(!ex_str.contains(".vireoflux-exempted-slot"));
+        assert!(ex_str.contains(".vireoplay-ad-slot"));
+        assert!(!ex_str.contains(".vireoplay-exempted-slot"));
 
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]
@@ -1238,10 +1238,10 @@ mod tests {
         let gen1 = b"||ads.tv.test^\n";
         let gen1_sha = Sha256::digest(gen1);
         let handle = unsafe {
-            vireoflux_content_filter_create(gen1.as_ptr(), gen1.len(), gen1_sha.as_ptr())
+            vireoplay_content_filter_create(gen1.as_ptr(), gen1.len(), gen1_sha.as_ptr())
         };
         assert!(!handle.is_null());
-        assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
+        assert_eq!(unsafe { vireoplay_content_filter_generation(handle) }, 1);
         let blocks = |url: &str| -> bool {
             let (u, s, k, m) = (
                 CString::new(url).unwrap(),
@@ -1250,7 +1250,7 @@ mod tests {
                 CString::new("GET").unwrap(),
             );
             unsafe {
-                vireoflux_content_filter_blocks(
+                vireoplay_content_filter_blocks(
                     handle,
                     u.as_ptr(),
                     s.as_ptr(),
@@ -1265,7 +1265,7 @@ mod tests {
         let gen2 = b"||beacon.tv.test^\n";
         let gen2_sha = Sha256::digest(gen2);
         let replace = |generation: u64, sha: &[u8]| unsafe {
-            vireoflux_content_filter_replace(
+            vireoplay_content_filter_replace(
                 handle,
                 generation,
                 gen2.as_ptr(),
@@ -1276,16 +1276,16 @@ mod tests {
         // A wrong digest or a generation that is not newer leaves the active rules in place.
         assert!(!replace(2, &gen1_sha));
         assert!(!replace(1, &gen2_sha));
-        assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 1);
+        assert_eq!(unsafe { vireoplay_content_filter_generation(handle) }, 1);
         assert!(replace(2, &gen2_sha));
-        assert_eq!(unsafe { vireoflux_content_filter_generation(handle) }, 2);
+        assert_eq!(unsafe { vireoplay_content_filter_generation(handle) }, 2);
         assert!(!blocks("https://ads.tv.test/sdk.js"));
         assert!(blocks("https://beacon.tv.test/event"));
 
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
-    fn default_handle() -> *mut VireofluxContentFilter {
+    fn default_handle() -> *mut VireoplayContentFilter {
         let rules = include_bytes!("../lists/default-rules.txt");
         let sha_hex = include_str!("../lists/default-rules.sha256").trim();
         let mut digest = [0u8; 32];
@@ -1294,25 +1294,25 @@ mod tests {
         }
         // SAFETY: Both buffers are live for the call.
         let handle = unsafe {
-            vireoflux_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
+            vireoplay_content_filter_create(rules.as_ptr(), rules.len(), digest.as_ptr())
         };
         assert!(!handle.is_null());
         handle
     }
 
     fn prune(
-        handle: *const VireofluxContentFilter,
+        handle: *const VireoplayContentFilter,
         url: &str,
         options: &str,
         body: &[u8],
-    ) -> (VireofluxResponseStatus, Vec<u8>) {
+    ) -> (VireoplayResponseStatus, Vec<u8>) {
         let c_url = CString::new(url).unwrap();
         let c_options = CString::new(options).unwrap();
         let mut out = vec![0u8; body.len()];
         let mut out_len = usize::MAX;
         // SAFETY: Valid pointers and capacities for the call.
         let status = unsafe {
-            vireoflux_content_filter_prune_response(
+            vireoplay_content_filter_prune_response(
                 handle,
                 c_url.as_ptr(),
                 c_options.as_ptr(),
@@ -1323,7 +1323,7 @@ mod tests {
                 &mut out_len,
             )
         };
-        out.truncate(if status == VireofluxResponseStatus::Pruned {
+        out.truncate(if status == VireoplayResponseStatus::Pruned {
             out_len
         } else {
             0
@@ -1335,7 +1335,7 @@ mod tests {
         let mut in_place_len = usize::MAX;
         // SAFETY: out_buf is the body pointer with out_cap equal to its length.
         let in_place_status = unsafe {
-            vireoflux_content_filter_prune_response(
+            vireoplay_content_filter_prune_response(
                 handle,
                 c_url.as_ptr(),
                 c_options.as_ptr(),
@@ -1347,7 +1347,7 @@ mod tests {
             )
         };
         assert_eq!(in_place_status, status);
-        if status == VireofluxResponseStatus::Pruned {
+        if status == VireoplayResponseStatus::Pruned {
             in_place.truncate(in_place_len);
             assert_eq!(in_place, out);
         } else {
@@ -1364,7 +1364,7 @@ mod tests {
             let c_options = CString::new(options).unwrap();
             // SAFETY: Live handle and NUL-terminated strings.
             unsafe {
-                vireoflux_content_filter_response_applies(
+                vireoplay_content_filter_response_applies(
                     handle,
                     c_url.as_ptr(),
                     c_options.as_ptr(),
@@ -1393,14 +1393,14 @@ mod tests {
         }
         // SAFETY: NULL handle and url are rejected.
         assert!(!unsafe {
-            vireoflux_content_filter_response_applies(ptr::null(), ptr::null(), ptr::null())
+            vireoplay_content_filter_response_applies(ptr::null(), ptr::null(), ptr::null())
         });
         assert!(!unsafe {
-            vireoflux_content_filter_response_applies(handle, ptr::null(), ptr::null())
+            vireoplay_content_filter_response_applies(handle, ptr::null(), ptr::null())
         });
-        assert_eq!(vireoflux_response_max_bytes(), 8 * 1024 * 1024);
+        assert_eq!(vireoplay_response_max_bytes(), 8 * 1024 * 1024);
         // SAFETY: The handle is live and owned by this test.
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]
@@ -1411,7 +1411,7 @@ mod tests {
         assert_eq!(
             prune(handle, url, "", body),
             (
-                VireofluxResponseStatus::Pruned,
+                VireoplayResponseStatus::Pruned,
                 br#"{"videoDetails":{"videoId":"abc"}}"#.to_vec()
             )
         );
@@ -1421,7 +1421,7 @@ mod tests {
         let mut out_len = 0usize;
         // SAFETY: Valid pointers and capacities for the call.
         let status = unsafe {
-            vireoflux_content_filter_prune_response(
+            vireoplay_content_filter_prune_response(
                 handle,
                 c_url.as_ptr(),
                 ptr::null(),
@@ -1432,18 +1432,18 @@ mod tests {
                 &mut out_len,
             )
         };
-        assert_eq!(status, VireofluxResponseStatus::BufferTooSmall);
+        assert_eq!(status, VireoplayResponseStatus::BufferTooSmall);
         assert!(out_len > small.len());
 
         let other = "https://www.youtube.com/youtubei/v1/log_event";
         assert_eq!(
             prune(handle, other, "", body).0,
-            VireofluxResponseStatus::Unchanged
+            VireoplayResponseStatus::Unchanged
         );
         // A malformed option list enables nothing but never fails the call.
         assert_eq!(
             prune(handle, url, "Bad Option", body).0,
-            VireofluxResponseStatus::Pruned
+            VireoplayResponseStatus::Pruned
         );
 
         let mut out = vec![0u8; body.len()];
@@ -1453,7 +1453,7 @@ mod tests {
             (handle as *const _, ptr::null()),
         ] {
             let status = unsafe {
-                vireoflux_content_filter_prune_response(
+                vireoplay_content_filter_prune_response(
                     h,
                     u,
                     ptr::null(),
@@ -1464,11 +1464,11 @@ mod tests {
                     &mut out_len,
                 )
             };
-            assert_eq!(status, VireofluxResponseStatus::InvalidInput);
+            assert_eq!(status, VireoplayResponseStatus::InvalidInput);
             assert_eq!(out_len, 0);
         }
         // SAFETY: The handle is live and owned by this test.
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]
@@ -1486,7 +1486,7 @@ mod tests {
             // SAFETY: Live handle, NUL-terminated strings, readable body, writable and
             // non-overlapping output.
             let status = unsafe {
-                vireoflux_content_filter_rewrite_request(
+                vireoplay_content_filter_rewrite_request(
                     handle,
                     url.as_ptr(),
                     options.as_ptr(),
@@ -1502,46 +1502,46 @@ mod tests {
         };
         // SAFETY: Live handle and NUL-terminated strings.
         unsafe {
-            assert!(vireoflux_content_filter_request_applies(
+            assert!(vireoplay_content_filter_request_applies(
                 handle,
                 player.as_ptr(),
                 none.as_ptr()
             ));
-            assert!(vireoflux_content_filter_request_applies(
+            assert!(vireoplay_content_filter_request_applies(
                 handle,
                 player.as_ptr(),
                 ptr::null()
             ));
-            assert!(!vireoflux_content_filter_request_applies(
+            assert!(!vireoplay_content_filter_request_applies(
                 handle,
                 player.as_ptr(),
                 fast_forward.as_ptr()
             ));
-            assert!(!vireoflux_content_filter_request_applies(
+            assert!(!vireoplay_content_filter_request_applies(
                 handle,
                 next.as_ptr(),
                 none.as_ptr()
             ));
         }
-        let cap = body.len() + vireoflux_request_max_growth();
+        let cap = body.len() + vireoplay_request_max_growth();
         let (status, _, out) = rewrite(&player, &none, cap);
-        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
         assert_eq!(
             out,
             br#"{"videoId":"a","playbackContext":{"contentPlaybackContext":{"isInlinePlaybackNoAd":true,"vis":0}}}"#
         );
         assert_eq!(
             rewrite(&player, &fast_forward, cap).0,
-            VireofluxResponseStatus::Unchanged
+            VireoplayResponseStatus::Unchanged
         );
         assert_eq!(
             rewrite(&next, &none, cap).0,
-            VireofluxResponseStatus::Unchanged
+            VireoplayResponseStatus::Unchanged
         );
         let (status, needed, _) = rewrite(&player, &none, body.len());
-        assert_eq!(status, VireofluxResponseStatus::BufferTooSmall);
+        assert_eq!(status, VireoplayResponseStatus::BufferTooSmall);
         assert_eq!(needed, cap);
-        assert!(vireoflux_request_max_bytes() >= 64 * 1024);
+        assert!(vireoplay_request_max_bytes() >= 64 * 1024);
     }
 
     #[test]
@@ -1552,15 +1552,15 @@ mod tests {
         let api = CString::new("https://www.youtube.com/youtubei/v1/player").unwrap();
         // SAFETY: Live handle and NUL-terminated strings.
         unsafe {
-            assert!(vireoflux_content_filter_stream_applies(
+            assert!(vireoplay_content_filter_stream_applies(
                 handle,
                 stream.as_ptr()
             ));
-            assert!(!vireoflux_content_filter_stream_applies(
+            assert!(!vireoplay_content_filter_stream_applies(
                 handle,
                 api.as_ptr()
             ));
-            assert!(!vireoflux_content_filter_stream_applies(
+            assert!(!vireoplay_content_filter_stream_applies(
                 handle,
                 ptr::null()
             ));
@@ -1570,7 +1570,7 @@ mod tests {
         let original = body.clone();
         // SAFETY: body is writable for its length.
         let changed = unsafe {
-            vireoflux_content_filter_stream_rewrite(
+            vireoplay_content_filter_stream_rewrite(
                 handle,
                 stream.as_ptr(),
                 body.as_mut_ptr(),
@@ -1587,7 +1587,7 @@ mod tests {
         let mut same = original.clone();
         // SAFETY: as above.
         let changed = unsafe {
-            vireoflux_content_filter_stream_rewrite(
+            vireoplay_content_filter_stream_rewrite(
                 handle,
                 api.as_ptr(),
                 same.as_mut_ptr(),
@@ -1597,7 +1597,7 @@ mod tests {
         assert!(!changed);
         assert_eq!(same, original);
         // SAFETY: handle came from the constructor and is no longer used.
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]
@@ -1633,7 +1633,7 @@ mod tests {
         let browse = "https://www.youtube.com/youtubei/v1/browse";
         assert_eq!(
             prune(handle, browse, "", body.as_bytes()).0,
-            VireofluxResponseStatus::Unchanged
+            VireoplayResponseStatus::Unchanged
         );
         assert_eq!(
             prune(
@@ -1643,7 +1643,7 @@ mod tests {
                 body.as_bytes()
             )
             .0,
-            VireofluxResponseStatus::Unchanged
+            VireoplayResponseStatus::Unchanged
         );
         let (status, out) = prune(
             handle,
@@ -1651,7 +1651,7 @@ mod tests {
             &format!("channel.hidden={c}|{a}"),
             body.as_bytes(),
         );
-        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
         let out = String::from_utf8(out).unwrap();
         assert!(
             !out.contains(a) && out.contains(b) && out.contains(r#""v2""#),
@@ -1682,11 +1682,11 @@ mod tests {
             let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}");
             assert_eq!(
                 prune(handle, &url, "", body.as_bytes()).0,
-                VireofluxResponseStatus::Unchanged
+                VireoplayResponseStatus::Unchanged
             );
             let options = format!("channel.hidden={a}");
             let (status, out) = prune(handle, &url, &options, body.as_bytes());
-            assert_eq!(status, VireofluxResponseStatus::Pruned);
+            assert_eq!(status, VireoplayResponseStatus::Pruned);
             let out = String::from_utf8(out).unwrap();
             assert!(
                 !out.contains(a) && out.contains(b) && out.contains(r#""v2""#),
@@ -1720,7 +1720,7 @@ mod tests {
         let reel = "https://www.youtube.com/youtubei/v1/reel/reel_watch_sequence";
         let sequence = br#"{"entries":[{"command":{"reelWatchEndpoint":{"videoId":"a"}}},{"command":{"reelWatchEndpoint":{"adClientParams":{"isAd":true}}}},{"command":{"reelWatchEndpoint":{"adClientParams":{"isAd":false}}}}]}"#;
         let (status, out) = prune(handle, reel, "", sequence);
-        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
         assert_eq!(
             String::from_utf8(out).unwrap(),
             r#"{"entries":[{"command":{"reelWatchEndpoint":{"videoId":"a"}}},{"command":{"reelWatchEndpoint":{"adClientParams":{"isAd":false}}}}]}"#
@@ -1730,7 +1730,7 @@ mod tests {
         let results = br#"{"contents":[{"shelfRenderer":{"tvhtml5ShelfRendererType":"TVHTML5_SHELF_RENDERER_TYPE_SHORTS"}},{"shelfRenderer":{"tvhtml5ShelfRendererType":"TVHTML5_SHELF_RENDERER_TYPE_GRID","items":[{"tileRenderer":{"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{}},{"thumbnailOverlayResumePlaybackRenderer":{"percentDurationWatched":95}}]}}}},{"tileRenderer":{"header":{"tileHeaderRenderer":{"thumbnailOverlays":[{"thumbnailOverlayResumePlaybackRenderer":{"percentDurationWatched":20}}]}}}},{"adSlotRenderer":{}}]}}]}"#;
         // Without options only the ad tile goes.
         let (status, out) = prune(handle, search, "", results);
-        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
         let out = String::from_utf8(out).unwrap();
         assert!(out.contains("SHORTS") && out.contains(":95") && !out.contains("adSlotRenderer"));
         // With the options, the Shorts shelf and the tile watched at or above 80% go too.
@@ -1749,21 +1749,21 @@ mod tests {
         let player = "https://www.youtube.com/youtubei/v1/player";
         let schedule = br#"{"adPlacements":[{"x":1}],"adSlots":[],"playerAds":[],"v":1}"#;
         let (status, out) = prune(handle, player, "", schedule);
-        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
         assert_eq!(String::from_utf8(out).unwrap(), r#"{"v":1}"#);
         assert_eq!(
             prune(handle, player, "ads.fast-forward", schedule).0,
-            VireofluxResponseStatus::Unchanged
+            VireoplayResponseStatus::Unchanged
         );
         let next = "https://www.youtube.com/youtubei/v1/next";
         let (status, _) = prune(handle, next, "ads.fast-forward", schedule);
-        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
 
         // The Home masthead is an ad section beside the shelves: it goes, the shelves stay.
         let browse = "https://www.youtube.com/youtubei/v1/browse";
         let home = br#"{"contents":{"sectionListRenderer":{"contents":[{"tvMastheadRenderer":{"adBadge":{"metadataBadgeRenderer":{"style":"BADGE_STYLE_TYPE_AD_STARK"}}}},{"shelfRenderer":{"title":"kept"}}]}}}"#;
         let (status, out) = prune(handle, browse, "", home);
-        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
         assert_eq!(
             String::from_utf8(out).unwrap(),
             r#"{"contents":{"sectionListRenderer":{"contents":[{"shelfRenderer":{"title":"kept"}}]}}}"#
@@ -1773,7 +1773,7 @@ mod tests {
         let watch = br#"{"endscreen":{"x":1},"paidContentOverlay":{"y":1},"messages":[{"youThereRenderer":{}},{"other":1}],"v":1}"#;
         assert_eq!(
             prune(handle, next, "", watch).0,
-            VireofluxResponseStatus::Unchanged
+            VireoplayResponseStatus::Unchanged
         );
         let (_, out) = prune(
             handle,
@@ -1790,7 +1790,7 @@ mod tests {
         // timely actions and messages stay.
         let overlays = br#"{"playerOverlays":{"playerOverlayRenderer":{"timelyActionRenderers":[{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SHOPPING"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_UP_NEXT"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SKIP_INTRO"}}]}},"overlay":{"mealbarPromoRenderer":{"isVisible":true}}}"#;
         let (status, out) = prune(handle, next, "", overlays);
-        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
         assert_eq!(
             String::from_utf8(out).unwrap(),
             r#"{"playerOverlays":{"playerOverlayRenderer":{"timelyActionRenderers":[{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_UP_NEXT"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SKIP_INTRO"}}]}},"overlay":{}}"#
@@ -1802,7 +1802,7 @@ mod tests {
             r#"{"messages":[{},{"youThereRenderer":{}}]}"#
         );
         // SAFETY: The handle is live and owned by this test.
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]
@@ -1902,13 +1902,13 @@ mod tests {
         // 1. browse.json with all options OFF removes only adSlotRenderer: the signed-out Home
         //    nudge stays unless sign-in reminders are hidden.
         let (status_off, out_off) = prune(handle, browse_url, "", browse_raw);
-        assert_eq!(status_off, VireofluxResponseStatus::Pruned);
+        assert_eq!(status_off, VireoplayResponseStatus::Pruned);
         assert_eq!(out_off, drop_spans(browse_raw, &[(ad_slot_span, true)]));
         // With sign-in reminders hidden it also removes feedNudgeRenderer and keeps vidKeep0001,
         // vidWatch090, vidShort001 and the Shorts shelf byte-for-byte.
         let (status_off, out_off) =
             prune(handle, browse_url, "clarity.signin-reminder", browse_raw);
-        assert_eq!(status_off, VireofluxResponseStatus::Pruned);
+        assert_eq!(status_off, VireoplayResponseStatus::Pruned);
         let expected_off = drop_spans(browse_raw, &[(ad_slot_span, true), (nudge_span, true)]);
         assert_eq!(out_off, expected_off);
 
@@ -1919,7 +1919,7 @@ mod tests {
             "clarity.signin-reminder,feed.watched=95",
             browse_raw,
         );
-        assert_eq!(status_w95, VireofluxResponseStatus::Pruned);
+        assert_eq!(status_w95, VireoplayResponseStatus::Pruned);
         assert_eq!(out_w95, expected_off);
 
         // 2. browse.json with feed.watched=80: also removes vidWatch090 (inner span before vidShort001).
@@ -1929,7 +1929,7 @@ mod tests {
             "clarity.signin-reminder,feed.watched=80",
             browse_raw,
         );
-        assert_eq!(status_w80, VireofluxResponseStatus::Pruned);
+        assert_eq!(status_w80, VireoplayResponseStatus::Pruned);
         assert_eq!(
             out_w80,
             drop_spans(
@@ -1950,7 +1950,7 @@ mod tests {
             "clarity.signin-reminder,feed.shorts",
             browse_raw,
         );
-        assert_eq!(status_shorts, VireofluxResponseStatus::Pruned);
+        assert_eq!(status_shorts, VireoplayResponseStatus::Pruned);
         let nudge_and_shorts_tail = {
             let shelf0_end = browse_str[..browse_str.find("\"feedNudgeRenderer\"").unwrap()]
                 .rfind('}')
@@ -1986,7 +1986,7 @@ mod tests {
             "clarity.signin-reminder,feed.shorts,feed.watched=80",
             browse_raw,
         );
-        assert_eq!(status_both, VireofluxResponseStatus::Pruned);
+        assert_eq!(status_both, VireoplayResponseStatus::Pruned);
         let out_both_str = std::str::from_utf8(&out_both).unwrap();
         assert!(out_both_str.contains("\"vidKeep0001\""));
         for removed_key in [
@@ -2003,7 +2003,7 @@ mod tests {
         // 5. search.json with all options OFF: nothing matches, so Unchanged (100% byte-identical).
         assert_eq!(
             prune(handle, search_url, "", search_raw).0,
-            VireofluxResponseStatus::Unchanged
+            VireoplayResponseStatus::Unchanged
         );
         assert_eq!(
             prune(
@@ -2013,7 +2013,7 @@ mod tests {
                 search_raw,
             )
             .0,
-            VireofluxResponseStatus::Unchanged
+            VireoplayResponseStatus::Unchanged
         );
 
         // 6. search.json with feed.shorts ON: removes LOCKUP_CONTENT_TYPE_SHORT item and Shorts shelf;
@@ -2023,7 +2023,7 @@ mod tests {
         let search_short_shelf =
             extract_element_obj(search_str, "\"TVHTML5_SHELF_RENDERER_TYPE_SHORTS\"", 8);
         let (status_s_shorts, out_s_shorts) = prune(handle, search_url, "feed.shorts", search_raw);
-        assert_eq!(status_s_shorts, VireofluxResponseStatus::Pruned);
+        assert_eq!(status_s_shorts, VireoplayResponseStatus::Pruned);
         assert_eq!(
             out_s_shorts,
             drop_spans(
@@ -2033,7 +2033,7 @@ mod tests {
         );
 
         // SAFETY: The handle is live and owned by this test.
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]
@@ -2065,12 +2065,12 @@ mod tests {
 
         // Without options the guide is left as the client sent it.
         let (status, _) = prune(handle, url, "", raw);
-        assert_ne!(status, VireofluxResponseStatus::Pruned);
+        assert_ne!(status, VireoplayResponseStatus::Pruned);
 
         // Each option removes its own entry and nothing else.
         for (option, marker) in entries {
             let (status, out) = prune(handle, url, option, raw);
-            assert_eq!(status, VireofluxResponseStatus::Pruned, "{option}");
+            assert_eq!(status, VireoplayResponseStatus::Pruned, "{option}");
             let out = String::from_utf8(out).unwrap();
             assert_eq!(out.matches("guideEntryRenderer").count(), 11, "{option}");
             assert!(!out.contains(marker), "{option}: {out}");
@@ -2095,7 +2095,7 @@ mod tests {
         );
 
         // SAFETY: The handle is live and owned by this test.
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]
@@ -2108,10 +2108,10 @@ mod tests {
         let raw = br#"{"items":[{"guideSectionRenderer":{"items":[{"guideEntryRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"FEtopics"}},"icon":{"iconType":"WHAT_TO_WATCH"}}},{"guideEntryRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"FEshorts"}},"icon":{"iconType":"YOUTUBE_SHORTS_FILL_24"}}},{"guideEntryRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"FEtopics_music"}},"icon":{"iconType":"YOUTUBE_MUSIC"}}}]}}],"startupBehaviours":[{"launchToShorts":{"resumeToShorts":{"reelWatchEndpoint":{"playerParams":"x"}}}},{"otherBehaviour":{}}]}"#;
 
         let (status, _) = prune(handle, url, "", raw);
-        assert_ne!(status, VireofluxResponseStatus::Pruned);
+        assert_ne!(status, VireoplayResponseStatus::Pruned);
 
         let (status, out) = prune(handle, url, "feed.shorts", raw);
-        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
         let out = String::from_utf8(out).unwrap();
         assert_eq!(
             out,
@@ -2120,6 +2120,6 @@ mod tests {
         assert!(is_balanced_json(&out), "{out}");
 
         // SAFETY: The handle is live and owned by this test.
-        unsafe { vireoflux_content_filter_destroy(handle) };
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 }

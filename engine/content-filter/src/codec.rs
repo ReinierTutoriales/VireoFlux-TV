@@ -412,7 +412,7 @@ fn plan(
 /// The caller owns length writable bytes for the call. The synchronous probe
 /// must neither retain its string nor access the response.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vireoflux_prefer_formats(
+pub unsafe extern "C" fn vireoplay_prefer_formats(
     body: *mut u8,
     length: usize,
     preference: u8,
@@ -778,7 +778,7 @@ mod tests {
         for (preference, kept) in [(0x10, hdr.len()), (0x11, hdr.len()), (0x20, 0), (0x13, 0)] {
             let mut bytes = body.clone().into_bytes();
             let len = unsafe {
-                vireoflux_prefer_formats(
+                vireoplay_prefer_formats(
                     bytes.as_mut_ptr(),
                     bytes.len(),
                     preference,

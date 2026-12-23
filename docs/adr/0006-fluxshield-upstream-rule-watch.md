@@ -1,6 +1,6 @@
 # ADR 0006 — FluxShield upstream rule watch and update policy
 
-Status: accepted. The daily watcher and the signed rules channel are active. The watcher last reported success on December 7, 2026, in [run 47898687932](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/47898687932). A live comparison against the eight configured source files on December 8 reported no reviewable changes.
+Status: accepted. The daily watcher and the signed rules channel are active. The watcher last reported success on December 7, 2026, in [run 47898687932](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/47898687932). A live comparison against the eight configured source files on December 8 reported no reviewable changes.
 
 ## Context
 - YouTube changes its ad delivery often. The reference filter lists react within hours to days: uBlock Origin uAssets (`filters.txt`, `quick-fixes.txt`, `privacy.txt`, `unbreak.txt`) and the EasyList and EasyPrivacy lists that uBlock Origin enables by default.

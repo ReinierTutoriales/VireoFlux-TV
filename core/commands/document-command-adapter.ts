@@ -4,7 +4,7 @@ import type { CompatibilityAdapter, FluxCommandDispatcher } from './flux-command
  * Event the native shell dispatches on the TV window when the remote Menu/Settings key is pressed
  * and the verified local module bundle is active in the authorized document.
  */
-export const OPEN_SETTINGS_EVENT = 'vireoflux:open-settings';
+export const OPEN_SETTINGS_EVENT = 'vireoplay:open-settings';
 
 /**
  * Isolated per-document adapter connecting TV remote / media keys to FluxCommandDispatcher

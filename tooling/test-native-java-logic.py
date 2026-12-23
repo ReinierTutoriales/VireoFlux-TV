@@ -16,29 +16,29 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PATCHES = (
-    ROOT / "engine/cobalt/patches/0004-vireoflux-runtime-bridge.patch",
-    ROOT / "engine/cobalt/patches/0006-vireoflux-native-services.patch",
+    ROOT / "engine/cobalt/patches/0004-vireoplay-runtime-bridge.patch",
+    ROOT / "engine/cobalt/patches/0006-vireoplay-native-services.patch",
 )
 TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java"
-RULES_TARGET = "cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoFluxRulesUpdater.java"
-RULES_PATCH = ROOT / "engine/cobalt/patches/0001-vireoflux-content-engine.patch"
+RULES_TARGET = "cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoPlayRulesUpdater.java"
+RULES_PATCH = ROOT / "engine/cobalt/patches/0001-vireoplay-content-engine.patch"
 APK_PATCH = ROOT / "engine/cobalt/patches/0008-native-apk-updater.patch"
-APK_TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoFluxUpdater.java"
+APK_TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoPlayUpdater.java"
 METHODS = ("sanitizeResponseOptions", "classifyCommunityUrl", "isValidCommunityToken", "isValidEtag", "acceptedImageMime")
 CONSTANTS = (
-    "VIREOFLUX_MAX_RESPONSE_OPTIONS_CHARS",
-    "VIREOFLUX_MAX_RESPONSE_OPTIONS",
-    "VIREOFLUX_HIDDEN_CHANNELS_OPTION",
-    "VIREOFLUX_CHANNEL_LIST_PATTERN",
-    "VIREOFLUX_RESPONSE_OPTIONS",
-    "VIREOFLUX_COMMUNITY_REJECTED",
-    "VIREOFLUX_COMMUNITY_JSON",
-    "VIREOFLUX_COMMUNITY_IMAGE",
-    "VIREOFLUX_MAX_COMMUNITY_URL_CHARS",
-    "VIREOFLUX_RELEASES_PATH",
-    "VIREOFLUX_CHANNEL_RELEASE_PATH",
-    "VIREOFLUX_VIDEO_CODEC_PREFERENCES",
-    "VIREOFLUX_PREFS_NAME",
+    "VIREOPLAY_MAX_RESPONSE_OPTIONS_CHARS",
+    "VIREOPLAY_MAX_RESPONSE_OPTIONS",
+    "VIREOPLAY_HIDDEN_CHANNELS_OPTION",
+    "VIREOPLAY_CHANNEL_LIST_PATTERN",
+    "VIREOPLAY_RESPONSE_OPTIONS",
+    "VIREOPLAY_COMMUNITY_REJECTED",
+    "VIREOPLAY_COMMUNITY_JSON",
+    "VIREOPLAY_COMMUNITY_IMAGE",
+    "VIREOPLAY_MAX_COMMUNITY_URL_CHARS",
+    "VIREOPLAY_RELEASES_PATH",
+    "VIREOPLAY_CHANNEL_RELEASE_PATH",
+    "VIREOPLAY_VIDEO_CODEC_PREFERENCES",
+    "VIREOPLAY_PREFS_NAME",
 )
 
 CODEC_HARNESS = r"""
@@ -145,18 +145,18 @@ HARNESS_MAIN = r"""
 
   public static void main(String[] args) {
     checkCodecs();
-    String release = "https://api.github.com/repos/ReinierTutoriales/VireoFlux-TV/releases/latest";
+    String release = "https://api.github.com/repos/ReinierTutoriales/VireoPlayTV/releases/latest";
     String channelRelease =
-        "https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json";
+        "https://raw.githubusercontent.com/ReinierTutoriales/VireoPlayTV/rules-channel/latest-release.json";
     check(classifyCommunityUrl("https://sponsor.ajay.app/api/skipSegments/1a2b"
-        + "?categories=%5B%22sponsor%22%5D&actionTypes=%5B%22skip%22%5D") == VIREOFLUX_COMMUNITY_JSON,
+        + "?categories=%5B%22sponsor%22%5D&actionTypes=%5B%22skip%22%5D") == VIREOPLAY_COMMUNITY_JSON,
         "segment prefix with query");
-    check(classifyCommunityUrl("https://sponsor.ajay.app/api/branding/0f9e") == VIREOFLUX_COMMUNITY_JSON,
+    check(classifyCommunityUrl("https://sponsor.ajay.app/api/branding/0f9e") == VIREOPLAY_COMMUNITY_JSON,
         "branding prefix");
-    check(classifyCommunityUrl(release) == VIREOFLUX_COMMUNITY_JSON, "latest release");
-    check(classifyCommunityUrl(channelRelease) == VIREOFLUX_COMMUNITY_JSON, "channel latest release mirror");
+    check(classifyCommunityUrl(release) == VIREOPLAY_COMMUNITY_JSON, "latest release");
+    check(classifyCommunityUrl(channelRelease) == VIREOPLAY_COMMUNITY_JSON, "channel latest release mirror");
     check(classifyCommunityUrl("https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=abcdefghijk&time=1")
-        == VIREOFLUX_COMMUNITY_IMAGE, "thumbnail");
+        == VIREOPLAY_COMMUNITY_IMAGE, "thumbnail");
     String[] rejected = {
       null,
       "",
@@ -175,9 +175,9 @@ HARNESS_MAIN = r"""
       "https://dearrow-thumb.ajay.app/other",
       release + "?per_page=100",
       channelRelease + "?cache=0",
-      "http://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json",
-      "https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/main/latest-release.json",
-      "https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/rules.manifest",
+      "http://raw.githubusercontent.com/ReinierTutoriales/VireoPlayTV/rules-channel/latest-release.json",
+      "https://raw.githubusercontent.com/ReinierTutoriales/VireoPlayTV/main/latest-release.json",
+      "https://raw.githubusercontent.com/ReinierTutoriales/VireoPlayTV/rules-channel/rules.manifest",
       "https://raw.githubusercontent.com/someone/else/rules-channel/latest-release.json",
       "https://api.github.com/repos/someone/else/releases/latest",
       "https://www.youtube.com/youtubei/v1/player",
@@ -185,7 +185,7 @@ HARNESS_MAIN = r"""
       "https://sponsor.ajay.app/api/branding/" + "a".repeat(2100),
     };
     for (String url : rejected) {
-      check(classifyCommunityUrl(url) == VIREOFLUX_COMMUNITY_REJECTED, "rejects " + url);
+      check(classifyCommunityUrl(url) == VIREOPLAY_COMMUNITY_REJECTED, "rejects " + url);
     }
 
     check(isValidCommunityToken("0a1b2c3d4e5f60718293a4b5-12"), "token");
@@ -205,7 +205,7 @@ HARNESS_MAIN = r"""
       check(acceptedImageMime(type) == null, "rejects type " + type);
     }
 
-    check(VIREOFLUX_VIDEO_CODEC_PREFERENCES.equals(Set.of("auto", "av1", "vp9", "avc")),
+    check(VIREOPLAY_VIDEO_CODEC_PREFERENCES.equals(Set.of("auto", "av1", "vp9", "avc")),
         "codec preference names");
 
     String channel = "UC" + "a".repeat(22);
@@ -417,9 +417,9 @@ APK_MAIN = r'''
     URL.setURLStreamHandlerFactory(protocol -> new URLStreamHandler() {
       @Override protected URLConnection openConnection(URL url) { return new TestConnection(url); }
     });
-    Path directory = Files.createTempDirectory("vireoflux-update-test");
+    Path directory = Files.createTempDirectory("vireoplay-update-test");
     String digest = hex(MessageDigest.getInstance("SHA-256").digest(PAYLOAD));
-    File obsolete = new File(directory.toFile(), "vireoflux-update-old.apk");
+    File obsolete = new File(directory.toFile(), "vireoplay-update-old.apk");
     Files.write(obsolete.toPath(), new byte[] {9});
     File apk = updateArchive(directory.toFile(), digest, PAYLOAD.length);
     try {
@@ -782,7 +782,7 @@ COMMUNITY_CANCEL_MAIN = r"""
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
       }
-      return "ok-" + test.mVireoFluxCommunityTasks.entrySet().stream()
+      return "ok-" + test.mVireoPlayCommunityTasks.entrySet().stream()
           .filter(entry -> entry.getValue() == task).map(Map.Entry::getKey).findFirst().orElse("?");
     };
     for (int i = 1; i <= 8; i++) {
@@ -793,32 +793,32 @@ COMMUNITY_CANCEL_MAIN = r"""
     check(running.await(5, TimeUnit.SECONDS), "two workers start");
     // doc-1 and doc-2 run on both workers; doc-3 to doc-8 wait in the queue.
     check(test.cancelCommunityRequest("doc-8"), "cancels a queued request");
-    check(test.mVireoFluxCommunityInFlight.get() == 7, "a cancelled queued request frees its slot at once");
+    check(test.mVireoPlayCommunityInFlight.get() == 7, "a cancelled queued request frees its slot at once");
     check(test.startCommunityRequest("doc-9", "u", "", 1), "admits the next request while both workers are busy");
     check(test.cancelCommunityRequest("doc-1"), "cancels a running request");
-    check(test.mVireoFluxCommunityInFlight.get() == 8, "a running request keeps its slot until it ends");
+    check(test.mVireoPlayCommunityInFlight.get() == 8, "a running request keeps its slot until it ends");
     check(!test.cancelCommunityRequest("other-1"), "ignores an unknown token");
     check(!test.cancelCommunityRequest("doc-8"), "a cancelled request is forgotten");
     // The UI thread is held while every worker ends: results wait in its queue.
     test.holdUi = true;
     release.countDown();
-    test.mVireoFluxCommunityExecutor.shutdown();
-    check(test.mVireoFluxCommunityExecutor.awaitTermination(5, TimeUnit.SECONDS), "workers end");
+    test.mVireoPlayCommunityExecutor.shutdown();
+    check(test.mVireoPlayCommunityExecutor.awaitTermination(5, TimeUnit.SECONDS), "workers end");
     check(test.uiQueue.size() == 7, "queues a result for each request not cancelled: " + test.uiQueue.size());
-    check(test.mVireoFluxCommunityInFlight.get() == 7,
-        "a result waiting for the UI thread keeps its slot: " + test.mVireoFluxCommunityInFlight.get());
+    check(test.mVireoPlayCommunityInFlight.get() == 7,
+        "a result waiting for the UI thread keeps its slot: " + test.mVireoPlayCommunityInFlight.get());
     // The page cancels doc-2 after its worker ended and before the UI thread ran its result.
     check(test.cancelCommunityRequest("doc-2"), "finds a request whose result waits for the UI thread");
-    check(test.mVireoFluxCommunityInFlight.get() == 6, "that cancel frees its slot at once");
+    check(test.mVireoPlayCommunityInFlight.get() == 6, "that cancel frees its slot at once");
     check(!test.cancelCommunityRequest("doc-2"), "and forgets it");
     test.holdUi = false;
     new ArrayList<>(test.uiQueue).forEach(Runnable::run);
     check(test.delivered.size() == 6, "delivers only requests not cancelled: " + test.delivered.size());
     check(!test.delivered.contains("ok-doc-2"), "drops the cancelled result");
-    check(test.mVireoFluxCommunityInFlight.get() == 0, "frees every slot once: " + test.mVireoFluxCommunityInFlight.get());
-    check(test.mVireoFluxCommunityTasks.isEmpty(), "forgets every token");
+    check(test.mVireoPlayCommunityInFlight.get() == 0, "frees every slot once: " + test.mVireoPlayCommunityInFlight.get());
+    check(test.mVireoPlayCommunityTasks.isEmpty(), "forgets every token");
     check(!test.cancelCommunityRequest("doc-3"), "a delivered request cannot be cancelled");
-    check(test.mVireoFluxCommunityInFlight.get() == 0, "and its slot is not freed twice");
+    check(test.mVireoPlayCommunityInFlight.get() == 0, "and its slot is not freed twice");
     System.out.println("community request cancellation: all checks passed");
   }
 
@@ -836,7 +836,7 @@ def run_community_cancel_test() -> None:
     Only stand-ins for the Android calls (runOnUiThread, deliverCommunityResult) are added; the
     task, start, release and cancel code is the patch's own.
     """
-    source = added_source((ROOT / "engine/cobalt/patches/0006-vireoflux-native-services.patch",), TARGET)
+    source = added_source((ROOT / "engine/cobalt/patches/0006-vireoplay-native-services.patch",), TARGET)
     task = extract_block(source, "private static final class CommunityTask")
     start = extract_block(source, "boolean startCommunityRequest(")
     cancel = extract_block(source, "boolean cancelCommunityRequest(")
@@ -851,12 +851,12 @@ def run_community_cancel_test() -> None:
         "import java.util.concurrent.atomic.AtomicInteger;\nimport java.util.function.Function;\n"
         "public class CommunityCancelTest {\n"
         "  @interface Nullable {}\n"
-        "  static final int VIREOFLUX_MAX_COMMUNITY_REQUESTS = 8;\n"
-        "  final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();\n"
+        "  static final int VIREOPLAY_MAX_COMMUNITY_REQUESTS = 8;\n"
+        "  final AtomicInteger mVireoPlayCommunityInFlight = new AtomicInteger();\n"
         "  // Daemon workers: a failed check ends the test instead of waiting on blocked workers.\n"
-        "  final ExecutorService mVireoFluxCommunityExecutor = Executors.newFixedThreadPool(2, r -> {\n"
+        "  final ExecutorService mVireoPlayCommunityExecutor = Executors.newFixedThreadPool(2, r -> {\n"
         "    Thread thread = new Thread(r);\n    thread.setDaemon(true);\n    return thread;\n  });\n"
-        "  final ConcurrentHashMap<String, CommunityTask> mVireoFluxCommunityTasks = new ConcurrentHashMap<>();\n"
+        "  final ConcurrentHashMap<String, CommunityTask> mVireoPlayCommunityTasks = new ConcurrentHashMap<>();\n"
         "  final List<String> delivered = Collections.synchronizedList(new ArrayList<>());\n"
         "  final List<Runnable> uiQueue = Collections.synchronizedList(new ArrayList<>());\n"
         "  volatile boolean holdUi;\n"

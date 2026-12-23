@@ -63,7 +63,7 @@ describe('FluxUI menu audit 2026-12-19', () => {
 
   it('lists numbered quality levels only, adds HDR forms only on HDR TVs, and reads the old Screen max as the default', async () => {
     const storage = new InMemoryStorageAdapter();
-    await storage.writeAtomic('vireoflux.settings', JSON.stringify({ schemaVersion: 5, smartSpeed: { preferredQuality: 'screen', preferHdr: true } }));
+    await storage.writeAtomic('vireoplay.settings', JSON.stringify({ schemaVersion: 5, smartSpeed: { preferredQuality: 'screen', preferHdr: true } }));
     const store = new ConfigurationStore(storage);
     await store.load();
     const s = store.get();

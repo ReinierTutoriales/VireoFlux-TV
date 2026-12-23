@@ -26,12 +26,12 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github/workflows/release-apk.yml"
 STEP = "Draft or publish the release"
-REPO = "ReinierTutoriales/VireoFlux-TV"
+REPO = "ReinierTutoriales/VireoPlayTV"
 SHA = "a" * 40
 OTHER_SHA = "b" * 40
 VERSION = "9.9.9"
 ABI = "armeabi-v7a"
-APK = f"VireoFlux-TV-{VERSION}-{ABI}-gold.apk"
+APK = f"VireoPlayTV-{VERSION}-{ABI}-gold.apk"
 APK_BYTES = b"apk bytes for the release promotion test"
 DIGEST = hashlib.sha256(APK_BYTES).hexdigest()
 TAG = f"v{VERSION}"
@@ -200,7 +200,7 @@ def run(scenario: dict, publish: bool) -> Result:
         out = tmp_path / "out"
         (out / "apks").mkdir(parents=True)
         (out / "apks" / APK).write_bytes(APK_BYTES)
-        (out / "vireoflux-artifact-manifest.json").write_text(json.dumps({"apk_file": APK, "apk_sha256": DIGEST}))
+        (out / "vireoplay-artifact-manifest.json").write_text(json.dumps({"apk_file": APK, "apk_sha256": DIGEST}))
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
         for name, body in (("gh", FAKE_GH), ("git", FAKE_GIT)):

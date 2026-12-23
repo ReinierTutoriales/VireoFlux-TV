@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigurationStore, InMemoryStorageAdapter } from '../../core/configuration/configuration-store.js';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import { actionItem, FluxUIModule, MENU_ROW_IDS } from '../../modules/interface/flux-ui.js';
 
 /** Menu redesign 2026-12-20: TV Material 3 settings lists with switches, lists and sections only. */
@@ -60,15 +60,15 @@ const walk = (node: FakeEl | undefined): FakeEl[] =>
   node ? [node, ...node.children.flatMap((child) => walk(child))] : [];
 
 function panelRows(body: FakeEl): FakeEl[] {
-  const overlay = body.children.find((c) => c.id === 'vireoflux-tv-settings-overlay');
+  const overlay = body.children.find((c) => c.id === 'vireoplay-tv-settings-overlay');
   const panel = overlay?.children.filter((c) => !c.removed).at(-1);
-  return walk(panel).filter((c) => c.className.split(' ').includes('vireoflux-setting-row'));
+  return walk(panel).filter((c) => c.className.split(' ').includes('vireoplay-setting-row'));
 }
 
 describe('FluxUI menu layout', () => {
   it('places every row once, on its page, with no left and right steppers', async () => {
     const { doc, body } = fakeDocument();
-    const runtime = new VireoFluxRuntime({ document: doc, hardwareVideoCodecs: ['vp9'] });
+    const runtime = new VireoPlayRuntime({ document: doc, hardwareVideoCodecs: ['vp9'] });
     const ui = runtime.ui;
     ui.enable();
     ui.open();

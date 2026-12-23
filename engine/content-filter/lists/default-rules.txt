@@ -1,7 +1,7 @@
 [Adblock Plus 2.0]
-! Title: VireoFlux TV Local Baseline Network & Cosmetic Rules
+! Title: VireoPlayTV Local Baseline Network & Cosmetic Rules
 ! License: GPL-3.0-only
-! Homepage: https://github.com/ReinierTutoriales/VireoFlux-TV
+! Homepage: https://github.com/ReinierTutoriales/VireoPlayTV
 ! Description: Offline network and pure-CSS cosmetic rule snapshot verified by SHA-256 before compilation.
 ! Executable scriptlets are rejected at validation and engine parse boundaries.
 

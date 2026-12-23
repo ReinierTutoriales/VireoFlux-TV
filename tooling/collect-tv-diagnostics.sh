@@ -14,7 +14,7 @@ set -euo pipefail
 #   ADB_DEVICE=<tv-ip>:5555 tooling/collect-tv-diagnostics.sh resize-test
 
 device="${ADB_DEVICE:?Set ADB_DEVICE to the TV address, for example ADB_DEVICE=<tv-ip>:5555}"
-pkg="com.reiniertutoriales.vireofluxtv"
+pkg="com.reiniertutoriales.vireoplaytv"
 label="${1:-capture}"
 [[ "$label" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Label must be 1-40 letters, digits, - or _" >&2; exit 2; }
 out_dir="${OUT_DIR:-.}"
@@ -53,12 +53,12 @@ count_re() { grep -c -E -- "$1" "$logfile" || true; }
   printf '\n== Summary ==\n'
   printf 'Video bounds changes ("Set bounds to"): %s\n' "$(count 'Set bounds to')"
   printf 'Video surface resizes ("Video surface changed"): %s\n' "$(count 'Video surface changed')"
-  printf 'VireoFlux lines: %s\n' "$(count_re ' [VDIWEF] VireoFlux *:')"
+  printf 'VireoPlay lines: %s\n' "$(count_re ' [VDIWEF] VireoPlay *:')"
   printf 'Crash buffer lines: %s\n' "$(printf '%s' "$crashes" | grep -c . || true)"
   grep -m1 -E 'TOTAL PSS:' <<<"$memory" || true
 
   printf '\n== VireoPlayTV (app and page) ==\n'
-  grep -E ' [VDIWEF] VireoFlux *:' "$logfile" || echo '(none: build without diagnostics, or app not started)'
+  grep -E ' [VDIWEF] VireoPlay *:' "$logfile" || echo '(none: build without diagnostics, or app not started)'
 
   printf '\n== Video bounds and surface ==\n'
   grep -E 'Set bounds to|Video surface changed' "$logfile" || echo '(none)'

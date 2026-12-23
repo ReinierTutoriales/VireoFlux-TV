@@ -47,13 +47,13 @@ describe('FluxUI list scrolling', () => {
     expect(FLUX_UI_CSS).not.toMatch(/\.vf-list\{[^}]*overflow-y:auto/);
     // Repeated D-pad movement must not restart a transition behind the focus.
     for (const selector of ['.vf-track', '.vf-scroll-thumb']) {
-      const rule = FLUX_UI_CSS.split(`#vireoflux-tv-settings-overlay ${selector}{`)[1]?.split('}')[0];
+      const rule = FLUX_UI_CSS.split(`#vireoplay-tv-settings-overlay ${selector}{`)[1]?.split('}')[0];
       expect(rule).toBeDefined();
       expect(rule).not.toContain('transition');
     }
     // Only a single press glides the track and thumb, so a held key never trails the focus.
     expect(FLUX_UI_CSS).toContain(
-      '.vf-list[data-glide="true"] .vf-track,#vireoflux-tv-settings-overlay .vf-list[data-glide="true"] .vf-scroll-thumb{transition:transform .15s var(--vf-ease)}',
+      '.vf-list[data-glide="true"] .vf-track,#vireoplay-tv-settings-overlay .vf-list[data-glide="true"] .vf-scroll-thumb{transition:transform .15s var(--vf-ease)}',
     );
     expect(FLUX_UI_CSS).toMatch(/\.vf-scroll\[data-visible="true"\]\{opacity:1\}/);
   });
@@ -157,7 +157,7 @@ describe('FluxUI list scrolling', () => {
                 configurable: true,
               });
             }
-            if (prop === 'className' && typeof value === 'string' && value.includes('vireoflux-setting-row')) {
+            if (prop === 'className' && typeof value === 'string' && value.includes('vireoplay-setting-row')) {
               const rowIndex = getChildren(trackNode)?.length ?? 0;
               Object.defineProperty(target, 'offsetTop', {
                 get: () => { rowReads++; return rowIndex * Math.round(rowPitch * scale); },
@@ -192,7 +192,7 @@ describe('FluxUI list scrolling', () => {
 
     // Open FluxSkip (11 rows and the Categories header at 720p) and move to the last row.
     expect(ui.openPage('Skip')).toBe(true);
-    const rows = () => getChildren(trackNode)?.filter((node) => String(node.className).includes('vireoflux-setting-row'));
+    const rows = () => getChildren(trackNode)?.filter((node) => String(node.className).includes('vireoplay-setting-row'));
     expect(getChildren(trackNode)?.filter((node) => node.className === 'vf-section')).toHaveLength(1);
     const descriptions = () => rows()?.map((row) =>
       getChildren(getChildren(row)?.[0])?.[1]?.textContent);

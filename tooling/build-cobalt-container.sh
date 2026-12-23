@@ -16,7 +16,7 @@ uid="$(id -u)"
 gid="$(id -g)"
 [[ "$uid" != 0 && "$gid" != 0 ]] || { echo "Run as an unprivileged user" >&2; exit 2; }
 key="$(cd "$root" && sha256sum engine/cobalt/Dockerfile engine/cobalt/upstream.lock | sha256sum | cut -c1-20)"
-image="vireoflux-cobalt:$key-$uid-$gid"
+image="vireoplay-cobalt:$key-$uid-$gid"
 # Dockerfile-only build context; no source tree transfer.
 cache_flags=()
 if [[ -n "${COBALT_BUILDKIT_CACHE:-}" ]]; then
@@ -35,7 +35,7 @@ if [[ -n "${COBALT_CACHE_ROOT:-}" ]]; then
 fi
 if [[ "$stage" == full-apk ]]; then
   (cd "$root" && npm ci --no-audit --no-fund && npm run build:modules)
-  args+=(-e VIREOFLUX_HOST_BUILT_MODULES=1)
+  args+=(-e VIREOPLAY_HOST_BUILT_MODULES=1)
 fi
 docker run "${args[@]}" "$image" bash -euc '
   stage="$1"; platform="$2"; config="$3"

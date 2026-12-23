@@ -7,10 +7,10 @@ Python. The Settings thumbnail also needs Pillow and
 resvg_py.
 
 Outputs:
-  assets/brand/vireoflux-readme.svg          logo card, 1280 x 480
-  assets/brand/vireoflux-emblem.svg          emblem, 512 x 512
-  assets/brand/vireoflux-icon.svg            legacy launcher preview
-  assets/brand/vireoflux-banner.svg          TV banner, 320 x 180
+  assets/brand/vireoplay-readme.svg          logo card, 1280 x 480
+  assets/brand/vireoplay-emblem.svg          emblem, 512 x 512
+  assets/brand/vireoplay-icon.svg            legacy launcher preview
+  assets/brand/vireoplay-banner.svg          TV banner, 320 x 180
   assets/brand/android/...                   Android vector resources (copied into patch 0002)
   modules/interface/flux-brand.ts            one-colour emblem for the settings panel mark
   engine/content-filter/src/settings-brand.png.base64   240 px Settings thumbnail
@@ -349,10 +349,10 @@ def outputs():
             "@drawable/ic_app_background", "@drawable/ic_app_foreground", "@drawable/ic_app_monochrome"),
     }
     return {
-        "assets/brand/vireoflux-readme.svg": svg(1280, 480, logo(), "VireoPlayTV"),
-        "assets/brand/vireoflux-emblem.svg": svg(512, 512, emblem(256, 256, 255), "VireoPlayTV"),
-        "assets/brand/vireoflux-icon.svg": svg(48, 48, emblem(24, 24, 23.5, small=True), "VireoPlayTV"),
-        "assets/brand/vireoflux-banner.svg": svg(320, 180, banner(), "VireoPlayTV"),
+        "assets/brand/vireoplay-readme.svg": svg(1280, 480, logo(), "VireoPlayTV"),
+        "assets/brand/vireoplay-emblem.svg": svg(512, 512, emblem(256, 256, 255), "VireoPlayTV"),
+        "assets/brand/vireoplay-icon.svg": svg(48, 48, emblem(24, 24, 23.5, small=True), "VireoPlayTV"),
+        "assets/brand/vireoplay-banner.svg": svg(320, 180, banner(), "VireoPlayTV"),
         "modules/interface/flux-brand.ts": brand_ts(),
         "engine/content-filter/src/settings-brand.png.base64": settings_thumbnail(),
         PATCH: patched(android),
