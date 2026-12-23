@@ -182,7 +182,7 @@ index 0000000..3e3ef53
 +      return;
 +    }
 +    dialog = new AlertDialog.Builder(activity)
-+        .setTitle("VireoFlux TV")
++        .setTitle("VireoPlayTV")
 +        .setMessage(localize("Download the latest update and open the Android installer?",
 +            "¿Descargar la última actualización y abrir el instalador de Android?"))
 +        .setNegativeButton(android.R.string.cancel, null)
@@ -212,7 +212,7 @@ index 0000000..3e3ef53
 +    int session = preparedSession != -1 ? preparedSession : sCommittedSession;
 +    boolean ready = preparedSession == session;
 +    AlertDialog.Builder builder = new AlertDialog.Builder(activity)
-+        .setTitle("VireoFlux TV")
++        .setTitle("VireoPlayTV")
 +        .setMessage(ready
 +            ? localize("The verified update is ready to install.", "La actualización verificada está lista.")
 +            : localize("Android is waiting for installation confirmation. You can cancel and try again.",
@@ -249,7 +249,7 @@ index 0000000..3e3ef53
 +  private void prepare(Callable<JSONObject> metadata, Callable<String> installedAbi) {
 +    AtomicBoolean cancelled = new AtomicBoolean();
 +    AlertDialog progress = new AlertDialog.Builder(activity)
-+        .setTitle("VireoFlux TV")
++        .setTitle("VireoPlayTV")
 +        .setMessage(localize("Downloading and verifying the update…",
 +            "Descargando y verificando la actualización…"))
 +        .setCancelable(false)

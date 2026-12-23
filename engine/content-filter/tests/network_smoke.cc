@@ -207,9 +207,9 @@ int main() {
     const std::string text(reinterpret_cast<const char*>(with_entry.data()),
                            with_entry_len);
     const bool spanish = locale != nullptr && std::strcmp(locale, "es-US") == 0;
-    require((text.find("Ajustes de VireoFlux TV") != std::string::npos) ==
+    require((text.find("Ajustes de VireoPlayTV") != std::string::npos) ==
             spanish);
-    require((text.find("VireoFlux TV settings") != std::string::npos) ==
+    require((text.find("VireoPlayTV settings") != std::string::npos) ==
             !spanish);
   }
   require(vireoflux_settings_entry_insert(
