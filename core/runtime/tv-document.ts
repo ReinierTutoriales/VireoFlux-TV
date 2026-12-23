@@ -1039,6 +1039,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       const player = video && findPlayer(video, 'setPlaybackQualityRange');
       if (player) releaseQuality(player);
     }
+    // On a DRM title only the blocker acts: format, speed and display rate stay with the player.
+    runtime.smartSpeed.setPlayerManaged(protectedTitle !== null);
     if (id && video && (video.readyState > 0 || video.error !== null)) {
       runtime.player.bind(video, { videoId: id, channelId: metadata?.channelId ?? null });
       const nextSession = runtime.playback.getSnapshot().sessionId;
@@ -1055,11 +1057,13 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         const player = findPlayer(video, 'setPlaybackQualityRange');
         if (player) releaseQuality(player);
         else cancelRecovery();
+        fpsProbeController?.abort();
+        fpsProbeController = null;
       } else {
         applyPreferredVideoQuality(video, nextSession, metadata?.response);
         runtime.applyOriginalAudio(adaptiveFormats(streams));
+        probeVideoFps(video, nextSession);
       }
-      probeVideoFps(video, nextSession);
     } else {
       fpsProbeController?.abort();
       fpsProbeController = null;
