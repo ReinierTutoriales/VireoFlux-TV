@@ -203,7 +203,7 @@ describe('FluxShare QR', () => {
     expect(rows).toEqual(GOLDEN_V4);
   });
 
-  it('shows only the fixed VireoFlux links', () => {
+  it('shows only the fixed VireoPlayTV links', () => {
     const appended: unknown[] = [];
     const doc = {
       defaultView: new EventTarget(),

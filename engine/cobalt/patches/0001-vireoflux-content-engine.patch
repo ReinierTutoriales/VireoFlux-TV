@@ -100,7 +100,7 @@ index cfc24f8..111dc2d 100644
 - * <p>The real work is done in the abstract base class. This class is really just some factory
 - * methods to "inject" things that can be customized.
 + * <p>The real work is done in the abstract base class. This class injects platform services and
-+ * exposes the D-pad-accessible VireoFlux TV Settings dialog for Content Engine.
++ * exposes the D-pad-accessible VireoPlayTV Settings dialog for Content Engine.
   */
  public class MainActivity extends CobaltActivity {
 +  @VisibleForTesting static final String PREFS_NAME = "vireoflux_settings";
@@ -888,7 +888,7 @@ index 0000000..4174966
 +import("//testing/test.gni")
 +
 +declare_args() {
-+  # System-absolute path to VireoFlux TV's engine/content-filter directory.
++  # System-absolute path to VireoPlayTV's engine/content-filter directory.
 +  vireoflux_content_filter_dir = rebase_path("//../../../engine/content-filter")
 +}
 +
@@ -1139,7 +1139,7 @@ index 0000000..ce9d2a2
 +         (url.starts_with(endpoint) && url[endpoint.size()] == '?');
 +}
 +
-+// The system locale. The VireoFlux TV panel follows the same system language,
++// The system locale. The VireoPlayTV panel follows the same system language,
 +// so the Settings entry and the panel it opens always match.
 +std::string SystemLocale() {
 +#if BUILDFLAG(IS_ANDROID)
@@ -1746,7 +1746,7 @@ index 0000000..b0f5950
 +  size_t JsonBufferLimit(const GURL& url) const;
 +
 +  // Returns true for the TV Settings page request, which is rewritten even
-+  // while the FluxShield switch is off so the VireoFlux TV category stays
++  // while the FluxShield switch is off so the VireoPlayTV category stays
 +  // reachable.
 +  static bool IsSettingsEntryRequest(const GURL& url);
 +
@@ -1764,13 +1764,13 @@ index 0000000..b0f5950
 +      base::span<const uint8_t> body) const;
 +
 +  // Applies the active snapshot's prune rules to `body` while enabled, or caps
-+  // the waits of a streaming response, then adds the VireoFlux TV category to
++  // the waits of a streaming response, then adds the VireoPlayTV category to
 +  // the Settings page. Returns `body`
 +  // unchanged when nothing applies or a step fails (fail open). Blocking: call
 +  // on a worker thread.
 +  std::string PruneResponse(const std::string& url, std::string body) const;
 +
-+  // Adds the VireoFlux TV category, in the language of `locale` (a system
++  // Adds the VireoPlayTV category, in the language of `locale` (a system
 +  // locale such as "es-US"; empty or unknown means English), when `url` is the
 +  // TV Settings page; otherwise, or on any failure, returns `body` unchanged.
 +  static std::string AddSettingsEntry(const std::string& url,
@@ -2809,7 +2809,7 @@ index 0000000..656ead1
 +}
 +
 +// Self-owned per-request proxy instantiated when Content Engine is enabled, or
-+// for the TV Settings request that receives the VireoFlux TV category, once an
++// for the TV Settings request that receives the VireoPlayTV category, once an
 +// HTTP(S) request passed the initial load check, so redirect hops are
 +// re-evaluated before FollowRedirect can proceed. Authorized TV API responses
 +// with a prune rule for the current options are buffered up to

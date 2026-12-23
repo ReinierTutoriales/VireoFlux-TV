@@ -336,7 +336,7 @@ index 5f04631..1145ba1 100644
 +  }
 +
 +  /**
-+   * Opens the VireoFlux settings panel in the current authorized TV document. Returns false when
++   * Opens the VireoPlayTV settings panel in the current authorized TV document. Returns false when
 +   * the verified bundle is not active on the primary page, so callers keep their native fallback.
 +   */
 +  boolean isVireoFluxBundleActive(@Nullable WebContents webContents) {

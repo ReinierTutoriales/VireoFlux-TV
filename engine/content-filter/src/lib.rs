@@ -762,7 +762,7 @@ pub unsafe extern "C" fn vireoflux_content_filter_rewrite_request(
     .unwrap_or(VireofluxResponseStatus::InternalError)
 }
 
-/// Reports whether `url` is the TV settings endpoint that receives the VireoFlux TV category.
+/// Reports whether `url` is the TV settings endpoint that receives the VireoPlayTV category.
 /// Independent of rule snapshots and of the FluxShield switch.
 ///
 /// # Safety
@@ -785,7 +785,7 @@ pub extern "C" fn vireoflux_settings_entry_max_growth() -> usize {
     settings_entry::MAX_ENTRY_LEN + 1
 }
 
-/// Adds the fixed VireoFlux TV category as the first item of the TV Settings page, in the
+/// Adds the fixed VireoPlayTV category as the first item of the TV Settings page, in the
 /// language of `locale` (a system locale such as `es-US`; NULL or unknown means English).
 ///
 /// On `Pruned` (rewritten), `out_buf` holds the new body and `*out_len` its length, at most

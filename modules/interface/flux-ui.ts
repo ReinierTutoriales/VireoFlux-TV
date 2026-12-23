@@ -922,17 +922,17 @@ function setAttr(el: Element, name: string, value: string): void {
 }
 
 /**
- * FluxUI: the VireoFlux TV settings surface, drawn over the TV client.
+ * FluxUI: the VireoPlayTV settings surface, drawn over the TV client.
  * - A right-side panel. The main menu lists each page with its icon and summary (its switch, or
  *   its main list's value). OK opens the page: TV Material 3 list items under section headers, with
  *   switches, lists of options (radio buttons or checkboxes), actions and information rows. Rows
  *   whose switch is off are drawn disabled. The focused card is inverted for 10-foot legibility.
  * - D-pad: Up/Down move, OK or Right opens a page or a list, OK toggles or chooses, Left and Back
  *   return one level (list, page, menu); Back then closes, restoring the previous focus.
- * - Opened from the remote Menu key (native hand-off) or the in-player VireoFlux entry; there is
+ * - Opened from the remote Menu key (native hand-off) or the in-player VireoPlayTV entry; there is
  *   no permanently visible button.
  * - Text follows the TV language (English or Spanish) unless `ui.locale` pins one. The AMOLED
- *   setting turns VireoFlux surfaces pure black and never paints TV client surfaces.
+ *   setting turns VireoPlayTV surfaces pure black and never paints TV client surfaces.
  * - Player HUD, action toasts, skip prompt and the optional clock hold no timers while hidden.
  */
 export class FluxUIModule implements FeatureModule {
@@ -2246,7 +2246,7 @@ function brandMask(): string {
 const O = `#${OVERLAY_ID}`;
 
 /**
- * Only VireoFlux elements are styled; AMOLED only changes VireoFlux surface colors. Sizes derive
+ * Only VireoPlayTV elements are styled; AMOLED only changes VireoPlayTV surface colors. Sizes derive
  * from one viewport-relative base: 1em is 16dp of the 960 x 540 dp Android TV layout (32px at
  * 1920 x 1080, 64px at 3840 x 2160), so 720p, 1080p and 4K keep the same proportions. Surfaces sit
  * inside the 5% overscan margins of the Android TV layout guide (48dp sides, 27dp top and bottom).
@@ -2263,10 +2263,10 @@ const O = `#${OVERLAY_ID}`;
  */
 export const FLUX_UI_CSS = [
   `:root{--vf-base:max(14px,min(calc(100vw / 60),calc(100vh / 33.75)));--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
-  // AMOLED: pure black VireoFlux surfaces only. TV client surfaces are never painted: the engine
+  // AMOLED: pure black VireoPlayTV surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
   `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-line:#252b2c;--vf-track:#252b2c}`,
-  // CSS containment keeps layout and paint of VireoFlux surfaces from invalidating the TV page.
+  // CSS containment keeps layout and paint of VireoPlayTV surfaces from invalidating the TV page.
   // Panel: Material 3 large shape and tonal surfaces. Per Cobalt's clients performance guide
   // (cobalt/doc/clients_performance_guide.md, 27.lts.22): no overflow clipping under rounded
   // corners, no opacity animation of the panel subtree (it needs an offscreen surface), no shadows.
@@ -2277,7 +2277,7 @@ export const FLUX_UI_CSS = [
   `${O} .vf-header{display:flex;align-items:center;padding:1.2em 1.3em .9em}`,
   `${O} .vf-brand{display:flex;align-items:center;gap:.6em;min-width:0}`,
   `${O} .vf-back{width:1.2em;height:1.2em;color:var(--vf-muted)}`,
-  // The VireoFlux TV emblem (tooling/build-brand-assets.py) in the logo's cyan.
+  // The VireoPlayTV emblem (tooling/build-brand-assets.py) in the logo's cyan.
   `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:#05f1f5;mask:${brandMask()} center/contain no-repeat}`,
   `${O} .vf-title{font-size:1.375em;line-height:1.27;white-space:nowrap}`,
   // Track and thumb move together. A single press glides; a held key snaps so the list never trails input.
@@ -2368,7 +2368,7 @@ export const FLUX_UI_CSS = [
   // at 80% at rest, on surface with a 1.1 scale on focus.
   `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;border:0;outline:none;background:rgba(60,73,75,.8);color:rgba(221,228,228,.8);transition:transform .15s var(--vf-ease)}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.1)}`,
-  // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoFlux surfaces.
+  // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoPlayTV surfaces.
   `html[data-vireoflux-reduce-motion="true"] *{transition:none!important;animation:none!important}`,
   `@media (prefers-reduced-motion:reduce){${O} *,#${SKIP_TOAST_ID}{transition:none!important;animation:none!important}}`,
 ].join('');

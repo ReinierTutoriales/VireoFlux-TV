@@ -154,14 +154,14 @@ VireofluxResponseStatus vireoflux_content_filter_prune_response(
     size_t* out_len);
 
 // Returns true when `url` is https://www.youtube.com/youtubei/v1/account/get_setting, the
-// Settings page response that receives the fixed VireoFlux TV category. Independent of rule
+// Settings page response that receives the fixed VireoPlayTV category. Independent of rule
 // snapshots and of the FluxShield switch. NULL or non-UTF-8 input returns false.
 bool vireoflux_settings_entry_applies(const char* url);
 
 // Most bytes vireoflux_settings_entry_insert adds to a body.
 size_t vireoflux_settings_entry_max_growth(void);
 
-// Adds the fixed VireoFlux TV category as the first item of the TV Settings page, in the
+// Adds the fixed VireoPlayTV category as the first item of the TV Settings page, in the
 // language of `locale` (a system locale such as "es-US"; NULL or unknown means English). On
 // VIREOFLUX_RESPONSE_PRUNED (rewritten), `out_buf` holds the new body and `*out_len` its
 // length, at most `length + vireoflux_settings_entry_max_growth()`. Any other status means the

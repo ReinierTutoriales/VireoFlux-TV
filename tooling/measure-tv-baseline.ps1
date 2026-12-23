@@ -35,7 +35,7 @@ function Redact-Line([string]$Line) {
   return $Line
 }
 
-"VireoFlux TV ADB baseline measurement ($Label) - $(Get-Date -Format o)" | Set-Content -Path $Report -Encoding UTF8
+"VireoPlayTV ADB baseline measurement ($Label) - $(Get-Date -Format o)" | Set-Content -Path $Report -Encoding UTF8
 adb connect $Device | Tee-Object -FilePath $Report -Append
 
 Write-Section "0. Device and installed package"

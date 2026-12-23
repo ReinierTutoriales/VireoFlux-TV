@@ -6,7 +6,7 @@ index 307cda6..a4be6ea 100644
        return "VireoFluxNativeBridge";
      }
 
-+    // VireoFlux TV: snapshot on explicit request. No device IDs, names, URLs or playback history.
++    // VireoPlayTV: snapshot on explicit request. No device IDs, names, URLs or playback history.
 +    @CobaltJavaScriptInterface
 +    public String getPlaybackOutputJson() {
 +      if (!isCallerAuthorized()) return "{}";
@@ -31,7 +31,7 @@ index 0146a24..e414556 100644
    // Also used by AudioOutputManager.
    static final int AV_SYNC_HEADER_V1_SIZE = 16;
 
-+  // VireoFlux TV: no strong references to tracks and no work on the audio write path.
++  // VireoPlayTV: no strong references to tracks and no work on the audio write path.
 +  private static final java.util.Set<AudioTrack> sPlayingTracks =
 +      java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 +
@@ -84,7 +84,7 @@ index ae70145..6aaf412 100644
 
    private FrameRateEstimator mFrameRateEstimator = null;
    private final AtomicInteger mActiveOutputBuffers = new AtomicInteger(0);
-+  // VireoFlux TV: read only the most recent decoder output format, never its configured maximum.
++  // VireoPlayTV: read only the most recent decoder output format, never its configured maximum.
 +  void appendVideoOutput(org.json.JSONObject result) throws org.json.JSONException {
 +    MediaFormatWrapper output = mActiveFormat;
 +    if (output == null || mIsFlushing) return;
@@ -109,7 +109,7 @@ index b60a91a..228c533 100644
      }
    }
 
-+  // VireoFlux TV: a second decoder makes attribution ambiguous during transitions.
++  // VireoPlayTV: a second decoder makes attribution ambiguous during transitions.
 +  public void appendVideoOutput(org.json.JSONObject result) throws org.json.JSONException {
 +    synchronized (sTrackerLock) {
 +      if (mBridges.size() == 1) {

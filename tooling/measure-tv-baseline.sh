@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Read-only ADB baseline and codec measurement script for VireoFlux TV.
+# Read-only ADB baseline and codec measurement script for VireoPlayTV.
 # Does not install APKs, inject key events, or modify TV system settings.
 
 device="${ADB_DEVICE:?Set ADB_DEVICE to the TV address, for example ADB_DEVICE=<tv-ip>:5555}"
@@ -33,7 +33,7 @@ section() {
   printf '\n==================== %s ====================\n' "$1" | tee -a "$report"
 }
 
-printf 'VireoFlux TV ADB baseline measurement (%s) - %s\n' "$label" "$(date -Iseconds)" > "$report"
+printf 'VireoPlayTV ADB baseline measurement (%s) - %s\n' "$label" "$(date -Iseconds)" > "$report"
 adb connect "$device" | tee -a "$report"
 
 section "0. Device and installed package"

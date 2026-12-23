@@ -28,7 +28,7 @@ function addedFile(path: string): string | undefined {
     .join('');
 }
 
-describe('VireoFlux TV brand assets', () => {
+describe('VireoPlayTV brand assets', () => {
   it('patch 0002 adds exactly the generated Android resources and packages them', () => {
     const files = filesUnder(ANDROID).map((path) => relative(ANDROID, path).split('\\').join('/')).sort();
     expect(files).toEqual([

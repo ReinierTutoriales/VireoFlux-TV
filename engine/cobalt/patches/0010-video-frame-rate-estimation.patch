@@ -6,7 +6,7 @@ index 4763c13..ae70145 100644
  // Use of this source code is governed by a BSD-style license that can be
  // found in the LICENSE file.
 
-+// Modified for VireoFlux TV to restrict frame rate estimation to valid video samples.
++// Modified for VireoPlayTV to restrict frame rate estimation to valid video samples.
  package dev.cobalt.media;
 
  import static dev.cobalt.media.Log.TAG;
@@ -34,7 +34,7 @@ index 0cdd9ab..49fbd05 100644
  // See the License for the specific language governing permissions and
  // limitations under the License.
 
-+// Modified for VireoFlux TV to restrict frame rate estimation to valid video samples.
++// Modified for VireoPlayTV to restrict frame rate estimation to valid video samples.
  package dev.cobalt.media;
 
  import static dev.cobalt.media.Log.TAG;
@@ -65,7 +65,7 @@ index dbeecda..7ec0c55 100644
  // See the License for the specific language governing permissions and
  // limitations under the License.
 
-+// Modified for VireoFlux TV to restrict frame rate estimation to valid video samples.
++// Modified for VireoPlayTV to restrict frame rate estimation to valid video samples.
  package dev.cobalt.media;
 
  import static org.junit.Assert.assertEquals;

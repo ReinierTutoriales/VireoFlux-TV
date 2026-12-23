@@ -154,7 +154,7 @@ depot_dir="$work_root/depot_tools"
   exit 1
 }
 
-# Isolate upstream Node.js generators from the enclosing VireoFlux ESM package.json
+# Isolate upstream Node.js generators from the enclosing VireoPlayTV ESM package.json
 # using a typeless `{}` package boundary so Node v22 runs CommonJS scripts (such as
 # html_minifier.js) as CJS while still auto-detecting ESM scripts (such as minify_js.js).
 python3 - "$work_root/package.json" <<'PY'

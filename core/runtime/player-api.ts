@@ -20,7 +20,7 @@ export interface PlayerAudioTrack {
   getIsAutoDubbed(): boolean;
 }
 
-/** The subset of the player's public API that VireoFlux TV uses. */
+/** The subset of the player's public API that VireoPlayTV uses. */
 export interface TvPlayerApi {
   getAudioTrack(): unknown;
   setAudioTrack(track: PlayerAudioTrack): unknown;

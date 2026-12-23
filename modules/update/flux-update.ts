@@ -29,7 +29,7 @@ const MAX_APK_BYTES = 256 * 1024 * 1024;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /**
- * FluxUpdate: checks official VireoFlux TV GitHub Releases conditionally with ETag caching,
+ * FluxUpdate: checks official VireoPlayTV GitHub Releases conditionally with ETag caching,
  * exponential backoff, anti-downgrade verification, and SHA-256 asset validation.
  * Never exposes APK installation to web content.
  */

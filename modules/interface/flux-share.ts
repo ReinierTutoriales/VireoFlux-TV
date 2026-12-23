@@ -33,7 +33,7 @@ export function shareUrlFor(videoId: string): string | null {
 }
 
 /**
- * FluxShare shows the current video, or one of the fixed VireoFlux links, as a QR code generated
+ * FluxShare shows the current video, or one of the fixed VireoPlayTV links, as a QR code generated
  * on the TV, so a phone camera can open it. No network request is made. Any remote key, or one
  * minute, closes it; the key is consumed.
  */
@@ -62,7 +62,7 @@ export class FluxShareOverlay {
     return url ? this.present(url, caption) : false;
   }
 
-  /** Shows a fixed VireoFlux link (donation or repository); any other URL is refused. */
+  /** Shows a fixed VireoPlayTV link (donation or repository); any other URL is refused. */
   public showLink(url: string, caption: string): boolean {
     return FIXED_LINKS.has(url) ? this.present(url, caption) : false;
   }

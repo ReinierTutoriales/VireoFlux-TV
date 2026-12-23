@@ -27,7 +27,7 @@ describe('FluxUI stylesheet', () => {
       expect(block).not.toContain('opacity');
     }
     expect(FLUX_UI_CSS).not.toMatch(/box-shadow|backdrop-filter|filter:blur/);
-    // Containment isolates VireoFlux layout and paint from the TV page.
+    // Containment isolates VireoPlayTV layout and paint from the TV page.
     expect(FLUX_UI_CSS).toMatch(/#vireoflux[^{]*\{[^}]*contain:strict/);
   });
 
@@ -150,7 +150,7 @@ describe('FluxUI stylesheet', () => {
   });
 
   // Regression: the share QR dialog used fixed 28px text and a 328px code, so it did not keep its
-  // proportions between 720p, 1080p and 4K like the other VireoFlux surfaces.
+  // proportions between 720p, 1080p and 4K like the other VireoPlayTV surfaces.
   it('sizes the share dialog from the shared base unit', () => {
     const base = 'var(--vf-base,max(14px,min(calc(100vw / 60),calc(100vh / 33.75))))';
     expect(FLUX_SHARE_CSS).toContain(base);

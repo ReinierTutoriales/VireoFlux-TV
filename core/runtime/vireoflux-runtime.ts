@@ -88,7 +88,7 @@ export interface VireoFluxRuntimeOptions {
 }
 
 /**
- * Rest after remote input before the HUD returns: a VireoFlux choice, not a value read from the
+ * Rest after remote input before the HUD returns: a VireoPlayTV choice, not a value read from the
  * TV client, long enough for a short browse of the controls to pass without the HUD on top.
  */
 export const PLAYER_HUD_REST_MS = 5000;
@@ -114,7 +114,7 @@ function isSeekable(snap: PlaybackSessionSnapshot): boolean {
 }
 
 /**
- * Cohesive VireoFlux TV local runtime wiring single-owner configuration, security guard,
+ * Cohesive VireoPlayTV local runtime wiring single-owner configuration, security guard,
  * FluxBridge, FluxCommand, playback session state machine, and lifecycle-managed modules.
  */
 export class VireoFluxRuntime {
@@ -657,7 +657,7 @@ export class VireoFluxRuntime {
 
     this.commands.register<undefined, boolean>({
       id: 'ui.toggleSettings',
-      description: 'Toggle VireoFlux TV settings overlay',
+      description: 'Toggle VireoPlayTV settings overlay',
       execute: () => {
         this.ui.toggle();
         return this.ui.isOpen();
@@ -666,7 +666,7 @@ export class VireoFluxRuntime {
 
     this.commands.register<{ readonly item: string }, boolean>({
       id: 'ui.openChoice',
-      description: 'Open the VireoFlux TV list of a quality or audio format row',
+      description: 'Open the VireoPlayTV list of a quality or audio format row',
       validateArgs: (args): args is { readonly item: string } =>
         isRecord(args) && typeof args['item'] === 'string' && PLAYER_MENU_CHOICES.has(args['item']),
       execute: ({ item }) => this.ui.openChoiceList(item),
@@ -745,7 +745,7 @@ export class VireoFluxRuntime {
 
     this.commands.register<undefined, string>({
       id: 'update.check',
-      description: 'Check official VireoFlux TV releases for updates',
+      description: 'Check official VireoPlayTV releases for updates',
       execute: async () => {
         const res = await this.update.checkForUpdate();
         if (res.status === 'update_available' && res.update?.version) {

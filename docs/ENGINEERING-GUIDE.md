@@ -1,4 +1,4 @@
-# VireoFlux TV — engineering guide
+# VireoPlayTV — engineering guide
 
 Status: design requirements, not implemented or benchmarked. The official Cobalt Android TV source build is the foundation; the exact release and coupled dependencies are governed by engine/cobalt/upstream.lock. This guide defines product requirements; it does not introduce another engine or mandate speculative modules.
 

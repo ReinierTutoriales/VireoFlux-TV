@@ -36,7 +36,7 @@ const bundleSha256 = crypto.createHash('sha256').update(bundleBytes).digest('hex
 
 const manifest = {
   schema: 1,
-  product: 'VireoFlux TV',
+  product: 'VireoPlayTV',
   moduleVersion: pkg.version,
   cobaltRelease: lock.release,
   cobaltCommit: lock.commit,

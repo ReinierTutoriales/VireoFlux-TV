@@ -451,7 +451,7 @@ describe('FluxUpdateModule', () => {
 });
 
 describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
-  it('injects VireoFlux Settings into playback-settings popup, preserves unknown commands, and restores resolveCommand on dispose', () => {
+  it('injects VireoPlayTV Settings into playback-settings popup, preserves unknown commands, and restores resolveCommand on dispose', () => {
     const dispatcher = new FluxCommandDispatcher();
     const toggled = vi.fn(() => true);
     dispatcher.register({
@@ -1407,7 +1407,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(panelItems.every((i) => 'compactLinkRenderer' in i)).toBe(true);
     // Owner device photo (0.1.16): "Next in queue" was the only row in the client's settings panel
     // without an icon, so its text sat in the icon column. Each entry now carries the client's own
-    // icon field; only the entry that opens the VireoFlux panel has the trailing chevron.
+    // icon field; only the entry that opens the VireoPlayTV panel has the trailing chevron.
     const looks = panelItems.map((i) => {
       const r = i['compactLinkRenderer'] as Record<string, unknown>;
       return [r['icon'], r['secondaryIcon']];
@@ -1498,7 +1498,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     resolve(popup);
     expect(displayed().filter((i) => i['vireofluxId'] === 'vireoflux.choice.audio')).toHaveLength(1);
     expect((row(2)['subtitle'] as { simpleText: string }).simpleText).toBe('AAC 2.0');
-    // Choosing a row closes the client's panel and opens the VireoFlux list for that setting.
+    // Choosing a row closes the client's panel and opens the VireoPlayTV list for that setting.
     resolve(row(1)['serviceEndpoint'] as Record<string, unknown>);
     await Promise.resolve();
     expect(calls).toEqual([{ item: 'smartSpeed.preferredQuality' }]);
@@ -1533,7 +1533,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.preferredQuality');
       runtime.ui.routeKey('BrowserBack');
       expect(runtime.ui.isOpen()).toBe(false);
-      // Opened from the VireoFlux menu, the list still returns to its page.
+      // Opened from the VireoPlayTV menu, the list still returns to its page.
       runtime.ui.open();
       runtime.ui.openPage('Audio');
       await runtime.ui.activateRow(runtime.ui.getItemIndex('smartSpeed.audioFormat'));
@@ -1666,14 +1666,14 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     }
   });
 
-  it("keeps one quality between the VireoFlux list and the player's own quality controls", async () => {
+  it("keeps one quality between the VireoPlayTV list and the player's own quality controls", async () => {
     const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
     const forwarded: unknown[] = [];
     try {
       await runtime.start();
       await runtime.config.update((c) => ({ ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: '2160p' } }));
       const { adapter, resolve } = syncedAdapter(runtime, forwarded);
-      // The player's Quality row shows the saved quality and opens the VireoFlux list; no second row.
+      // The player's Quality row shows the saved quality and opens the VireoPlayTV list; no second row.
       const clientRow = { compactLinkRenderer: {
         title: { simpleText: 'Quality' }, icon: { iconType: 'VIDEO_QUALITY_4K' }, subtitle: { simpleText: '1080p60' },
         secondaryIcon: { iconType: 'CHEVRON_RIGHT' },

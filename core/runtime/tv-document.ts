@@ -793,7 +793,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   /**
    * Calls an optional read of the player that owns `video` (not the first player in the document,
    * which can be a preview). The player API is the page's own code: a missing method or one that
-   * throws yields null, so it can never stop VireoFlux.
+   * throws yields null, so it can never stop VireoPlayTV.
    */
   const readPlayer = <T>(
     video: HTMLVideoElement,
@@ -936,7 +936,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   };
 
   // Every event, route change and setting change runs this. A failure in it, for example from the
-  // page's own code, must not stop VireoFlux: the next event tries again.
+  // page's own code, must not stop VireoPlayTV: the next event tries again.
   const sync = (): void => {
     try {
       syncVideo();

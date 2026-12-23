@@ -5,7 +5,7 @@ import type { FluxMessageKey } from '../../modules/interface/flux-strings.js';
 /** Resolves menu labels in the active UI language. */
 export type FluxMenuLabel = (key: FluxMessageKey) => string;
 
-/** A VireoFlux choice row now: its stored value and its text in the active UI language. */
+/** A VireoPlayTV choice row now: its stored value and its text in the active UI language. */
 export interface FluxMenuState {
   readonly playerManaged?: () => boolean;
   /** Whether a playback action has something to act on now; its row is left out otherwise. */
@@ -17,7 +17,7 @@ export interface FluxMenuState {
   readonly surround?: () => boolean | null;
 }
 
-/** VireoFlux rows the player's settings menu opens as lists, each with its current value. */
+/** VireoPlayTV rows the player's settings menu opens as lists, each with its current value. */
 export const PLAYER_MENU_CHOICES: ReadonlySet<string> = new Set([
   'smartSpeed.preferredQuality',
   'smartSpeed.audioFormat',
@@ -212,7 +212,7 @@ const LEVEL_BY_API = new Map<string, string>(VIDEO_LEVELS.map(([, label, api]) =
 const LEVEL_HEIGHT = new Map<string, number>(VIDEO_LEVELS.map(([height, label]) => [label, height]));
 // Icons the client gives its Quality row from the playing level (kabuki 20261216).
 const QUALITY_ROW_ICONS = new Set(['VIDEO_QUALITY_8K', 'VIDEO_QUALITY_4K', 'VIDEO_QUALITY', 'VIDEO_QUALITY_SD']);
-// A row of the player's own quality list and the VireoFlux value it names, HDR included.
+// A row of the player's own quality list and the VireoPlayTV value it names, HDR included.
 const LISTED_LEVELS = new WeakMap<object, string>();
 
 export function isAudioPanelReopen(cmd: unknown): boolean {
@@ -250,7 +250,7 @@ function playerLevel(value: unknown): unknown {
 }
 
 /**
- * A player setting that maps to a VireoFlux choice. The quality list and remote control send
+ * A player setting that maps to a VireoPlayTV choice. The quality list and remote control send
  * `PLAYBACK_QUALITY` as `{"quality","formatId"}` JSON or as a bare level; the audio panel sends
  * `USER_AUDIO_51_PREFERENCE` as a boolean, which still reaches the player.
  */
@@ -278,7 +278,7 @@ export function playerSettingChoice(
 }
 
 /**
- * The client's Quality row in the playback settings panel opens the VireoFlux list and shows the
+ * The client's Quality row in the playback settings panel opens the VireoPlayTV list and shows the
  * saved quality, so the panel has one quality row. Returns false when the panel has no such row.
  */
 function adoptQualityRow(items: unknown[], menu: FluxMenuState): boolean {

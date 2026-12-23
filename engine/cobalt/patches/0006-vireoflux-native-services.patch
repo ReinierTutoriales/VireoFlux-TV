@@ -186,7 +186,7 @@ index 1145ba1..26f74d9 100644
 +
 +  /**
 +   * Classifies a community data URL: JSON from the segment and branding endpoints or the
-+   * VireoFlux TV latest release, an image from the thumbnail service, otherwise rejected. Only
++   * VireoPlayTV latest release, an image from the thumbnail service, otherwise rejected. Only
 +   * HTTPS on the default port, without user info or fragment, to these exact hosts and paths.
 +   */
 +  @VisibleForTesting
@@ -603,7 +603,7 @@ index 0000000..41d5b1b
 +++ b/cobalt/shell/android/java/res/xml/vireoflux_backup_rules.xml
 @@ -0,0 +1,5 @@
 +<?xml version="1.0" encoding="utf-8"?>
-+<!-- Android 11 and earlier: back up only the VireoFlux TV settings snapshot. -->
++<!-- Android 11 and earlier: back up only the VireoPlayTV settings snapshot. -->
 +<full-backup-content>
 +    <include domain="sharedpref" path="vireoflux_backup.xml" />
 +</full-backup-content>
@@ -614,7 +614,7 @@ index 0000000..40795fe
 +++ b/cobalt/shell/android/java/res/xml/vireoflux_data_extraction_rules.xml
 @@ -0,0 +1,11 @@
 +<?xml version="1.0" encoding="utf-8"?>
-+<!-- Android 12 and later: cloud backup and device transfer include only the VireoFlux TV
++<!-- Android 12 and later: cloud backup and device transfer include only the VireoPlayTV
 +     settings snapshot. Browser profile, cookies, caches and rule files are never included. -->
 +<data-extraction-rules>
 +    <cloud-backup disableIfNoEncryptionCapabilities="true">

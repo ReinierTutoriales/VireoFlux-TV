@@ -154,7 +154,7 @@ export type FluxUITheme = 'amoled' | 'standard';
 
 export interface FluxUISettings {
   readonly enabled: boolean;
-  /** `amoled`: pure black VireoFlux surfaces; TV client surfaces are never painted (they would hide the video). */
+  /** `amoled`: pure black VireoPlayTV surfaces; TV client surfaces are never painted (they would hide the video). */
   readonly theme: FluxUITheme;
   readonly showClock: boolean;
   /** Shows the playing video's intrinsic resolution in the player HUD. */
@@ -404,7 +404,7 @@ interface SettingsEvents {
 }
 
 /**
- * Single source of truth for owned VireoFlux TV settings with schema migration and serialized writes.
+ * Single source of truth for owned VireoPlayTV settings with schema migration and serialized writes.
  *
  * Every change runs in one queue: it is computed from the latest committed settings, written, and
  * only then becomes visible through `get()` and the `changed` event. A failed write leaves memory

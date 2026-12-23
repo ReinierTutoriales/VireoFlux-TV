@@ -58,7 +58,7 @@ Device gates, in this order:
    - Stitched ad fallback: during an ad that cannot be removed, check that the video is muted and fast-forwarded (rate actually kept by Cobalt), and that mute and speed return to the user's values right after it.
    - Confirm activation at document start.
 3. Player tools:
-   - Video changes: in a devel log, check whether the TV client changes the route before or after loading the next video into the same element, and whether its player answers `getVideoData().video_id`; without it, the next video is still bound early and corrects itself on its metadata. Also confirm that a video that fails to load shows as an error in VireoFlux, and that seek keys do nothing on the home screen.
+   - Video changes: in a devel log, check whether the TV client changes the route before or after loading the next video into the same element, and whether its player answers `getVideoData().video_id`; without it, the next video is still bound early and corrects itself on its metadata. Also confirm that a video that fails to load shows as an error in VireoPlayTV, and that seek keys do nothing on the home screen.
    - Pause while switching: with Match frame rate on, Seamless switches only off and a 1 s pause, play 24 and 60 fps videos; confirm that the video waits while the screen changes mode and resumes once, both when the switch happens before the video starts and during playback; that the player shows no error when its start is held; that a resume with the remote is respected; and record how long the TV takes to switch so the default steps can be checked.
    - Whether the TV client already handles number keys.
    - Whether the dim and black layers cover video drawn on a separate surface, and whether Screen off stays black from one video to the next.
@@ -101,7 +101,7 @@ Device gates, in this order:
 - **Already present.**
   - "Play next" and "Add to queue", injected by `TvCommandAdapter` (`core/commands/tv-command-adapter.ts`).
   - "Go to channel": the TV client's own long-press menu has it. Signed-out capture, 2026-12-05.
-- **Not interested.** Absent from the signed-out menu. It is probably an account feature (**hypothesis**). No VireoFlux entry is added: it would need a feedback request that VireoFlux does not send.
+- **Not interested.** Absent from the signed-out menu. It is probably an account feature (**hypothesis**). No VireoPlayTV entry is added: it would need a feedback request that VireoPlayTV does not send.
 - **Device gate.** Check the signed-in long-press menu on home, search and watch-next tiles, and the playback-settings menu. The entries now follow the client's overlay panel format (`compactLinkRenderer`, 2026-12-13, see [VALIDATION.md](VALIDATION.md#menu-entries-in-the-tv-client-format-2026-12-13)); the uniqueId `playback-settings` was confirmed by an owner photo on 2026-12-19, and the entries now carry the client's icons ([VALIDATION.md](VALIDATION.md#player-settings-entries-with-the-clients-icons-2026-12-19)).
 
 ### FluxVault: settings carried to a new or reset TV (Android backup)
@@ -116,8 +116,8 @@ Device gates, in this order:
 - **Implemented 2026-12-06, host-verified only.** `build-cobalt.sh` sets `android_override_version_name` and `android_override_version_code` from `package.json` (versionCode = major × 10000 + minor × 100 + patch). Capabilities carry `appVersion`; the bundle accepts only `x.y.z`. The Updates panel has a "Check now" row, and one automatic check runs 60 s after start when enabled.
 - **Release fetch.** The TV page CSP blocks `api.github.com`, so release, segment, branding and thumbnail requests go through the native community fetch (patch 0006): fixed HTTPS endpoints, GET only, no redirects, bounded size and concurrency, results delivered as a page event.
 
-### VireoFlux TV section in Settings for remotes without a Menu key
-- **Implemented 2026-12-07, host and live-client verified.** The Settings page comes from the `account/get_setting` response. The native engine adds a fixed category as its first item, with one "VireoFlux TV settings" action in the system language (Spanish or English), an icon, a summary and an "Open settings" button; OK on it opens the panel. See [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md).
+### VireoPlayTV section in Settings for remotes without a Menu key
+- **Implemented 2026-12-07, host and live-client verified.** The Settings page comes from the `account/get_setting` response. The native engine adds a fixed category as its first item, with one "VireoPlayTV settings" action in the system language (Spanish or English), an icon, a summary and an "Open settings" button; OK on it opens the panel. See [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md).
 - **Device gates.** The entry appears signed in and signed out, with FluxShield on and off, in the system language; the icon loads; OK opens the panel and Back returns focus to the entry.
 
 ### Cobalt 27.lts.30 and Android build tools
