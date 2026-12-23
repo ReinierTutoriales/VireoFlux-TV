@@ -17,7 +17,7 @@
 use adblock::request::Request;
 use adblock::url_parser::parse_url;
 
-use crate::response::Options;
+use crate::response::{FAST_FORWARD, Options};
 
 pub(crate) fn allows_ad_request<'a>(
     request: &Request,
@@ -57,7 +57,6 @@ pub(crate) fn allows_ad_request<'a>(
     }
     // Avoid parsing the hidden channel list when fast-forward is absent.
     // Only the full parser can grant the exception.
-    const FAST_FORWARD: &str = "ads.fast-forward";
     let options = options();
     options.contains(FAST_FORWARD)
         && Options::parse(options).has(FAST_FORWARD)

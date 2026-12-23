@@ -1,6 +1,18 @@
 # FluxShield en VireoPlayTV
 
-Guía de mantenimiento y diagnóstico para Android TV ARMv7. Si reaparecen anuncios, empieza por anotar **versión del APK, generación activa en FluxShield → Rule version, estado del interruptor principal y modo de avance rápido**. Dos equipos con el mismo APK pueden tener reglas distintas.
+Guía de mantenimiento y diagnóstico para Android TV ARMv7. Si reaparecen anuncios, empieza por anotar **versión del APK, generación activa en FluxShield → Rule version, estado del interruptor principal, modo de avance rápido y el texto de FluxShield → Actividad desde el inicio**. Dos equipos con el mismo APK pueden tener reglas distintas.
+
+## Prioridad del bloqueo
+
+Desde 0.1.24, al cambiar solo «Acelerar anuncios residuales», las opciones enviadas al motor deben ser idénticas, incluso tras reiniciar. Con FluxShield activo comprobar estas tres garantías en solicitudes y respuestas compatibles:
+
+1. Mantener los bloqueos de red, incluido `initplayback` con los parámetros publicitarios de TV.
+2. Mantener la marca `isInlinePlaybackNoAd` en `player`.
+3. Eliminar la programación publicitaria de `player`, `reel/*` y `get_watch`, sin alterar licencias. El DRM limita la intervención sobre los formatos y la reproducción.
+
+La aceleración solo actúa después, sobre anuncios visibles. Si reaparece publicidad, comprobar primero el ajuste guardado y la generación activa en el mismo equipo. En 0.1.23 el interruptor enviaba `ads.fast-forward` y permitía anuncios. El [contraste ADB](VALIDATION.md#residual-ad-playback) aisló ese cambio en dos vídeos, sin determinar cuánto aporta cada capa por separado.
+
+Antes de publicar, ejecutar `npm run check`, `python3 tooling/test-native-java-logic.py` y `cargo test --locked --manifest-path engine/content-filter/Cargo.toml`. Verificar la actualización sobre una instalación con el ajuste activado. Una prueba del token antiguo en el motor comprueba compatibilidad, nunca autoriza volver a emitirlo desde el menú.
 
 ## Qué cambiar según el síntoma
 
@@ -11,15 +23,32 @@ Guía de mantenimiento y diagnóstico para Android TV ARMv7. Si reaparecen anunc
 | Tarjetas, promociones o anuncios en Inicio, búsqueda o Shorts | Identificar el elemento en la respuesta y distinguirlo de una tarjeta normal. Comprobar por separado el filtrado visual opcional | [Reglas](../engine/content-filter/lists/default-rules.txt) y [CosmeticShield](../modules/content/cosmetic-shield.ts) |
 | Anuncio integrado en el flujo de vídeo | Revisar el modo de avance rápido y la clase `ad-showing` del reproductor asociado al vídeo | [Detección del anuncio](../modules/playback/stitched-ad-skipper.ts) y [sesión](../core/runtime/media-session-binding.ts) |
 | Espera o pantalla negra | Separar la espera del protocolo SABR de los reintentos del decodificador, las licencias y los cambios de formato | [Política SABR](../engine/content-filter/src/stream_policy.rs), [selección de formatos](../engine/content-filter/src/codec.rs) y [registro de validación](VALIDATION.md) |
-| El menú indica activo pero nada cambia | Revisar generación, carga de la lista, activación nativa y opciones enviadas por el menú | [Parche 0001](../engine/cobalt/patches/0001-vireoplay-content-engine.patch), [puente 0004](../engine/cobalt/patches/0004-vireoplay-runtime-bridge.patch) y [opciones](../modules/content/response-options.ts) |
+| El menú indica activo pero nada cambia | Leer la fila de actividad (sección siguiente). Revisar generación, carga de la lista, activación nativa y opciones enviadas por el menú | [Parche 0001](../engine/cobalt/patches/0001-vireoplay-content-engine.patch), [puente 0004](../engine/cobalt/patches/0004-vireoplay-runtime-bridge.patch) y [opciones](../modules/content/response-options.ts) |
+
+## Qué dice la fila «Actividad desde el inicio»
+
+Está en FluxShield, bajo «Versión de reglas». Suma lo ocurrido desde que se abrió la app y vuelve a cero al cerrarla. Son doce números en memoria: no guardan direcciones, títulos ni identificadores, y no se envían a ningún servicio. La página de YouTube puede leerlos por el puente local, igual que la generación. Ver un número confirma que FluxShield actuó sobre una petición o respuesta, no que hubiera un anuncio.
+
+| Lectura | Qué revisar |
+|---|---|
+| Cero solicitudes revisadas | La interceptación no llega al servicio, o el interruptor nativo está apagado. |
+| Solicitudes antes de cargar las reglas | Tráfico que pasó sin revisar durante el arranque. Si no deja de crecer, la lista no se cargó. |
+| Cero modificadas tras reproducir varios vídeos | La marca de reproducción sin anuncios no se aplica: cuerpo distinto, otra ruta como `get_watch` o motor sin reglas activas. |
+| Cero limpiadas del reproductor, con anuncios en pantalla | Comprobar primero las respuestas omitidas. El contador por sí solo no identifica la vía de entrega. |
+| Excepción antigua de filtrado | Debe valer cero desde 0.1.24. En clientes anteriores indicaba una excepción aplicable a la ruta, sin confirmar que hubiera publicidad. |
+| Con error del servidor, en otro formato, demasiado grandes o ilegibles | Respuestas que una regla nombra y pasaron intactas. El motivo indica la ruta del código que hay que revisar. |
+
+## Bloqueo y DRM
+
+Decisión del propietario: FluxShield bloquea la publicidad igual en todo el contenido. El motor de red, el filtrado JSON y el filtrado visual no consultan si un título está protegido, y no se añaden excepciones ni ramas por DRM en ellos. La excepción de DRM cubre solo las intervenciones de reproducción: resolución, HDR, FPS, códec, audio y velocidad. Nació porque forzar formatos causaba pantallas negras, reinicios del decodificador y reproducción sin fin. La prueba `ad_removal_is_the_same_for_protected_and_clear_titles` fija esta separación.
 
 ## Cómo funciona
 
 1. Cobalt intercepta las solicitudes con el cargador de red de Chromium. El servicio C++ carga las reglas empaquetadas y comparte el motor Rust mediante la [interfaz C](../engine/content-filter/include/content_filter.h). Java conserva el interruptor nativo. El [runtime](../core/runtime/tv-document.ts) lee ese estado al arrancar. La generación acredita qué reglas se cargaron. Para confirmar que actuaron hay que observar una petición o respuesta concreta.
-2. El motor evalúa la URL, el origen y el tipo de recurso. La excepción general de Google Video protege el contenido legítimo. La regla específica de inicialización tiene prioridad. Comprueba los seis órdenes de `source=youtube`, `c=TVHTML5` y `oad` decimal positivo. El valor 3200 se observó en una captura. El significado de cero sigue sin confirmar y se deja pasar.
+2. El motor evalúa la URL, el origen y el tipo de recurso. La excepción general de Google Video protege el contenido legítimo. La regla específica de inicialización tiene prioridad. Comprueba los seis órdenes de `source=youtube`, `c=TVHTML5` y `oad` con cualquier valor: positivo, cero, vacío, lista o lista codificada. uBlock Origin tampoco mira el valor. Un nombre parecido, como `notoad`, no coincide.
 3. En modo normal, `!vf-request` intenta marcar `isInlinePlaybackNoAd` en el contexto de reproducción de una solicitud compatible. `!vf-prune` elimina campos como `adPlacements`, `adSlots` y `playerAds` en las rutas configuradas. El analizador calcula los rangos antes de compactar el búfer. Ante datos incompatibles o fuera de presupuesto se conserva la respuesta. Una regla para JSON no cubre automáticamente HTML, otros dominios ni una solicitud con otro cuerpo.
 4. `!vf-sabr` limita determinadas esperas a 500 ms según la regla actual. No identifica anuncios. El filtrado cosmético oculta elementos de la página. FluxSkip gestiona segmentos comunitarios dentro del contenido y tiene su propio interruptor.
-5. **Acelerar anuncios de vídeo** es un modo alternativo. Con `ads.fast-forward` se conservan los anuncios programados del reproductor y se permiten ciertas solicitudes. El módulo intenta silenciarlos y acelerar a 4× o 2× cuando detecta el anuncio. La salida de audio puede limitar la velocidad. Al terminar recupera el sonido y libera solo la velocidad que aún controla. En contenido protegido deja la velocidad al reproductor. Para medir el bloqueo normal, desactiva esta opción.
+5. **Acelerar anuncios residuales** está apagado por defecto. Desde 0.1.24 solo interviene si el reproductor señala un anuncio con `ad-showing`. Silencia e intenta 4× o 2×, oculta el indicador de velocidad y los avisos de salto propios durante la intervención y restaura el sonido y la velocidad que aún controla. En contenido protegido deja la velocidad al reproductor. El bloqueo sigue activo en ambos casos.
 6. La selección de códec, HDR, calidad y audio sigue una ruta independiente. Conserva los formatos y las licencias protegidas. Una lista larga de formatos no demuestra DRM. No modifiques la gestión de claves ni bloquees el dominio completo de vídeo para corregir una regla.
 
 ## Dependencias y adaptaciones que hay que conservar
@@ -47,7 +76,8 @@ Las versiones siguientes corresponden a la revisión de la rama sobre 0.1.23. Pa
 2. Alterna ambas versiones en el mismo equipo con el mismo vídeo y punto de reproducción. Repite como invitado y con sesión. Registra oportunidades de anuncio, anuncios vistos, esperas, avance normal y errores. Una reproducción sin oferta publicitaria no acredita un bloqueo. Comprueba también un directo, una película protegida y después un vídeo normal.
 3. Con una muestra anonimizada, reproduce la misma solicitud y respuesta en los dos motores. Cruza motor anterior y nuevo con lista anterior y nueva en pruebas locales. Si el resultado cambia solo al cambiar la lista, revisa las reglas. Si cambia con el motor, revisa la dependencia y la integración. Si empatan, investiga activación, datos de la sesión, formato de la respuesta y publicidad integrada. No instales listas antiguas a la fuerza en la TV.
 4. Conserva solo el host, ruta, tipo de recurso, parámetros relevantes saneados y estructura JSON mínima. Excluye cookies, credenciales, URL firmadas, identificadores personales y datos de licencia. Añade una prueba que falle antes y pase después, junto a un caso legítimo que deba conservarse.
-5. Para el ensayo 0.1.20 frente a 0.1.23, ambos motores bloquearon 8 de 10 muestras con la lista antigua y 10 con la nueva. Es cobertura de [peticiones de prueba](../engine/content-filter/tests/fixtures/network-coverage.tsv), no un porcentaje de anuncios reales. El orden de parámetros fallaba en ambas versiones. La causa de la diferencia observada en TV sigue abierta. Véanse la [captura anterior](evidence/2026-12-22-fluxshield-live-rule-audit.md) y los resultados en [VALIDATION.md](VALIDATION.md).
+5. La 0.1.20 exige la cabecera `vireoflux-rules 1`. El canal publica `vireoplay-rules 1` desde la generación 1798025381, así que esa versión rechaza todo manifiesto posterior y se queda en la última generación que activó, como máximo 1798020780. Anota siempre la generación de cada equipo.
+6. Para el ensayo 0.1.20 frente a 0.1.23, ambos motores bloquearon 8 de 10 muestras con la lista antigua y 10 con la nueva. Es cobertura de [peticiones de prueba](../engine/content-filter/tests/fixtures/network-coverage.tsv), no un porcentaje de anuncios reales. El orden de parámetros fallaba en ambas versiones. La causa de la diferencia observada en TV sigue abierta. Véanse la [captura anterior](evidence/2026-12-22-fluxshield-live-rule-audit.md) y los resultados en [VALIDATION.md](VALIDATION.md).
 
 ## Comprobaciones y entrega
 
@@ -63,6 +93,8 @@ npm run check
   cargo test --locked &&
   cargo test --release --locked
 )
+python3 tooling/test-codec-preference.py
+python3 tooling/test-content-engine-service.py
 bash tooling/check-content-filter-android.sh "$ANDROID_NDK_HOME" armeabi-v7a
 ```
 
@@ -73,3 +105,9 @@ bash tooling/check-content-filter-android.sh "$ANDROID_NDK_HOME" armeabi-v7a
 | Solo documentación | Ejecutar `npm run verify:docs`. No requiere APK ni publicación de reglas. |
 
 Para corregir una lista publicada, prepara una generación superior con las últimas reglas buenas. El canal rechaza retrocesos. Conserva la sesión al verificar la actualización. El servicio comprueba el canal al volver al primer plano cuando corresponde y periódicamente mientras está visible y habilitado. Consulta [ADR 0003](adr/0003-fluxshield-shared-module.md), [ADR 0004](adr/0004-fluxshield-signed-rule-channel.md), [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md) y [ADR 0006](adr/0006-fluxshield-upstream-rule-watch.md) para los contratos del motor y del canal.
+
+## Actualización desde 0.1.23
+
+El ajuste guardado `fastForwardPlayerAds` sigue en el menú. El módulo deja de enviar `ads.fast-forward` y el puente Android descarta esa entrada al restaurar opciones antes de la primera solicitud. Mantener el resto de opciones, incluidos los canales ocultos. Las listas firmadas conservan la condición para clientes antiguos. La corrección requiere actualizar el APK.
+
+Si aparece pantalla negra, comparar temporalmente con el interruptor principal apagado, recuperar su estado y anotar generación, ruta, demora y actividad. Esa prueba desactiva el filtro completo. La aceleración residual ya no recupera los anuncios programados. Véase [contraste en TV](VALIDATION.md#residual-ad-playback).

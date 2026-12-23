@@ -1,7 +1,7 @@
 /**
- * FluxShield "Fast-forward video ads": plays the ads the player runs muted at the engine's top speed.
+ * FluxShield "Speed up remaining ads": plays the ads the player runs muted at the engine's top speed.
  *
- * With that option, player ad schedules are kept, and ads stitched into the stream cannot be
+ * Native blocking stays enabled. Ads stitched into the stream cannot be
  * pruned at all. The TV player marks its root element with `ad-showing` while an ad plays. Only
  * while that class is present, this module mutes the video and plays it at the fastest rate the
  * engine actually plays unless playback is protected. It then restores the user's mute state and lets FluxSpeed reapply its
@@ -24,7 +24,7 @@ export interface StitchedAdMedia {
 }
 
 export interface StitchedAdSkipperDeps {
-  /** FluxShield and "Fast-forward video ads" both on; the skipper acts only while it returns true. */
+  /** FluxShield and "Speed up remaining ads" both on; the skipper acts only while it returns true. */
   readonly isEnabled: () => boolean;
   /** Protected titles keep the player rate even during an ad. */
   readonly playerManaged?: () => boolean;

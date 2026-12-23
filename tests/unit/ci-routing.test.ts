@@ -35,6 +35,7 @@ describe('CI path routing', () => {
 
   it('runs the codec preference and upstream fix watch checks when their inputs change', () => {
     expect(route('tooling/test-codec-preference.py').cobalt).toBe('true');
+    expect(route('tooling/test-content-engine-service.py').cobalt).toBe('true');
     expect(route('tooling/check-upstream-fixes.py').cobalt).toBe('true');
     expect(route('tooling/test-check-upstream-fixes.py').cobalt).toBe('true');
   });

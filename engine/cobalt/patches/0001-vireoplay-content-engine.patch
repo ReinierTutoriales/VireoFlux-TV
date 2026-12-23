@@ -637,12 +637,12 @@ index 0000000..6a86c51
 +  }
 +}
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-index 9e4cefe..cd9b2ec 100644
+index 9e4cefe..8afbd8c 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/browser/CobaltContentBrowserClient.java
-@@ -31,6 +31,25 @@ public class CobaltContentBrowserClient {
+@@ -31,6 +31,27 @@ public class CobaltContentBrowserClient {
      boolean isFreezeOnBackgroundEnabled();
-
+ 
      int getFreezeOnBackgroundDelayMs();
 +
 +    boolean isContentEngineEnabled();
@@ -656,6 +656,8 @@ index 9e4cefe..cd9b2ec 100644
 +
 +    long getContentEngineGeneration();
 +
++    String getContentEngineCounters();
++
 +    String getCosmeticSelectors(String url);
 +
 +    boolean isRulesChannelAvailable();
@@ -664,9 +666,9 @@ index 9e4cefe..cd9b2ec 100644
 +
 +    long applySignedRules(byte[] manifest, byte[] signature, byte[] rules);
    }
-
+ 
    public static void flushCookiesAndLocalStorage() {
-@@ -60,4 +79,50 @@ public class CobaltContentBrowserClient {
+@@ -60,4 +81,55 @@ public class CobaltContentBrowserClient {
    public static int getFreezeOnBackgroundDelayMs() {
      return CobaltContentBrowserClientJni.get().getFreezeOnBackgroundDelayMs();
    }
@@ -697,6 +699,11 @@ index 9e4cefe..cd9b2ec 100644
 +
 +  public static long getContentEngineGeneration() {
 +    return CobaltContentBrowserClientJni.get().getContentEngineGeneration();
++  }
++
++  /** Local totals since the process started, as a JSON object of numbers. */
++  public static String getContentEngineCounters() {
++    return CobaltContentBrowserClientJni.get().getContentEngineCounters();
 +  }
 +
 +  public static String getCosmeticSelectors(String url) {
@@ -750,15 +757,15 @@ index 6781748..4a5cf92 100644
    LogStabilityMetricsCapacity("PreMainMessageLoopRun");
  
 diff --git a/cobalt/browser/cobalt_content_browser_client.cc b/cobalt/browser/cobalt_content_browser_client.cc
-index 7326022..ad06f77 100644
+index 7326022..0c1cb4c 100644
 --- a/cobalt/browser/cobalt_content_browser_client.cc
 +++ b/cobalt/browser/cobalt_content_browser_client.cc
 @@ -16,6 +16,7 @@
-
+ 
  #include <algorithm>
  #include <string>
 +#include <vector>
-
+ 
  #include "base/base_switches.h"
  #include "base/command_line.h"
 @@ -55,6 +56,10 @@
@@ -772,7 +779,7 @@ index 7326022..ad06f77 100644
  #include "cobalt/build/configs/buildflags.h"
  #include "cobalt/common/features/starboard_features_initialization.h"
  #include "cobalt/media/service/platform_window_provider_service.h"
-@@ -238,6 +243,96 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
+@@ -238,6 +243,102 @@ static jint JNI_CobaltContentBrowserClient_GetFreezeOnBackgroundDelayMs(
      JNIEnv*) {
    return std::max(0, features::kCobaltFreezeOnBackgroundDelayMs.Get());
  }
@@ -813,6 +820,12 @@ index 7326022..ad06f77 100644
 +    JNIEnv*) {
 +  return static_cast<jlong>(
 +      vireoplay::ContentEngineService::GetInstance()->ActiveGeneration());
++}
++
++static base::android::ScopedJavaLocalRef<jstring>
++JNI_CobaltContentBrowserClient_GetContentEngineCounters(JNIEnv* env) {
++  return base::android::ConvertUTF8ToJavaString(
++      env, vireoplay::ContentEngineService::GetInstance()->GetCountersJson());
 +}
 +
 +static base::android::ScopedJavaLocalRef<jstring>
@@ -867,9 +880,9 @@ index 7326022..ad06f77 100644
 +          manifest, signature, rules));
 +}
  #endif  // BUILDFLAG(IS_ANDROID)
-
+ 
  std::string GetCobaltUserAgent() {
-@@ -800,6 +895,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
+@@ -800,6 +901,9 @@ void CobaltContentBrowserClient::WillCreateURLLoaderFactory(
      bool* disable_secure_dns,
      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner) {
@@ -1092,12 +1105,13 @@ index 0000000..4174966
 +}
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.cc b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..ce9d2a2
+index 0000000..e1c7a90
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
-@@ -0,0 +1,553 @@
+@@ -0,0 +1,618 @@
 +#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
 +
++#include <array>
 +#include <optional>
 +#include <string>
 +#include <string_view>
@@ -1137,6 +1151,12 @@ index 0000000..ce9d2a2
 +  constexpr std::string_view endpoint = "https://www.youtube.com/youtubei/v1/player";
 +  return url == endpoint ||
 +         (url.starts_with(endpoint) && url[endpoint.size()] == '?');
++}
++
++// Prune rules name endpoints under this prefix only. Checked before the filter,
++// so media segments cost one comparison.
++bool IsTvApiUrl(std::string_view url) {
++  return url.starts_with("https://www.youtube.com/youtubei/v1/");
 +}
 +
 +// The system locale. The VireoPlayTV panel follows the same system language,
@@ -1232,14 +1252,17 @@ index 0000000..ce9d2a2
 +          base::Unretained(this)));
 +}
 +
++bool ContentEngineService::HasActiveSnapshot() const {
++  base::AutoLock auto_lock(lock_);
++  return active_handle_ && active_generation_ >= 1;
++}
++
 +bool ContentEngineService::EnsureBundledRulesLoaded() {
-+  {
-+    base::AutoLock auto_lock(lock_);
-+    if (active_handle_ && active_generation_ >= 1) {
-+      return true;
-+    }
-+  }
-+  return LoadBundledRuleBytes(this);
++  // Startup and the restore of stored rules can load at the same time. The load
++  // that finishes second is refused because the baseline is already active,
++  // which is what the caller needs: check again before reporting a failure.
++  return HasActiveSnapshot() || LoadBundledRuleBytes(this) ||
++         HasActiveSnapshot();
 +}
 +
 +bool ContentEngineService::LoadOrReplaceSnapshot(
@@ -1370,14 +1393,20 @@ index 0000000..ce9d2a2
 +    options = response_options_;
 +  }
 +  if (!handle) {
++    Count(ContentEngineCounter::kRequestsBeforeRules);
 +    return false;
 +  }
 +
-+  return vireoplay_content_filter_blocks(
++  const bool blocked = vireoplay_content_filter_blocks(
 +      handle->get(), request_url.spec().c_str(), source_url.c_str(),
 +      resource_type.empty() ? "other" : resource_type.c_str(),
 +      method.empty() ? "GET" : method.c_str(),
 +      options ? options->data.c_str() : nullptr);
++  Count(ContentEngineCounter::kRequestsExamined);
++  if (blocked) {
++    Count(ContentEngineCounter::kRequestsBlocked);
++  }
++  return blocked;
 +}
 +
 +void ContentEngineService::SetResponseOptions(std::string options) {
@@ -1436,6 +1465,23 @@ index 0000000..ce9d2a2
 +  return url.is_valid() && vireoplay_settings_entry_applies(url.spec().c_str());
 +}
 +
++bool ContentEngineService::PruneRulesApply(const GURL& url) const {
++  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid() ||
++      !IsTvApiUrl(url.spec())) {
++    return false;
++  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  scoped_refptr<const base::RefCountedData<std::string>> options;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++    options = response_options_;
++  }
++  return handle && vireoplay_content_filter_response_applies(
++                       handle->get(), url.spec().c_str(),
++                       options ? options->data.c_str() : nullptr);
++}
++
 +size_t ContentEngineService::JsonBufferLimit(const GURL& url) const {
 +  if (!url.is_valid()) {
 +    return 0;
@@ -1450,22 +1496,7 @@ index 0000000..ce9d2a2
 +       audio_preference_.load(std::memory_order_relaxed)) && IsPlayerResponse(url.spec())
 +          ? kCodecMaxBytes
 +          : 0;
-+  if (!enabled_.load(std::memory_order_acquire)) {
-+    return codec_limit;
-+  }
-+  scoped_refptr<RefCountedFilterHandle> handle;
-+  scoped_refptr<const base::RefCountedData<std::string>> options;
-+  {
-+    base::AutoLock auto_lock(lock_);
-+    handle = active_handle_;
-+    options = response_options_;
-+  }
-+  if (handle && vireoplay_content_filter_response_applies(
-+                    handle->get(), url.spec().c_str(),
-+                    options ? options->data.c_str() : nullptr)) {
-+    return vireoplay_response_max_bytes();
-+  }
-+  return codec_limit;
++  return PruneRulesApply(url) ? vireoplay_response_max_bytes() : codec_limit;
 +}
 +
 +bool ContentEngineService::ShouldRewriteStreamResponse(const GURL& url) const {
@@ -1512,6 +1543,7 @@ index 0000000..ce9d2a2
 +  }
 +  marked.resize(marked_length);
 +  DVLOG(1) << "VireoPlay ContentEngine: marked a player request";
++  Count(ContentEngineCounter::kRequestsMarked);
 +  return marked;
 +}
 +
@@ -1547,6 +1579,18 @@ index 0000000..ce9d2a2
 +               << (body.size() - rewritten_length)
 +               << " bytes from a TV response";
 +      body.resize(rewritten_length);
++      Count(ContentEngineCounter::kResponsesCleaned);
++      if (IsPlayerResponse(url)) {
++        Count(ContentEngineCounter::kPlayerResponsesCleaned);
++      }
++    } else if (vireoplay_settings_entry_applies(url.c_str())) {
++      // Held for the VireoPlayTV category, not for a prune rule.
++    } else if (status == VIREOPLAY_RESPONSE_UNCHANGED) {
++      Count(ContentEngineCounter::kResponsesWithoutMatch);
++    } else if (status == VIREOPLAY_RESPONSE_KEPT_BY_OPTION) {
++      Count(ContentEngineCounter::kSkippedKeptByOption);
++    } else {
++      Count(ContentEngineCounter::kSkippedUnreadable);
 +    }
 +  }
 +  const uint8_t codec = video_codec_.load(std::memory_order_relaxed);
@@ -1561,6 +1605,37 @@ index 0000000..ce9d2a2
 +    return body;
 +  }
 +  return AddSettingsEntry(url, /*locale=*/{}, std::move(body));
++}
++
++void ContentEngineService::Count(ContentEngineCounter counter) const {
++  counters_[static_cast<size_t>(counter)].fetch_add(1,
++                                                    std::memory_order_relaxed);
++}
++
++void ContentEngineService::RecordSkippedResponse(
++    const GURL& url,
++    ContentEngineCounter reason) const {
++  if (PruneRulesApply(url)) {
++    Count(reason);
++  }
++}
++
++std::string ContentEngineService::GetCountersJson() const {
++  // In ContentEngineCounter order.
++  constexpr std::array<const char*,
++                       static_cast<size_t>(ContentEngineCounter::kCount)>
++      kNames = {"requestsExamined",   "requestsBlocked",
++                "requestsMarked",     "requestsBeforeRules",
++                "responsesCleaned",   "playerResponsesCleaned",
++                "responsesUnmatched", "keptByOption",
++                "skippedStatus",      "skippedType",
++                "skippedSize",        "skippedUnreadable"};
++  base::Value::Dict dict;
++  for (size_t i = 0; i < kNames.size(); ++i) {
++    dict.Set(kNames[i], static_cast<double>(
++                            counters_[i].load(std::memory_order_relaxed)));
++  }
++  return base::WriteJson(dict).value_or("{}");
 +}
 +
 +// static
@@ -1646,19 +1721,24 @@ index 0000000..ce9d2a2
 +  video_codec_.store(0, std::memory_order_relaxed);
 +  audio_preference_.store(0, std::memory_order_relaxed);
 +  async_init_scheduled_.store(false, std::memory_order_release);
++  for (std::atomic<uint32_t>& counter : counters_) {
++    counter.store(0, std::memory_order_relaxed);
++  }
 +}
 +
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.h b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..b0f5950
+index 0000000..65f6740
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,192 @@
 +#ifndef COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
++#include <array>
 +#include <atomic>
++#include <cstddef>
 +#include <cstdint>
 +#include <optional>
 +#include <string>
@@ -1673,6 +1753,29 @@ index 0000000..b0f5950
 +#include "url/gurl.h"
 +
 +namespace cobalt::vireoplay {
++
++// Local totals since the app process started, shown in the FluxShield page of
++// the panel. Plain numbers: no URL, title or identifier is kept, nothing is
++// stored and nothing is sent. The names are in GetCountersJson.
++enum class ContentEngineCounter : size_t {
++  kRequestsExamined,
++  kRequestsBlocked,
++  // Player requests marked as playback without ads.
++  kRequestsMarked,
++  // Passed unchecked because no rule snapshot was active yet.
++  kRequestsBeforeRules,
++  kResponsesCleaned,
++  // The part of kResponsesCleaned that came from the player endpoint.
++  kPlayerResponsesCleaned,
++  kResponsesWithoutMatch,
++  // Responses a rule names that stayed unchanged, by reason.
++  kSkippedKeptByOption,
++  kSkippedStatus,
++  kSkippedType,
++  kSkippedSize,
++  kSkippedUnreadable,
++  kCount,
++};
 +
 +// Process-wide coordinator owning the verified Brave `adblock-rust` network
 +// matcher handle (`VireoplayContentFilter`) behind a reference-counted lifetime
@@ -1770,6 +1873,13 @@ index 0000000..b0f5950
 +  // on a worker thread.
 +  std::string PruneResponse(const std::string& url, std::string body) const;
 +
++  // Counts a response that passes through without being read, when a prune rule
++  // names its endpoint. Other responses, media included, are not counted.
++  void RecordSkippedResponse(const GURL& url, ContentEngineCounter reason) const;
++
++  // Returns the totals as a JSON object of numbers.
++  std::string GetCountersJson() const;
++
 +  // Adds the VireoPlayTV category, in the language of `locale` (a system
 +  // locale such as "es-US"; empty or unknown means English), when `url` is the
 +  // TV Settings page; otherwise, or on any failure, returns `body` unchanged.
@@ -1791,10 +1901,19 @@ index 0000000..b0f5950
 +
 +  static bool SupportsClearFormat(const char* mime);
 +
++  bool HasActiveSnapshot() const;
++  // Whether enabled and the active snapshot has a prune rule for `url`.
++  bool PruneRulesApply(const GURL& url) const;
++  void Count(ContentEngineCounter counter) const;
++
 +  std::atomic<uint8_t> video_codec_{0};
 +  std::atomic<uint8_t> audio_preference_{0};
 +  std::atomic<bool> enabled_{true};
 +  std::atomic<bool> async_init_scheduled_{false};
++  // Relaxed 32-bit additions, lock-free on ARMv7.
++  mutable std::array<std::atomic<uint32_t>,
++                     static_cast<size_t>(ContentEngineCounter::kCount)>
++      counters_{};
 +
 +  mutable base::Lock lock_;
 +  scoped_refptr<RefCountedFilterHandle> active_handle_ GUARDED_BY(lock_);
@@ -1825,10 +1944,10 @@ index 0000000..641def6
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..4b01d30
+index 0000000..2f63447
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,887 @@
+@@ -0,0 +1,964 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -1838,11 +1957,14 @@ index 0000000..4b01d30
 +#include <utility>
 +#include <vector>
 +
++#include "base/barrier_closure.h"
 +#include "base/containers/span.h"
 +#include "base/files/file_path.h"
 +#include "base/files/file_util.h"
++#include "base/functional/bind.h"
 +#include "base/json/json_reader.h"
 +#include "base/run_loop.h"
++#include "base/task/thread_pool.h"
 +#include "base/test/task_environment.h"
 +#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
 +#include "cobalt/browser/vireoplay_content_engine/default_rules_digest.h"
@@ -2686,6 +2808,80 @@ index 0000000..4b01d30
 +  EXPECT_EQ(terminal.terminal_requests(), 1);
 +}
 +
++// Startup and the restore of stored rules load the baseline from separate pool
++// threads. Neither may report a failure while the baseline ends up active.
++TEST_F(ContentEngineEndToEndTest, ConcurrentBundledLoadsAllSucceed) {
++  auto* service = ContentEngineService::GetInstance();
++  for (int round = 0; round < 20; ++round) {
++    service->ResetForTesting();
++    std::array<bool, 4> loaded{};
++    base::RunLoop run_loop;
++    const base::RepeatingClosure done =
++        base::BarrierClosure(loaded.size(), run_loop.QuitClosure());
++    for (bool& result : loaded) {
++      base::ThreadPool::PostTaskAndReplyWithResult(
++          FROM_HERE, {base::MayBlock()}, base::BindOnce([] {
++            return ContentEngineService::GetInstance()
++                ->EnsureBundledRulesLoaded();
++          }),
++          base::BindOnce(
++              [](bool* out, const base::RepeatingClosure& finished,
++                 bool value) {
++                *out = value;
++                finished.Run();
++              },
++              &result, done));
++    }
++    run_loop.Run();
++    EXPECT_TRUE(std::ranges::all_of(loaded, [](bool ok) { return ok; }));
++    EXPECT_GT(service->ActiveGeneration(), 1u);
++  }
++}
++
++TEST_F(ContentEngineEndToEndTest, CountsWorkAndTheReasonOfEachSkippedResponse) {
++  auto* service = ContentEngineService::GetInstance();
++  service->ResetForTesting();
++  auto count = [service](const char* name) {
++    const auto json = base::JSONReader::ReadDict(service->GetCountersJson());
++    return json ? json->FindDouble(name).value_or(-1) : -1;
++  };
++  const GURL player(kPlayerUrl);
++  EXPECT_FALSE(service->ShouldBlock(player, kTvOrigin, "xmlhttprequest", "POST"));
++  EXPECT_EQ(count("requestsBeforeRules"), 1);
++  ASSERT_TRUE(service->EnsureBundledRulesLoaded());
++  EXPECT_TRUE(service->ShouldBlock(
++      GURL("https://www.youtube.com/youtubei/v1/player/ad_break"), kTvOrigin,
++      "xmlhttprequest", "POST"));
++  EXPECT_EQ(count("requestsExamined"), 1);
++  EXPECT_EQ(count("requestsBlocked"), 1);
++
++  const std::string ads = R"({"adSlots":[1],"v":1})";
++  service->PruneResponse(kPlayerUrl, ads);
++  EXPECT_EQ(count("responsesCleaned"), 1);
++  EXPECT_EQ(count("playerResponsesCleaned"), 1);
++  service->PruneResponse(kPlayerUrl, R"({"v":1})");
++  EXPECT_EQ(count("responsesUnmatched"), 1);
++  service->PruneResponse(kPlayerUrl, R"({"adSlots":)");
++  EXPECT_EQ(count("skippedUnreadable"), 1);
++  service->SetResponseOptions("ads.fast-forward");
++  EXPECT_EQ(service->PruneResponse(kPlayerUrl, ads), ads);
++  EXPECT_EQ(count("keptByOption"), 1);
++  service->SetResponseOptions("");
++
++  FakeTerminalURLLoaderFactory terminal;
++  terminal.SetResponse("text/html", ads);
++  auto factory = BuildInterceptedFactory(&terminal);
++  EXPECT_EQ(ExecuteRequest(factory.get(), player,
++                           network::mojom::RequestDestination::kEmpty),
++            net::OK);
++  EXPECT_EQ(count("skippedType"), 1);
++  // No rule names this endpoint.
++  service->RecordSkippedResponse(
++      GURL("https://www.youtube.com/youtubei/v1/unknown"),
++      ContentEngineCounter::kSkippedType);
++  EXPECT_EQ(count("skippedType"), 1);
++}
++
 +TEST_F(ContentEngineEndToEndTest, FastForwardPreservesAdRequestsOnlyInThatMode) {
 +  auto* service = ContentEngineService::GetInstance();
 +  service->ResetForTesting();
@@ -2718,10 +2914,10 @@ index 0000000..4b01d30
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000..656ead1
+index 0000000..72f90f4
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,737 @@
+@@ -0,0 +1,749 @@
 +#include "cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -3037,6 +3233,8 @@ index 0000000..656ead1
 +
 +      // Leave the overflow bytes in the upstream pipe. Once the buffered
 +      // prefix reaches the downstream pipe, OnWriteComplete resumes reading.
++      ContentEngineService::GetInstance()->RecordSkippedResponse(
++          current_url_, ContentEngineCounter::kSkippedSize);
 +      body_consumer_->EndReadData(0);
 +      if (!StartDownstreamBody()) {
 +        Fail(net::ERR_INSUFFICIENT_RESOURCES);
@@ -3058,8 +3256,13 @@ index 0000000..656ead1
 +  size_t PruneBufferLimit(
 +      const network::mojom::URLResponseHead& head,
 +      const mojo::ScopedDataPipeConsumerHandle& body) const {
-+    if (!body.is_valid() || resource_type_ != "xmlhttprequest" ||
-+        !head.headers || head.headers->response_code() != 200) {
++    if (!body.is_valid() || resource_type_ != "xmlhttprequest") {
++      return 0;
++    }
++    auto* service = ContentEngineService::GetInstance();
++    if (!head.headers || head.headers->response_code() != 200) {
++      service->RecordSkippedResponse(current_url_,
++                                     ContentEngineCounter::kSkippedStatus);
 +      return 0;
 +    }
 +    // Streaming responses are held only when they declare a small length, and
@@ -3069,17 +3272,22 @@ index 0000000..656ead1
 +      const size_t limit = vireoplay_stream_policy_max_bytes();
 +      return head.content_length > 0 &&
 +                     head.content_length <= static_cast<int64_t>(limit) &&
-+                     ContentEngineService::GetInstance()
-+                         ->ShouldRewriteStreamResponse(current_url_)
++                     service->ShouldRewriteStreamResponse(current_url_)
 +                 ? limit
 +                 : 0;
 +    }
 +    if (head.mime_type != "application/json") {
++      service->RecordSkippedResponse(current_url_,
++                                     ContentEngineCounter::kSkippedType);
 +      return 0;
 +    }
-+    const size_t limit =
-+        ContentEngineService::GetInstance()->JsonBufferLimit(current_url_);
-+    return head.content_length > static_cast<int64_t>(limit) ? 0 : limit;
++    const size_t limit = service->JsonBufferLimit(current_url_);
++    if (head.content_length > static_cast<int64_t>(limit)) {
++      service->RecordSkippedResponse(current_url_,
++                                     ContentEngineCounter::kSkippedSize);
++      return 0;
++    }
++    return limit;
 +  }
 +
 +  void MaybeFinishBody() {

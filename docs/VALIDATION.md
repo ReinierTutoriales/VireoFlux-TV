@@ -145,7 +145,7 @@ Host review of every FluxShield step that runs per request, per response or per 
   - `npm run check` (158).
   - Patches 0001 to 0007 apply on `5b112bd`.
   - The C++ tests (`ReportsGenericHidingOfVerificationSnapshot`, bundled snapshot reports `generic: false`) run only in the engine build.
-- **TV client coverage, re-checked 2026-12-08.**
+- **TV client coverage, re-checked 2026-12-08.** Historical fast-forward behavior. For 0.1.24 onward use [residual ad playback](#residual-ad-playback).
   - `fluxshield-upstream.mjs check` reports no reviewable change; the lock covers 48 YouTube rules: 3 adopted, 12 covered natively, 33 rejected with evidence.
   - Player response ad data (`adPlacements`, `adSlots`, `playerAds`, also nested in `playerResponse`) is pruned at any depth in `player`, `next`, `browse`, `search` and `reel/*`. The TV ad-stream start (`initplayback` with `c=TVHTML5` and `oad=`) and ad tracking endpoints are blocked by network rules. Ad tiles (`adSlotRenderer`), Shorts ads (`isAd`) and `player/ad_break` are pruned.
   - The Home masthead ad (`tvMastheadRenderer`) is pruned from `browse`, with the cosmetic fallback `ytlr-tv-masthead-renderer`; host-verified by the Rust prune test and the bundled CSS test. A captured response must still confirm the path.
@@ -1798,6 +1798,14 @@ Build review before dispatch (cobalt-engine runs on `main` from 2026-12-18 to 20
 
 Release validation requires a gold ARMv7 APK and verification of its signature and version. The owner then uses it on TV; problems found are reported and fixed.
 
+### 0.1.24 release candidate
+
+Base `6cb86e4` includes #231. The signed rules channel already carries generation `1798050937`. The APK build and device checks are pending.
+
+- Build `android-arm` gold `full-apk` from the integrated commit. Verify version 0.1.24 (124), package and signing certificate before installing over 0.1.23. Check that preferences survive.
+- Check TV startup and combined `get_watch` responses for playable videos and intact recommendation tiles.
+- Replay the same video with ad fast-forward off and then on. Check that normal playback resumes and the next title starts normally when the player reuses the video element. On protected titles verify mute-only behavior during ads and restored audio afterward.
+
 ### 0.1.23 release candidate
 
 Version 0.1.23 maps to Android version code 123. Source changes since 0.1.22:
@@ -2011,3 +2019,40 @@ Generation 1798050937 retains the initialization fix and covers the exact get_wa
 Four runtime cases failed before correction and pass with the updated bundle. An opted-in session can find the TV player by ancestor ID if the standard class is absent. A reused video that resets its rate and mute state during an ad is handled again on synchronization without losing the user's original state. Protected playback only mutes a marked ad and leaves playback speed to the player. A late protection signal releases only a rate still owned by the ad handler. No seeking or extra polling. The signed list can reach installed clients independently. Runtime changes require a new ARMv7 APK.
 
 On device compare the same title, account and settings on both packages. Record active generation, preroll and mid-roll, seek behavior, return to normal audio, and protected playback. Check normal blocking first with fast-forward off, then opt in separately. No live playback claim.
+
+## FluxShield generations, startup race and local counters (2026-12-23)
+
+Owner request: compare the rule generations on both engines and correct the initialization rule, the rule inventory and the startup race, and add local counters. Baseline d3adae3. The owner's original architecture stays: ad blocking does not depend on DRM.
+
+Rule generations from the signed channel, each run on the 0.1.20 engine (adblock 0.13.10) and the current one (0.14.0). Both engines gave the same result in every network and JSON case. They differ only in the manifest they accept.
+
+| Case | 1797305912 | 1797979006 | 1798020780 | 1798025381 | 1798050937 | 1798058124 |
+|---|---|---|---|---|---|---|
+| Manifest accepted by 0.1.20 | yes | yes | yes | no | no | no |
+| Manifest accepted by 0.1.23 and this branch | no | no | no | yes | yes | yes, once signed |
+| `initplayback`, usual order, `oad=3200` | blocked | blocked | blocked | blocked | blocked | blocked |
+| Same, other parameter orders | passes | passes | passes | passes | blocked | blocked |
+| `oad` zero, empty or a list, usual order | blocked | blocked | blocked | blocked | passes | blocked |
+| `notoad=1` (not an ad parameter) | blocked | blocked | blocked | blocked | passes | passes |
+| `get_midroll_info`, `userpaneltv-pa` | passes | passes | blocked | blocked | blocked | blocked |
+| `player/ad_break`, `pagead`, DoubleClick | blocked | blocked | blocked | blocked | blocked | blocked |
+| Ad schedules in `player` and `reel` | removed | removed | removed | removed | removed | removed |
+| Ad schedules and tiles in `get_watch` | kept | kept | kept | kept | removed | removed |
+| Shopping card, promotion bar | kept | kept | removed | removed | removed | removed |
+| Hidden channels on lockup cards | no | yes | yes | yes | yes | yes |
+
+- **Reading.** Up to 1798025381 every change adds coverage, and 1798020780 and 1798025381 differ only in the product name. No tested case that 0.1.20 blocked was lost in the rules shipped with 0.1.23, so these cases do not explain the regression seen on the TV. Generation 1798050937, published later, did lose one: `oad` values other than a positive decimal.
+- **Rule.** Generation `1798058124` keeps the six orders and accepts any `oad` value, as uBlock Origin does. The new cases fail on 1798050937.
+- **Inventory.** The four HTML `/watch?` and `/playlist?` entries said "covered" with no rule for them. They are now "rejected" with the reason.
+- **Startup race.** Startup and the restore of stored rules can load the packaged list at the same time. The second load was refused because the first had finished, and the restore took that for a failure: the stored rules stayed inactive until a later channel check. The service now checks again before reporting a failure. `tooling/test-content-engine-service.py` compiles the service from patch 0001 with host stand-ins and forces that order; both loading cases fail before the change. The race exists in 0.1.20 and 0.1.23 and was not observed on a TV.
+- **Counters.** FluxShield has an "Activity since start" row: requests checked, blocked and changed, responses cleaned and left out, with the reason. Twelve 32-bit counters in memory, with relaxed atomic additions. No URL or personal data, no storage, no sending. Media responses stop at one prefix comparison. The cost on ARMv7 was not measured.
+- **Checks.** `npm run check` (392 tests, Node 22, not the pinned 26.15.1), 78 Rust tests in debug and release, formatting, Clippy, the module link with 22 exports, every `tooling/test-*` and the upstream rule check passed. All eleven patches apply in order on the pinned Cobalt commit.
+- **Not verified.** The Cobalt build, the new GTests (`ConcurrentBundledLoadsAllSucceed`, `CountsWorkAndTheReasonOfEachSkippedResponse`), the ARMv7 module and a TV. No independent review of the native patches was available. The loss of blocking first seen on 0.1.23 stays open until both versions run on the same TV.
+
+### Residual ad playback
+
+Owner ADB report, 2026-12-23, Android 14 ARMv7 guest playback. On jarvis2, 0.1.23 with generation 1798025381 and FluxShield enabled showed sponsored prerolls at 4× on aAkMkVFwAoo and E8gmARGvPlI. After turning off acceleration and restarting, both started without visible prerolls. On wayne, 0.1.20 with generation 1797305912 and acceleration off also showed neither preroll. Ad delivery varies. These observations cover two music videos and do not establish removal rates or DRM behavior.
+
+0.1.24 keeps the playback preference while dropping the native exception. Before the fix the encoder emitted the bypass, the Android restore test retained it and the prompt remained visible. Host checks cover option isolation, legacy restore, HUD suppression and media reuse. No change to the signed list is needed for this switch.
+
+Pending on the new APK: upgrade with acceleration on, check preserved settings and active generation after cold start, compare both titles with the toggle off and on, and verify no startup stall. During a residual ad check focus, skip controls, rate and mute restoration. On a protected movie check mute only and intact playback. Record any black screen separately.
