@@ -18,20 +18,20 @@ const SETTINGS_URL_PREFIX: &str = "https://www.youtube.com/youtubei/v1/account/g
 /// Deepest nesting the scanner follows.
 const MAX_DEPTH: usize = 128;
 /// Category id of the inserted category; also marks a body that already holds it.
-const CATEGORY_ID: &[u8] = b"SETTING_CAT_VIREOFLUX_TV";
+const CATEGORY_ID: &[u8] = b"SETTING_CAT_VIREOPLAY_TV";
 /// The inserted category, shaped like the client's first native category: no heading, one
 /// action with a title, a summary, an icon and a button label. Its only command is the
 /// `flux.ui.toggleSettings` custom action.
 macro_rules! entry_json {
     ($title:literal, $summary:literal, $action:literal) => {
         concat!(
-            r#"{"settingCategoryCollectionRenderer":{"categoryId":"SETTING_CAT_VIREOFLUX_TV","focused":false,"items":[{"settingActionRenderer":{"title":{"runs":[{"text":""#,
+            r#"{"settingCategoryCollectionRenderer":{"categoryId":"SETTING_CAT_VIREOPLAY_TV","focused":false,"items":[{"settingActionRenderer":{"title":{"runs":[{"text":""#,
             $title,
             r#""}]},"summary":{"runs":[{"text":""#,
             $summary,
             r#""}]},"actionLabel":{"runs":[{"text":""#,
             $action,
-            r#""}]},"itemId":"VIREOFLUX_TV_SETTINGS","thumbnail":{"thumbnails":[{"url":"data:image/png;base64,"#,
+            r#""}]},"itemId":"VIREOPLAY_TV_SETTINGS","thumbnail":{"thumbnails":[{"url":"data:image/png;base64,"#,
             include_str!("settings-brand.png.base64"),
             r#""}]},"serviceEndpoint":{"signalAction":{"customAction":{"action":"flux.ui.toggleSettings"}}}}}]}}"#
         )
@@ -394,8 +394,8 @@ mod tests {
             assert_eq!(scanner.pos, entry.len());
             assert_eq!(entry.iter().filter(|&&b| b == b'"').count() % 2, 0);
             for part in [
-                &b"\"categoryId\":\"SETTING_CAT_VIREOFLUX_TV\""[..],
-                b"\"itemId\":\"VIREOFLUX_TV_SETTINGS\"",
+                &b"\"categoryId\":\"SETTING_CAT_VIREOPLAY_TV\""[..],
+                b"\"itemId\":\"VIREOPLAY_TV_SETTINGS\"",
                 b"\"url\":\"data:image/png;base64,iVBORw0KGgo",
                 b"{\"signalAction\":{\"customAction\":{\"action\":\"flux.ui.toggleSettings\"}}}",
             ] {

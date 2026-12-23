@@ -1,12 +1,12 @@
 # VireoPlayTV
 
-<img src="assets/brand/vireoflux-readme.svg" alt="VireoPlayTV" width="640">
+<img src="assets/brand/vireoplay-readme.svg" alt="VireoPlayTV" width="640">
 
 VireoPlayTV is an independent client for YouTube on Android TV and Google TV. It runs on Cobalt and provides playback controls and settings designed for a TV remote.
 
 ## Download and install
 
-**[Download the latest release](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/latest)**
+**[Download the latest release](https://github.com/ReinierTutoriales/VireoPlayTV/releases/latest)**
 
 The published APK is for **32-bit ARM (`armeabi-v7a`)**. Open the release notes for installation instructions, the APK SHA-256 and the signing certificate fingerprint.
 

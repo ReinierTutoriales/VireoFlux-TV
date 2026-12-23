@@ -3,7 +3,7 @@ import type { PlaybackSessionSnapshot } from '../../core/lifecycle/playback-stat
 import { VIDEO_ID } from '../../core/validation/media-input.js';
 import { extractVideoIdFromElement } from './clear-view-observer.js';
 
-const HISTORY = 'vireoflux.discovery.v1';
+const HISTORY = 'vireoplay.discovery.v1';
 const DAY = 86_400_000;
 /** A video played on this TV within this many days counts as a repeat for autoplay. */
 const REPEAT_DAYS = 7;

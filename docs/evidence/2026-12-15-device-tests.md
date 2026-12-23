@@ -16,8 +16,8 @@ Both panels offer 24, 25, 30, 50 and 60 Hz modes (and the 1000/1001 rates), but 
 | Build | Source | Signer | Content |
 |---|---|---|---|
 | 0.1.12 release | tag `v0.1.12` | release key | baseline |
-| Test 1 | [cobalt-engine 49640307795](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49640307795), `003cefe`, gold `full-apk` `android-arm` | build key | resize flag hook only |
-| Test 2 | [cobalt-engine 49671140699](https://github.com/ReinierTutoriales/VireoFlux-TV/actions/runs/49671140699), `37fa660`, gold `full-apk` `android-arm` | build key | flag hook, player stylesheet, ADB diagnostics |
+| Test 1 | [cobalt-engine 49640307795](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/49640307795), `003cefe`, gold `full-apk` `android-arm` | build key | resize flag hook only |
+| Test 2 | [cobalt-engine 49671140699](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/49671140699), `37fa660`, gold `full-apk` `android-arm` | build key | flag hook, player stylesheet, ADB diagnostics |
 
 ## Runs
 
@@ -101,7 +101,7 @@ Run 14 (a) left the quality of TV A at 1440p; set it back to Automatic.
 
 ## 0.1.13 owner audit (2026-12-16)
 
-Build: published [0.1.13](https://github.com/ReinierTutoriales/VireoFlux-TV/releases/tag/v0.1.13), release key, code 113. Device: TV B, active mode id 5884 (3840×2160 60 Hz; mode ids are assigned by the system and differ from the earlier run). Window 15:05:52–15:14:33, one app process. Steps: play videos of several resolutions, open and leave them with the remote, enable frame-rate matching with "Seamless only" during the run.
+Build: published [0.1.13](https://github.com/ReinierTutoriales/VireoPlayTV/releases/tag/v0.1.13), release key, code 113. Device: TV B, active mode id 5884 (3840×2160 60 Hz; mode ids are assigned by the system and differ from the earlier run). Window 15:05:52–15:14:33, one app process. Steps: play videos of several resolutions, open and leave them with the remote, enable frame-rate matching with "Seamless only" during the run.
 
 | Session start | Codec | Size | Content fps | Rendered | Dropped | Judder | Matching |
 |---|---|---|---|---|---|---|---|

@@ -74,7 +74,7 @@ describe('FluxUI idle writes', () => {
     const { doc, rootWrites, attrs } = fakeDocument();
     const ui = new FluxUIModule({ config: store, document: doc });
     ui.enable();
-    expect(rootWrites).toEqual(['data-vireoflux-theme', 'data-vireoflux-reduce-motion']);
+    expect(rootWrites).toEqual(['data-vireoplay-theme', 'data-vireoplay-reduce-motion']);
     const timers = vi.getTimerCount();
 
     await store.update((s) => ({ ...s, contentFilter: { ...s.contentFilter, enabled: !s.contentFilter.enabled } }));
@@ -84,11 +84,11 @@ describe('FluxUI idle writes', () => {
     // Its own setting still applies; the unchanged attribute is not written again.
     await store.update((s) => ({ ...s, ui: { ...s.ui, reduceMotion: !s.ui.reduceMotion } }));
     expect(rootWrites).toEqual([
-      'data-vireoflux-theme',
-      'data-vireoflux-reduce-motion',
-      'data-vireoflux-reduce-motion',
+      'data-vireoplay-theme',
+      'data-vireoplay-reduce-motion',
+      'data-vireoplay-reduce-motion',
     ]);
-    expect(attrs['data-vireoflux-reduce-motion']).toBe(String(store.get().ui.reduceMotion));
+    expect(attrs['data-vireoplay-reduce-motion']).toBe(String(store.get().ui.reduceMotion));
     ui.dispose();
   });
 });

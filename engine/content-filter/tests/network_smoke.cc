@@ -30,7 +30,7 @@ int main() {
   const std::string original = prefix + vp9 + "," + avc + "]}}";
   for (uint8_t preference : {0, 1, 2, 3}) {
     std::string body = original;
-    body.resize(vireoflux_prefer_formats(
+    body.resize(vireoplay_prefer_formats(
         reinterpret_cast<uint8_t*>(body.data()), body.size(), preference, 0, probe));
     require(body == (preference == 2 ? prefix + avc + "]}}" : original));
   }
@@ -45,7 +45,7 @@ int main() {
     const auto accepts = +[](const char* mime) {
       return std::strcmp(mime, R"(audio/mp4; codecs="ec-3"; channels=6; bitrate=384000)") == 0;
     };
-    body.resize(vireoflux_prefer_formats(reinterpret_cast<uint8_t*>(body.data()),
+    body.resize(vireoplay_prefer_formats(reinterpret_cast<uint8_t*>(body.data()),
                                         body.size(), 0, 6, supported ? accepts : +probe));
     require(body == (supported ? prefix + surround + "]}}" : audio));
   }
@@ -60,14 +60,14 @@ int main() {
       0x7c, 0xc0, 0x09, 0x2c, 0x8e, 0x0c, 0x28, 0x79,
   };
   const auto* rule_bytes = reinterpret_cast<const uint8_t*>(rules);
-  require(!vireoflux_content_filter_create(rule_bytes, sizeof(rules) - 2, digest));
-  require(!vireoflux_content_filter_create(rule_bytes, sizeof(rules) - 1, nullptr));
+  require(!vireoplay_content_filter_create(rule_bytes, sizeof(rules) - 2, digest));
+  require(!vireoplay_content_filter_create(rule_bytes, sizeof(rules) - 1, nullptr));
   auto* filter =
-      vireoflux_content_filter_create(rule_bytes, sizeof(rules) - 1, digest);
+      vireoplay_content_filter_create(rule_bytes, sizeof(rules) - 1, digest);
   require(filter != nullptr);
   const auto blocks = [filter](const char* url, const char* source,
                                const char* kind) {
-    return vireoflux_content_filter_blocks(filter, url, source, kind, "GET", nullptr);
+    return vireoplay_content_filter_blocks(filter, url, source, kind, "GET", nullptr);
   };
 
   require(blocks("https://tracker.example.org/pixel.js",
@@ -93,9 +93,9 @@ int main() {
                   "https://example.net/", "script"));
   require(!blocks("not a URL", "https://example.net/", "script"));
   require(!blocks(nullptr, "https://example.net/", "script"));
-  require(!vireoflux_content_filter_create(nullptr, 0, digest));
+  require(!vireoplay_content_filter_create(nullptr, 0, digest));
   require(
-      !vireoflux_content_filter_create(rule_bytes, 2 * 1024 * 1024 + 1, digest));
+      !vireoplay_content_filter_create(rule_bytes, 2 * 1024 * 1024 + 1, digest));
 
   constexpr char next_rules[] = "||other.example.org^$script,third-party\n";
   constexpr uint8_t next_digest[] = {
@@ -105,7 +105,7 @@ int main() {
       0xa6, 0xc3, 0xdd, 0xca, 0xa7, 0xb6, 0x49, 0xb1,
   };
   const auto* next_bytes = reinterpret_cast<const uint8_t*>(next_rules);
-  require(!vireoflux_content_filter_replace(filter, 2, next_bytes,
+  require(!vireoplay_content_filter_replace(filter, 2, next_bytes,
                                             sizeof(next_rules) - 1, digest));
   require(blocks("https://tracker.example.org/pixel.js",
                  "https://example.net/", "script"));
@@ -116,28 +116,28 @@ int main() {
                       "https://example.net/", "script"));
     }
   });
-  require(vireoflux_content_filter_replace(
+  require(vireoplay_content_filter_replace(
       filter, 2, next_bytes, sizeof(next_rules) - 1, next_digest));
   reader.join();
-  require(!vireoflux_content_filter_replace(filter, 1, rule_bytes,
+  require(!vireoplay_content_filter_replace(filter, 1, rule_bytes,
                                             sizeof(rules) - 1, digest));
-  require(!vireoflux_content_filter_replace(filter, 2, rule_bytes,
+  require(!vireoplay_content_filter_replace(filter, 2, rule_bytes,
                                             sizeof(rules) - 1, digest));
   require(!blocks("https://tracker.example.org/pixel.js",
                   "https://example.net/", "script"));
   require(blocks("https://other.example.org/pixel.js",
                  "https://example.net/", "script"));
-  require(vireoflux_content_filter_generation(filter) == 2);
-  require(vireoflux_content_filter_generation(nullptr) == 0);
+  require(vireoplay_content_filter_generation(filter) == 2);
+  require(vireoplay_content_filter_generation(nullptr) == 0);
 
   char css_buf[128] = {};
   size_t out_len = 0;
-  require(vireoflux_content_filter_cosmetic_selectors(
+  require(vireoplay_content_filter_cosmetic_selectors(
               filter, "https://example.net/", css_buf, sizeof(css_buf),
-              &out_len) == VIREOFLUX_COSMETIC_EMPTY);
-  require(vireoflux_content_filter_cosmetic_selectors(
+              &out_len) == VIREOPLAY_COSMETIC_EMPTY);
+  require(vireoplay_content_filter_cosmetic_selectors(
               nullptr, "https://example.net/", css_buf, sizeof(css_buf),
-              &out_len) == VIREOFLUX_COSMETIC_INVALID_INPUT);
+              &out_len) == VIREOPLAY_COSMETIC_INVALID_INPUT);
   constexpr char prune_rules[] =
       "!vf-prune player,next,browse member playerAds\n"
       "!vf-prune browse element s.t=\"SHORTS\" if feed.shorts\n";
@@ -147,7 +147,7 @@ int main() {
       0x11, 0x6e, 0x2a, 0x13, 0x37, 0x58, 0x1f, 0x79,
       0xa4, 0xe5, 0xcb, 0x43, 0x5c, 0x87, 0x97, 0x17,
   };
-  auto* pruner = vireoflux_content_filter_create(
+  auto* pruner = vireoplay_content_filter_create(
       reinterpret_cast<const uint8_t*>(prune_rules), sizeof(prune_rules) - 1,
       prune_digest);
   require(pruner != nullptr);
@@ -159,49 +159,49 @@ int main() {
   const auto* body_bytes = reinterpret_cast<const uint8_t*>(player_body);
   uint8_t pruned[sizeof(player_body)] = {};
   size_t pruned_len = 0;
-  require(vireoflux_content_filter_prune_response(
+  require(vireoplay_content_filter_prune_response(
               pruner, player_url, nullptr, body_bytes, sizeof(player_body) - 1,
               pruned, sizeof(pruned), &pruned_len) ==
-          VIREOFLUX_RESPONSE_PRUNED);
+          VIREOPLAY_RESPONSE_PRUNED);
   require(pruned_len == sizeof(pruned_body) - 1);
   require(std::memcmp(pruned, pruned_body, pruned_len) == 0);
-  require(vireoflux_content_filter_prune_response(
+  require(vireoplay_content_filter_prune_response(
               pruner, "https://www.youtube.com/youtubei/v1/search", "",
               body_bytes, sizeof(player_body) - 1, pruned, sizeof(pruned),
-              &pruned_len) == VIREOFLUX_RESPONSE_UNCHANGED);
+              &pruned_len) == VIREOPLAY_RESPONSE_UNCHANGED);
   constexpr char browse_url[] = "https://www.youtube.com/youtubei/v1/browse";
   constexpr char shelves[] = "[{\"s\":{\"t\":\"SHORTS\"}},{\"s\":{\"t\":\"GRID\"}}]";
-  require(vireoflux_content_filter_prune_response(
+  require(vireoplay_content_filter_prune_response(
               pruner, browse_url, "feed.shorts",
               reinterpret_cast<const uint8_t*>(shelves), sizeof(shelves) - 1,
               pruned, sizeof(pruned), &pruned_len) ==
-          VIREOFLUX_RESPONSE_PRUNED);
-  require(vireoflux_content_filter_response_applies(pruner, browse_url, nullptr));
-  require(!vireoflux_content_filter_response_applies(
+          VIREOPLAY_RESPONSE_PRUNED);
+  require(vireoplay_content_filter_response_applies(pruner, browse_url, nullptr));
+  require(!vireoplay_content_filter_response_applies(
       pruner, "https://www.youtube.com/youtubei/v1/search", "feed.shorts"));
-  require(!vireoflux_content_filter_response_applies(filter, browse_url, nullptr));
-  require(vireoflux_content_filter_prune_response(
+  require(!vireoplay_content_filter_response_applies(filter, browse_url, nullptr));
+  require(vireoplay_content_filter_prune_response(
               pruner, nullptr, nullptr, body_bytes, sizeof(player_body) - 1,
               pruned, sizeof(pruned), &pruned_len) ==
-          VIREOFLUX_RESPONSE_INVALID_INPUT);
-  vireoflux_content_filter_destroy(pruner);
+          VIREOPLAY_RESPONSE_INVALID_INPUT);
+  vireoplay_content_filter_destroy(pruner);
 
   constexpr char settings_url[] =
       "https://www.youtube.com/youtubei/v1/account/get_setting";
   constexpr char settings_body[] = "{\"items\":[]}";
-  require(vireoflux_settings_entry_applies(settings_url));
-  require(!vireoflux_settings_entry_applies(browse_url));
-  require(!vireoflux_settings_entry_applies(nullptr));
+  require(vireoplay_settings_entry_applies(settings_url));
+  require(!vireoplay_settings_entry_applies(browse_url));
+  require(!vireoplay_settings_entry_applies(nullptr));
   std::vector<uint8_t> with_entry(sizeof(settings_body) - 1 +
-                                  vireoflux_settings_entry_max_growth());
+                                  vireoplay_settings_entry_max_growth());
   size_t with_entry_len = 0;
   for (const char* locale : {"es-US", "en-US", static_cast<const char*>(nullptr)}) {
-    require(vireoflux_settings_entry_insert(
+    require(vireoplay_settings_entry_insert(
                 settings_url, locale,
                 reinterpret_cast<const uint8_t*>(settings_body),
                 sizeof(settings_body) - 1, with_entry.data(),
                 with_entry.size(), &with_entry_len) ==
-            VIREOFLUX_RESPONSE_PRUNED);
+            VIREOPLAY_RESPONSE_PRUNED);
     require(with_entry_len > sizeof(settings_body) - 1 &&
             with_entry_len <= with_entry.size());
     const std::string text(reinterpret_cast<const char*>(with_entry.data()),
@@ -212,12 +212,12 @@ int main() {
     require((text.find("VireoPlayTV settings") != std::string::npos) ==
             !spanish);
   }
-  require(vireoflux_settings_entry_insert(
+  require(vireoplay_settings_entry_insert(
               browse_url, nullptr,
               reinterpret_cast<const uint8_t*>(settings_body),
               sizeof(settings_body) - 1, with_entry.data(), with_entry.size(),
-              &with_entry_len) == VIREOFLUX_RESPONSE_UNCHANGED);
+              &with_entry_len) == VIREOPLAY_RESPONSE_UNCHANGED);
 
-  vireoflux_content_filter_destroy(filter);
-  vireoflux_content_filter_destroy(nullptr);
+  vireoplay_content_filter_destroy(filter);
+  vireoplay_content_filter_destroy(nullptr);
 }

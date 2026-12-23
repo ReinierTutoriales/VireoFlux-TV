@@ -1,7 +1,7 @@
 import type { FetchLike } from '../../modules/playback/smart-skip.js';
 
 /** Event the native bridge dispatches on the TV window when a community data request ends. */
-export const COMMUNITY_DATA_EVENT = 'vireoflux:community-data';
+export const COMMUNITY_DATA_EVENT = 'vireoplay:community-data';
 /** Native rejects more requests than this at once; the client keeps the same bound. */
 const MAX_PENDING = 8;
 /** Upper bound for one request, above the native connect and read timeouts. */

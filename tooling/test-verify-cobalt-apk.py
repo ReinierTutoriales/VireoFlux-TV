@@ -93,8 +93,8 @@ class BundledRulesTest(unittest.TestCase):
                 out = Path(temp)
                 apk = out / "apks" / {
                     "unnamed APK": "Cobalt.apk",
-                    "APK named for another ABI": "VireoFlux-TV-0.1.0-armeabi-v7a-devel.apk",
-                }.get(label, "VireoFlux-TV-0.1.0-arm64-v8a-devel.apk")
+                    "APK named for another ABI": "VireoPlayTV-0.1.0-armeabi-v7a-devel.apk",
+                }.get(label, "VireoPlayTV-0.1.0-arm64-v8a-devel.apk")
                 apk.parent.mkdir()
                 with zipfile.ZipFile(apk, "w") as archive:
                     archive.writestr("AndroidManifest.xml", b"fixture")
@@ -102,20 +102,20 @@ class BundledRulesTest(unittest.TestCase):
                                   aligned=label != "unaligned library")
                     module = MODULES.get(label, shared_object())
                     if module is not None:
-                        write_library(archive, "lib/arm64-v8a/libvireoflux_content_filter.so", module)
-                    archive.writestr("assets/vireoflux/modules/manifest.json",
+                        write_library(archive, "lib/arm64-v8a/libvireoplay_content_filter.so", module)
+                    archive.writestr("assets/vireoplay/modules/manifest.json",
                                      metadata + b" " if label == "changed metadata" else metadata)
                     if label != "missing bundle":
-                        archive.writestr("assets/vireoflux/modules/vireoflux-modules.js",
+                        archive.writestr("assets/vireoplay/modules/vireoplay-modules.js",
                                          b"other" if label == "changed bundle" else bundle)
                     if data is not None:
-                        archive.writestr("assets/vireoflux/default-rules.txt", data, compression)
+                        archive.writestr("assets/vireoplay/default-rules.txt", data, compression)
                 manifest = dict(apk_file=apk.name, apk_size_bytes=apk.stat().st_size,
                                 apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
                                 platform="android-arm64",
                                 **({} if label == "manifest without ABI" else {"abi": "arm64-v8a"}),
                                 module_manifest_sha256=hashlib.sha256(metadata).hexdigest())
-                (out / "vireoflux-artifact-manifest.json").write_text(json.dumps(manifest))
+                (out / "vireoplay-artifact-manifest.json").write_text(json.dumps(manifest))
                 result = subprocess.run([sys.executable, TOOLING / "verify-cobalt-apk.py", out],
                                         capture_output=True, text=True)
                 if error:
@@ -123,14 +123,14 @@ class BundledRulesTest(unittest.TestCase):
                     self.assertIn(error, result.stderr)
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    report = json.loads((out / "vireoflux-apk-size.json").read_text())
+                    report = json.loads((out / "vireoplay-apk-size.json").read_text())
                     components = {item["component"]: item for item in report["components"]}
                     self.assertEqual(report["apk_size_bytes"], apk.stat().st_size)
                     with zipfile.ZipFile(apk) as archive:
                         self.assertEqual(sum(item["files"] for item in report["components"]),
                                          len(archive.infolist()))
-                    self.assertIn("lib/arm64-v8a/libvireoflux_content_filter.so", components)
-                    self.assertEqual(components["assets/vireoflux"]["files"], 3)
+                    self.assertIn("lib/arm64-v8a/libvireoplay_content_filter.so", components)
+                    self.assertEqual(components["assets/vireoplay"]["files"], 3)
                     self.assertIn("| Component | Files |", result.stdout)
 
 
@@ -207,7 +207,7 @@ class IdentityTest(unittest.TestCase):
                 ("unreadable APK", {"FAKE_AAPT2_EXIT": "1"}, "cannot read"),
             ):
                 with self.subTest(label=label):
-                    values = {"FAKE_AAPT2_EXIT": "0", "FAKE_PACKAGE": "com.reiniertutoriales.vireofluxtv",
+                    values = {"FAKE_AAPT2_EXIT": "0", "FAKE_PACKAGE": "com.reiniertutoriales.vireoplaytv",
                               "FAKE_CODE": "113", "FAKE_NAME": "0.1.13", "FAKE_NATIVE": "'armeabi-v7a'",
                               "FAKE_LAUNCHER": "leanback-launchable-activity: name='dev.cobalt.app.MainActivity'"
                                                "  label='' icon='' banner=''",

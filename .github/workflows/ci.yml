@@ -186,7 +186,7 @@ jobs:
       - name: Upload bundled modules artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vireoflux-local-modules
+          name: vireoplay-local-modules
           path: dist/modules/
           if-no-files-found: error
           retention-days: 14
@@ -263,13 +263,13 @@ jobs:
           cargo test --locked --release
           cargo build --locked --release
           bash ../../tooling/check-content-filter-module.sh c++ nm \
-            target/release/libvireoflux_content_filter.a target/module x86_64 1 -pthread
+            target/release/libvireoplay_content_filter.a target/module x86_64 1 -pthread
 
       - name: Link the Content Engine smoke test for Android ARM64 and ARMv7
         run: |
           set -euo pipefail
           rustup target add aarch64-linux-android armv7-linux-androideabi
-          ndk_workspace="$(mktemp -d "$RUNNER_TEMP/vireoflux-ndk.XXXXXXXX")"
+          ndk_workspace="$(mktemp -d "$RUNNER_TEMP/vireoplay-ndk.XXXXXXXX")"
           trap 'rm -rf -- "$ndk_workspace"' EXIT
           archive="$ndk_workspace/android-ndk-r28-linux.zip"
           curl --fail --silent --show-error --location --retry 3 \

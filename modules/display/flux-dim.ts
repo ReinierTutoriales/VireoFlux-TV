@@ -24,8 +24,8 @@ export interface FluxDimOptions {
 /** How long the black screen waits for another video after playback stops, for the host's autoplay. */
 export const BLACK_SCREEN_WAIT_MS = 60_000;
 
-const OVERLAY_ID = 'vireoflux-dim-overlay';
-const STYLE_ID = 'vireoflux-dim-styles';
+const OVERLAY_ID = 'vireoplay-dim-overlay';
+const STYLE_ID = 'vireoplay-dim-styles';
 const CSS =
   `#${OVERLAY_ID}{position:fixed;inset:0;z-index:2147483647;background:#000;pointer-events:none}` +
   `#${OVERLAY_ID}[data-state="dimmed"]{opacity:.75}`;

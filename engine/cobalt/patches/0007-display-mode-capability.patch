@@ -14,7 +14,7 @@ index ff38ce9..b795cbf 100644
        caps.put("supportsFrameRateHint", supportsFrameRateHint);
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
-+      // VireoFlux TV: the mode the TV outputs now, for example 1920x1080 on a 4K-capable device set
++      // VireoPlayTV: the mode the TV outputs now, for example 1920x1080 on a 4K-capable device set
 +      // to 1080p. The bundle bounds Auto quality by it; codec support is left unchanged.
 +      if (display != null) {
 +        Display.Mode current = display.getMode();
@@ -23,7 +23,7 @@ index ff38ce9..b795cbf 100644
 +        displayMode.put("height", current.getPhysicalHeight());
 +        caps.put("displayMode", displayMode);
 +      }
-+      // VireoFlux TV: the user's "match content frame rate" choice. A switch that blanks the screen
++      // VireoPlayTV: the user's "match content frame rate" choice. A switch that blanks the screen
 +      // happens only with "always", whatever strategy the app requests (DisplayManager, API 31).
 +      // Read with the rest; onStop() drops the cache, so a change made in TV settings is seen.
 +      caps.put("matchContentFrameRate", matchContentFrameRatePreference());

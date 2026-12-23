@@ -1,6 +1,6 @@
 /**
  * Local diagnostic lines for ADB. Each line goes to the native bridge, which writes it to logcat
- * under the `VireoFlux` tag, so `adb logcat -s VireoFlux` shows what the page side did: how the
+ * under the `VireoPlay` tag, so `adb logcat -s VireoPlay` shows what the page side did: how the
  * bundle arrived, what the resize workaround found, playback sessions, frame-rate requests and
  * module errors. Lines carry no URLs, ids or account data; text is redacted and bounded, and
  * each document writes a bounded number of lines.

@@ -48,50 +48,50 @@ index 1145ba1..26f74d9 100644
                    "guide.hide-news",
                    "guide.hide-sports")));
 +  // Settings snapshot kept for Android backup; the only file the backup rules include.
-+  private static final String VIREOFLUX_BACKUP_PREFS_NAME = "vireoflux_backup";
-+  private static final String VIREOFLUX_PREF_SETTINGS_SNAPSHOT = "settings_snapshot";
-+  private static final int VIREOFLUX_MAX_SETTINGS_SNAPSHOT_CHARS = 64 * 1024;
++  private static final String VIREOPLAY_BACKUP_PREFS_NAME = "vireoplay_backup";
++  private static final String VIREOPLAY_PREF_SETTINGS_SNAPSHOT = "settings_snapshot";
++  private static final int VIREOPLAY_MAX_SETTINGS_SNAPSHOT_CHARS = 64 * 1024;
 +  @VisibleForTesting
-+  static final Set<String> VIREOFLUX_VIDEO_CODEC_PREFERENCES =
++  static final Set<String> VIREOPLAY_VIDEO_CODEC_PREFERENCES =
 +      Collections.unmodifiableSet(new HashSet<>(Arrays.asList("auto", "av1", "vp9", "avc")));
 +  // Community data and release requests carried for the page, whose CSP refuses these hosts.
-+  @VisibleForTesting static final int VIREOFLUX_COMMUNITY_REJECTED = 0;
-+  @VisibleForTesting static final int VIREOFLUX_COMMUNITY_JSON = 1;
-+  @VisibleForTesting static final int VIREOFLUX_COMMUNITY_IMAGE = 2;
-+  private static final int VIREOFLUX_MAX_COMMUNITY_URL_CHARS = 2048;
-+  private static final int VIREOFLUX_MAX_COMMUNITY_REQUESTS = 8;
-+  private static final int VIREOFLUX_MAX_COMMUNITY_JSON_BYTES = 512 * 1024;
-+  private static final int VIREOFLUX_MAX_COMMUNITY_IMAGE_BYTES = 768 * 1024;
-+  private static final int VIREOFLUX_COMMUNITY_CONNECT_TIMEOUT_MS = 10_000;
-+  private static final int VIREOFLUX_COMMUNITY_READ_TIMEOUT_MS = 15_000;
-+  private static final String VIREOFLUX_RELEASES_PATH =
-+      "/repos/ReinierTutoriales/VireoFlux-TV/releases/latest";
-+  private static final String VIREOFLUX_CHANNEL_RELEASE_PATH =
-+      "/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json";
-+  private final AtomicInteger mVireoFluxCommunityInFlight = new AtomicInteger();
-+  private final ExecutorService mVireoFluxCommunityExecutor =
++  @VisibleForTesting static final int VIREOPLAY_COMMUNITY_REJECTED = 0;
++  @VisibleForTesting static final int VIREOPLAY_COMMUNITY_JSON = 1;
++  @VisibleForTesting static final int VIREOPLAY_COMMUNITY_IMAGE = 2;
++  private static final int VIREOPLAY_MAX_COMMUNITY_URL_CHARS = 2048;
++  private static final int VIREOPLAY_MAX_COMMUNITY_REQUESTS = 8;
++  private static final int VIREOPLAY_MAX_COMMUNITY_JSON_BYTES = 512 * 1024;
++  private static final int VIREOPLAY_MAX_COMMUNITY_IMAGE_BYTES = 768 * 1024;
++  private static final int VIREOPLAY_COMMUNITY_CONNECT_TIMEOUT_MS = 10_000;
++  private static final int VIREOPLAY_COMMUNITY_READ_TIMEOUT_MS = 15_000;
++  private static final String VIREOPLAY_RELEASES_PATH =
++      "/repos/ReinierTutoriales/VireoPlayTV/releases/latest";
++  private static final String VIREOPLAY_CHANNEL_RELEASE_PATH =
++      "/ReinierTutoriales/VireoPlayTV/rules-channel/latest-release.json";
++  private final AtomicInteger mVireoPlayCommunityInFlight = new AtomicInteger();
++  private final ExecutorService mVireoPlayCommunityExecutor =
 +      Executors.newFixedThreadPool(
 +          2,
 +          runnable -> {
-+            Thread thread = new Thread(runnable, "VireoFluxCommunityData");
++            Thread thread = new Thread(runnable, "VireoPlayCommunityData");
 +            thread.setDaemon(true);
 +            return thread;
 +          });
 +  // Admitted requests by token, so the page can cancel one it no longer needs.
-+  private final ConcurrentHashMap<String, CommunityTask> mVireoFluxCommunityTasks =
++  private final ConcurrentHashMap<String, CommunityTask> mVireoPlayCommunityTasks =
 +      new ConcurrentHashMap<>();
-   private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
-   @Nullable private android.view.SurfaceHolder mVireoFluxPendingHolder;
-   @Nullable private android.view.SurfaceHolder.Callback mVireoFluxPendingCallback;
+   private final AtomicInteger mVireoPlayDisplayGeneration = new AtomicInteger();
+   @Nullable private android.view.SurfaceHolder mVireoPlayPendingHolder;
+   @Nullable private android.view.SurfaceHolder.Callback mVireoPlayPendingCallback;
 @@ -658,6 +704,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
          CobaltJavaScriptInterface.class,
-         /* originAllowlist= */ List.of(VIREOFLUX_ALLOWED_ORIGIN));
+         /* originAllowlist= */ List.of(VIREOPLAY_ALLOWED_ORIGIN));
  
 +    syncVideoCodecPreference(this, null);
 +    syncAudioPreference(this, null);
      CobaltContentBrowserClient.setContentEngineResponseOptions(
          sanitizeResponseOptions(
-             getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE)
+             getSharedPreferences(VIREOPLAY_PREFS_NAME, Context.MODE_PRIVATE)
 @@ -1101,12 +1149,401 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
        caps.put("supportsHdr", supportsHdr);
        caps.put("supportedRefreshRates", rates);
@@ -142,7 +142,7 @@ index 1145ba1..26f74d9 100644
 +  static boolean validVideoCodecPreference(@Nullable String value) {
 +    if (value == null) return false;
 +    String codec = value.endsWith(":hdr") ? value.substring(0, value.length() - 4) : value;
-+    return VIREOFLUX_VIDEO_CODEC_PREFERENCES.contains(codec);
++    return VIREOPLAY_VIDEO_CODEC_PREFERENCES.contains(codec);
 +  }
 +
 +  static boolean validAudioPreference(@Nullable String value) {
@@ -151,7 +151,7 @@ index 1145ba1..26f74d9 100644
 +  }
 +
 +  static synchronized void syncAudioPreference(Context context, @Nullable String requested) {
-+    SharedPreferences prefs = context.getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE);
++    SharedPreferences prefs = context.getSharedPreferences(VIREOPLAY_PREFS_NAME, Context.MODE_PRIVATE);
 +    String key = "audio_channel_preference";
 +    String stored = prefs.getString(key, "auto");
 +    if (requested != null) {
@@ -164,7 +164,7 @@ index 1145ba1..26f74d9 100644
 +  }
 +
 +  static synchronized void syncVideoCodecPreference(Context context, @Nullable String requested) {
-+    SharedPreferences prefs = context.getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE);
++    SharedPreferences prefs = context.getSharedPreferences(VIREOPLAY_PREFS_NAME, Context.MODE_PRIVATE);
 +    String key = "video_codec_preference";
 +    String stored = prefs.getString(key, "auto");
 +    if (requested != null) {
@@ -186,19 +186,19 @@ index 1145ba1..26f74d9 100644
 +
 +  /**
 +   * Classifies a community data URL: JSON from the segment and branding endpoints or the
-+   * VireoFlux TV latest release, an image from the thumbnail service, otherwise rejected. Only
++   * VireoPlayTV latest release, an image from the thumbnail service, otherwise rejected. Only
 +   * HTTPS on the default port, without user info or fragment, to these exact hosts and paths.
 +   */
 +  @VisibleForTesting
 +  static int classifyCommunityUrl(@Nullable String url) {
-+    if (url == null || url.length() > VIREOFLUX_MAX_COMMUNITY_URL_CHARS) {
-+      return VIREOFLUX_COMMUNITY_REJECTED;
++    if (url == null || url.length() > VIREOPLAY_MAX_COMMUNITY_URL_CHARS) {
++      return VIREOPLAY_COMMUNITY_REJECTED;
 +    }
 +    URI uri;
 +    try {
 +      uri = new URI(url);
 +    } catch (URISyntaxException e) {
-+      return VIREOFLUX_COMMUNITY_REJECTED;
++      return VIREOPLAY_COMMUNITY_REJECTED;
 +    }
 +    String host = uri.getHost();
 +    String path = uri.getRawPath();
@@ -208,27 +208,27 @@ index 1145ba1..26f74d9 100644
 +        || uri.getRawFragment() != null
 +        || host == null
 +        || path == null) {
-+      return VIREOFLUX_COMMUNITY_REJECTED;
++      return VIREOPLAY_COMMUNITY_REJECTED;
 +    }
 +    switch (host) {
 +      case "sponsor.ajay.app":
 +        return path.matches("/api/(skipSegments|branding)/[0-9a-f]{4,32}")
-+            ? VIREOFLUX_COMMUNITY_JSON
-+            : VIREOFLUX_COMMUNITY_REJECTED;
++            ? VIREOPLAY_COMMUNITY_JSON
++            : VIREOPLAY_COMMUNITY_REJECTED;
 +      case "dearrow-thumb.ajay.app":
 +        return "/api/v1/getThumbnail".equals(path) && uri.getRawQuery() != null
-+            ? VIREOFLUX_COMMUNITY_IMAGE
-+            : VIREOFLUX_COMMUNITY_REJECTED;
++            ? VIREOPLAY_COMMUNITY_IMAGE
++            : VIREOPLAY_COMMUNITY_REJECTED;
 +      case "api.github.com":
-+        return VIREOFLUX_RELEASES_PATH.equals(path) && uri.getRawQuery() == null
-+            ? VIREOFLUX_COMMUNITY_JSON
-+            : VIREOFLUX_COMMUNITY_REJECTED;
++        return VIREOPLAY_RELEASES_PATH.equals(path) && uri.getRawQuery() == null
++            ? VIREOPLAY_COMMUNITY_JSON
++            : VIREOPLAY_COMMUNITY_REJECTED;
 +      case "raw.githubusercontent.com":
-+        return VIREOFLUX_CHANNEL_RELEASE_PATH.equals(path) && uri.getRawQuery() == null
-+            ? VIREOFLUX_COMMUNITY_JSON
-+            : VIREOFLUX_COMMUNITY_REJECTED;
++        return VIREOPLAY_CHANNEL_RELEASE_PATH.equals(path) && uri.getRawQuery() == null
++            ? VIREOPLAY_COMMUNITY_JSON
++            : VIREOPLAY_COMMUNITY_REJECTED;
 +      default:
-+        return VIREOFLUX_COMMUNITY_REJECTED;
++        return VIREOPLAY_COMMUNITY_REJECTED;
 +    }
 +  }
 +
@@ -307,8 +307,8 @@ index 1145ba1..26f74d9 100644
 +
 +  /** Frees the token and slot of a request once, whichever path ends it first. */
 +  private void releaseCommunityRequest(String token, CommunityTask task) {
-+    if (mVireoFluxCommunityTasks.remove(token, task)) {
-+      mVireoFluxCommunityInFlight.decrementAndGet();
++    if (mVireoPlayCommunityTasks.remove(token, task)) {
++      mVireoPlayCommunityInFlight.decrementAndGet();
 +    }
 +  }
 +
@@ -316,13 +316,13 @@ index 1145ba1..26f74d9 100644
 +    if (isFinishing() || isDestroyed()) {
 +      return false;
 +    }
-+    if (mVireoFluxCommunityInFlight.incrementAndGet() > VIREOFLUX_MAX_COMMUNITY_REQUESTS) {
-+      mVireoFluxCommunityInFlight.decrementAndGet();
++    if (mVireoPlayCommunityInFlight.incrementAndGet() > VIREOPLAY_MAX_COMMUNITY_REQUESTS) {
++      mVireoPlayCommunityInFlight.decrementAndGet();
 +      return false;
 +    }
 +    CommunityTask task = new CommunityTask();
-+    if (mVireoFluxCommunityTasks.putIfAbsent(token, task) != null) {
-+      mVireoFluxCommunityInFlight.decrementAndGet();
++    if (mVireoPlayCommunityTasks.putIfAbsent(token, task) != null) {
++      mVireoPlayCommunityInFlight.decrementAndGet();
 +      return false;
 +    }
 +    Runnable work =
@@ -353,7 +353,7 @@ index 1145ba1..26f74d9 100644
 +        };
 +    task.mWork = work;
 +    try {
-+      mVireoFluxCommunityExecutor.execute(work);
++      mVireoPlayCommunityExecutor.execute(work);
 +      return true;
 +    } catch (RejectedExecutionException e) {
 +      releaseCommunityRequest(token, task);
@@ -363,7 +363,7 @@ index 1145ba1..26f74d9 100644
 +
 +  /** Cancels an admitted request; its result, if any, is not delivered. */
 +  boolean cancelCommunityRequest(String token) {
-+    CommunityTask task = mVireoFluxCommunityTasks.get(token);
++    CommunityTask task = mVireoPlayCommunityTasks.get(token);
 +    if (task == null) {
 +      return false;
 +    }
@@ -371,8 +371,8 @@ index 1145ba1..26f74d9 100644
 +      // Queued or waiting for the UI thread: free the slot now and drop the queued work.
 +      releaseCommunityRequest(token, task);
 +      Runnable work = task.mWork;
-+      if (work != null && mVireoFluxCommunityExecutor instanceof ThreadPoolExecutor) {
-+        ((ThreadPoolExecutor) mVireoFluxCommunityExecutor).remove(work);
++      if (work != null && mVireoPlayCommunityExecutor instanceof ThreadPoolExecutor) {
++        ((ThreadPoolExecutor) mVireoPlayCommunityExecutor).remove(work);
 +      }
 +    }
 +    return true;
@@ -403,12 +403,12 @@ index 1145ba1..26f74d9 100644
 +      connection.setRequestMethod("GET");
 +      connection.setInstanceFollowRedirects(false);
 +      connection.setUseCaches(false);
-+      connection.setConnectTimeout(VIREOFLUX_COMMUNITY_CONNECT_TIMEOUT_MS);
-+      connection.setReadTimeout(VIREOFLUX_COMMUNITY_READ_TIMEOUT_MS);
-+      connection.setRequestProperty("User-Agent", "VireoFluxTV");
++      connection.setConnectTimeout(VIREOPLAY_COMMUNITY_CONNECT_TIMEOUT_MS);
++      connection.setReadTimeout(VIREOPLAY_COMMUNITY_READ_TIMEOUT_MS);
++      connection.setRequestProperty("User-Agent", "VireoPlayTV");
 +      connection.setRequestProperty(
 +          "Accept",
-+          kind == VIREOFLUX_COMMUNITY_IMAGE
++          kind == VIREOPLAY_COMMUNITY_IMAGE
 +              ? "image/webp,image/jpeg,image/png"
 +              : url.startsWith("https://api.github.com/")
 +                  ? "application/vnd.github+json"
@@ -426,9 +426,9 @@ index 1145ba1..26f74d9 100644
 +        return detail.toString();
 +      }
 +      int limit =
-+          kind == VIREOFLUX_COMMUNITY_IMAGE
-+              ? VIREOFLUX_MAX_COMMUNITY_IMAGE_BYTES
-+              : VIREOFLUX_MAX_COMMUNITY_JSON_BYTES;
++          kind == VIREOPLAY_COMMUNITY_IMAGE
++              ? VIREOPLAY_MAX_COMMUNITY_IMAGE_BYTES
++              : VIREOPLAY_MAX_COMMUNITY_JSON_BYTES;
 +      byte[] body;
 +      try (InputStream in = connection.getInputStream()) {
 +        body = readBounded(in, limit);
@@ -436,7 +436,7 @@ index 1145ba1..26f74d9 100644
 +      if (body == null) {
 +        return detail.toString();
 +      }
-+      if (kind == VIREOFLUX_COMMUNITY_IMAGE) {
++      if (kind == VIREOPLAY_COMMUNITY_IMAGE) {
 +        String mime = acceptedImageMime(connection.getContentType());
 +        if (mime == null) {
 +          return detail.toString();
@@ -480,18 +480,18 @@ index 1145ba1..26f74d9 100644
 +  /** Hands a result to the injected bundle, only on the primary page it was injected into. */
 +  private void deliverCommunityResult(String detailJson) {
 +    WebContents webContents = getActiveWebContents();
-+    if (!isVireoFluxBundleActive(webContents)) {
++    if (!isVireoPlayBundleActive(webContents)) {
 +      return;
 +    }
 +    String safeJson = detailJson.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
 +    webContents.evaluateJavaScript(
-+        "window.dispatchEvent(new CustomEvent('vireoflux:community-data',{detail:"
++        "window.dispatchEvent(new CustomEvent('vireoplay:community-data',{detail:"
 +            + safeJson
 +            + "}));",
 +        null);
 +  }
 +
-   private static final class VireoFluxBridgeObject implements CobaltJavaScriptAndroidObject {
+   private static final class VireoPlayBridgeObject implements CobaltJavaScriptAndroidObject {
      private final CobaltActivity mActivity;
      private final Context mContext;
 @@ -1219,6 +1656,80 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
@@ -508,7 +508,7 @@ index 1145ba1..26f74d9 100644
 +        return false;
 +      }
 +      int kind = classifyCommunityUrl(url);
-+      if (kind == VIREOFLUX_COMMUNITY_REJECTED) {
++      if (kind == VIREOPLAY_COMMUNITY_REJECTED) {
 +        return false;
 +      }
 +      return mActivity.startCommunityRequest(token, url, etag, kind);
@@ -545,7 +545,7 @@ index 1145ba1..26f74d9 100644
 +    public boolean storeSettingsSnapshot(String json) {
 +      if (!isCallerAuthorized()
 +          || json == null
-+          || json.length() > VIREOFLUX_MAX_SETTINGS_SNAPSHOT_CHARS) {
++          || json.length() > VIREOPLAY_MAX_SETTINGS_SNAPSHOT_CHARS) {
 +        return false;
 +      }
 +      try {
@@ -554,9 +554,9 @@ index 1145ba1..26f74d9 100644
 +        return false;
 +      }
 +      mContext
-+          .getSharedPreferences(VIREOFLUX_BACKUP_PREFS_NAME, Context.MODE_PRIVATE)
++          .getSharedPreferences(VIREOPLAY_BACKUP_PREFS_NAME, Context.MODE_PRIVATE)
 +          .edit()
-+          .putString(VIREOFLUX_PREF_SETTINGS_SNAPSHOT, json)
++          .putString(VIREOPLAY_PREF_SETTINGS_SNAPSHOT, json)
 +          .apply();
 +      return true;
 +    }
@@ -568,21 +568,21 @@ index 1145ba1..26f74d9 100644
 +      }
 +      String json =
 +          mContext
-+              .getSharedPreferences(VIREOFLUX_BACKUP_PREFS_NAME, Context.MODE_PRIVATE)
-+              .getString(VIREOFLUX_PREF_SETTINGS_SNAPSHOT, "");
-+      return json != null && json.length() <= VIREOFLUX_MAX_SETTINGS_SNAPSHOT_CHARS ? json : "";
++              .getSharedPreferences(VIREOPLAY_BACKUP_PREFS_NAME, Context.MODE_PRIVATE)
++              .getString(VIREOPLAY_PREF_SETTINGS_SNAPSHOT, "");
++      return json != null && json.length() <= VIREOPLAY_MAX_SETTINGS_SNAPSHOT_CHARS ? json : "";
 +    }
    }
  
    /**
 @@ -1356,6 +1867,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      }
-     mVireoFluxDisplayGeneration.incrementAndGet();
-     clearVireoFluxPendingFrameRate();
-+    mVireoFluxCommunityExecutor.shutdownNow();
-     if (mVireoFluxObserver != null) {
-       mVireoFluxObserver.observe(null);
-       mVireoFluxObserver = null;
+     mVireoPlayDisplayGeneration.incrementAndGet();
+     clearVireoPlayPendingFrameRate();
++    mVireoPlayCommunityExecutor.shutdownNow();
+     if (mVireoPlayObserver != null) {
+       mVireoPlayObserver.observe(null);
+       mVireoPlayObserver = null;
 diff --git a/cobalt/shell/android/BUILD.gn b/cobalt/shell/android/BUILD.gn
 index 9518351..8a42333 100644
 --- a/cobalt/shell/android/BUILD.gn
@@ -591,37 +591,37 @@ index 9518351..8a42333 100644
      "java/res/values/strings.xml",
      "java/res/values/styles.xml",
      "java/res/values-es/strings.xml",
-+    "java/res/xml/vireoflux_backup_rules.xml",
-+    "java/res/xml/vireoflux_data_extraction_rules.xml",
++    "java/res/xml/vireoplay_backup_rules.xml",
++    "java/res/xml/vireoplay_data_extraction_rules.xml",
    ]
  
    deps = [ "//third_party/androidx:androidx_leanback_leanback_java" ]
-diff --git a/cobalt/shell/android/java/res/xml/vireoflux_backup_rules.xml b/cobalt/shell/android/java/res/xml/vireoflux_backup_rules.xml
+diff --git a/cobalt/shell/android/java/res/xml/vireoplay_backup_rules.xml b/cobalt/shell/android/java/res/xml/vireoplay_backup_rules.xml
 new file mode 100644
 index 0000000..41d5b1b
 --- /dev/null
-+++ b/cobalt/shell/android/java/res/xml/vireoflux_backup_rules.xml
++++ b/cobalt/shell/android/java/res/xml/vireoplay_backup_rules.xml
 @@ -0,0 +1,5 @@
 +<?xml version="1.0" encoding="utf-8"?>
-+<!-- Android 11 and earlier: back up only the VireoFlux TV settings snapshot. -->
++<!-- Android 11 and earlier: back up only the VireoPlayTV settings snapshot. -->
 +<full-backup-content>
-+    <include domain="sharedpref" path="vireoflux_backup.xml" />
++    <include domain="sharedpref" path="vireoplay_backup.xml" />
 +</full-backup-content>
-diff --git a/cobalt/shell/android/java/res/xml/vireoflux_data_extraction_rules.xml b/cobalt/shell/android/java/res/xml/vireoflux_data_extraction_rules.xml
+diff --git a/cobalt/shell/android/java/res/xml/vireoplay_data_extraction_rules.xml b/cobalt/shell/android/java/res/xml/vireoplay_data_extraction_rules.xml
 new file mode 100644
 index 0000000..40795fe
 --- /dev/null
-+++ b/cobalt/shell/android/java/res/xml/vireoflux_data_extraction_rules.xml
++++ b/cobalt/shell/android/java/res/xml/vireoplay_data_extraction_rules.xml
 @@ -0,0 +1,11 @@
 +<?xml version="1.0" encoding="utf-8"?>
-+<!-- Android 12 and later: cloud backup and device transfer include only the VireoFlux TV
++<!-- Android 12 and later: cloud backup and device transfer include only the VireoPlayTV
 +     settings snapshot. Browser profile, cookies, caches and rule files are never included. -->
 +<data-extraction-rules>
 +    <cloud-backup disableIfNoEncryptionCapabilities="true">
-+        <include domain="sharedpref" path="vireoflux_backup.xml" />
++        <include domain="sharedpref" path="vireoplay_backup.xml" />
 +    </cloud-backup>
 +    <device-transfer>
-+        <include domain="sharedpref" path="vireoflux_backup.xml" />
++        <include domain="sharedpref" path="vireoplay_backup.xml" />
 +    </device-transfer>
 +</data-extraction-rules>
 diff --git a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2 b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
@@ -633,8 +633,8 @@ index cd131d3..cdd70e8 100644
              android:debuggable="{{ debuggable }}"
              android:enableOnBackInvokedCallback="true"
 +            android:allowBackup="true"
-+            android:fullBackupContent="@xml/vireoflux_backup_rules"
-+            android:dataExtractionRules="@xml/vireoflux_data_extraction_rules"
++            android:fullBackupContent="@xml/vireoplay_backup_rules"
++            android:dataExtractionRules="@xml/vireoplay_data_extraction_rules"
              android:label="{% block application_label %}{{ launcher_label | default('Cobalt Shell') }}{% endblock %}">
          {% if debuggable == 'true' %}
          <profileable android:shell="true" android:enabled="true" />

@@ -22,7 +22,7 @@ check 'Cookie: SID=s1; HSID=h1; __Secure-3PSID=p3' 'Cookie: SID=[REDACTED]; HSID
 check 'device_code = 4/abc user_code: ABCD-EFGH' 'device_code = [REDACTED] user_code: [REDACTED]'
 check 'mail from someone.name+tag@example.org here' 'mail from [REDACTED_EMAIL] here'
 check 'D/Display: Basic mode 1920x1080 accepted' 'D/Display: Basic mode 1920x1080 accepted'
-check 'I/VireoFlux: frame rate 24 accepted' 'I/VireoFlux: frame rate 24 accepted'
+check 'I/VireoPlay: frame rate 24 accepted' 'I/VireoPlay: frame rate 24 accepted'
 check 'MediaCodec: c2.realtek.vp9.decoder size 1920x1080' 'MediaCodec: c2.realtek.vp9.decoder size 1920x1080'
 [[ "$fail" -eq 0 ]] || exit 1
 echo "adb log redaction: all checks passed"

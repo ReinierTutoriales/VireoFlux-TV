@@ -6,8 +6,8 @@
 
 **Propietario en GitHub:** `ReinierTutoriales` (usar siempre `ReinierTutoriales` para referirse a la cuenta propietaria, sin inferir una identidad personal a partir del nombre de usuario)  
 **Producto:** VireoPlayTV  
-**Identificador de paquete Android:** `com.reiniertutoriales.vireofluxtv`  
-**Repositorio oficial:** [ReinierTutoriales/VireoFlux-TV](https://github.com/ReinierTutoriales/VireoFlux-TV)  
+**Identificador de paquete Android:** `com.reiniertutoriales.vireoplaytv`  
+**Repositorio oficial:** [ReinierTutoriales/VireoPlayTV](https://github.com/ReinierTutoriales/VireoPlayTV)  
 **Plataforma:** Android TV y Google TV  
 **Licencia:** GPL-3.0-only
 
@@ -50,7 +50,7 @@ Cobalt, Chromium, Blink, V8, Starboard y sus dependencias deben actualizarse coo
 
 | Componente | Responsabilidad | Estado actual en código |
 |---|---|---|
-| FluxCore | Núcleo, ciclo de vida y activación por documento | Implementado en `core/runtime/` (`VireoFluxRuntime`, `activateTvDocument`) |
+| FluxCore | Núcleo, ciclo de vida y activación por documento | Implementado en `core/runtime/` (`VireoPlayRuntime`, `activateTvDocument`) |
 | FluxCommand | Sistema tipado de comandos y adaptadores | Implementado en `core/commands/flux-command.ts` |
 | FluxSettings | Configuración tipada, versionada (v3) y migraciones | Implementado en `core/configuration/configuration-store.ts` |
 | FluxBridge | Frontera nativa validada (origen, frame, esquema) | Implementado en `core/security/` + parche `0004` |
@@ -60,7 +60,7 @@ Cobalt, Chromium, Blink, V8, Starboard y sus dependencias deben actualizarse coo
 | FluxPlayback | Reproducción adaptativa, velocidad y sesión multimedia | Implementado en `core/lifecycle/` + `modules/playback/smart-speed.ts` |
 | FluxDisplay | Adaptación de frecuencia de pantalla y restauración | Implementado en `modules/display/flux-display.ts` |
 | FluxCaptions | Estilo persistente de subtítulos (el idioma lo elige el reproductor) | Implementado en `modules/playback/flux-captions.ts` |
-| Vinculación | Vincular un teléfono con código de TV y transmitir | La provee el propio cliente de TV; VireoFlux no añade código. `FluxConnect` se eliminó el 2026-12-06 porque ningún componente leía su estado |
+| Vinculación | Vincular un teléfono con código de TV y transmitir | La provee el propio cliente de TV; VireoPlayTV no añade código. `FluxConnect` se eliminó el 2026-12-06 porque ningún componente leía su estado |
 | FluxUI | Panel lateral de ajustes sobre el cliente de TV sin alterarlo (D-pad, Select, Back; español/inglés) | Implementado en `modules/interface/flux-ui.ts` |
 | FluxUpdate | Verificación de publicaciones oficiales y SHA-256 | Implementado en `modules/update/flux-update.ts` |
 
@@ -68,5 +68,5 @@ Cobalt, Chromium, Blink, V8, Starboard y sus dependencias deben actualizarse coo
 
 - **Frontera nativa (`FluxBridge`):** Validación estricta de origen (`https://www.youtube.com`), frame principal (`isTopFrame`), ciclo de vida del documento y argumentos tipados. Prohibida la ejecución arbitraria o la instalación de APK desde contenido web.
 - **Filtrado (`FluxShield`):** Motor Rust único (`adblock-rust`), verificación SHA-256 antes de compilar, sustitución atómica de generaciones, conservación de la última configuración válida y preservación de TLS, CSP y DRM.
-- **Interfaz (`FluxUI`):** Panel lateral minimalista que no modifica el cliente de TV, fila enfocada invertida, interruptores y selectores de valor, textos en español o inglés según el idioma del televisor, restauración del foco al cerrar y navegación completa mediante D-pad, Select y Back. Se abre con la tecla Menú del mando o con la entrada VireoFlux del menú de reproducción.
+- **Interfaz (`FluxUI`):** Panel lateral minimalista que no modifica el cliente de TV, fila enfocada invertida, interruptores y selectores de valor, textos en español o inglés según el idioma del televisor, restauración del foco al cerrar y navegación completa mediante D-pad, Select y Back. Se abre con la tecla Menú del mando o con la entrada VireoPlayTV del menú de reproducción.
 - **Validación física obligatoria:** Ninguna funcionalidad se declara completa en dispositivo hasta verificar compilación completa de `cobalt_apk`, firma, arranque frío/caliente, reproducción física, navegación con mando y estabilidad prolongada según [VALIDATION.md](VALIDATION.md).

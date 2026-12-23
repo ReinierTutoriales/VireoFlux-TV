@@ -17,8 +17,8 @@ added = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"
 android_file = "content_engine_service_android.cc"
 owners = [section.split()[0] for section in patch.split("diff --git ")
           if '+#include "starboard/media.h"' in section]
-assert owners == ["a/cobalt/browser/vireoflux_content_engine/" + android_file], "Starboard probe must be Android-only"
-target = added.split('source_set("vireoflux_content_engine") {', 1)[1].split("\n}", 1)[0]
+assert owners == ["a/cobalt/browser/vireoplay_content_engine/" + android_file], "Starboard probe must be Android-only"
+target = added.split('source_set("vireoplay_content_engine") {', 1)[1].split("\n}", 1)[0]
 android = target.split("if (is_android) {", 1)[1].split("}", 1)[0]
 assert f'sources += [ "{android_file}" ]' in android
 assert 'deps += [ "//starboard:starboard_group" ]' in android
@@ -57,8 +57,8 @@ template<typename T> struct RefCountedData { T data; };
 struct AutoLock { explicit AutoLock(int) {} };
 }
 bool rule = false;
-size_t vireoflux_response_max_bytes() { return 8u * 1024 * 1024; }
-bool vireoflux_content_filter_response_applies(void*, const char*, const char*) {
+size_t vireoplay_response_max_bytes() { return 8u * 1024 * 1024; }
+bool vireoplay_content_filter_response_applies(void*, const char*, const char*) {
   return rule;
 }
 struct ContentEngineService {
@@ -106,13 +106,13 @@ int main() {
   service.SetVideoCodecPreference("avc");
   assert(service.JsonBufferLimit({endpoint}) == 512u * 1024);
   assert(!service.JsonBufferLimit({endpoint + "/ad_break"}));
-  assert(service.JsonBufferLimit({"settings"}) == vireoflux_response_max_bytes());
+  assert(service.JsonBufferLimit({"settings"}) == vireoplay_response_max_bytes());
   service.enabled_ = true;
   assert(service.JsonBufferLimit({endpoint}) == 512u * 1024);
   rule = true;
-  assert(service.JsonBufferLimit({endpoint}) == vireoflux_response_max_bytes());
+  assert(service.JsonBufferLimit({endpoint}) == vireoplay_response_max_bytes());
   service.SetVideoCodecPreference("auto");
-  assert(service.JsonBufferLimit({endpoint}) == vireoflux_response_max_bytes());
+  assert(service.JsonBufferLimit({endpoint}) == vireoplay_response_max_bytes());
   service.enabled_ = false;
   assert(!service.JsonBufferLimit({endpoint}));
   for (auto answer : {No, Maybe, kSbMediaSupportTypeProbably}) {

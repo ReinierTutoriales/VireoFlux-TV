@@ -10,9 +10,9 @@ out=${1:?output directory}
 apksigner=${2:?apksigner path}
 : "${RELEASE_KEYSTORE:?}" "${RELEASE_KEY_ALIAS:?}" "${RELEASE_KEYSTORE_PASSWORD:?}" "${RELEASE_KEY_PASSWORD:?}"
 
-manifest="$out/vireoflux-artifact-manifest.json"
+manifest="$out/vireoplay-artifact-manifest.json"
 apk_file=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["apk_file"])' "$manifest")
-[[ "$apk_file" =~ ^VireoFlux-TV-[0-9]+\.[0-9]+\.[0-9]+-[a-z0-9_-]+-gold\.apk$ ]] || {
+[[ "$apk_file" =~ ^VireoPlayTV-[0-9]+\.[0-9]+\.[0-9]+-[a-z0-9_-]+-gold\.apk$ ]] || {
   echo "Only gold APKs are release signed: $apk_file" >&2
   exit 1
 }

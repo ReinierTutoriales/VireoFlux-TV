@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InMemoryStorageAdapter } from '../../core/configuration/configuration-store.js';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import * as discoveryModule from '../../modules/interface/flux-discovery.js';
 import { FluxDiscovery } from '../../modules/interface/flux-discovery.js';
 
@@ -9,10 +9,10 @@ const cards = ['a', 'a', 'b', 'c', 'd', 'e', 'f'].map((channel, i) => ({
 }));
 
 describe('FluxDiscovery', () => {
-  const withRuntime = async (body: (runtime: VireoFluxRuntime, open: ReturnType<typeof vi.fn>) => void | Promise<void>) => {
+  const withRuntime = async (body: (runtime: VireoPlayRuntime, open: ReturnType<typeof vi.fn>) => void | Promise<void>) => {
     const scan = vi.spyOn(discoveryModule, 'discoveryCards').mockReturnValue(cards);
     const open = vi.fn(() => true);
-    const runtime = new VireoFluxRuntime({ document: {} as Document, onOpenQueuedVideo: open });
+    const runtime = new VireoPlayRuntime({ document: {} as Document, onOpenQueuedVideo: open });
     try {
       await runtime.start();
       runtime.captureDiscoveryPool();
@@ -22,7 +22,7 @@ describe('FluxDiscovery', () => {
       await runtime.dispose();
     }
   };
-  const autoplay = (runtime: VireoFluxRuntime, from: string, to: string) => {
+  const autoplay = (runtime: VireoPlayRuntime, from: string, to: string) => {
     runtime.noteAutoplayEnd(from);
     runtime.playback.startSession({ videoId: to });
   };
@@ -88,7 +88,7 @@ describe('FluxDiscovery', () => {
 
   it('records plays after 30 seconds without a setting, ignores seeks and keeps them until cleared', async () => {
     const storage = new InMemoryStorageAdapter();
-    const runtime = new VireoFluxRuntime({ storage });
+    const runtime = new VireoPlayRuntime({ storage });
     await runtime.start();
     const play = (videoId: string, seconds: number) => {
       runtime.playback.startSession({ videoId });
@@ -108,7 +108,7 @@ describe('FluxDiscovery', () => {
       return cards.slice(0, 3).filter(({ videoId }) => !discovery.isRepeat(videoId)).map(({ videoId }) => videoId);
     };
     expect(await restore()).toEqual(['00000000000', '11111111111']);
-    const next = new VireoFluxRuntime({ storage });
+    const next = new VireoPlayRuntime({ storage });
     await next.start();
     await next.ui.activateRow(next.ui.getItemIndex('discover.clear'));
     expect(await restore()).toHaveLength(3);

@@ -21,15 +21,15 @@ export interface UpdateCheckResult {
 }
 
 export const GITHUB_RELEASE_API =
-  'https://api.github.com/repos/ReinierTutoriales/VireoFlux-TV/releases/latest';
+  'https://api.github.com/repos/ReinierTutoriales/VireoPlayTV/releases/latest';
 export const CHANNEL_RELEASE_URL =
-  'https://raw.githubusercontent.com/ReinierTutoriales/VireoFlux-TV/rules-channel/latest-release.json';
-const RELEASE_DOWNLOAD_ROOT = 'https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/';
+  'https://raw.githubusercontent.com/ReinierTutoriales/VireoPlayTV/rules-channel/latest-release.json';
+const RELEASE_DOWNLOAD_ROOT = 'https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/';
 const MAX_APK_BYTES = 256 * 1024 * 1024;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /**
- * FluxUpdate: checks official VireoFlux TV GitHub Releases conditionally with ETag caching,
+ * FluxUpdate: checks official VireoPlayTV GitHub Releases conditionally with ETag caching,
  * exponential backoff, anti-downgrade verification, and SHA-256 asset validation.
  * Never exposes APK installation to web content.
  */
@@ -275,7 +275,7 @@ function parseReleasePayload(
   const body = typeof payload['body'] === 'string' ? payload['body'] : '';
   const assets = Array.isArray(payload['assets']) ? payload['assets'] : [];
   // Match the exact artifact contract used by release-apk and the Android installer.
-  const expectedName = `VireoFlux-TV-${candidateVersion}-${abi}-gold.apk`;
+  const expectedName = `VireoPlayTV-${candidateVersion}-${abi}-gold.apk`;
   const expectedUrl = `${RELEASE_DOWNLOAD_ROOT}${rawTag}/${expectedName}`;
   for (const asset of assets) {
     if (!isRecord(asset) || asset['name'] !== expectedName) continue;

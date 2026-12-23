@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ALL_SPONSOR_CATEGORIES, ConfigurationStore, InMemoryStorageAdapter, SETTINGS_STORAGE_KEY } from '../../core/configuration/configuration-store.js';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import { SmartSkipModule } from '../../modules/playback/smart-skip.js';
 import { cleanTitleMarkers, ClearViewModule } from '../../modules/interface/clear-view.js';
@@ -236,15 +236,15 @@ describe('update checks need the installed version', () => {
 
   it('discards the previous update visit even when the user returns before the reply', async () => {
     const showUpdateDialog = vi.fn(() => true);
-    const runtime = new VireoFluxRuntime({ document: null, appVersion: '0.1.2', showUpdateDialog });
+    const runtime = new VireoPlayRuntime({ document: null, appVersion: '0.1.2', showUpdateDialog });
     await runtime.start();
     try {
       const check = vi.spyOn(runtime.update, 'checkForUpdate').mockResolvedValue({
         status: 'update_available',
         update: {
           version: '0.1.3', releaseNotes: '', sha256: 'a'.repeat(64),
-          assetName: 'VireoFlux-TV-0.1.3-armeabi-v7a-gold.apk',
-          assetUrl: 'https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.3/VireoFlux-TV-0.1.3-armeabi-v7a-gold.apk',
+          assetName: 'VireoPlayTV-0.1.3-armeabi-v7a-gold.apk',
+          assetUrl: 'https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.1.3/VireoPlayTV-0.1.3-armeabi-v7a-gold.apk',
         },
       });
       runtime.ui.open();
@@ -266,7 +266,7 @@ describe('update checks need the installed version', () => {
     const showUpdateDialog = vi.fn(() => true);
     const response = Promise.withResolvers<Response>();
     const fetchFn = vi.fn(() => response.promise);
-    const runtime = new VireoFluxRuntime({
+    const runtime = new VireoPlayRuntime({
       document: null, appVersion: '0.1.2', abi: 'armeabi-v7a', fetchFn,
       ...(nativeInstall ? { showUpdateDialog } : {}),
     });
@@ -281,13 +281,13 @@ describe('update checks need the installed version', () => {
     const row = runtime.ui.getItemIndex('update.checkNow');
     const manual = runtime.ui.activateRow(row);
     const automatic = runtime.commands.execute('update.check');
-    const apk = 'VireoFlux-TV-0.1.3-armeabi-v7a-gold.apk';
+    const apk = 'VireoPlayTV-0.1.3-armeabi-v7a-gold.apk';
     response.resolve(new Response(JSON.stringify({
       tag_name: 'v0.1.3',
       draft: false,
       prerelease: false,
       body: `${'a'.repeat(64)}  ${apk}`,
-      assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.3/${apk}` }],
+      assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.1.3/${apk}` }],
     })));
     await Promise.all([manual, automatic]);
     expect(fetchFn).toHaveBeenCalledTimes(1);
@@ -330,7 +330,7 @@ describe('update checks need the installed version', () => {
     await config.update(() => toggled);
 
     const sha = 'b'.repeat(64);
-    const apk = 'VireoFlux-TV-0.2.0-armeabi-v7a-gold.apk';
+    const apk = 'VireoPlayTV-0.2.0-armeabi-v7a-gold.apk';
     const fetchFn = vi.fn(async () =>
       new Response(
         JSON.stringify({
@@ -338,7 +338,7 @@ describe('update checks need the installed version', () => {
           draft: false,
           prerelease: false,
           body: `${sha}  ${apk}`,
-          assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
+          assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.2.0/${apk}` }],
         }),
         { status: 200 },
       ),
@@ -356,7 +356,7 @@ describe('update checks need the installed version', () => {
     await config.load();
     await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
     const sha = 'c'.repeat(64);
-    const apk = 'VireoFlux-TV-0.2.0-armeabi-v7a-gold.apk';
+    const apk = 'VireoPlayTV-0.2.0-armeabi-v7a-gold.apk';
     let channelReady = false;
     const fetchFn = vi.fn(async (input: string | URL | Request) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -370,7 +370,7 @@ describe('update checks need the installed version', () => {
             draft: false,
             prerelease: false,
             body: `${sha}  ${apk}`,
-            assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
+            assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.2.0/${apk}` }],
           }),
           { status: 200 },
         );
@@ -397,7 +397,7 @@ describe('update checks need the installed version', () => {
     await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
     let mirrorAvailable = false;
     const sha = 'd'.repeat(64);
-    const apk = 'VireoFlux-TV-0.2.0-armeabi-v7a-gold.apk';
+    const apk = 'VireoPlayTV-0.2.0-armeabi-v7a-gold.apk';
     const fetchFn = vi.fn(async (input: string | URL | Request) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url === GITHUB_RELEASE_API) {
@@ -410,7 +410,7 @@ describe('update checks need the installed version', () => {
             draft: false,
             prerelease: false,
             body: `${sha}  ${apk}`,
-            assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}` }],
+            assets: [{ name: apk, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.2.0/${apk}` }],
           }),
           { status: 200 },
         );
@@ -432,8 +432,8 @@ describe('update checks need the installed version', () => {
   });
 
   it('rejects APK metadata that the native updater cannot use', async () => {
-    const apk = 'VireoFlux-TV-0.2.0-arm64-v8a-gold.apk';
-    const url = `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${apk}`;
+    const apk = 'VireoPlayTV-0.2.0-arm64-v8a-gold.apk';
+    const url = `https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.2.0/${apk}`;
     const digestLine = `${'a'.repeat(64)}  ${apk}`;
     for (const [size, downloadUrl, body, status] of [
       [80_000_000, url, `Release notes\r\n${digestLine}\r\n`, 'update_available'],
@@ -459,8 +459,8 @@ describe('update checks need the installed version', () => {
     await config.update((s) => ({ ...s, update: { ...s.update, enabled: true, autoCheck: true } }));
     const sha3 = 'e'.repeat(64);
     const sha4 = 'f'.repeat(64);
-    const apk3 = 'VireoFlux-TV-0.1.3-armeabi-v7a-gold.apk';
-    const apk4 = 'VireoFlux-TV-0.1.4-armeabi-v7a-gold.apk';
+    const apk3 = 'VireoPlayTV-0.1.3-armeabi-v7a-gold.apk';
+    const apk4 = 'VireoPlayTV-0.1.4-armeabi-v7a-gold.apk';
     let step = 0;
     const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -471,7 +471,7 @@ describe('update checks need the installed version', () => {
             draft: false,
             prerelease: false,
             body: `${sha3}  ${apk3}`,
-            assets: [{ name: apk3, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.3/${apk3}` }],
+            assets: [{ name: apk3, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.1.3/${apk3}` }],
           }),
           { status: 200, headers: { etag: '"etag-013"' } },
         );
@@ -486,7 +486,7 @@ describe('update checks need the installed version', () => {
             draft: false,
             prerelease: false,
             body: `${sha4}  ${apk4}`,
-            assets: [{ name: apk4, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.1.4/${apk4}` }],
+            assets: [{ name: apk4, size: 80_000_000, browser_download_url: `https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.1.4/${apk4}` }],
           }),
           { status: 200 },
         );
@@ -550,7 +550,7 @@ describe('FluxClarity exposes every stored choice', () => {
           assets: names.map((name) => ({
             name,
             size: 80_000_000,
-            browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${name}`,
+            browser_download_url: `https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.2.0/${name}`,
           })),
         }),
         { status: 200 },
@@ -562,15 +562,15 @@ describe('FluxClarity exposes every stored choice', () => {
       update.enable();
       return update.checkForUpdate();
     };
-    expect(await check(undefined, ['VireoFlux-aarch64.apk', 'vireoflux-tv-0.2.0.apk'])).toEqual({
+    expect(await check(undefined, ['VireoPlay-aarch64.apk', 'vireoplay-tv-0.2.0.apk'])).toEqual({
       status: 'error', reason: 'Installed ABI unknown',
     });
-    expect(await check('x86', ['VireoFlux-TV-0.2.0-x86_64-gold.apk'])).toEqual({
+    expect(await check('x86', ['VireoPlayTV-0.2.0-x86_64-gold.apk'])).toEqual({
       status: 'no_compatible_apk', availableVersion: '0.2.0',
     });
-    expect((await check('x86', ['VireoFlux-TV-0.2.0-x86_64-gold.apk', 'VireoFlux-TV-0.2.0-x86-gold.apk'])).update?.assetName)
-      .toBe('VireoFlux-TV-0.2.0-x86-gold.apk');
-    expect((await check('armeabi-v7a', ['vireoflux-tv-armeabi-v7a.apk'])).status)
+    expect((await check('x86', ['VireoPlayTV-0.2.0-x86_64-gold.apk', 'VireoPlayTV-0.2.0-x86-gold.apk'])).update?.assetName)
+      .toBe('VireoPlayTV-0.2.0-x86-gold.apk');
+    expect((await check('armeabi-v7a', ['vireoplay-tv-armeabi-v7a.apk'])).status)
       .toBe('no_compatible_apk');
   });
 });

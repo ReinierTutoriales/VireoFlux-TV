@@ -97,7 +97,7 @@ jobs:
           # Keep the three newest rule files for clients that fetched an older manifest.
           printf '%s\n' rules-*.txt | sort -t- -k2 -n -r | tail -n +4 | xargs -r rm -f
           printf '%s\n' \
-            'Signed FluxShield rule channel and latest release metadata read by VireoFlux TV. Not an app release; nothing to install.' \
+            'Signed FluxShield rule channel and latest release metadata read by VireoPlayTV. Not an app release; nothing to install.' \
             'See docs/adr/0004-fluxshield-signed-rule-channel.md on main.' > README.md
           git add -A
           if git diff --cached --quiet; then

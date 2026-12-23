@@ -13,7 +13,7 @@ import {
   type ConfigurationStore,
   type SkipPolicy,
   type SponsorCategory,
-  type VireoFluxSettings,
+  type VireoPlaySettings,
 } from '../../core/configuration/configuration-store.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
@@ -57,13 +57,13 @@ export interface FluxUISettingItem {
   readonly label: string;
   readonly description: string;
   readonly kind?: 'switch' | 'action' | 'choice' | 'info';
-  readonly getValue: (settings: VireoFluxSettings) => boolean;
-  readonly getDisplayValue?: (settings: VireoFluxSettings, env: FluxChoiceEnv) => string;
+  readonly getValue: (settings: VireoPlaySettings) => boolean;
+  readonly getDisplayValue?: (settings: VireoPlaySettings, env: FluxChoiceEnv) => string;
   /** For `choice` rows: the options of the list that OK opens, in display order. */
-  readonly getChoices?: (settings: VireoFluxSettings, env: FluxChoiceEnv) => readonly FluxChoice[];
+  readonly getChoices?: (settings: VireoPlaySettings, env: FluxChoiceEnv) => readonly FluxChoice[];
   /** For `choice` rows: several options can be on; choosing one toggles it and keeps the list open. */
   readonly multi?: boolean;
-  readonly toggle: (current: VireoFluxSettings) => VireoFluxSettings;
+  readonly toggle: (current: VireoPlaySettings) => VireoPlaySettings;
   /**
    * For `action` rows: runs once per activation and returns optional feedback. The overlay
    * closes first unless the action only manages settings or shows feedback.
@@ -74,18 +74,18 @@ export interface FluxUISettingItem {
   /** For `action` rows that replace settings: OK opens Confirm and Cancel first. */
   readonly confirm?: boolean;
   /** For `action` rows that switch something for the current video or channel: its state now. */
-  readonly getSwitch?: (settings: VireoFluxSettings) => boolean;
+  readonly getSwitch?: (settings: VireoPlaySettings) => boolean;
   /** For `info` rows: the text shown under the label, read each time the page is shown. */
   readonly getInfo?: () => string | null | Promise<string | null>;
   /** Why the row cannot be used now, shown under its description; null when it can. */
-  readonly unavailable?: (settings: VireoFluxSettings) => FluxMessageKey | null;
+  readonly unavailable?: (settings: VireoPlaySettings) => FluxMessageKey | null;
 }
 
 /** One option of a `choice` row's list; its label is the message `value.<value>`. */
 export interface FluxChoice {
   readonly value: string;
   readonly selected: boolean;
-  readonly apply: (settings: VireoFluxSettings) => VireoFluxSettings;
+  readonly apply: (settings: VireoPlaySettings) => VireoPlaySettings;
 }
 
 /** What this TV can show, for lists and values that depend on it. */
@@ -101,9 +101,9 @@ export function choiceItem(
   category: FluxUISettingCategory,
   label: string,
   description: string,
-  getValue: (s: VireoFluxSettings) => boolean,
-  getDisplayValue: (s: VireoFluxSettings, env: FluxChoiceEnv) => string,
-  getChoices: (s: VireoFluxSettings, env: FluxChoiceEnv) => readonly FluxChoice[],
+  getValue: (s: VireoPlaySettings) => boolean,
+  getDisplayValue: (s: VireoPlaySettings, env: FluxChoiceEnv) => string,
+  getChoices: (s: VireoPlaySettings, env: FluxChoiceEnv) => readonly FluxChoice[],
 ): FluxUISettingItem {
   return { id, category, kind: 'choice', label, description, getValue, getDisplayValue, getChoices, toggle: (s) => s };
 }
@@ -117,11 +117,11 @@ export function listItem<T extends string | number>(
   category: FluxUISettingCategory,
   label: string,
   description: string,
-  getValue: (s: VireoFluxSettings) => boolean,
-  values: (s: VireoFluxSettings) => readonly T[],
-  current: (s: VireoFluxSettings) => T,
+  getValue: (s: VireoPlaySettings) => boolean,
+  values: (s: VireoPlaySettings) => readonly T[],
+  current: (s: VireoPlaySettings) => T,
   show: (value: T) => string,
-  set: (s: VireoFluxSettings, value: T) => VireoFluxSettings,
+  set: (s: VireoPlaySettings, value: T) => VireoPlaySettings,
 ): FluxUISettingItem {
   return choiceItem(id, category, label, description, getValue, (s) => show(current(s)), (s) => {
     const now = current(s);
@@ -172,13 +172,13 @@ export interface FluxPlayerHudState {
   readonly audioLabel?: string | null;
 }
 
-export function shownQuality(s: VireoFluxSettings, env: FluxChoiceEnv): string {
+export function shownQuality(s: VireoPlaySettings, env: FluxChoiceEnv): string {
   const stored = s.smartSpeed.preferredQuality ?? 'auto';
   const level = stored === 'auto' ? outputLevel(env.outputLines)?.[1] ?? 'auto' : stored;
   return level !== 'auto' && s.smartSpeed.preferHdr && env.supportsHdr ? `${level}-hdr` : level;
 }
 
-function qualityChoices(s: VireoFluxSettings, env: FluxChoiceEnv): readonly FluxChoice[] {
+function qualityChoices(s: VireoPlaySettings, env: FluxChoiceEnv): readonly FluxChoice[] {
   const current = shownQuality(s, env);
   return VIDEO_LEVELS.flatMap(([, level]) =>
     (env.supportsHdr ? [true, false] : [false]).map((hdr): FluxChoice => {
@@ -205,7 +205,7 @@ const AUDIO_FORMATS: readonly (readonly [string, AudioChannels, string, string])
 ];
 
 /** The stored audio preferences as one of AUDIO_FORMATS, or `audio-custom` for another mix. */
-export function audioFormatValue(s: VireoFluxSettings): string {
+export function audioFormatValue(s: VireoPlaySettings): string {
   const { audioChannels, audioBitrate } = s.smartSpeed;
   const codec = effectiveAudioCodec(s.smartSpeed);
   const found = AUDIO_FORMATS.find(([, channels, c, bitrate]) =>
@@ -213,7 +213,7 @@ export function audioFormatValue(s: VireoFluxSettings): string {
   return found?.[0] ?? 'audio-custom';
 }
 
-function audioFormatChoices(s: VireoFluxSettings): readonly FluxChoice[] {
+function audioFormatChoices(s: VireoPlaySettings): readonly FluxChoice[] {
   const current = audioFormatValue(s);
   return AUDIO_FORMATS.map(([value, audioChannels, audioCodec, audioBitrate]): FluxChoice => ({
     value,
@@ -223,8 +223,8 @@ function audioFormatChoices(s: VireoFluxSettings): readonly FluxChoice[] {
       smartSpeed: {
         ...c.smartSpeed,
         audioChannels,
-        audioCodec: audioCodec as VireoFluxSettings['smartSpeed']['audioCodec'],
-        audioBitrate: audioBitrate as VireoFluxSettings['smartSpeed']['audioBitrate'],
+        audioCodec: audioCodec as VireoPlaySettings['smartSpeed']['audioCodec'],
+        audioBitrate: audioBitrate as VireoPlaySettings['smartSpeed']['audioBitrate'],
       },
     }),
   }));
@@ -318,7 +318,7 @@ const SHIELD_ROWS: ReadonlySet<string> = new Set([
 ]);
 
 /** The switch a row depends on when that switch is off; such a row is shown disabled. */
-export function disabledDependency(id: string, settings: VireoFluxSettings): FluxMessageKey | null {
+export function disabledDependency(id: string, settings: VireoPlaySettings): FluxMessageKey | null {
   if (SHIELD_ROWS.has(id) && !settings.contentFilter.enabled) return 'dependency.shield';
   if (id.startsWith('smartSkip.policy.') && !settings.smartSkip.enabled) return 'dependency.skip';
   if ((id === 'smartSkip.channelExemption' || id === 'smartSkip.highlight') && !settings.smartSkip.enabled) return 'dependency.skip';
@@ -343,7 +343,7 @@ function sameValue(a: unknown, b: unknown): boolean {
  * Applies an option against the settings current when the queued write runs. Choosing what is
  * already stored returns the same object, so nothing is serialized or written.
  */
-function applyIfChanged(current: VireoFluxSettings, choice: FluxChoice): VireoFluxSettings {
+function applyIfChanged(current: VireoPlaySettings, choice: FluxChoice): VireoPlaySettings {
   const next = choice.apply(current);
   return sameValue(next, current) ? current : next;
 }
@@ -353,8 +353,8 @@ function boolItem(
   category: FluxUISettingCategory,
   label: string,
   description: string,
-  getValue: (s: VireoFluxSettings) => boolean,
-  toggle: (s: VireoFluxSettings) => VireoFluxSettings,
+  getValue: (s: VireoPlaySettings) => boolean,
+  toggle: (s: VireoPlaySettings) => VireoPlaySettings,
 ): FluxUISettingItem {
   return { id, category, label, description, getValue, toggle };
 }
@@ -761,12 +761,12 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     }),
   ),
 ];
-const OVERLAY_ID = 'vireoflux-tv-settings-overlay';
-const CLOCK_ID = 'vireoflux-tv-clock';
-const HUD_ID = 'vireoflux-player-hud';
-const ACTION_TOAST_ID = 'vireoflux-action-toast';
-const SKIP_TOAST_ID = 'vireoflux-skip-toast';
-const STYLE_ID = 'vireoflux-tv-ui-styles';
+const OVERLAY_ID = 'vireoplay-tv-settings-overlay';
+const CLOCK_ID = 'vireoplay-tv-clock';
+const HUD_ID = 'vireoplay-player-hud';
+const ACTION_TOAST_ID = 'vireoplay-action-toast';
+const SKIP_TOAST_ID = 'vireoplay-skip-toast';
+const STYLE_ID = 'vireoplay-tv-ui-styles';
 
 const CLOSE_KEYS = new Set(['Escape', 'Backspace', 'GoBack', 'BrowserBack']);
 const ACTIVATE_KEYS = new Set(['Enter', ' ', 'Select']);
@@ -922,17 +922,17 @@ function setAttr(el: Element, name: string, value: string): void {
 }
 
 /**
- * FluxUI: the VireoFlux TV settings surface, drawn over the TV client.
+ * FluxUI: the VireoPlayTV settings surface, drawn over the TV client.
  * - A right-side panel. The main menu lists each page with its icon and summary (its switch, or
  *   its main list's value). OK opens the page: TV Material 3 list items under section headers, with
  *   switches, lists of options (radio buttons or checkboxes), actions and information rows. Rows
  *   whose switch is off are drawn disabled. The focused card is inverted for 10-foot legibility.
  * - D-pad: Up/Down move, OK or Right opens a page or a list, OK toggles or chooses, Left and Back
  *   return one level (list, page, menu); Back then closes, restoring the previous focus.
- * - Opened from the remote Menu key (native hand-off) or the in-player VireoFlux entry; there is
+ * - Opened from the remote Menu key (native hand-off) or the in-player VireoPlayTV entry; there is
  *   no permanently visible button.
  * - Text follows the TV language (English or Spanish) unless `ui.locale` pins one. The AMOLED
- *   setting turns VireoFlux surfaces pure black and never paints TV client surfaces.
+ *   setting turns VireoPlayTV surfaces pure black and never paints TV client surfaces.
  * - Player HUD, action toasts, skip prompt and the optional clock hold no timers while hidden.
  */
 export class FluxUIModule implements FeatureModule {
@@ -1104,7 +1104,7 @@ export class FluxUIModule implements FeatureModule {
   }
 
   /** Why a row cannot be used now: its own condition, then the switch it depends on. */
-  private unavailable(item: FluxUISettingItem, settings: VireoFluxSettings): FluxMessageKey | null {
+  private unavailable(item: FluxUISettingItem, settings: VireoPlaySettings): FluxMessageKey | null {
     return item.unavailable?.(settings) ?? disabledDependency(item.id, settings);
   }
 
@@ -1717,15 +1717,15 @@ export class FluxUIModule implements FeatureModule {
     const root = this.doc.documentElement as HTMLElement | undefined;
     if (!root || typeof root.setAttribute !== 'function') return;
     const uiSettings = this.config.get().ui;
-    setAttr(root, 'data-vireoflux-theme', uiSettings.theme);
-    setAttr(root, 'data-vireoflux-reduce-motion', String(uiSettings.reduceMotion));
+    setAttr(root, 'data-vireoplay-theme', uiSettings.theme);
+    setAttr(root, 'data-vireoplay-reduce-motion', String(uiSettings.reduceMotion));
   }
 
   private clearSurfaceAttributes(): void {
     const root = this.doc?.documentElement as HTMLElement | undefined;
     if (!root || typeof root.removeAttribute !== 'function') return;
-    root.removeAttribute('data-vireoflux-theme');
-    root.removeAttribute('data-vireoflux-reduce-motion');
+    root.removeAttribute('data-vireoplay-theme');
+    root.removeAttribute('data-vireoplay-reduce-motion');
   }
 
   private span(doc: Document, className: string, text = ''): HTMLElement {
@@ -1885,7 +1885,7 @@ export class FluxUIModule implements FeatureModule {
     pageIndex: number,
   ): RowView {
     const row = this.createRow(doc);
-    row.className = 'vireoflux-setting-row vf-page-row';
+    row.className = 'vireoplay-setting-row vf-page-row';
     row.dataset['page'] = page.category;
     const chip = this.span(doc, 'vf-icon-chip');
     chip.appendChild(this.icon(doc, page.icon));
@@ -1918,7 +1918,7 @@ export class FluxUIModule implements FeatureModule {
     // An action that switches something for the current channel is drawn and announced as a switch.
     const kind = item.kind === 'action' && item.getSwitch ? 'switch' : (item.kind ?? 'switch');
     const row = this.createRow(doc);
-    row.className = 'vireoflux-setting-row';
+    row.className = 'vireoplay-setting-row';
     row.dataset['index'] = String(itemIndex);
     row.dataset['id'] = item.id;
     row.dataset['kind'] = kind;
@@ -1996,7 +1996,7 @@ export class FluxUIModule implements FeatureModule {
     item: FluxUISettingItem,
   ): RowView {
     const row = this.createRow(doc);
-    row.className = 'vireoflux-setting-row vf-choice-row';
+    row.className = 'vireoplay-setting-row vf-choice-row';
     row.dataset['value'] = choice.value;
     row.setAttribute('role', 'option');
     const label = this.valueText(choice.value, locale);
@@ -2246,7 +2246,7 @@ function brandMask(): string {
 const O = `#${OVERLAY_ID}`;
 
 /**
- * Only VireoFlux elements are styled; AMOLED only changes VireoFlux surface colors. Sizes derive
+ * Only VireoPlayTV elements are styled; AMOLED only changes VireoPlayTV surface colors. Sizes derive
  * from one viewport-relative base: 1em is 16dp of the 960 x 540 dp Android TV layout (32px at
  * 1920 x 1080, 64px at 3840 x 2160), so 720p, 1080p and 4K keep the same proportions. Surfaces sit
  * inside the 5% overscan margins of the Android TV layout guide (48dp sides, 27dp top and bottom).
@@ -2263,10 +2263,10 @@ const O = `#${OVERLAY_ID}`;
  */
 export const FLUX_UI_CSS = [
   `:root{--vf-base:max(14px,min(calc(100vw / 60),calc(100vh / 33.75)));--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
-  // AMOLED: pure black VireoFlux surfaces only. TV client surfaces are never painted: the engine
+  // AMOLED: pure black VireoPlayTV surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
-  `html[data-vireoflux-theme="amoled"]{--vf-panel:#000;--vf-line:#252b2c;--vf-track:#252b2c}`,
-  // CSS containment keeps layout and paint of VireoFlux surfaces from invalidating the TV page.
+  `html[data-vireoplay-theme="amoled"]{--vf-panel:#000;--vf-line:#252b2c;--vf-track:#252b2c}`,
+  // CSS containment keeps layout and paint of VireoPlayTV surfaces from invalidating the TV page.
   // Panel: Material 3 large shape and tonal surfaces. Per Cobalt's clients performance guide
   // (cobalt/doc/clients_performance_guide.md, 27.lts.22): no overflow clipping under rounded
   // corners, no opacity animation of the panel subtree (it needs an offscreen surface), no shadows.
@@ -2277,7 +2277,7 @@ export const FLUX_UI_CSS = [
   `${O} .vf-header{display:flex;align-items:center;padding:1.2em 1.3em .9em}`,
   `${O} .vf-brand{display:flex;align-items:center;gap:.6em;min-width:0}`,
   `${O} .vf-back{width:1.2em;height:1.2em;color:var(--vf-muted)}`,
-  // The VireoFlux TV emblem (tooling/build-brand-assets.py) in the logo's cyan.
+  // The VireoPlayTV emblem (tooling/build-brand-assets.py) in the logo's cyan.
   `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:#05f1f5;mask:${brandMask()} center/contain no-repeat}`,
   `${O} .vf-title{font-size:1.375em;line-height:1.27;white-space:nowrap}`,
   // Track and thumb move together. A single press glides; a held key snaps so the list never trails input.
@@ -2295,8 +2295,8 @@ export const FLUX_UI_CSS = [
   // inverse surface and a 1.05 scale on focus, 8dp corners, 16dp x 12dp padding, 8dp between leading,
   // text and trailing content, 48dp one-line and 64dp two-line minimum heights. Only transform and
   // colors change.
-  `${O} .vireoflux-setting-row{display:flex;align-items:center;gap:.5em;width:100%;min-height:3em;flex-shrink:0;margin:0;padding:.75em 1em;border:0;border-radius:.5em;background:transparent;color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
-  `${O} .vireoflux-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}`,
+  `${O} .vireoplay-setting-row{display:flex;align-items:center;gap:.5em;width:100%;min-height:3em;flex-shrink:0;margin:0;padding:.75em 1em;border:0;border-radius:.5em;background:transparent;color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
+  `${O} .vireoplay-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}`,
   `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.2em;height:1.2em;background:currentColor;mask:var(--vf-icon) center/contain no-repeat}`,
   // Outline at rest, filled on focus and in the header (Material 3); one rule when both are equal.
   ...(Object.keys(FLUX_ICONS) as FluxIcon[]).map((name) => {
@@ -2304,21 +2304,21 @@ export const FLUX_UI_CSS = [
     const rest = `.vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(icon.outline)}}`;
     return icon.filled === undefined
       ? rest
-      : `${rest}${O} .vireoflux-setting-row:focus .vf-icon[data-icon="${name}"],${O} .vf-header .vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(icon.filled)}}`;
+      : `${rest}${O} .vireoplay-setting-row:focus .vf-icon[data-icon="${name}"],${O} .vf-header .vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(icon.filled)}}`;
   }),
   `${O} .vf-icon-chip{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:2.1em;height:2.1em;border-radius:50%;background:var(--vf-accent-soft);color:var(--vf-accent)}`,
-  `${O} .vireoflux-setting-row:focus .vf-icon-chip{background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
+  `${O} .vireoplay-setting-row:focus .vf-icon-chip{background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
   `${O} .vf-header .vf-icon{width:1.35em;height:1.35em;color:var(--vf-accent)}`,
   `${O} .vf-header .vf-back{color:var(--vf-muted)}`,
   `${O} .vf-row-text{display:flex;flex-direction:column;flex:1;min-width:0}`,
   `${O} .vf-row-label{font-size:1em;font-weight:500;line-height:1.5;letter-spacing:.0125em}`,
   `${O} .vf-row-desc{font-size:.75em;line-height:1.33;letter-spacing:.0167em;color:var(--vf-muted)}`,
-  `${O} .vireoflux-setting-row:focus .vf-row-desc{color:var(--vf-focus-muted)}`,
+  `${O} .vireoplay-setting-row:focus .vf-row-desc{color:var(--vf-focus-muted)}`,
   `${O} .vf-control{display:inline-flex;align-items:center;gap:.3em;flex-shrink:0;color:var(--vf-muted)}`,
-  `${O} .vireoflux-setting-row:focus .vf-control{color:var(--vf-focus-text)}`,
+  `${O} .vireoplay-setting-row:focus .vf-control{color:var(--vf-focus-text)}`,
   `${O} .vf-value{font-size:.875em;font-weight:500;line-height:1.429;letter-spacing:.007em;min-width:2.6em;text-align:center;font-variant-numeric:tabular-nums}`,
   `${O} .vf-state{font-size:.75em;font-weight:500;line-height:1.333;min-width:0;padding:.3em .6em;border-radius:1em;background:var(--vf-track)}`,
-  `${O} .vireoflux-setting-row:focus .vf-state{background:rgba(43,50,50,.1)}`,
+  `${O} .vireoplay-setting-row:focus .vf-state{background:rgba(43,50,50,.1)}`,
   `${O} .vf-page-row[data-state="on"] .vf-state{background:var(--vf-accent-soft);color:var(--vf-accent)}`,
   `${O} .vf-page-row:focus[data-state="on"] .vf-state{background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
   `${O} .vf-chevron{width:1.1em;height:1.1em;opacity:.65}`,
@@ -2326,7 +2326,7 @@ export const FLUX_UI_CSS = [
   `${O} .vf-section{display:block;flex-shrink:0;padding:.9em .8em .15em;font-size:.875em;font-weight:500;line-height:1.43;letter-spacing:.007em;color:var(--vf-accent)}`,
   // Disabled rows (their switch is off): content at the Material 3 disabled opacity, still focusable
   // so the reason under the label can be read.
-  `${O} .vireoflux-setting-row[aria-disabled="true"] .vf-row-label,${O} .vireoflux-setting-row[aria-disabled="true"] .vf-control{opacity:.38}`,
+  `${O} .vireoplay-setting-row[aria-disabled="true"] .vf-row-label,${O} .vireoplay-setting-row[aria-disabled="true"] .vf-control{opacity:.38}`,
   // Lists of options: one-line rows (48dp, TV one-line list item) led by a radio button, or a
   // checkbox where several options can be on (androidx tv-material RadioButtonTokens: 20dp icon,
   // 2dp ring; CheckboxTokens: 18dp box, 2dp outline, 2dp corners).
@@ -2346,13 +2346,13 @@ export const FLUX_UI_CSS = [
   `${O} .vf-switch{position:relative;display:inline-block;box-sizing:border-box;width:2.5em;height:1.5em;border-radius:.75em;border:.094em solid var(--vf-outline);background:var(--vf-track);transition:background-color .15s var(--vf-ease),border-color .15s var(--vf-ease)}`,
   `${O} .vf-knob{position:absolute;inset-block-start:50%;inset-inline-start:.281em;display:flex;align-items:center;justify-content:center;width:.75em;height:.75em;margin-block-start:-.375em;border-radius:50%;background:var(--vf-outline);color:var(--vf-accent);transition:transform .15s var(--vf-ease)}`,
   `${O} .vf-knob-icon{width:.5em;height:.5em;visibility:hidden}`,
-  `${O} .vireoflux-setting-row[data-state="on"] .vf-switch{background:var(--vf-accent);border-color:var(--vf-accent)}`,
-  `${O} .vireoflux-setting-row[data-state="on"] .vf-knob{background:var(--vf-on-accent);transform:translateX(1em) scale(1.5)}`,
-  `${O} .vireoflux-setting-row[data-state="on"] .vf-knob-icon{visibility:visible}`,
-  `${O} .vireoflux-setting-row:focus[data-state="on"] .vf-switch{background:var(--vf-focus-accent);border-color:var(--vf-focus-accent)}`,
-  `${O} .vireoflux-setting-row:focus[data-state="on"] .vf-knob{background:var(--vf-on-focus-accent);color:var(--vf-focus-accent)}`,
-  `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-switch{border-color:var(--vf-focus-muted);background:transparent}`,
-  `${O} .vireoflux-setting-row:focus[data-state="off"] .vf-knob{background:var(--vf-focus-muted)}`,
+  `${O} .vireoplay-setting-row[data-state="on"] .vf-switch{background:var(--vf-accent);border-color:var(--vf-accent)}`,
+  `${O} .vireoplay-setting-row[data-state="on"] .vf-knob{background:var(--vf-on-accent);transform:translateX(1em) scale(1.5)}`,
+  `${O} .vireoplay-setting-row[data-state="on"] .vf-knob-icon{visibility:visible}`,
+  `${O} .vireoplay-setting-row:focus[data-state="on"] .vf-switch{background:var(--vf-focus-accent);border-color:var(--vf-focus-accent)}`,
+  `${O} .vireoplay-setting-row:focus[data-state="on"] .vf-knob{background:var(--vf-on-focus-accent);color:var(--vf-focus-accent)}`,
+  `${O} .vireoplay-setting-row:focus[data-state="off"] .vf-switch{border-color:var(--vf-focus-muted);background:transparent}`,
+  `${O} .vireoplay-setting-row:focus[data-state="off"] .vf-knob{background:var(--vf-focus-muted)}`,
   `${O} .vf-hint{font-size:.6875em;font-weight:500;line-height:1.455;letter-spacing:.045em;color:var(--vf-faint);padding:.85em 1.9em 1.1em;border-top:1px solid var(--vf-line)}`,
   // Ambient surfaces
   `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.85);letter-spacing:.02em;pointer-events:none}`,
@@ -2368,8 +2368,8 @@ export const FLUX_UI_CSS = [
   // at 80% at rest, on surface with a 1.1 scale on focus.
   `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;border:0;outline:none;background:rgba(60,73,75,.8);color:rgba(221,228,228,.8);transition:transform .15s var(--vf-ease)}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.1)}`,
-  // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoFlux surfaces.
-  `html[data-vireoflux-reduce-motion="true"] *{transition:none!important;animation:none!important}`,
+  // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoPlayTV surfaces.
+  `html[data-vireoplay-reduce-motion="true"] *{transition:none!important;animation:none!important}`,
   `@media (prefers-reduced-motion:reduce){${O} *,#${SKIP_TOAST_ID}{transition:none!important;animation:none!important}}`,
 ].join('');
 

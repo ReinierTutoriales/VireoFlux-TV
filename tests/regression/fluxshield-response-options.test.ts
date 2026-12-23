@@ -72,8 +72,8 @@ describe('FluxShield response options', () => {
 
   it('keeps the option names identical in the bundle, the native bridge and the packaged rules', () => {
     const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
-    const javaBlock = /VIREOFLUX_RESPONSE_OPTIONS =[\s\S]*?\)\)\);/.exec(
-      read('../../engine/cobalt/patches/0004-vireoflux-runtime-bridge.patch'),
+    const javaBlock = /VIREOPLAY_RESPONSE_OPTIONS =[\s\S]*?\)\)\);/.exec(
+      read('../../engine/cobalt/patches/0004-vireoplay-runtime-bridge.patch'),
     )?.[0] ?? '';
     const javaNames = [...javaBlock.matchAll(/"([a-z.-]+)"/g)].map((m) => m[1]);
     expect(javaNames.sort()).toEqual([...RESPONSE_OPTION_NAMES].sort());
@@ -195,7 +195,7 @@ describe('document-start activation (regression: one runtime per document)', () 
       location: { href: 'https://www.youtube.com/tv#/home', origin: 'https://www.youtube.com' },
       document: doc,
       localStorage: area,
-      VireoFluxNativeBridge: { setResponseOptions },
+      VireoPlayNativeBridge: { setResponseOptions },
     });
     Object.assign(view, { top: view });
 

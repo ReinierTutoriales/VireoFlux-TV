@@ -68,8 +68,8 @@ def component(name: str, abi: str) -> str:
         return name
     if name.startswith("lib/"):
         return "lib/other ABIs"
-    if name.startswith("assets/vireoflux/"):
-        return "assets/vireoflux"
+    if name.startswith("assets/vireoplay/"):
+        return "assets/vireoplay"
     if name.endswith(".pak"):
         return "*.pak resources"
     if name.startswith("classes") and name.endswith(".dex"):
@@ -97,7 +97,7 @@ def size_breakdown(archive: zipfile.ZipFile, abi: str) -> list[dict]:
 
 
 def report_sizes(out: Path, apk_bytes: int, breakdown: list[dict]) -> None:
-    (out / "vireoflux-apk-size.json").write_text(
+    (out / "vireoplay-apk-size.json").write_text(
         json.dumps({"apk_size_bytes": apk_bytes, "components": breakdown}, indent=2) + "\n")
     lines = ["| Component | Files | Stored in APK | Uncompressed |", "|---|---:|---:|---:|"]
     lines += [f"| `{item['component']}` | {item['files']} | {item['stored_bytes']:,} "
@@ -147,7 +147,7 @@ def check_signature(apk: Path, apksigner: Path, expected_cert: Path | None) -> s
     return digests[0]
 
 
-APPLICATION_ID = "com.reiniertutoriales.vireofluxtv"
+APPLICATION_ID = "com.reiniertutoriales.vireoplaytv"
 
 
 def check_identity(apk: Path, aapt2: Path, abi: str, version: str) -> int:
@@ -185,10 +185,10 @@ def check_identity(apk: Path, aapt2: Path, abi: str, version: str) -> int:
 
 def verify(out: Path, apksigner: Path | None = None, expected_cert: Path | None = None,
            aapt2: Path | None = None) -> None:
-    manifest = json.loads((out / "vireoflux-artifact-manifest.json").read_text())
+    manifest = json.loads((out / "vireoplay-artifact-manifest.json").read_text())
     abi = {"android-arm64": "arm64-v8a", "android-arm": "armeabi-v7a", "android-x86": "x86"}[manifest["platform"]]
     name = manifest["apk_file"]
-    if not re.fullmatch(rf"VireoFlux-TV-[0-9]+\.[0-9]+\.[0-9]+-{re.escape(abi)}-(devel|qa|gold)\.apk", name):
+    if not re.fullmatch(rf"VireoPlayTV-[0-9]+\.[0-9]+\.[0-9]+-{re.escape(abi)}-(devel|qa|gold)\.apk", name):
         raise ValueError(f"APK name does not state version, ABI {abi} and build type: {name}")
     apk = out / "apks" / name
     if manifest.get("abi") != abi or manifest["apk_size_bytes"] != apk.stat().st_size:
@@ -200,11 +200,11 @@ def verify(out: Path, apksigner: Path | None = None, expected_cert: Path | None 
         names = archive.namelist()
         if "AndroidManifest.xml" not in names or not any(n.startswith(f"lib/{abi}/") and n.endswith(".so") for n in names):
             raise ValueError("APK manifest or expected native ABI missing")
-        content_filter = f"lib/{abi}/libvireoflux_content_filter.so"
+        content_filter = f"lib/{abi}/libvireoplay_content_filter.so"
         if names.count(content_filter) != 1:
             raise ValueError("Content filter module missing or duplicated")
         check_shared_object(archive.read(content_filter), abi)
-        rules_path = "assets/vireoflux/default-rules.txt"
+        rules_path = "assets/vireoplay/default-rules.txt"
         if names.count(rules_path) != 1:
             raise ValueError("Bundled rules missing or duplicated")
         rules = archive.getinfo(rules_path)
@@ -214,8 +214,8 @@ def verify(out: Path, apksigner: Path | None = None, expected_cert: Path | None 
         with archive.open(rules) as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != digest_file.read_text().strip():
                 raise ValueError("Bundled rules SHA-256 mismatch")
-        module_dir = "assets/vireoflux/modules/"
-        bundle = module_dir + "vireoflux-modules.js"
+        module_dir = "assets/vireoplay/modules/"
+        bundle = module_dir + "vireoplay-modules.js"
         metadata = module_dir + "manifest.json"
         if names.count(bundle) != 1 or names.count(metadata) != 1:
             raise ValueError("Module assets missing or duplicated")
@@ -233,7 +233,7 @@ def verify(out: Path, apksigner: Path | None = None, expected_cert: Path | None 
     report_sizes(out, apk.stat().st_size, breakdown)
     print(f"Verified APK integrity, native ABI {abi} and content filter module")
     if aapt2 is not None:
-        version = re.match(r"VireoFlux-TV-([0-9]+\.[0-9]+\.[0-9]+)-", name).group(1)
+        version = re.match(r"VireoPlayTV-([0-9]+\.[0-9]+\.[0-9]+)-", name).group(1)
         code = check_identity(apk, aapt2, abi, version)
         print(f"Verified APK identity: {APPLICATION_ID} {version} (versionCode {code}), {abi} only, "
               "TV launcher, not debuggable")
@@ -251,7 +251,7 @@ if __name__ == "__main__":
     else:
         import argparse
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("out", type=Path, help="Build output directory with vireoflux-artifact-manifest.json")
+        parser.add_argument("out", type=Path, help="Build output directory with vireoplay-artifact-manifest.json")
         parser.add_argument("--apksigner", type=Path, help="apksigner used to verify the signature")
         parser.add_argument("--expected-cert", type=Path,
                             help="File with the SHA-256 of the only certificate allowed to sign the APK")

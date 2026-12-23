@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Read-only ADB baseline and codec measurement script for VireoFlux TV.
+# Read-only ADB baseline and codec measurement script for VireoPlayTV.
 # Does not install APKs, inject key events, or modify TV system settings.
 
 device="${ADB_DEVICE:?Set ADB_DEVICE to the TV address, for example ADB_DEVICE=<tv-ip>:5555}"
-pkg="com.reiniertutoriales.vireofluxtv"
+pkg="com.reiniertutoriales.vireoplaytv"
 activity="dev.cobalt.app.MainActivity"
 label="${1:-baseline}"
 reps="${REPS:-3}"
@@ -33,7 +33,7 @@ section() {
   printf '\n==================== %s ====================\n' "$1" | tee -a "$report"
 }
 
-printf 'VireoFlux TV ADB baseline measurement (%s) - %s\n' "$label" "$(date -Iseconds)" > "$report"
+printf 'VireoPlayTV ADB baseline measurement (%s) - %s\n' "$label" "$(date -Iseconds)" > "$report"
 adb connect "$device" | tee -a "$report"
 
 section "0. Device and installed package"
@@ -83,7 +83,7 @@ summary "WaitTime " "$(IFS=,; echo "${waits[*]}")" | tee -a "$report"
 section "2. Idle snapshot (after cold launch, autoplay previews off)"
 sleep 5
 adb -s "$device" shell dumpsys meminfo "$pkg" | grep -E "TOTAL PSS:|TOTAL RSS:|TOTAL SWAP|Native Heap|Dalvik Heap|Graphics|GL mtrack" | tee -a "$report" || true
-adb -s "$device" shell top -b -n "$top_samples" -d 1 | grep -iE "vireoflux|PID" | tee -a "$report" || true
+adb -s "$device" shell top -b -n "$top_samples" -d 1 | grep -iE "vireoplay|PID" | tee -a "$report" || true
 
 section "3. Playback capture (same video, autoplay previews off)"
 adb -s "$device" logcat -c
@@ -109,10 +109,10 @@ done
 if ((peak > 0)); then printf 'Highest sampled playback PSS (KiB): %d\n' "$peak" | tee -a "$report"; fi
 
 printf -- "--- top -b -n %s (playback) ---\n" "$top_samples" | tee -a "$report"
-adb -s "$device" shell top -b -n "$top_samples" -d 1 | grep -iE "vireoflux|PID" | tee -a "$report" || true
+adb -s "$device" shell top -b -n "$top_samples" -d 1 | grep -iE "vireoplay|PID" | tee -a "$report" || true
 
 printf -- '--- dumpsys SurfaceFlinger ---\n' | tee -a "$report"
-adb -s "$device" shell dumpsys SurfaceFlinger | grep -iE "vireoflux|SurfaceView|BufferStateLayer|activeBuffer|frameRate|refresh-rate" | tee -a "$report" || true
+adb -s "$device" shell dumpsys SurfaceFlinger | grep -iE "vireoplay|SurfaceView|BufferStateLayer|activeBuffer|frameRate|refresh-rate" | tee -a "$report" || true
 
 printf -- '--- dumpsys media.codec ---\n' | tee -a "$report"
 adb -s "$device" shell dumpsys media.codec | grep -iE "c2\.|OMX\.|video/|frame|color|width|height" | head -n 80 | tee -a "$report" || true
@@ -120,5 +120,5 @@ adb -s "$device" shell dumpsys media.codec | grep -iE "c2\.|OMX\.|video/|frame|c
 printf -- '--- logcat (MediaCodec, c2., decoded_frames, preroll) ---\n' | tee -a "$report"
 (umask 077; adb -s "$device" logcat -d | sed -E -f "$(dirname "$0")/adb-log-redact.sed" > "$logfile")
 
-grep -E "MediaCodec|c2\.|decoded_frames|preroll|VireoFlux|Chromium|Starboard" "$logfile" | head -n 150 | tee -a "$report" || true
+grep -E "MediaCodec|c2\.|decoded_frames|preroll|VireoPlay|Chromium|Starboard" "$logfile" | head -n 150 | tee -a "$report" || true
 printf 'Saved report: %s\nSaved sanitized logcat (private, all processes): %s\n' "$report" "$logfile"

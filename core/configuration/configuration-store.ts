@@ -1,9 +1,9 @@
 import { CHANNEL_ID } from '../validation/media-input.js';
 import { TypedEventBus, type DisposeFn } from '../events/typed-event-bus.js';
 
-export const SETTINGS_STORAGE_KEY = 'vireoflux.settings';
+export const SETTINGS_STORAGE_KEY = 'vireoplay.settings';
 /** Previous settings text, kept before a migration, a restore or a reset. */
-export const SETTINGS_BACKUP_KEY = 'vireoflux.settings.backup';
+export const SETTINGS_BACKUP_KEY = 'vireoplay.settings.backup';
 const MAX_BACKUP_CHARS = 64 * 1024;
 export const CURRENT_SETTINGS_SCHEMA_VERSION = 6;
 
@@ -154,7 +154,7 @@ export type FluxUITheme = 'amoled' | 'standard';
 
 export interface FluxUISettings {
   readonly enabled: boolean;
-  /** `amoled`: pure black VireoFlux surfaces; TV client surfaces are never painted (they would hide the video). */
+  /** `amoled`: pure black VireoPlayTV surfaces; TV client surfaces are never painted (they would hide the video). */
   readonly theme: FluxUITheme;
   readonly showClock: boolean;
   /** Shows the playing video's intrinsic resolution in the player HUD. */
@@ -173,7 +173,7 @@ export interface FluxUpdateSettings {
   readonly autoCheck: boolean;
 }
 
-export interface VireoFluxSettings {
+export interface VireoPlaySettings {
   readonly schemaVersion: typeof CURRENT_SETTINGS_SCHEMA_VERSION;
   readonly smartSpeed: SmartSpeedSettings;
   readonly smartSkip: SmartSkipSettings;
@@ -307,7 +307,7 @@ function createPrimarySettingsStorage(view: { readonly localStorage?: Storage } 
   return new InMemoryStorageAdapter();
 }
 
-const DEFAULT_SETTINGS: VireoFluxSettings = {
+const DEFAULT_SETTINGS: VireoPlaySettings = {
   schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
   smartSpeed: {
     defaultRate: 1,
@@ -398,13 +398,13 @@ export const DEFAULT_CAPTION_STYLE: FluxCaptionsSettings = DEFAULT_SETTINGS.capt
 
 interface SettingsEvents {
   readonly changed: {
-    readonly previous: VireoFluxSettings;
-    readonly current: VireoFluxSettings;
+    readonly previous: VireoPlaySettings;
+    readonly current: VireoPlaySettings;
   };
 }
 
 /**
- * Single source of truth for owned VireoFlux TV settings with schema migration and serialized writes.
+ * Single source of truth for owned VireoPlayTV settings with schema migration and serialized writes.
  *
  * Every change runs in one queue: it is computed from the latest committed settings, written, and
  * only then becomes visible through `get()` and the `changed` event. A failed write leaves memory
@@ -414,7 +414,7 @@ interface SettingsEvents {
 export class ConfigurationStore {
   private readonly storage: StorageAdapter;
   private readonly bus = new TypedEventBus<SettingsEvents>();
-  private current: VireoFluxSettings = DEFAULT_SETTINGS;
+  private current: VireoPlaySettings = DEFAULT_SETTINGS;
   private queue: Promise<unknown> = Promise.resolve();
   private disposed = false;
 
@@ -422,7 +422,7 @@ export class ConfigurationStore {
     this.storage = storage ?? new InMemoryStorageAdapter();
   }
 
-  public load(): Promise<VireoFluxSettings> {
+  public load(): Promise<VireoPlaySettings> {
     return this.enqueue(async () => {
       const raw = await this.storage.read(SETTINGS_STORAGE_KEY);
       let next = DEFAULT_SETTINGS;
@@ -456,22 +456,22 @@ export class ConfigurationStore {
     });
   }
 
-  public get(): VireoFluxSettings {
+  public get(): VireoPlaySettings {
     return this.current;
   }
 
   public onChange(
     listener: (payload: {
-      readonly previous: VireoFluxSettings;
-      readonly current: VireoFluxSettings;
+      readonly previous: VireoPlaySettings;
+      readonly current: VireoPlaySettings;
     }) => void,
   ): DisposeFn {
     return this.bus.subscribe('changed', listener);
   }
 
   public update(
-    updater: (current: VireoFluxSettings) => VireoFluxSettings,
-  ): Promise<VireoFluxSettings> {
+    updater: (current: VireoPlaySettings) => VireoPlaySettings,
+  ): Promise<VireoPlaySettings> {
     if (this.disposed) {
       return Promise.reject(new Error('ConfigurationStore is disposed'));
     }
@@ -504,7 +504,7 @@ export class ConfigurationStore {
   }
 
   /** Returns every setting to its default and keeps the replaced settings as the backup. */
-  public reset(): Promise<VireoFluxSettings> {
+  public reset(): Promise<VireoPlaySettings> {
     return this.enqueue(async () => {
       await this.replaceKeepingBackup(DEFAULT_SETTINGS);
       return this.current;
@@ -516,7 +516,7 @@ export class ConfigurationStore {
     this.bus.dispose();
   }
 
-  private async replaceKeepingBackup(replacement: VireoFluxSettings): Promise<void> {
+  private async replaceKeepingBackup(replacement: VireoPlaySettings): Promise<void> {
     const next = migrateSettings({
       ...replacement,
       contentFilter: { ...replacement.contentFilter, enabled: this.current.contentFilter.enabled },
@@ -524,7 +524,7 @@ export class ConfigurationStore {
     await this.persist(next, true);
   }
 
-  private async persist(next: VireoFluxSettings, keepBackup: boolean): Promise<void> {
+  private async persist(next: VireoPlaySettings, keepBackup: boolean): Promise<void> {
     const serialized = JSON.stringify(next);
     const previous = JSON.stringify(this.current);
     if (serialized === previous) return;
@@ -542,7 +542,7 @@ export class ConfigurationStore {
     }
   }
 
-  private commit(next: VireoFluxSettings): void {
+  private commit(next: VireoPlaySettings): void {
     const previous = this.current;
     this.current = next;
     this.bus.emit('changed', { previous, current: next });
@@ -557,7 +557,7 @@ export class ConfigurationStore {
 }
 
 function migrateSettings(raw: unknown): {
-  readonly settings: VireoFluxSettings;
+  readonly settings: VireoPlaySettings;
   readonly didMigrate: boolean;
 } {
   if (!isObjectRecord(raw)) {
@@ -582,7 +582,7 @@ function migrateSettings(raw: unknown): {
   const uiRaw = isObjectRecord(raw['ui']) ? raw['ui'] : {};
   const updateRaw = isObjectRecord(raw['update']) ? raw['update'] : {};
 
-  const settings: VireoFluxSettings = {
+  const settings: VireoPlaySettings = {
     schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
     smartSpeed: {
       defaultRate: clampRate(smartSpeedRaw['defaultRate'], DEFAULT_SETTINGS.smartSpeed.defaultRate),

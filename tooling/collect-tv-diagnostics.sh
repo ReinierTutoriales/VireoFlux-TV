@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ADB diagnostic capture for VireoFlux TV. Notes the TV clock, waits while the tester does one
+# ADB diagnostic capture for VireoPlayTV. Notes the TV clock, waits while the tester does one
 # action on the TV (for example: play a video, open Description, press Back), then writes one
-# report with the app's own VireoFlux lines, video surface resizes, crashes and memory, from the
+# report with the app's own VireoPlayTV lines, video surface resizes, crashes and memory, from the
 # lines logged after that moment. Does not clear log buffers, install APKs, inject key events, or
 # change TV settings. The .log file holds every process's lines of that window (codec and display
 # lines are needed), so it is written readable by the owner only and stays private: e-mails and
@@ -14,7 +14,7 @@ set -euo pipefail
 #   ADB_DEVICE=<tv-ip>:5555 tooling/collect-tv-diagnostics.sh resize-test
 
 device="${ADB_DEVICE:?Set ADB_DEVICE to the TV address, for example ADB_DEVICE=<tv-ip>:5555}"
-pkg="com.reiniertutoriales.vireofluxtv"
+pkg="com.reiniertutoriales.vireoplaytv"
 label="${1:-capture}"
 [[ "$label" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "Label must be 1-40 letters, digits, - or _" >&2; exit 2; }
 out_dir="${OUT_DIR:-.}"
@@ -44,7 +44,7 @@ memory="$(run shell dumpsys meminfo "$pkg" | tr -d '\r' || true)"
 count() { grep -c -F -- "$1" "$logfile" || true; }
 count_re() { grep -c -E -- "$1" "$logfile" || true; }
 {
-  printf 'VireoFlux TV diagnostics (%s) - %s\n' "$label" "$(date -Iseconds)"
+  printf 'VireoPlayTV diagnostics (%s) - %s\n' "$label" "$(date -Iseconds)"
   printf 'Device: model %s | Android %s\n' \
     "$(run shell getprop ro.product.model | tr -d '\r')" \
     "$(run shell getprop ro.build.version.release | tr -d '\r')"
@@ -53,12 +53,12 @@ count_re() { grep -c -E -- "$1" "$logfile" || true; }
   printf '\n== Summary ==\n'
   printf 'Video bounds changes ("Set bounds to"): %s\n' "$(count 'Set bounds to')"
   printf 'Video surface resizes ("Video surface changed"): %s\n' "$(count 'Video surface changed')"
-  printf 'VireoFlux lines: %s\n' "$(count_re ' [VDIWEF] VireoFlux *:')"
+  printf 'VireoPlay lines: %s\n' "$(count_re ' [VDIWEF] VireoPlay *:')"
   printf 'Crash buffer lines: %s\n' "$(printf '%s' "$crashes" | grep -c . || true)"
   grep -m1 -E 'TOTAL PSS:' <<<"$memory" || true
 
-  printf '\n== VireoFlux (app and page) ==\n'
-  grep -E ' [VDIWEF] VireoFlux *:' "$logfile" || echo '(none: build without diagnostics, or app not started)'
+  printf '\n== VireoPlayTV (app and page) ==\n'
+  grep -E ' [VDIWEF] VireoPlay *:' "$logfile" || echo '(none: build without diagnostics, or app not started)'
 
   printf '\n== Video bounds and surface ==\n'
   grep -E 'Set bounds to|Video surface changed' "$logfile" || echo '(none)'

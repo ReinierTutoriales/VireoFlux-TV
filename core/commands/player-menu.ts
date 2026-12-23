@@ -5,7 +5,7 @@ import type { FluxMessageKey } from '../../modules/interface/flux-strings.js';
 /** Resolves menu labels in the active UI language. */
 export type FluxMenuLabel = (key: FluxMessageKey) => string;
 
-/** A VireoFlux choice row now: its stored value and its text in the active UI language. */
+/** A VireoPlayTV choice row now: its stored value and its text in the active UI language. */
 export interface FluxMenuState {
   readonly playerManaged?: () => boolean;
   /** Whether a playback action has something to act on now; its row is left out otherwise. */
@@ -17,7 +17,7 @@ export interface FluxMenuState {
   readonly surround?: () => boolean | null;
 }
 
-/** VireoFlux rows the player's settings menu opens as lists, each with its current value. */
+/** VireoPlayTV rows the player's settings menu opens as lists, each with its current value. */
 export const PLAYER_MENU_CHOICES: ReadonlySet<string> = new Set([
   'smartSpeed.preferredQuality',
   'smartSpeed.audioFormat',
@@ -88,7 +88,7 @@ interface MenuItemLook {
 
 function makeMenuActionItem(
   overlay: boolean,
-  vireofluxId: string,
+  vireoplayId: string,
   label: string,
   action: string,
   look: MenuItemLook,
@@ -106,7 +106,7 @@ function makeMenuActionItem(
     // The client's own overlay items close the panel with a CLOSE_POPUP signal; the Flux action
     // is taken out of the executor by the wrapper and the close goes to the client.
     return {
-      vireofluxId,
+      vireoplayId,
       compactLinkRenderer: {
         title: { simpleText: label },
         ...(look.subtitle ? { subtitle: { simpleText: look.subtitle } } : {}),
@@ -119,7 +119,7 @@ function makeMenuActionItem(
     };
   }
   return {
-    vireofluxId,
+    vireoplayId,
     menuNavigationItemRenderer: {
       text: { simpleText: label },
       navigationEndpoint: flux,
@@ -129,21 +129,21 @@ function makeMenuActionItem(
 
 // Icon names from the TV client's own icon table (kabuki 20261216).
 const PLAYBACK_ENTRIES = [
-  ['vireoflux.choice.quality', 'menu.maxQuality', 'flux.ui.openChoice', { icon: 'VIDEO_QUALITY', opensPanel: true }],
-  ['vireoflux.choice.audio', 'menu.audioFormat', 'flux.ui.openChoice', { icon: 'AUDIOTRACK', opensPanel: true }],
-  ['vireoflux.playback.next', 'menu.next', 'flux.playback.next', { icon: 'SKIP_NEXT', opensPanel: false }],
-  ['vireoflux.skip.highlight', 'menu.highlight', 'flux.skip.highlight', { icon: 'SKIP_NEXT', opensPanel: false }],
-  ['vireoflux.skip.undo', 'menu.undoSkip', 'flux.skip.undo', { icon: 'UNDO', opensPanel: false }],
-  ['vireoflux.settings.open', 'menu.settings', 'flux.ui.toggleSettings', { icon: 'SETTINGS', opensPanel: true }],
+  ['vireoplay.choice.quality', 'menu.maxQuality', 'flux.ui.openChoice', { icon: 'VIDEO_QUALITY', opensPanel: true }],
+  ['vireoplay.choice.audio', 'menu.audioFormat', 'flux.ui.openChoice', { icon: 'AUDIOTRACK', opensPanel: true }],
+  ['vireoplay.playback.next', 'menu.next', 'flux.playback.next', { icon: 'SKIP_NEXT', opensPanel: false }],
+  ['vireoplay.skip.highlight', 'menu.highlight', 'flux.skip.highlight', { icon: 'SKIP_NEXT', opensPanel: false }],
+  ['vireoplay.skip.undo', 'menu.undoSkip', 'flux.skip.undo', { icon: 'UNDO', opensPanel: false }],
+  ['vireoplay.settings.open', 'menu.settings', 'flux.ui.toggleSettings', { icon: 'SETTINGS', opensPanel: true }],
 ] as const;
 const QUEUE_ENTRIES = [
-  ['vireoflux.queue.playNext', 'menu.playNext', 'flux.queue.playNext', { icon: 'SKIP_NEXT', opensPanel: false }],
-  ['vireoflux.queue.enqueue', 'menu.enqueue', 'flux.queue.enqueue', { icon: 'ADD_TO_PLAYLIST', opensPanel: false }],
+  ['vireoplay.queue.playNext', 'menu.playNext', 'flux.queue.playNext', { icon: 'SKIP_NEXT', opensPanel: false }],
+  ['vireoplay.queue.enqueue', 'menu.enqueue', 'flux.queue.enqueue', { icon: 'ADD_TO_PLAYLIST', opensPanel: false }],
 ] as const;
 const MENU_IDS = new Set<string>([...PLAYBACK_ENTRIES, ...QUEUE_ENTRIES].map(([id]) => id));
 const CHOICE_ROWS: Readonly<Record<string, string>> = {
-  'vireoflux.choice.quality': 'smartSpeed.preferredQuality',
-  'vireoflux.choice.audio': 'smartSpeed.audioFormat',
+  'vireoplay.choice.quality': 'smartSpeed.preferredQuality',
+  'vireoplay.choice.audio': 'smartSpeed.audioFormat',
 };
 
 // The client reuses popup commands across titles. Edit only the forwarded player popup,
@@ -180,7 +180,7 @@ function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel, m
   // The client can reuse the same list for a different tile or language.
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
-    if (isRecord(item) && typeof item['vireofluxId'] === 'string' && MENU_IDS.has(item['vireofluxId'])) {
+    if (isRecord(item) && typeof item['vireoplayId'] === 'string' && MENU_IDS.has(item['vireoplayId'])) {
       items.splice(i, 1);
     }
   }
@@ -191,9 +191,9 @@ function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel, m
   // The player's own Quality row, when present, becomes the single quality row.
   const ownQuality = playback && overlay && menu !== undefined && adoptQualityRow(items, menu);
   for (const [id, key, action, look] of playback ? PLAYBACK_ENTRIES : QUEUE_ENTRIES) {
-    if ((id === 'vireoflux.playback.next' && available?.('playback.next') === false) ||
-        (id === 'vireoflux.skip.highlight' && available?.('skip.highlight') !== true) ||
-        (id === 'vireoflux.skip.undo' && available?.('skip.undo') === false)) continue;
+    if ((id === 'vireoplay.playback.next' && available?.('playback.next') === false) ||
+        (id === 'vireoplay.skip.highlight' && available?.('skip.highlight') !== true) ||
+        (id === 'vireoplay.skip.undo' && available?.('skip.undo') === false)) continue;
     const item = CHOICE_ROWS[id];
     if (item) {
       // The list rows exist only in the overlay panel; the value is read each time the menu opens.
@@ -212,7 +212,7 @@ const LEVEL_BY_API = new Map<string, string>(VIDEO_LEVELS.map(([, label, api]) =
 const LEVEL_HEIGHT = new Map<string, number>(VIDEO_LEVELS.map(([height, label]) => [label, height]));
 // Icons the client gives its Quality row from the playing level (kabuki 20261216).
 const QUALITY_ROW_ICONS = new Set(['VIDEO_QUALITY_8K', 'VIDEO_QUALITY_4K', 'VIDEO_QUALITY', 'VIDEO_QUALITY_SD']);
-// A row of the player's own quality list and the VireoFlux value it names, HDR included.
+// A row of the player's own quality list and the VireoPlayTV value it names, HDR included.
 const LISTED_LEVELS = new WeakMap<object, string>();
 
 export function isAudioPanelReopen(cmd: unknown): boolean {
@@ -250,7 +250,7 @@ function playerLevel(value: unknown): unknown {
 }
 
 /**
- * A player setting that maps to a VireoFlux choice. The quality list and remote control send
+ * A player setting that maps to a VireoPlayTV choice. The quality list and remote control send
  * `PLAYBACK_QUALITY` as `{"quality","formatId"}` JSON or as a bare level; the audio panel sends
  * `USER_AUDIO_51_PREFERENCE` as a boolean, which still reaches the player.
  */
@@ -278,13 +278,13 @@ export function playerSettingChoice(
 }
 
 /**
- * The client's Quality row in the playback settings panel opens the VireoFlux list and shows the
+ * The client's Quality row in the playback settings panel opens the VireoPlayTV list and shows the
  * saved quality, so the panel has one quality row. Returns false when the panel has no such row.
  */
 function adoptQualityRow(items: unknown[], menu: FluxMenuState): boolean {
   for (const item of items) {
     const renderer = isRecord(item) ? item['compactLinkRenderer'] : undefined;
-    if (!isRecord(renderer) || (isRecord(item) && typeof item['vireofluxId'] === 'string')) continue;
+    if (!isRecord(renderer) || (isRecord(item) && typeof item['vireoplayId'] === 'string')) continue;
     const icon = renderer['icon'];
     const overlay = isRecord(renderer['serviceEndpoint'])
       ? renderer['serviceEndpoint']['openClientOverlayAction'] : undefined;

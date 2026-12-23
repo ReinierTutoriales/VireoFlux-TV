@@ -1,16 +1,16 @@
 [Adblock Plus 2.0]
-! Title: VireoFlux TV verification fixtures
+! Title: VireoPlayTV verification fixtures
 ! License: GPL-3.0-only
 ! Description: Test-only rules on reserved .invalid hosts (RFC 2606). Never packaged.
 ! Network block and exception, typed telemetry beacon, redirect hop and page cosmetic exception.
-||tracker.vireoflux.invalid^
-@@||tracker.vireoflux.invalid/allowed^
-||telemetry-beacon.vireoflux.invalid^$script,xmlhttprequest,ping,third-party
-@@||telemetry-beacon.vireoflux.invalid/healthcheck.json$xmlhttprequest
-||redirect-hop.vireoflux.invalid^
-cosmetic.vireoflux.invalid##.vireoflux-ad-slot
-cosmetic.vireoflux.invalid##.vireoflux-exempted-slot
-cosmetic.vireoflux.invalid#@#.vireoflux-exempted-slot
+||tracker.vireoplay.invalid^
+@@||tracker.vireoplay.invalid/allowed^
+||telemetry-beacon.vireoplay.invalid^$script,xmlhttprequest,ping,third-party
+@@||telemetry-beacon.vireoplay.invalid/healthcheck.json$xmlhttprequest
+||redirect-hop.vireoplay.invalid^
+cosmetic.vireoplay.invalid##.vireoplay-ad-slot
+cosmetic.vireoplay.invalid##.vireoplay-exempted-slot
+cosmetic.vireoplay.invalid#@#.vireoplay-exempted-slot
 ! Response pruning: ad members and tiles on the TV player, watch-next and browse endpoints,
 ! plus one option-gated element rule.
 !vf-prune player,next,browse member adPlacements

@@ -31,7 +31,7 @@ PLAYBACK_PATHS = (
 
 
 def fetch(url):
-    headers = {"User-Agent": "VireoFlux-upstream-fix-watch"}
+    headers = {"User-Agent": "VireoPlay-upstream-fix-watch"}
     if url.startswith("https://api.github.com/") and os.getenv("GH_TOKEN"):
         headers["Authorization"] = "Bearer " + os.environ["GH_TOKEN"]
     with urlopen(Request(url, headers=headers), timeout=30) as response:

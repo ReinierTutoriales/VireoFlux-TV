@@ -14,7 +14,7 @@ import {
 import { FluxPlaybackQueue } from '../../core/lifecycle/flux-queue.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 import { activateTvDocument } from '../../core/runtime/tv-document.js';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
@@ -356,7 +356,7 @@ describe('FluxUIModule', () => {
 
 describe('FluxUpdateModule', () => {
   it('keeps the Updates page open and offers one installer for overlapping presses', async () => {
-    const file = 'VireoFlux-TV-0.2.0-arm64-v8a-gold.apk';
+    const file = 'VireoPlayTV-0.2.0-arm64-v8a-gold.apk';
     const fetchFn = vi.fn(async () => Response.json({
       tag_name: 'v0.2.0',
       draft: false,
@@ -365,11 +365,11 @@ describe('FluxUpdateModule', () => {
       assets: [{
         name: file,
         size: 80_000_000,
-        browser_download_url: `https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/${file}`,
+        browser_download_url: `https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.2.0/${file}`,
       }],
     }));
     const showUpdateDialog = vi.fn(() => true);
-    const runtime = new VireoFluxRuntime({
+    const runtime = new VireoPlayRuntime({
       document: null, appVersion: '0.1.5', abi: 'arm64-v8a', fetchFn, showUpdateDialog,
     });
     await runtime.start();
@@ -390,7 +390,7 @@ describe('FluxUpdateModule', () => {
   it('resumes an existing installer session before making a release request', async () => {
     const resumePendingUpdate = vi.fn(() => true);
     const fetchFn = vi.fn(async () => new Response(null, { status: 503 }));
-    const runtime = new VireoFluxRuntime({ document: null, fetchFn, resumePendingUpdate });
+    const runtime = new VireoPlayRuntime({ document: null, fetchFn, resumePendingUpdate });
     await runtime.start();
     try {
       runtime.ui.open();
@@ -413,13 +413,13 @@ describe('FluxUpdateModule', () => {
           tag_name: 'v0.2.0',
           draft: false,
           prerelease: false,
-          body: `${validSha}  VireoFlux-TV-0.2.0-arm64-v8a-gold.apk`,
+          body: `${validSha}  VireoPlayTV-0.2.0-arm64-v8a-gold.apk`,
           assets: [
             {
-              name: 'VireoFlux-TV-0.2.0-arm64-v8a-gold.apk',
+              name: 'VireoPlayTV-0.2.0-arm64-v8a-gold.apk',
               size: 80_000_000,
               browser_download_url:
-                'https://github.com/ReinierTutoriales/VireoFlux-TV/releases/download/v0.2.0/VireoFlux-TV-0.2.0-arm64-v8a-gold.apk',
+                'https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.2.0/VireoPlayTV-0.2.0-arm64-v8a-gold.apk',
             },
           ],
         }),
@@ -441,8 +441,8 @@ describe('FluxUpdateModule', () => {
     expect(res.update?.sha256).toBe(validSha);
     expect(compareSemver('0.1.0', '0.2.0')).toBe(-1);
 
-    // Verify VireoFluxRuntime wires all 9 modules and commands cleanly.
-    const runtime = new VireoFluxRuntime();
+    // Verify VireoPlayRuntime wires all 9 modules and commands cleanly.
+    const runtime = new VireoPlayRuntime();
     await runtime.start();
     expect(runtime.commands.hasCommand('ui.toggleSettings')).toBe(true);
     await runtime.dispose();
@@ -451,7 +451,7 @@ describe('FluxUpdateModule', () => {
 });
 
 describe('TvCommandAdapter & FluxPlaybackQueue & FluxCaptions events', () => {
-  it('injects VireoFlux Settings into playback-settings popup, preserves unknown commands, and restores resolveCommand on dispose', () => {
+  it('injects VireoPlayTV Settings into playback-settings popup, preserves unknown commands, and restores resolveCommand on dispose', () => {
     const dispatcher = new FluxCommandDispatcher();
     const toggled = vi.fn(() => true);
     dispatcher.register({
@@ -767,8 +767,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     });
     ui.enable();
     expect(ui.getLocale()).toBe('en');
-    expect(rootEl.getAttribute('data-vireoflux-theme')).toBe('amoled');
-    expect(rootEl.getAttribute('data-vireoflux-reduce-motion')).toBe('false');
+    expect(rootEl.getAttribute('data-vireoplay-theme')).toBe('amoled');
+    expect(rootEl.getAttribute('data-vireoplay-reduce-motion')).toBe('false');
     // No permanently visible button and no clock by default: the TV client stays untouched.
     expect(body.children).toHaveLength(0);
     const card = makeEl('button');
@@ -781,11 +781,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     blocked = false;
     ui.open();
 
-    const overlay = body.children.find((c) => c.id === 'vireoflux-tv-settings-overlay');
+    const overlay = body.children.find((c) => c.id === 'vireoplay-tv-settings-overlay');
     expect(overlay?.getAttribute('lang')).toBe('en');
     const livePanel = (): FakeEl | undefined => overlay?.children.filter((c) => !c.removed).at(-1);
     const liveRows = (): FakeEl[] =>
-      walk(livePanel()).filter((c) => c.className.split(' ').includes('vireoflux-setting-row'));
+      walk(livePanel()).filter((c) => c.className.split(' ').includes('vireoplay-setting-row'));
     const textOf = (row: FakeEl | undefined, cls: string): string | undefined =>
       walk(row).find((c) => c.className.split(' ').includes(cls))?.textContent;
 
@@ -1035,7 +1035,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
 
     // Player HUD mounts only when active and removes itself when idle.
     ui.updatePlayerHud({ active: true, queueIndex: -1, queueTotal: 3 });
-    expect(body.children.find((c) => c.id === 'vireoflux-player-hud')?.textContent).toBe('Queued: 3');
+    expect(body.children.find((c) => c.id === 'vireoplay-player-hud')?.textContent).toBe('Queued: 3');
     ui.updatePlayerHud({
       active: true,
       playbackRate: 1.5,
@@ -1044,7 +1044,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       requestedFrameRate: 24,
       qualityLabel: '2160p',
     });
-    const hudNode = body.children.find((c) => c.id === 'vireoflux-player-hud');
+    const hudNode = body.children.find((c) => c.id === 'vireoplay-player-hud');
     expect(hudNode?.textContent).toBe('1.5x  ·  Queue 1/3  ·  24 fps  ·  2160p');
     // An unchanged HUD is not rewritten: it is a live region that state updates refresh often.
     if (!hudNode) throw new Error('missing HUD');
@@ -1065,27 +1065,27 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
 
     // The clock is opt-in; toggling on mounts it, toggling off removes it, disable cleans it up.
     const clockRowIdx = ui.getItemIndex('ui.showClock');
-    expect(body.children.find((c) => c.id === 'vireoflux-tv-clock')).toBeUndefined();
+    expect(body.children.find((c) => c.id === 'vireoplay-tv-clock')).toBeUndefined();
     await ui.activateRow(clockRowIdx);
-    const clock = body.children.find((c) => c.id === 'vireoflux-tv-clock');
+    const clock = body.children.find((c) => c.id === 'vireoplay-tv-clock');
     expect(clock?.removed).toBe(false);
     expect(clock?.textContent.length).toBeGreaterThan(0);
     await ui.activateRow(clockRowIdx);
     expect(clock?.removed).toBe(true);
     await ui.activateRow(clockRowIdx);
-    const remountedClock = body.children.filter((c) => c.id === 'vireoflux-tv-clock').at(-1);
+    const remountedClock = body.children.filter((c) => c.id === 'vireoplay-tv-clock').at(-1);
     expect(remountedClock?.removed).toBe(false);
 
     // AMOLED is on by default and can be switched to the standard dark surfaces.
     await ui.activateRow(ui.getItemIndex('ui.theme'));
     expect(store.get().ui.theme).toBe('standard');
-    expect(rootEl.getAttribute('data-vireoflux-theme')).toBe('standard');
+    expect(rootEl.getAttribute('data-vireoplay-theme')).toBe('standard');
     await ui.activateRow(ui.getItemIndex('ui.theme'));
-    expect(rootEl.getAttribute('data-vireoflux-theme')).toBe('amoled');
+    expect(rootEl.getAttribute('data-vireoplay-theme')).toBe('amoled');
 
     // Toggle reduceMotion and verify root attribute updates immediately.
     await ui.activateRow(ui.getItemIndex('ui.reduceMotion'));
-    expect(rootEl.getAttribute('data-vireoflux-reduce-motion')).toBe('true');
+    expect(rootEl.getAttribute('data-vireoplay-reduce-motion')).toBe('true');
 
     // Back on the menu closes and restores the previous focus; a removed target is not refocused.
     await ui.handleKeyDown('Escape');
@@ -1110,7 +1110,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await store.update((curr) => ({ ...curr, ui: { ...curr.ui, locale: 'es' } }));
     expect(ui.getLocale()).toBe('es');
     ui.open();
-    const esOverlay = body.children.filter((c) => c.id === 'vireoflux-tv-settings-overlay').at(-1);
+    const esOverlay = body.children.filter((c) => c.id === 'vireoplay-tv-settings-overlay').at(-1);
     expect(esOverlay?.getAttribute('lang')).toBe('es');
     const esMenu = walk(esOverlay).filter((c) => c.className.includes('vf-page-row'));
     expect(textOf(esMenu[0], 'vf-row-desc')).toBe('Bloqueo de anuncios');
@@ -1236,11 +1236,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     fakeWindow._yttv.main.instance.resolveCommand(popupCmd);
     fakeWindow._yttv.main.instance.resolveCommand(popupCmd);
 
-    const ids = popupCmd.openPopupAction.popup.menuRenderer.items.map((i) => i['vireofluxId']);
+    const ids = popupCmd.openPopupAction.popup.menuRenderer.items.map((i) => i['vireoplayId']);
     expect(ids).toEqual([
-      'vireoflux.playback.next',
-      'vireoflux.skip.undo',
-      'vireoflux.settings.open',
+      'vireoplay.playback.next',
+      'vireoplay.skip.undo',
+      'vireoplay.settings.open',
     ]);
     const labels = popupCmd.openPopupAction.popup.menuRenderer.items.map(
       (i) => (i['menuNavigationItemRenderer'] as { text: { simpleText: string } }).text.simpleText,
@@ -1267,9 +1267,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     fakeWindow._yttv.main.instance.resolveCommand(cardMenuCmd);
     fakeWindow._yttv.main.instance.resolveCommand(cardMenuCmd);
     const cardIds = cardMenuCmd.openPopupAction.popup.menuRenderer.items.map(
-      (i) => i['vireofluxId'],
+      (i) => i['vireoplayId'],
     );
-    expect(cardIds).toEqual([undefined, 'vireoflux.queue.playNext', 'vireoflux.queue.enqueue']);
+    expect(cardIds).toEqual([undefined, 'vireoplay.queue.playNext', 'vireoplay.queue.enqueue']);
 
     // Wrapped commandExecutorCommand subcommand dispatches Flux action without forwarding consumed subcommand.
     fakeWindow._yttv.main.instance.resolveCommand({
@@ -1354,10 +1354,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     };
     resolve(cardCmd);
     resolve(cardCmd);
-    expect(cardItems.map((i) => i['vireofluxId'])).toEqual([
+    expect(cardItems.map((i) => i['vireoplayId'])).toEqual([
       undefined,
-      'vireoflux.queue.playNext',
-      'vireoflux.queue.enqueue',
+      'vireoplay.queue.playNext',
+      'vireoplay.queue.enqueue',
     ]);
     const enqueue = cardItems[2]?.['compactLinkRenderer'] as {
       title: { simpleText: string };
@@ -1399,15 +1399,15 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
         },
       },
     });
-    expect(panelItems.map((i) => i['vireofluxId'])).toEqual([
-      'vireoflux.playback.next',
-      'vireoflux.skip.undo',
-      'vireoflux.settings.open',
+    expect(panelItems.map((i) => i['vireoplayId'])).toEqual([
+      'vireoplay.playback.next',
+      'vireoplay.skip.undo',
+      'vireoplay.settings.open',
     ]);
     expect(panelItems.every((i) => 'compactLinkRenderer' in i)).toBe(true);
     // Owner device photo (0.1.16): "Next in queue" was the only row in the client's settings panel
     // without an icon, so its text sat in the icon column. Each entry now carries the client's own
-    // icon field; only the entry that opens the VireoFlux panel has the trailing chevron.
+    // icon field; only the entry that opens the VireoPlayTV panel has the trailing chevron.
     const looks = panelItems.map((i) => {
       const r = i['compactLinkRenderer'] as Record<string, unknown>;
       return [r['icon'], r['secondaryIcon']];
@@ -1439,17 +1439,17 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const shown = (): unknown[] => {
       instance.resolveCommand(popup);
       return (forwarded.at(-1) as typeof popup).openPopupAction.popup.overlayPanelRenderer
-        .content.overlayPanelItemListRenderer.items.map((item) => item['vireofluxId'])
-        .filter((id) => !String(id).startsWith('vireoflux.choice.'));
+        .content.overlayPanelItemListRenderer.items.map((item) => item['vireoplayId'])
+        .filter((id) => !String(id).startsWith('vireoplay.choice.'));
     };
-    expect(shown()).toEqual(['vireoflux.settings.open']);
+    expect(shown()).toEqual(['vireoplay.settings.open']);
     playerManaged = true;
-    expect(shown()).toEqual(['vireoflux.settings.open']);
+    expect(shown()).toEqual(['vireoplay.settings.open']);
     ready.add('playback.next').add('skip.undo');
-    expect(shown()).toEqual(['vireoflux.playback.next', 'vireoflux.skip.undo', 'vireoflux.settings.open']);
+    expect(shown()).toEqual(['vireoplay.playback.next', 'vireoplay.skip.undo', 'vireoplay.settings.open']);
     ready.add('skip.highlight');
     expect(shown()).toEqual([
-      'vireoflux.playback.next', 'vireoflux.skip.highlight', 'vireoflux.skip.undo', 'vireoflux.settings.open',
+      'vireoplay.playback.next', 'vireoplay.skip.highlight', 'vireoplay.skip.undo', 'vireoplay.settings.open',
     ]);
     adapter.dispose();
   });
@@ -1479,9 +1479,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const displayed = () => (forwarded.at(-1) as typeof popup).openPopupAction.popup.overlayPanelRenderer
       .content.overlayPanelItemListRenderer.items;
     expect(panelItems).toHaveLength(1);
-    expect(displayed().map((i) => i['vireofluxId'])).toEqual([
-      undefined, 'vireoflux.choice.quality', 'vireoflux.choice.audio',
-      'vireoflux.playback.next', 'vireoflux.skip.undo', 'vireoflux.settings.open',
+    expect(displayed().map((i) => i['vireoplayId'])).toEqual([
+      undefined, 'vireoplay.choice.quality', 'vireoplay.choice.audio',
+      'vireoplay.playback.next', 'vireoplay.skip.undo', 'vireoplay.settings.open',
     ]);
     const row = (index: number): Record<string, unknown> => displayed()[index]?.['compactLinkRenderer'] as Record<string, unknown>;
     expect([1, 2].map((i) => [
@@ -1496,9 +1496,9 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     // The value is read again each time the menu opens.
     values['smartSpeed.audioFormat'] = 'AAC 2.0';
     resolve(popup);
-    expect(displayed().filter((i) => i['vireofluxId'] === 'vireoflux.choice.audio')).toHaveLength(1);
+    expect(displayed().filter((i) => i['vireoplayId'] === 'vireoplay.choice.audio')).toHaveLength(1);
     expect((row(2)['subtitle'] as { simpleText: string }).simpleText).toBe('AAC 2.0');
-    // Choosing a row closes the client's panel and opens the VireoFlux list for that setting.
+    // Choosing a row closes the client's panel and opens the VireoPlayTV list for that setting.
     resolve(row(1)['serviceEndpoint'] as Record<string, unknown>);
     await Promise.resolve();
     expect(calls).toEqual([{ item: 'smartSpeed.preferredQuality' }]);
@@ -1507,12 +1507,12 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const menuItems: Array<Record<string, unknown>> = [];
     resolve({ openPopupAction: { uniqueId: 'playback-settings', popup: { menuRenderer: { items: menuItems } } } });
     const deliveredMenu = forwarded.at(-1) as { openPopupAction: { popup: { menuRenderer: { items: typeof menuItems } } } };
-    expect(deliveredMenu.openPopupAction.popup.menuRenderer.items.map((i) => i['vireofluxId'])).not.toContain('vireoflux.choice.quality');
+    expect(deliveredMenu.openPopupAction.popup.menuRenderer.items.map((i) => i['vireoplayId'])).not.toContain('vireoplay.choice.quality');
     adapter.dispose();
   });
 
   it('opens a quality or audio list straight from the player menu and closes the panel after a choice', async () => {
-    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    const runtime = new VireoPlayRuntime({ storage: new InMemoryStorageAdapter() });
     try {
       await runtime.start();
       expect(runtime.ui.choiceValueText('smartSpeed.audioFormat')).toBe("Video's original");
@@ -1533,7 +1533,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.preferredQuality');
       runtime.ui.routeKey('BrowserBack');
       expect(runtime.ui.isOpen()).toBe(false);
-      // Opened from the VireoFlux menu, the list still returns to its page.
+      // Opened from the VireoPlayTV menu, the list still returns to its page.
       runtime.ui.open();
       runtime.ui.openPage('Audio');
       await runtime.ui.activateRow(runtime.ui.getItemIndex('smartSpeed.audioFormat'));
@@ -1559,7 +1559,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
   });
   const listOf = (popup: ReturnType<typeof overlayPopup>) => (popup.openPopupAction.popup.overlaySectionRenderer.overlay
     .overlayTwoPanelRenderer.actionPanel.overlayPanelRenderer.content.overlayPanelItemListRenderer);
-  const syncedAdapter = (runtime: VireoFluxRuntime, forwarded: unknown[], playerManaged = () => false) => {
+  const syncedAdapter = (runtime: VireoPlayRuntime, forwarded: unknown[], playerManaged = () => false) => {
     const instance = { resolveCommand: (cmd: unknown) => { forwarded.push(cmd); return true; } };
     const doc = { defaultView: { _yttv: { main: { instance } } } } as unknown as Document;
     const adapter = new TvCommandAdapter(doc, runtime.commands, (key) => runtime.ui.text(key), undefined, {
@@ -1575,7 +1575,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
   };
 
   it('keeps reusable player menus intact across clear, protected and clear playback', async () => {
-    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    const runtime = new VireoPlayRuntime({ storage: new InMemoryStorageAdapter() });
     const forwarded: unknown[] = [];
     let protectedMovie = false;
     try {
@@ -1622,7 +1622,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
   });
 
   it('retains a usable native list when no numbered quality is recognized', async () => {
-    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    const runtime = new VireoPlayRuntime({ storage: new InMemoryStorageAdapter() });
     const forwarded: unknown[] = [];
     try {
       await runtime.start();
@@ -1640,7 +1640,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
   });
 
   it('preserves protected player controls without storing movie-specific levels or surround', async () => {
-    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    const runtime = new VireoPlayRuntime({ storage: new InMemoryStorageAdapter() });
     const forwarded: unknown[] = [];
     try {
       await runtime.start();
@@ -1649,10 +1649,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       const popup = overlayPopup('playback-settings', []);
       resolve(popup);
       const items = listOf(forwarded.at(-1) as typeof popup).items as Array<Record<string, unknown>>;
-      const ids = items.map((item) => item['vireofluxId']);
-      expect(ids).toContain('vireoflux.settings.open');
-      expect(ids).not.toContain('vireoflux.choice.quality');
-      expect(ids).not.toContain('vireoflux.choice.audio');
+      const ids = items.map((item) => item['vireoplayId']);
+      expect(ids).toContain('vireoplay.settings.open');
+      expect(ids).not.toContain('vireoplay.choice.quality');
+      expect(ids).not.toContain('vireoplay.choice.audio');
       const quality = clientSetting('PLAYBACK_QUALITY', { stringValue: 'hd720' });
       const surround = clientSetting('USER_AUDIO_51_PREFERENCE', { boolValue: true });
       resolve(quality);
@@ -1666,14 +1666,14 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     }
   });
 
-  it("keeps one quality between the VireoFlux list and the player's own quality controls", async () => {
-    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+  it("keeps one quality between the VireoPlayTV list and the player's own quality controls", async () => {
+    const runtime = new VireoPlayRuntime({ storage: new InMemoryStorageAdapter() });
     const forwarded: unknown[] = [];
     try {
       await runtime.start();
       await runtime.config.update((c) => ({ ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: '2160p' } }));
       const { adapter, resolve } = syncedAdapter(runtime, forwarded);
-      // The player's Quality row shows the saved quality and opens the VireoFlux list; no second row.
+      // The player's Quality row shows the saved quality and opens the VireoPlayTV list; no second row.
       const clientRow = { compactLinkRenderer: {
         title: { simpleText: 'Quality' }, icon: { iconType: 'VIDEO_QUALITY_4K' }, subtitle: { simpleText: '1080p60' },
         secondaryIcon: { iconType: 'CHEVRON_RIGHT' },
@@ -1682,8 +1682,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       const settings = overlayPopup('playback-settings', [clientRow]);
       resolve(settings);
       const items = listOf(forwarded.at(-1) as typeof settings).items as Array<Record<string, unknown>>;
-      expect(items.map((i) => i['vireofluxId'])).not.toContain('vireoflux.choice.quality');
-      expect(items.map((i) => i['vireofluxId'])).toContain('vireoflux.choice.audio');
+      expect(items.map((i) => i['vireoplayId'])).not.toContain('vireoplay.choice.quality');
+      expect(items.map((i) => i['vireoplayId'])).toContain('vireoplay.choice.audio');
       const row = items[0]?.['compactLinkRenderer'] as Record<string, unknown>;
       expect(row['subtitle']).toEqual({ simpleText: '4K (2160p)' });
       resolve(row['serviceEndpoint']);
@@ -1730,7 +1730,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
   });
 
   it('saves the HDR form a player list row names', async () => {
-    const runtime = new VireoFluxRuntime({
+    const runtime = new VireoPlayRuntime({
       storage: new InMemoryStorageAdapter(), getSupportsHdr: () => true, getOutputLines: () => 2160,
     });
     const forwarded: unknown[] = [];
@@ -1757,7 +1757,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
   });
 
   it("keeps the player's surround toggle and the saved channels in step", async () => {
-    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    const runtime = new VireoPlayRuntime({ storage: new InMemoryStorageAdapter() });
     const forwarded: unknown[] = [];
     try {
       await runtime.start();
@@ -1800,7 +1800,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
   });
 
   it('accepts only listed values when a player choice is stored', async () => {
-    const runtime = new VireoFluxRuntime({ storage: new InMemoryStorageAdapter() });
+    const runtime = new VireoPlayRuntime({ storage: new InMemoryStorageAdapter() });
     try {
       await runtime.start();
       const set = (args: unknown) => runtime.commands.execute('ui.setChoice', args, { source: 'ui' });
@@ -2004,7 +2004,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
           },
         },
       },
-      VireoFluxNativeBridge: {
+      VireoPlayNativeBridge: {
         isContentEngineEnabled: () => true,
         setContentEngineEnabled: () => true,
         getContentEngineGeneration: () => liveGeneration,
@@ -2034,10 +2034,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(cosmeticCalls).toBe(0);
 
     // Enable cosmeticFiltering: the native Menu-key event opens FluxUI, then row 1 is clicked.
-    expect(bodyChildren.some((el) => el.id === 'vireoflux-tv-settings-overlay')).toBe(false);
+    expect(bodyChildren.some((el) => el.id === 'vireoplay-tv-settings-overlay')).toBe(false);
     for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
     await new Promise((r) => setTimeout(r, 0));
-    expect(bodyChildren.some((el) => el.id === 'vireoflux-tv-settings-overlay')).toBe(true);
+    expect(bodyChildren.some((el) => el.id === 'vireoplay-tv-settings-overlay')).toBe(true);
     const shieldPage = created.find((el) => el.dataset['page'] === 'Protection');
     expect(shieldPage).toBeDefined();
     for (const fn of shieldPage?.listeners['click'] ?? []) fn();
@@ -2060,7 +2060,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     for (const fn of docListeners.get('visibilitychange') ?? []) fn();
     await new Promise((r) => setTimeout(r, 25));
     expect(cosmeticCalls).toBe(2);
-    const cosmeticStyle = appendedStyles.find((s) => s.id === 'vireoflux-cosmetic-shield' && !s.removed);
+    const cosmeticStyle = appendedStyles.find((s) => s.id === 'vireoplay-cosmetic-shield' && !s.removed);
     expect(cosmeticStyle?.textContent).toContain('ytlr-masthead-ad-renderer');
 
     // Navigating to a new URL on generation 2 must also invalidate cache and re-fetch.
@@ -2086,7 +2086,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     const softReloads = (): number =>
       clientCommands.filter((cmd) => JSON.stringify(cmd).includes('"SOFT_RELOAD_PAGE"')).length;
     const panelOpen = (): boolean =>
-      bodyChildren.some((el) => el.id === 'vireoflux-tv-settings-overlay' && !el.removed);
+      bodyChildren.some((el) => el.id === 'vireoplay-tv-settings-overlay' && !el.removed);
     const toggleShortsAndClose = async (): Promise<void> => {
       if (!panelOpen()) for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
       await new Promise((r) => setTimeout(r, 0));

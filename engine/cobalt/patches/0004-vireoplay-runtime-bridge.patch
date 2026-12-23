@@ -7,8 +7,8 @@ index 111dc2d..7f8b306 100644
        boolean shouldOpen = mSettingsKeyArmed && !event.isCanceled();
        mSettingsKeyArmed = false;
 -      if (shouldOpen) {
-+      if (shouldOpen && !requestVireoFluxSettingsPanel()) {
-         showVireoFluxSettingsDialog();
++      if (shouldOpen && !requestVireoPlaySettingsPanel()) {
+         showVireoPlaySettingsDialog();
        }
        return true;
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
@@ -80,28 +80,28 @@ index 5f04631..1145ba1 100644
    private static final String YOUTUBE_URL = "https://www.youtube.com/tv";
    private static final String COBALT_USING_ANDROID_OVERLAY = "cobalt-using-android-overlay";
  
-+  private static final String VIREOFLUX_ALLOWED_ORIGIN = "https://www.youtube.com";
-+  private static final String VIREOFLUX_MODULES_ASSET = "vireoflux/modules/vireoflux-modules.js";
++  private static final String VIREOPLAY_ALLOWED_ORIGIN = "https://www.youtube.com";
++  private static final String VIREOPLAY_MODULES_ASSET = "vireoplay/modules/vireoplay-modules.js";
 +  // Fixed script: asks the injected bundle to open its settings panel. Carries no data.
 +  @VisibleForTesting
-+  static final String VIREOFLUX_OPEN_SETTINGS_SCRIPT =
-+      "window.dispatchEvent(new Event('vireoflux:open-settings'));";
-+  private static final String VIREOFLUX_MANIFEST_ASSET = "vireoflux/modules/manifest.json";
-+  private static final String VIREOFLUX_PREFS_NAME = "vireoflux_settings";
-+  private static final String VIREOFLUX_PREF_CONTENT_ENGINE = "content_engine_enabled";
-+  private static final int VIREOFLUX_MAX_MANIFEST_BYTES = 16 * 1024;
-+  private static final int VIREOFLUX_MAX_BUNDLE_BYTES = 1024 * 1024;
-+  private static final String VIREOFLUX_PREF_RESPONSE_OPTIONS = "response_options";
++  static final String VIREOPLAY_OPEN_SETTINGS_SCRIPT =
++      "window.dispatchEvent(new Event('vireoplay:open-settings'));";
++  private static final String VIREOPLAY_MANIFEST_ASSET = "vireoplay/modules/manifest.json";
++  private static final String VIREOPLAY_PREFS_NAME = "vireoplay_settings";
++  private static final String VIREOPLAY_PREF_CONTENT_ENGINE = "content_engine_enabled";
++  private static final int VIREOPLAY_MAX_MANIFEST_BYTES = 16 * 1024;
++  private static final int VIREOPLAY_MAX_BUNDLE_BYTES = 1024 * 1024;
++  private static final String VIREOPLAY_PREF_RESPONSE_OPTIONS = "response_options";
 +  // Comma-separated FluxShield response options; names are checked against the known set.
 +  // The bound leaves room for up to 200 hidden channel ids.
-+  private static final int VIREOFLUX_MAX_RESPONSE_OPTIONS_CHARS = 8192;
++  private static final int VIREOPLAY_MAX_RESPONSE_OPTIONS_CHARS = 8192;
 +  // Same entry cap as the content engine, which enables no option past it.
-+  private static final int VIREOFLUX_MAX_RESPONSE_OPTIONS = 32;
-+  private static final String VIREOFLUX_HIDDEN_CHANNELS_OPTION = "channel.hidden";
-+  private static final String VIREOFLUX_CHANNEL_LIST_PATTERN =
++  private static final int VIREOPLAY_MAX_RESPONSE_OPTIONS = 32;
++  private static final String VIREOPLAY_HIDDEN_CHANNELS_OPTION = "channel.hidden";
++  private static final String VIREOPLAY_CHANNEL_LIST_PATTERN =
 +      "UC[A-Za-z0-9_-]{22}(\\|UC[A-Za-z0-9_-]{22}){0,199}";
 +  @VisibleForTesting
-+  static final Set<String> VIREOFLUX_RESPONSE_OPTIONS =
++  static final Set<String> VIREOPLAY_RESPONSE_OPTIONS =
 +      Collections.unmodifiableSet(
 +          new HashSet<>(
 +              Arrays.asList(
@@ -118,31 +118,31 @@ index 5f04631..1145ba1 100644
 +                  "guide.hide-gaming",
 +                  "guide.hide-news",
 +                  "guide.hide-sports")));
-+  private final AtomicInteger mVireoFluxDisplayGeneration = new AtomicInteger();
-+  @Nullable private android.view.SurfaceHolder mVireoFluxPendingHolder;
-+  @Nullable private android.view.SurfaceHolder.Callback mVireoFluxPendingCallback;
++  private final AtomicInteger mVireoPlayDisplayGeneration = new AtomicInteger();
++  @Nullable private android.view.SurfaceHolder mVireoPlayPendingHolder;
++  @Nullable private android.view.SurfaceHolder.Callback mVireoPlayPendingCallback;
 +
-+  private void clearVireoFluxPendingFrameRate() {
-+    if (mVireoFluxPendingHolder != null && mVireoFluxPendingCallback != null) {
-+      mVireoFluxPendingHolder.removeCallback(mVireoFluxPendingCallback);
++  private void clearVireoPlayPendingFrameRate() {
++    if (mVireoPlayPendingHolder != null && mVireoPlayPendingCallback != null) {
++      mVireoPlayPendingHolder.removeCallback(mVireoPlayPendingCallback);
 +    }
-+    mVireoFluxPendingHolder = null;
-+    mVireoFluxPendingCallback = null;
++    mVireoPlayPendingHolder = null;
++    mVireoPlayPendingCallback = null;
 +  }
-+  @Nullable private WebContentsObserver mVireoFluxObserver;
-+  @Nullable private WebContents mVireoFluxObservedWebContents;
-+  @Nullable private Page mVireoFluxLastInjectedPage;
-+  @Nullable private volatile Page mVireoFluxPrimaryPage;
-+  @Nullable private Runnable mVireoFluxPendingActivation;
-+  @Nullable private String mVerifiedVireoFluxBundle;
-+  private boolean mVireoFluxBundleLoadStarted;
-+  @Nullable private Shell mVireoFluxDocumentStartShell;
++  @Nullable private WebContentsObserver mVireoPlayObserver;
++  @Nullable private WebContents mVireoPlayObservedWebContents;
++  @Nullable private Page mVireoPlayLastInjectedPage;
++  @Nullable private volatile Page mVireoPlayPrimaryPage;
++  @Nullable private Runnable mVireoPlayPendingActivation;
++  @Nullable private String mVerifiedVireoPlayBundle;
++  private boolean mVireoPlayBundleLoadStarted;
++  @Nullable private Shell mVireoPlayDocumentStartShell;
 +  @Nullable private String mCachedCapabilitiesJson;
-+  // Diagnostic lines for ADB, read with: adb logcat -s VireoFlux
-+  private static final String VIREOFLUX_LOG_TAG = "VireoFlux";
-+  private static final int VIREOFLUX_MAX_DIAGNOSTIC_CHARS = 300;
-+  private static final int VIREOFLUX_MAX_DIAGNOSTIC_LINES = 2000;
-+  private static final AtomicInteger sVireoFluxDiagnosticLines = new AtomicInteger();
++  // Diagnostic lines for ADB, read with: adb logcat -s VireoPlay
++  private static final String VIREOPLAY_LOG_TAG = "VireoPlay";
++  private static final int VIREOPLAY_MAX_DIAGNOSTIC_CHARS = 300;
++  private static final int VIREOPLAY_MAX_DIAGNOSTIC_LINES = 2000;
++  private static final AtomicInteger sVireoPlayDiagnosticLines = new AtomicInteger();
 +
    // How many seconds before the app exits if it fails to land YouTube home page.
    private static final int DEFAULT_HANG_APP_CRASH_TIMEOUT_SECONDS = 120;
@@ -153,7 +153,7 @@ index 5f04631..1145ba1 100644
      setupStartupGuard();
 +    // Read and verify the local bundle while the browser process starts, so it can be
 +    // registered as a document-start script before the first TV document loads.
-+    ensureVireoFluxBundleLoadedAsync();
++    ensureVireoPlayBundleLoadedAsync();
      createContent(savedInstanceState);
  
      NetworkChangeNotifier.init();
@@ -179,37 +179,37 @@ index 5f04631..1145ba1 100644
            /* originAllowlist= */ List.of("*"));
      }
 +
-+    VireoFluxBridgeObject vireoFluxBridge = new VireoFluxBridgeObject(this);
++    VireoPlayBridgeObject vireoPlayBridge = new VireoPlayBridgeObject(this);
 +    javascriptInjector.addPossiblyUnsafeInterface(
-+        vireoFluxBridge,
-+        vireoFluxBridge.getJavaScriptInterfaceName(),
++        vireoPlayBridge,
++        vireoPlayBridge.getJavaScriptInterfaceName(),
 +        CobaltJavaScriptInterface.class,
-+        /* originAllowlist= */ List.of(VIREOFLUX_ALLOWED_ORIGIN));
++        /* originAllowlist= */ List.of(VIREOPLAY_ALLOWED_ORIGIN));
 +
 +    CobaltContentBrowserClient.setContentEngineResponseOptions(
 +        sanitizeResponseOptions(
-+            getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE)
-+                .getString(VIREOFLUX_PREF_RESPONSE_OPTIONS, "")));
-+    registerVireoFluxDocumentStartScript();
-+    if (mVireoFluxObservedWebContents != webContents) {
-+      if (mVireoFluxObserver != null) {
-+        mVireoFluxObserver.observe(null);
-+        mVireoFluxObserver = null;
++            getSharedPreferences(VIREOPLAY_PREFS_NAME, Context.MODE_PRIVATE)
++                .getString(VIREOPLAY_PREF_RESPONSE_OPTIONS, "")));
++    registerVireoPlayDocumentStartScript();
++    if (mVireoPlayObservedWebContents != webContents) {
++      if (mVireoPlayObserver != null) {
++        mVireoPlayObserver.observe(null);
++        mVireoPlayObserver = null;
 +      }
-+      mVireoFluxObservedWebContents = webContents;
-+      mVireoFluxLastInjectedPage = null;
-+      mVireoFluxPrimaryPage = null;
-+      mVireoFluxPendingActivation = null;
-+      mVireoFluxObserver =
++      mVireoPlayObservedWebContents = webContents;
++      mVireoPlayLastInjectedPage = null;
++      mVireoPlayPrimaryPage = null;
++      mVireoPlayPendingActivation = null;
++      mVireoPlayObserver =
 +          new WebContentsObserver(webContents) {
 +            @Override
 +            public void primaryPageChanged(Page page) {
-+              if (webContents == mVireoFluxObservedWebContents && page != mVireoFluxPrimaryPage) {
-+                mVireoFluxPrimaryPage = page;
-+                mVireoFluxPendingActivation = null;
++              if (webContents == mVireoPlayObservedWebContents && page != mVireoPlayPrimaryPage) {
++                mVireoPlayPrimaryPage = page;
++                mVireoPlayPendingActivation = null;
 +                Shell activeShell = getActiveShell();
-+                if (activeShell != null && activeShell == mVireoFluxDocumentStartShell) {
-+                  mVireoFluxLastInjectedPage = page;
++                if (activeShell != null && activeShell == mVireoPlayDocumentStartShell) {
++                  mVireoPlayLastInjectedPage = page;
 +                }
 +              }
 +            }
@@ -223,13 +223,13 @@ index 5f04631..1145ba1 100644
 +                int rfhLifecycleState) {
 +              if (!isKnownValid
 +                  || !isAuthorizedTvUrl(url)
-+                  || (mVireoFluxPrimaryPage != null && page != mVireoFluxPrimaryPage)
-+                  || page == mVireoFluxLastInjectedPage) {
++                  || (mVireoPlayPrimaryPage != null && page != mVireoPlayPrimaryPage)
++                  || page == mVireoPlayLastInjectedPage) {
 +                return;
 +              }
-+              mVireoFluxPrimaryPage = page;
-+              mVireoFluxPendingActivation = () -> activateVireoFluxBundle(webContents, page, rfhId);
-+              activateVireoFluxBundleIfReady();
++              mVireoPlayPrimaryPage = page;
++              mVireoPlayPendingActivation = () -> activateVireoPlayBundle(webContents, page, rfhId);
++              activateVireoPlayBundleIfReady();
 +            }
 +          };
 +    }
@@ -241,29 +241,29 @@ index 5f04631..1145ba1 100644
 +   * document and only once per document, so the load-time injection below stays as the fallback
 +   * for a document that started before registration.
 +   */
-+  private void registerVireoFluxDocumentStartScript() {
++  private void registerVireoPlayDocumentStartScript() {
 +    Shell shell = getActiveShell();
-+    String bundle = mVerifiedVireoFluxBundle;
-+    if (shell == null || bundle == null || shell == mVireoFluxDocumentStartShell) {
++    String bundle = mVerifiedVireoPlayBundle;
++    if (shell == null || bundle == null || shell == mVireoPlayDocumentStartShell) {
 +      return;
 +    }
-+    boolean registered = shell.addDocumentStartJavaScript(bundle, VIREOFLUX_ALLOWED_ORIGIN);
++    boolean registered = shell.addDocumentStartJavaScript(bundle, VIREOPLAY_ALLOWED_ORIGIN);
 +    if (registered) {
-+      mVireoFluxDocumentStartShell = shell;
++      mVireoPlayDocumentStartShell = shell;
 +    }
-+    logVireoFlux("bundle document-start registered=" + registered);
++    logVireoPlay("bundle document-start registered=" + registered);
 +  }
 +
 +  /**
-+   * Writes one bounded line under the VireoFlux tag. Lines carry no page data except what the
++   * Writes one bounded line under the VireoPlay tag. Lines carry no page data except what the
 +   * bundle sends through logDiagnostic, which is redacted and bounded there and here.
 +   */
-+  static void logVireoFlux(String message) {
-+    int line = sVireoFluxDiagnosticLines.incrementAndGet();
-+    if (line < VIREOFLUX_MAX_DIAGNOSTIC_LINES) {
-+      android.util.Log.i(VIREOFLUX_LOG_TAG, message);
-+    } else if (line == VIREOFLUX_MAX_DIAGNOSTIC_LINES) {
-+      android.util.Log.i(VIREOFLUX_LOG_TAG, "diagnostics limit reached");
++  static void logVireoPlay(String message) {
++    int line = sVireoPlayDiagnosticLines.incrementAndGet();
++    if (line < VIREOPLAY_MAX_DIAGNOSTIC_LINES) {
++      android.util.Log.i(VIREOPLAY_LOG_TAG, message);
++    } else if (line == VIREOPLAY_MAX_DIAGNOSTIC_LINES) {
++      android.util.Log.i(VIREOPLAY_LOG_TAG, "diagnostics limit reached");
 +    }
 +  }
 +
@@ -278,21 +278,21 @@ index 5f04631..1145ba1 100644
 +    if (options == null || options.isEmpty()) {
 +      return "";
 +    }
-+    if (options.length() > VIREOFLUX_MAX_RESPONSE_OPTIONS_CHARS) {
++    if (options.length() > VIREOPLAY_MAX_RESPONSE_OPTIONS_CHARS) {
 +      return "";
 +    }
 +    String[] entries = options.split(",", -1);
-+    if (entries.length > VIREOFLUX_MAX_RESPONSE_OPTIONS) {
++    if (entries.length > VIREOPLAY_MAX_RESPONSE_OPTIONS) {
 +      return "";
 +    }
 +    for (String entry : entries) {
 +      int eq = entry.indexOf('=');
 +      String name = eq < 0 ? entry : entry.substring(0, eq);
-+      if (!VIREOFLUX_RESPONSE_OPTIONS.contains(name)) {
++      if (!VIREOPLAY_RESPONSE_OPTIONS.contains(name)) {
 +        return "";
 +      }
-+      if (VIREOFLUX_HIDDEN_CHANNELS_OPTION.equals(name)) {
-+        if (eq < 0 || !entry.substring(eq + 1).matches(VIREOFLUX_CHANNEL_LIST_PATTERN)) {
++      if (VIREOPLAY_HIDDEN_CHANNELS_OPTION.equals(name)) {
++        if (eq < 0 || !entry.substring(eq + 1).matches(VIREOPLAY_CHANNEL_LIST_PATTERN)) {
 +          return "";
 +        }
 +      } else if (eq >= 0) {
@@ -305,61 +305,61 @@ index 5f04631..1145ba1 100644
 +    return options;
 +  }
 +
-+  private void activateVireoFluxBundleIfReady() {
-+    Runnable pending = mVireoFluxPendingActivation;
-+    if (mVerifiedVireoFluxBundle != null && pending != null) {
-+      mVireoFluxPendingActivation = null;
++  private void activateVireoPlayBundleIfReady() {
++    Runnable pending = mVireoPlayPendingActivation;
++    if (mVerifiedVireoPlayBundle != null && pending != null) {
++      mVireoPlayPendingActivation = null;
 +      pending.run();
 +    }
 +  }
 +
-+  private void activateVireoFluxBundle(
++  private void activateVireoPlayBundle(
 +      WebContents webContents, Page page, GlobalRenderFrameHostId frameId) {
 +    if (isFinishing()
 +        || isDestroyed()
-+        || webContents != mVireoFluxObservedWebContents
++        || webContents != mVireoPlayObservedWebContents
 +        || webContents != getActiveWebContents()
 +        || webContents.isDestroyed()
-+        || page != mVireoFluxPrimaryPage
-+        || page == mVireoFluxLastInjectedPage
++        || page != mVireoPlayPrimaryPage
++        || page == mVireoPlayLastInjectedPage
 +        || !isAuthorizedTvUrl(webContents.getLastCommittedUrl())) {
 +      return;
 +    }
 +    RenderFrameHost mainFrame = webContents.getMainFrame();
-+    String bundle = mVerifiedVireoFluxBundle;
++    String bundle = mVerifiedVireoPlayBundle;
 +    if (mainFrame == null || !frameId.equals(mainFrame.getGlobalRenderFrameHostId()) || bundle == null) {
 +      return;
 +    }
-+    mVireoFluxLastInjectedPage = page;
-+    logVireoFlux("bundle injected at load (fallback)");
++    mVireoPlayLastInjectedPage = page;
++    logVireoPlay("bundle injected at load (fallback)");
 +    webContents.evaluateJavaScript(bundle, null);
 +  }
 +
 +  /**
-+   * Opens the VireoFlux settings panel in the current authorized TV document. Returns false when
++   * Opens the VireoPlayTV settings panel in the current authorized TV document. Returns false when
 +   * the verified bundle is not active on the primary page, so callers keep their native fallback.
 +   */
-+  boolean isVireoFluxBundleActive(@Nullable WebContents webContents) {
++  boolean isVireoPlayBundleActive(@Nullable WebContents webContents) {
 +    if (isFinishing()
 +        || isDestroyed()
 +        || webContents == null
 +        || webContents.isDestroyed()
-+        || webContents != mVireoFluxObservedWebContents
++        || webContents != mVireoPlayObservedWebContents
 +        || !isAuthorizedTvUrl(webContents.getLastCommittedUrl())) {
 +      return false;
 +    }
 +    Shell activeShell = getActiveShell();
-+    return (activeShell != null && activeShell == mVireoFluxDocumentStartShell)
-+        || (mVireoFluxLastInjectedPage != null
-+            && mVireoFluxLastInjectedPage == mVireoFluxPrimaryPage);
++    return (activeShell != null && activeShell == mVireoPlayDocumentStartShell)
++        || (mVireoPlayLastInjectedPage != null
++            && mVireoPlayLastInjectedPage == mVireoPlayPrimaryPage);
 +  }
 +
-+  protected boolean requestVireoFluxSettingsPanel() {
++  protected boolean requestVireoPlaySettingsPanel() {
 +    WebContents webContents = getActiveWebContents();
-+    if (!isVireoFluxBundleActive(webContents)) {
++    if (!isVireoPlayBundleActive(webContents)) {
 +      return false;
 +    }
-+    webContents.evaluateJavaScript(VIREOFLUX_OPEN_SETTINGS_SCRIPT, null);
++    webContents.evaluateJavaScript(VIREOPLAY_OPEN_SETTINGS_SCRIPT, null);
 +    return true;
 +  }
 +
@@ -378,17 +378,17 @@ index 5f04631..1145ba1 100644
 +    return "/tv".equals(path) || (path != null && path.startsWith("/tv/"));
 +  }
 +
-+  private void ensureVireoFluxBundleLoadedAsync() {
-+    if (mVireoFluxBundleLoadStarted || mVerifiedVireoFluxBundle != null) {
++  private void ensureVireoPlayBundleLoadedAsync() {
++    if (mVireoPlayBundleLoadStarted || mVerifiedVireoPlayBundle != null) {
 +      return;
 +    }
-+    mVireoFluxBundleLoadStarted = true;
++    mVireoPlayBundleLoadStarted = true;
 +    Thread loader =
 +        new Thread(
 +            () -> {
 +              long startedMs = SystemClock.elapsedRealtime();
-+              String verified = loadVerifiedVireoFluxBundle();
-+              logVireoFlux(
++              String verified = loadVerifiedVireoPlayBundle();
++              logVireoPlay(
 +                  "bundle "
 +                      + (verified != null ? "verified" : "unavailable")
 +                      + " ms="
@@ -398,23 +398,23 @@ index 5f04631..1145ba1 100644
 +                    if (isFinishing() || isDestroyed()) {
 +                      return;
 +                    }
-+                    mVerifiedVireoFluxBundle = verified;
-+                    registerVireoFluxDocumentStartScript();
-+                    activateVireoFluxBundleIfReady();
++                    mVerifiedVireoPlayBundle = verified;
++                    registerVireoPlayDocumentStartScript();
++                    activateVireoPlayBundleIfReady();
 +                  });
 +            },
-+            "VireoFluxBundleLoader");
++            "VireoPlayBundleLoader");
 +    loader.setDaemon(true);
 +    loader.start();
 +  }
 +
 +  @Nullable
-+  private String loadVerifiedVireoFluxBundle() {
++  private String loadVerifiedVireoPlayBundle() {
 +    try {
 +      byte[] manifestBytes =
-+          readAssetBytesBounded(VIREOFLUX_MANIFEST_ASSET, VIREOFLUX_MAX_MANIFEST_BYTES);
++          readAssetBytesBounded(VIREOPLAY_MANIFEST_ASSET, VIREOPLAY_MAX_MANIFEST_BYTES);
 +      byte[] bundleBytes =
-+          readAssetBytesBounded(VIREOFLUX_MODULES_ASSET, VIREOFLUX_MAX_BUNDLE_BYTES);
++          readAssetBytesBounded(VIREOPLAY_MODULES_ASSET, VIREOPLAY_MAX_BUNDLE_BYTES);
 +      if (manifestBytes == null || bundleBytes == null) {
 +        return null;
 +      }
@@ -425,12 +425,12 @@ index 5f04631..1145ba1 100644
 +      }
 +      String actualSha256 = sha256Hex(bundleBytes);
 +      if (!expectedSha256.equalsIgnoreCase(actualSha256)) {
-+        Log.e(TAG, "VireoFlux local module bundle SHA-256 verification failed");
++        Log.e(TAG, "VireoPlay local module bundle SHA-256 verification failed");
 +        return null;
 +      }
 +      return new String(bundleBytes, StandardCharsets.UTF_8);
 +    } catch (IOException | JSONException | NoSuchAlgorithmException e) {
-+      Log.w(TAG, "VireoFlux local module bundle unavailable", e);
++      Log.w(TAG, "VireoPlay local module bundle unavailable", e);
 +      return null;
 +    }
 +  }
@@ -445,7 +445,7 @@ index 5f04631..1145ba1 100644
 +      while ((read = is.read(buf)) != -1) {
 +        total += read;
 +        if (total > maxBytes) {
-+          Log.e(TAG, "VireoFlux asset exceeds byte limit: " + assetPath);
++          Log.e(TAG, "VireoPlay asset exceeds byte limit: " + assetPath);
 +          return null;
 +        }
 +        out.write(buf, 0, read);
@@ -467,16 +467,16 @@ index 5f04631..1145ba1 100644
 +    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || isFinishing() || isDestroyed()) {
 +      return false;
 +    }
-+    Page page = mVireoFluxPrimaryPage;
++    Page page = mVireoPlayPrimaryPage;
 +    if (page == null) return false;
-+    int generation = mVireoFluxDisplayGeneration.incrementAndGet();
++    int generation = mVireoPlayDisplayGeneration.incrementAndGet();
 +    long deadline = SystemClock.elapsedRealtime() + 2000;
 +    runOnUiThread(() -> {
-+      if (generation != mVireoFluxDisplayGeneration.get() || page != mVireoFluxPrimaryPage
++      if (generation != mVireoPlayDisplayGeneration.get() || page != mVireoPlayPrimaryPage
 +          || isFinishing() || isDestroyed()) return;
-+      clearVireoFluxPendingFrameRate();
++      clearVireoPlayPendingFrameRate();
 +      WebContents contents = getActiveWebContents();
-+      if (!isVireoFluxBundleActive(contents)) return;
++      if (!isVireoPlayBundleActive(contents)) return;
 +      if (mVideoSurfaceView == null) {
 +        deliverFrameRateResult(page, contents, token, fps == 0f ? "accepted" : "rejected");
 +        return;
@@ -490,17 +490,17 @@ index 5f04631..1145ba1 100644
 +        // A destroyed surface no longer carries a frame-rate vote.
 +        deliverFrameRateResult(page, contents, token, "accepted");
 +      } else {
-+        mVireoFluxPendingHolder = holder;
-+        mVireoFluxPendingCallback = new android.view.SurfaceHolder.Callback() {
++        mVireoPlayPendingHolder = holder;
++        mVireoPlayPendingCallback = new android.view.SurfaceHolder.Callback() {
 +          private void retry(android.view.SurfaceHolder ready) {
-+            if (generation != mVireoFluxDisplayGeneration.get() || page != mVireoFluxPrimaryPage
++            if (generation != mVireoPlayDisplayGeneration.get() || page != mVireoPlayPrimaryPage
 +                || mVideoSurfaceView == null || mVideoSurfaceView.getHolder() != ready) {
 +              ready.removeCallback(this);
 +              return;
 +            }
 +            Surface current = ready.getSurface();
 +            if (current == null || !current.isValid()) return;
-+            clearVireoFluxPendingFrameRate();
++            clearVireoPlayPendingFrameRate();
 +            deliverFrameRateResult(page, contents, token,
 +                applySurfaceFrameRate(current, fps, seamlessOnly, deadline));
 +          }
@@ -508,7 +508,7 @@ index 5f04631..1145ba1 100644
 +          @Override public void surfaceChanged(android.view.SurfaceHolder h, int f, int w, int ht) { retry(h); }
 +          @Override public void surfaceDestroyed(android.view.SurfaceHolder h) {}
 +        };
-+        holder.addCallback(mVireoFluxPendingCallback);
++        holder.addCallback(mVireoPlayPendingCallback);
 +      }
 +    });
 +    return true;
@@ -540,7 +540,7 @@ index 5f04631..1145ba1 100644
 +      }
 +      return "accepted";
 +    } catch (RuntimeException error) {
-+      Log.w(TAG, "VireoFlux display frame-rate request failed", error);
++      Log.w(TAG, "VireoPlay display frame-rate request failed", error);
 +      return "rejected";
 +    }
 +  }
@@ -560,9 +560,9 @@ index 5f04631..1145ba1 100644
 +  }
 +
 +  private void deliverFrameRateResult(Page page, WebContents contents, int token, String result) {
-+    if (page != mVireoFluxPrimaryPage || !isVireoFluxBundleActive(contents)) return;
++    if (page != mVireoPlayPrimaryPage || !isVireoPlayBundleActive(contents)) return;
 +    contents.evaluateJavaScript(
-+        "window.dispatchEvent(new CustomEvent('vireoflux:frame-rate-result',{detail:{token:"
++        "window.dispatchEvent(new CustomEvent('vireoplay:frame-rate-result',{detail:{token:"
 +            + token + ",result:'" + result + "'}}));", null);
 +  }
 +
@@ -570,7 +570,7 @@ index 5f04631..1145ba1 100644
 +   * The ABI of the native libraries packaged in the installed APK, among those the process can
 +   * run, or "unknown". An update must keep that ABI: a 64-bit TV can run the 32-bit APK.
 +   */
-+  private String vireofluxPackagedAbi() {
++  private String vireoplayPackagedAbi() {
 +    String[] abis =
 +        android.os.Process.is64Bit() ? Build.SUPPORTED_64_BIT_ABIS : Build.SUPPORTED_32_BIT_ABIS;
 +    try (java.util.zip.ZipFile apk = new java.util.zip.ZipFile(getApplicationInfo().sourceDir)) {
@@ -596,7 +596,7 @@ index 5f04631..1145ba1 100644
 +    try {
 +      caps.put("platform", "android-tv");
 +      caps.put("sdkInt", Build.VERSION.SDK_INT);
-+      caps.put("abi", vireofluxPackagedAbi());
++      caps.put("abi", vireoplayPackagedAbi());
 +
 +      Display display = DisplayUtil.getDefaultDisplay();
 +      if (display == null) {
@@ -635,11 +635,11 @@ index 5f04631..1145ba1 100644
 +    return mCachedCapabilitiesJson;
 +  }
 +
-+  private static final class VireoFluxBridgeObject implements CobaltJavaScriptAndroidObject {
++  private static final class VireoPlayBridgeObject implements CobaltJavaScriptAndroidObject {
 +    private final CobaltActivity mActivity;
 +    private final Context mContext;
 +
-+    VireoFluxBridgeObject(CobaltActivity activity) {
++    VireoPlayBridgeObject(CobaltActivity activity) {
 +      mActivity = activity;
 +      mContext = activity.getApplicationContext();
 +    }
@@ -658,16 +658,16 @@ index 5f04631..1145ba1 100644
 +      if (!isCallerAuthorized()
 +          || line == null
 +          || line.isEmpty()
-+          || line.length() > VIREOFLUX_MAX_DIAGNOSTIC_CHARS) {
++          || line.length() > VIREOPLAY_MAX_DIAGNOSTIC_CHARS) {
 +        return false;
 +      }
-+      logVireoFlux("page " + line.replaceAll("\\p{Cntrl}", " "));
++      logVireoPlay("page " + line.replaceAll("\\p{Cntrl}", " "));
 +      return true;
 +    }
 +
 +    @Override
 +    public String getJavaScriptInterfaceName() {
-+      return "VireoFluxNativeBridge";
++      return "VireoPlayNativeBridge";
 +    }
 +
 +    @CobaltJavaScriptInterface
@@ -692,8 +692,8 @@ index 5f04631..1145ba1 100644
 +        return false;
 +      }
 +      SharedPreferences prefs =
-+          mContext.getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE);
-+      prefs.edit().putBoolean(VIREOFLUX_PREF_CONTENT_ENGINE, enabled).apply();
++          mContext.getSharedPreferences(VIREOPLAY_PREFS_NAME, Context.MODE_PRIVATE);
++      prefs.edit().putBoolean(VIREOPLAY_PREF_CONTENT_ENGINE, enabled).apply();
 +      CobaltContentBrowserClient.setContentEngineEnabled(enabled);
 +      return true;
 +    }
@@ -708,9 +708,9 @@ index 5f04631..1145ba1 100644
 +        return false;
 +      }
 +      mContext
-+          .getSharedPreferences(VIREOFLUX_PREFS_NAME, Context.MODE_PRIVATE)
++          .getSharedPreferences(VIREOPLAY_PREFS_NAME, Context.MODE_PRIVATE)
 +          .edit()
-+          .putString(VIREOFLUX_PREF_RESPONSE_OPTIONS, sanitized)
++          .putString(VIREOPLAY_PREF_RESPONSE_OPTIONS, sanitized)
 +          .apply();
 +      CobaltContentBrowserClient.setContentEngineResponseOptions(sanitized);
 +      return true;
@@ -754,8 +754,8 @@ index 5f04631..1145ba1 100644
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
-+    mVireoFluxDisplayGeneration.incrementAndGet();
-+    clearVireoFluxPendingFrameRate();
++    mVireoPlayDisplayGeneration.incrementAndGet();
++    clearVireoPlayPendingFrameRate();
 +    mCachedCapabilitiesJson = null;
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
@@ -764,17 +764,17 @@ index 5f04631..1145ba1 100644
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
-+    mVireoFluxDisplayGeneration.incrementAndGet();
-+    clearVireoFluxPendingFrameRate();
-+    if (mVireoFluxObserver != null) {
-+      mVireoFluxObserver.observe(null);
-+      mVireoFluxObserver = null;
++    mVireoPlayDisplayGeneration.incrementAndGet();
++    clearVireoPlayPendingFrameRate();
++    if (mVireoPlayObserver != null) {
++      mVireoPlayObserver.observe(null);
++      mVireoPlayObserver = null;
 +    }
-+    mVireoFluxObservedWebContents = null;
-+    mVireoFluxLastInjectedPage = null;
-+    mVireoFluxPrimaryPage = null;
-+    mVireoFluxPendingActivation = null;
-+    mVireoFluxDocumentStartShell = null;
++    mVireoPlayObservedWebContents = null;
++    mVireoPlayLastInjectedPage = null;
++    mVireoPlayPrimaryPage = null;
++    mVireoPlayPendingActivation = null;
++    mVireoPlayDocumentStartShell = null;
      cancelPendingFreeze();
      if (mShellManager != null) {
        mShellManager.destroy();

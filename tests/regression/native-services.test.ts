@@ -15,7 +15,7 @@ import {
   loadThumbnailDataUrl,
 } from '../../core/runtime/native-community-fetch.js';
 import { autoQualityCeiling, availableAudioFormats, playbackReport, playingAudioFormat, readStartupCapabilities } from '../../core/runtime/tv-document.js';
-import { effectiveVideoCodec, VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { effectiveVideoCodec, VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
 import { REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
@@ -263,7 +263,7 @@ describe('settings carried by Android backup', () => {
     nativeCopy = JSON.stringify({ schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION, ui: { theme: 'standard', showClock: false } });
     expect((await new ConfigurationStore(storage).load()).ui.showClock).toBe(true);
     // The backup key used before migrations and resets is not mirrored.
-    await storage.writeAtomic('vireoflux.settings.backup', '{}');
+    await storage.writeAtomic('vireoplay.settings.backup', '{}');
     expect(writes.every((json) => json !== '{}')).toBe(true);
     expect(primary.read(SETTINGS_STORAGE_KEY)).not.toBeNull();
   });
@@ -375,8 +375,8 @@ describe('preferred video codec', () => {
   });
 
   it('offers the hardware codecs native reports except AV1, and only Auto without them', async () => {
-    const withCodecs = new VireoFluxRuntime({ hardwareVideoCodecs: ['av1', 'vp9', 'avc'] });
-    const without = new VireoFluxRuntime();
+    const withCodecs = new VireoPlayRuntime({ hardwareVideoCodecs: ['av1', 'vp9', 'avc'] });
+    const without = new VireoPlayRuntime();
     try {
       await withCodecs.start();
       await without.start();
@@ -409,7 +409,7 @@ describe('preferred video codec', () => {
     expect(effectiveVideoCodec('auto', ['av1'])).toBe('auto');
     // AV1 is the player's first choice already; preferring it hides nothing.
     expect(effectiveVideoCodec('av1', ['av1', 'vp9'])).toBe('auto');
-    const runtime = new VireoFluxRuntime({ hardwareVideoCodecs: ['vp9'] });
+    const runtime = new VireoPlayRuntime({ hardwareVideoCodecs: ['vp9'] });
     try {
       await runtime.start();
       await runtime.config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredCodec: 'av1' } }));
@@ -433,18 +433,18 @@ describe('manual update check', () => {
       body: '',
       assets: [],
     };
-    const known = new VireoFluxRuntime({
+    const known = new VireoPlayRuntime({
       appVersion: '0.1.0',
       fetchFn: async () => new Response(JSON.stringify(release), { status: 200 }),
     });
-    const unknown = new VireoFluxRuntime();
+    const unknown = new VireoPlayRuntime();
     try {
       for (const runtime of [known, unknown]) {
         await runtime.start();
         await runtime.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
         runtime.ui.enable();
       }
-      const toast = (runtime: VireoFluxRuntime) => vi.spyOn(runtime.ui, 'showActionToast').mockImplementation(() => undefined);
+      const toast = (runtime: VireoPlayRuntime) => vi.spyOn(runtime.ui, 'showActionToast').mockImplementation(() => undefined);
       const knownToast = toast(known);
       await known.ui.activateRow(known.ui.getItemIndex('update.checkNow'));
       expect(knownToast.mock.calls.map(([message]) => message)).toEqual([
@@ -463,7 +463,7 @@ describe('manual update check', () => {
 
 describe('FluxSupport page', () => {
   it('shows the donation and repository links as QR codes', async () => {
-    const runtime = new VireoFluxRuntime();
+    const runtime = new VireoPlayRuntime();
     try {
       await runtime.start();
       const shown = vi.spyOn(runtime.share, 'showLink').mockReturnValue(true);
@@ -550,7 +550,7 @@ describe('audio channel preference', () => {
 
   it('maps each Audio format option to the stored audio fields and remembers it', async () => {
     const storage = new InMemoryStorageAdapter();
-    const runtime = new VireoFluxRuntime({ storage });
+    const runtime = new VireoPlayRuntime({ storage });
     const expected = [
       ['audio-original', 'auto', 'auto', 'auto'],
       ['audio-eac3', '5.1', 'eac3', 'highest'],

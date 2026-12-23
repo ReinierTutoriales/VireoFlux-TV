@@ -1,6 +1,6 @@
 import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/runtime/document-stylesheet.js';
 
-const COSMETIC_STYLE_ID = 'vireoflux-cosmetic-shield';
+const COSMETIC_STYLE_ID = 'vireoplay-cosmetic-shield';
 
 /**
  * Native-CSS cosmetic shield for FluxShield.

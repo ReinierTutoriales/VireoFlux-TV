@@ -9,7 +9,7 @@ import {
   MAX_SKIP_EXEMPTIONS,
   type StorageAdapter,
   type VideoCodecPreference,
-  type VireoFluxSettings,
+  type VireoPlaySettings,
 } from '../configuration/configuration-store.js';
 import type { DisposeFn } from '../events/typed-event-bus.js';
 import { FluxPlaybackQueue, type QueuedVideoItem } from '../lifecycle/flux-queue.js';
@@ -52,10 +52,10 @@ const featureKeys = [
 ] as const;
 type FeatureKey = (typeof featureKeys)[number];
 /** Speed and captions always run: with their default values they leave the player as it is. */
-const isModuleOn = (settings: VireoFluxSettings, key: FeatureKey): boolean =>
+const isModuleOn = (settings: VireoPlaySettings, key: FeatureKey): boolean =>
   key === 'smartSpeed' || key === 'captions' || settings[key].enabled;
 
-export interface VireoFluxRuntimeOptions {
+export interface VireoPlayRuntimeOptions {
   readonly storage?: StorageAdapter;
   readonly allowedOrigins?: readonly string[];
   readonly fetchFn?: FetchLike;
@@ -88,7 +88,7 @@ export interface VireoFluxRuntimeOptions {
 }
 
 /**
- * Rest after remote input before the HUD returns: a VireoFlux choice, not a value read from the
+ * Rest after remote input before the HUD returns: a VireoPlayTV choice, not a value read from the
  * TV client, long enough for a short browse of the controls to pass without the HUD on top.
  */
 export const PLAYER_HUD_REST_MS = 5000;
@@ -114,10 +114,10 @@ function isSeekable(snap: PlaybackSessionSnapshot): boolean {
 }
 
 /**
- * Cohesive VireoFlux TV local runtime wiring single-owner configuration, security guard,
+ * Cohesive VireoPlayTV local runtime wiring single-owner configuration, security guard,
  * FluxBridge, FluxCommand, playback session state machine, and lifecycle-managed modules.
  */
-export class VireoFluxRuntime {
+export class VireoPlayRuntime {
   public readonly config: ConfigurationStore;
   public readonly bridge: FluxBridgeClient;
   public readonly commands: FluxCommandDispatcher;
@@ -127,7 +127,7 @@ export class VireoFluxRuntime {
   private readonly openVideo: (item: QueuedVideoItem) => boolean;
   // The last natural end that nothing else continued; the next session within the window is autoplay.
   private autoplayEnd: { readonly videoId: string; readonly at: number } | null = null;
-  private readonly playingAudio: VireoFluxRuntimeOptions['getPlayingAudio'];
+  private readonly playingAudio: VireoPlayRuntimeOptions['getPlayingAudio'];
   public readonly queue: FluxPlaybackQueue;
   public readonly player: MediaSessionBinding;
   public readonly registry: ModuleRegistry;
@@ -155,7 +155,7 @@ export class VireoFluxRuntime {
   private shutdown: Promise<void> | undefined;
   private settingsQueue = Promise.resolve();
 
-  public constructor(options?: VireoFluxRuntimeOptions) {
+  public constructor(options?: VireoPlayRuntimeOptions) {
     this.playingAudio = options?.getPlayingAudio;
     const getContext = options?.getBridgeContext ?? (() => DEFAULT_BRIDGE_CONTEXT);
 
@@ -583,7 +583,7 @@ export class VireoFluxRuntime {
 
   public async start(): Promise<void> {
     if (this.shutdown) {
-      throw new Error('VireoFluxRuntime is disposed');
+      throw new Error('VireoPlayRuntime is disposed');
     }
     this.startup ??= this.initialize().catch((error: unknown) => {
       this.configSub?.();
@@ -657,7 +657,7 @@ export class VireoFluxRuntime {
 
     this.commands.register<undefined, boolean>({
       id: 'ui.toggleSettings',
-      description: 'Toggle VireoFlux TV settings overlay',
+      description: 'Toggle VireoPlayTV settings overlay',
       execute: () => {
         this.ui.toggle();
         return this.ui.isOpen();
@@ -666,7 +666,7 @@ export class VireoFluxRuntime {
 
     this.commands.register<{ readonly item: string }, boolean>({
       id: 'ui.openChoice',
-      description: 'Open the VireoFlux TV list of a quality or audio format row',
+      description: 'Open the VireoPlayTV list of a quality or audio format row',
       validateArgs: (args): args is { readonly item: string } =>
         isRecord(args) && typeof args['item'] === 'string' && PLAYER_MENU_CHOICES.has(args['item']),
       execute: ({ item }) => this.ui.openChoiceList(item),
@@ -745,7 +745,7 @@ export class VireoFluxRuntime {
 
     this.commands.register<undefined, string>({
       id: 'update.check',
-      description: 'Check official VireoFlux TV releases for updates',
+      description: 'Check official VireoPlayTV releases for updates',
       execute: async () => {
         const res = await this.update.checkForUpdate();
         if (res.status === 'update_available' && res.update?.version) {
@@ -921,7 +921,7 @@ export class VireoFluxRuntime {
   }
 
   private queueModuleEnablement(
-    settings: VireoFluxSettings,
+    settings: VireoPlaySettings,
     keys: readonly FeatureKey[] = featureKeys,
   ): Promise<void> {
     const transition = this.settingsQueue.then(async () => {

@@ -66,7 +66,7 @@ export function disablePlayerResizeAnimation(
   return true;
 }
 
-const PLAYER_STYLE_ID = 'vireoflux-tv-player-resize';
+const PLAYER_STYLE_ID = 'vireoplay-tv-player-resize';
 
 /** The player host (`ytlr-player`) carries the inline transition; its first child the class one. */
 export const PLAYER_RESIZE_CSS = 'ytlr-player,ytlr-player>div{transition:none!important}';

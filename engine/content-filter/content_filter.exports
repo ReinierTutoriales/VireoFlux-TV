@@ -1,6 +1,6 @@
 {
   global:
-    vireoflux_*;
+    vireoplay_*;
   local:
     *;
 };

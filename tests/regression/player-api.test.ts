@@ -5,7 +5,7 @@ import {
   selectOriginalAudio,
   type PlayerAudioTrack,
 } from '../../core/runtime/player-api.js';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 
 function track(id: string, isDefault: boolean, isAutoDubbed: boolean): PlayerAudioTrack {
   return { getId: () => id, getIsDefault: () => isDefault, getIsAutoDubbed: () => isAutoDubbed };
@@ -93,7 +93,7 @@ describe('original audio in the runtime', () => {
   }
 
   it('keeps the current track and applies a saved language once on the next title', async () => {
-    const runtime = new VireoFluxRuntime();
+    const runtime = new VireoPlayRuntime();
     await runtime.start();
     try {
       const api = playerApi(DUBBED, [DUBBED, ORIGINAL, OTHER_LANGUAGE]);
@@ -113,7 +113,7 @@ describe('original audio in the runtime', () => {
   });
 
   it('acts once per session, retries while pending, and follows the setting', async () => {
-    const runtime = new VireoFluxRuntime();
+    const runtime = new VireoPlayRuntime();
     await runtime.start();
     try {
       const api = playerApi(undefined, []);

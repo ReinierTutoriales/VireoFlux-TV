@@ -20,7 +20,7 @@ import { DocumentCommandAdapter } from '../commands/document-command-adapter.js'
 import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
 import { encodeResponseOptions } from '../../modules/content/response-options.js';
-import { effectiveVideoCodec, VireoFluxRuntime } from './vireoflux-runtime.js';
+import { effectiveVideoCodec, VireoPlayRuntime } from './vireoplay-runtime.js';
 import { alternateAudioRole, currentAudioTrackId, findPlayerApi, findPlayerWith } from './player-api.js';
 import { latestValueSync } from './latest-value-sync.js';
 import {
@@ -77,7 +77,7 @@ export function readPlayerMetadata(doc: Pick<Document, 'getElementById'>, videoI
  * document (registered at document start, then the load-time fallback), and each evaluation has
  * its own module scope, so the mark lives on the document itself.
  */
-const ACTIVE_DOCUMENT_MARK = Symbol.for('vireoflux.tv.active-document');
+const ACTIVE_DOCUMENT_MARK = Symbol.for('vireoplay.tv.active-document');
 
 function claimDocument(doc: Document): boolean {
   if (Object.prototype.hasOwnProperty.call(doc, ACTIVE_DOCUMENT_MARK)) return false;
@@ -90,7 +90,7 @@ function releaseDocument(doc: Document): void {
 }
 
 interface WindowWithNativeBridge extends Window {
-  readonly VireoFluxNativeBridge?: {
+  readonly VireoPlayNativeBridge?: {
     getPlaybackOutputJson?: () => string;
     getDeviceCapabilitiesJson?: () => string;
     isContentEngineEnabled?: () => boolean;
@@ -112,7 +112,7 @@ interface WindowWithNativeBridge extends Window {
   };
 }
 
-type NativeBridgeObject = NonNullable<WindowWithNativeBridge['VireoFluxNativeBridge']>;
+type NativeBridgeObject = NonNullable<WindowWithNativeBridge['VireoPlayNativeBridge']>;
 
 const SUPPORTED_ABIS: readonly SupportedAbi[] = ['arm64-v8a', 'armeabi-v7a', 'x86'];
 const HARDWARE_CODECS: readonly VideoCodecPreference[] = ['av1', 'vp9', 'avc'];
@@ -401,7 +401,7 @@ function nativeDiagnosticLog(bridge: NativeBridgeObject | undefined): Diagnostic
 
 function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): void {
 
-  const nativeBridge = (view as WindowWithNativeBridge).VireoFluxNativeBridge;
+  const nativeBridge = (view as WindowWithNativeBridge).VireoPlayNativeBridge;
   const log = nativeDiagnosticLog(nativeBridge);
   const bridgeContext = (): {
     readonly origin: string;
@@ -454,7 +454,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       const timer = setTimeout(() => finish(false, 'timeout'), 2500);
       function finish(result: FrameRateHintResult, answer: string): void {
         clearTimeout(timer);
-        view.removeEventListener('vireoflux:frame-rate-result', onResult);
+        view.removeEventListener('vireoplay:frame-rate-result', onResult);
         signal.removeEventListener('abort', onAbort);
         log(event, { ...fields, answer });
         resolve(result);
@@ -473,7 +473,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           answer,
         );
       }
-      view.addEventListener('vireoflux:frame-rate-result', onResult);
+      view.addEventListener('vireoplay:frame-rate-result', onResult);
       signal.addEventListener('abort', onAbort, { once: true });
       try {
         if (!send(token)) finish(false, 'not-sent');
@@ -498,7 +498,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   const flushSettingsCopy = (): void => {
     if (settingsStorage instanceof MirroredSettingsStorage) settingsStorage.flush();
   };
-  const runtime = new VireoFluxRuntime({
+  const runtime = new VireoPlayRuntime({
     document: doc,
     storage: settingsStorage,
     ...(startup.appVersion !== undefined ? { appVersion: startup.appVersion } : {}),
@@ -793,7 +793,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   /**
    * Calls an optional read of the player that owns `video` (not the first player in the document,
    * which can be a preview). The player API is the page's own code: a missing method or one that
-   * throws yields null, so it can never stop VireoFlux.
+   * throws yields null, so it can never stop VireoPlayTV.
    */
   const readPlayer = <T>(
     video: HTMLVideoElement,
@@ -936,7 +936,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   };
 
   // Every event, route change and setting change runs this. A failure in it, for example from the
-  // page's own code, must not stop VireoFlux: the next event tries again.
+  // page's own code, must not stop VireoPlayTV: the next event tries again.
   const sync = (): void => {
     try {
       syncVideo();

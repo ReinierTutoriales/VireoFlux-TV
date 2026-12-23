@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 
 def fetch(url):
-    headers = {"User-Agent": "VireoFlux-dependency-audit"}
+    headers = {"User-Agent": "VireoPlay-dependency-audit"}
     if url.startswith("https://api.github.com/") and os.getenv("GH_TOKEN"):
         headers["Authorization"] = "Bearer " + os.environ["GH_TOKEN"]
     with urlopen(Request(url, headers=headers), timeout=30) as response:

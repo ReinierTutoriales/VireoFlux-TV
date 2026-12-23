@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_HIDDEN_CHANNELS, MAX_SKIP_EXEMPTIONS } from '../../core/configuration/configuration-store.js';
 import { readPlayerMetadata } from '../../core/runtime/tv-document.js';
-import { VireoFluxRuntime } from '../../core/runtime/vireoflux-runtime.js';
+import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 
 const CHANNEL = 'UCabcdefghijklmnopqrstuv';
 
@@ -45,14 +45,14 @@ describe('readPlayerMetadata', () => {
 });
 
 describe('per-channel actions', () => {
-  let runtime: VireoFluxRuntime | null = null;
+  let runtime: VireoPlayRuntime | null = null;
   afterEach(async () => {
     await runtime?.dispose();
     runtime = null;
   });
 
-  async function start(channelId?: string): Promise<{ rt: VireoFluxRuntime; run: (id: string) => Promise<string> }> {
-    const rt = new VireoFluxRuntime();
+  async function start(channelId?: string): Promise<{ rt: VireoPlayRuntime; run: (id: string) => Promise<string> }> {
+    const rt = new VireoPlayRuntime();
     runtime = rt;
     await rt.start();
     await rt.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
@@ -90,7 +90,7 @@ describe('per-channel actions', () => {
 
   it('starts the queue from the menu with nothing playing, and counts only waiting videos', async () => {
     const opened: string[] = [];
-    const rt = new VireoFluxRuntime({ onOpenQueuedVideo: ({ videoId }) => opened.push(videoId) > 0 });
+    const rt = new VireoPlayRuntime({ onOpenQueuedVideo: ({ videoId }) => opened.push(videoId) > 0 });
     runtime = rt;
     await rt.start();
     await rt.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
@@ -195,7 +195,7 @@ describe('rule version row', () => {
       [0, 'rules.notLoaded'],
       ['x', 'rules.notLoaded'],
     ] as const) {
-      const rt = new VireoFluxRuntime({
+      const rt = new VireoPlayRuntime({
         bridgeTransport: {
           invoke: (op) => (op === 'settings.read' ? { contentEngineGeneration: generation } : true),
         },
