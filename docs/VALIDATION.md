@@ -500,7 +500,7 @@ References: [official Music device guidance](https://support.google.com/youtubem
 
 Every feature is accepted in both modes ([requirement](FEATURES.md#owner-approved-architecture-baseline-2026-12-01)). The rules rest on guest captures only ([2026-12-05](evidence/2026-12-05-tv-client-cloud.md), Live 2026-12-07); no signed-in response has been captured. Run each row on the same APK and device, first signed out, then signed in, with FluxShield on and off, and record pass, fail or not offered. Keep codes, tokens, cookies and account identifiers out of reports and captures.
 
-Before a round, confirm which rule generation is active, from the TV alone. The APK restores the signed rules it stored earlier, which can be older than its packaged list, and checks the channel at most every 12 hours. So wait until the rule channel has published the generation built from the tested commit, clear the app's data in the TV settings (Apps, VireoPlayTV, Clear data) so the first start with FluxShield on checks at once, then open FluxShield and select Rule version; record the generation it shows with the results.
+Before each round, record the APK version, package, FluxShield switch, fast-forward option and active generation shown under FluxShield → Rule version. Preserve the session and settings. An older saved snapshot cannot replace a newer bundled generation. For a channel update, confirm publication and allow the enabled foreground updater to check when due. Record the generation again before comparing results. See the [FluxShield maintenance guide](FLUXSHIELD.md) for the two-version comparison and delivery checks.
 
 | Feature | Signed out | Signed in |
 |---|---|---|
