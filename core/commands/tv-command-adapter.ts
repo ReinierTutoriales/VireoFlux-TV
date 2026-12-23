@@ -20,6 +20,7 @@ const ATTACH_RETRY_MS = 100;
 const MENU_COMMANDS = new Set([
   'playback.next',
   'skip.undo',
+  'skip.highlight',
   'ui.toggleSettings',
   'ui.openChoice',
   'ui.setChoice',

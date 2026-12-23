@@ -205,6 +205,11 @@ export class VireoFluxRuntime {
       ...(options?.onManualSkipPrompt !== undefined
         ? { onManualPrompt: options.onManualSkipPrompt }
         : {}),
+      onHighlightPrompt: (sessionId) => {
+        this.ui.showSkipPrompt(this.ui.text('menu.highlight'), () => {
+          this.smartSkip.goToHighlight(sessionId);
+        });
+      },
       onAutoSkip: (category) => {
         this.ui.showActionToast(this.ui.text('toast.skipped', {
           category: localizeSkipCategory(this.ui.getLocale(), category),
@@ -642,6 +647,12 @@ export class VireoFluxRuntime {
         }
         return undone;
       },
+    });
+
+    this.commands.register<undefined, boolean>({
+      id: 'skip.highlight',
+      description: 'Jump to the highlight of the playing video',
+      execute: () => this.smartSkip.goToHighlight(),
     });
 
     this.commands.register<undefined, boolean>({

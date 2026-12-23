@@ -1447,6 +1447,10 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(shown()).toEqual(['vireoflux.settings.open']);
     ready.add('playback.next').add('skip.undo');
     expect(shown()).toEqual(['vireoflux.playback.next', 'vireoflux.skip.undo', 'vireoflux.settings.open']);
+    ready.add('skip.highlight');
+    expect(shown()).toEqual([
+      'vireoflux.playback.next', 'vireoflux.skip.highlight', 'vireoflux.skip.undo', 'vireoflux.settings.open',
+    ]);
     adapter.dispose();
   });
 

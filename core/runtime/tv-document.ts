@@ -1175,8 +1175,9 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key),
         () => channel.clear(), {
           playerManaged: () => protectedTitle !== null || Boolean(runtime.player.getActiveVideo()?.mediaKeys),
-          available: (command) => command === 'skip.undo'
-            ? runtime.smartSkip.canUndoSkip() : runtime.queue.getPending().length > 0,
+          available: (command) => command === 'skip.undo' ? runtime.smartSkip.canUndoSkip()
+            : command === 'skip.highlight' ? runtime.smartSkip.canGoToHighlight()
+            : runtime.queue.getPending().length > 0,
           onPlayerLevel: (level) => {
             const video = runtime.player.getActiveVideo();
             const player = video && findPlayer(video, 'setPlaybackQualityRange');

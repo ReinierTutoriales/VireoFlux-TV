@@ -427,6 +427,72 @@ describe('SmartSkipModule acceptance', () => {
     expect(skip.acceptManualSkip(prompt)).toBe(false);
     expect(seeks).toEqual([8, 0.2]);
   });
+
+  it('offers the community highlight once, on request only, and can undo the jump', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: true } }));
+    const playback = new PlaybackStateMachine();
+    const urls: string[] = [];
+    const prompts: string[] = [];
+    const seeks: number[] = [];
+    let now = 0;
+    const videoId = 'highlight001';
+    const skip = new SmartSkipModule({
+      config,
+      playback,
+      scheduler: { nowMs: () => now, setTimer: () => 1, clearTimer: () => undefined },
+      fetchFn: async (url) => {
+        urls.push(decodeURIComponent(url));
+        return new Response(JSON.stringify([{
+          videoID: videoId,
+          segments: [
+            { UUID: 'intro-1', category: 'intro', actionType: 'skip', segment: [0, 8] },
+            { UUID: 'poi-1', category: 'poi_highlight', actionType: 'poi', segment: [60, 60] },
+          ],
+        }]), { status: 200 });
+      },
+      onSeekTo: (t) => seeks.push(t),
+      onManualPrompt: () => prompts.push('intro'),
+      onHighlightPrompt: () => prompts.push('highlight'),
+    });
+    skip.enable();
+    const play = (sessionId: number, currentTimeSec: number): void => {
+      playback.updateSession({ sessionId, phase: 'playing', currentTimeSec });
+    };
+
+    // Off by default: neither requested nor offered.
+    const first = playback.startSession({ videoId, durationSec: 90 }).snapshot.sessionId;
+    play(first, 0.2);
+    await vi.waitFor(() => expect(prompts).toEqual(['intro']));
+    expect(urls[0]).toContain('actionTypes=["skip"]');
+    expect(urls[0]).not.toContain('poi_highlight');
+    expect(skip.canGoToHighlight()).toBe(false);
+
+    await config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, highlight: true } }));
+    const { sessionId } = playback.startSession({ videoId, durationSec: 90 }).snapshot;
+    play(sessionId, 0.2);
+    await vi.waitFor(() => expect(skip.canGoToHighlight()).toBe(true));
+    expect(urls.at(-1)).toContain('actionTypes=["skip","poi"]');
+    // It waits until the intro prompt is gone, then appears once.
+    play(sessionId, 1);
+    expect(prompts).toEqual(['intro', 'intro']);
+    now = 7000;
+    play(sessionId, 7);
+    play(sessionId, 9);
+    expect(prompts).toEqual(['intro', 'intro', 'highlight']);
+
+    // A prompt of an earlier video does nothing.
+    expect(skip.goToHighlight(first)).toBe(false);
+    expect(skip.goToHighlight(sessionId)).toBe(true);
+    expect(skip.undoLastSkip()).toBe(true);
+    expect(seeks).toEqual([60, 9]);
+    // Past or about to play: nothing to offer.
+    play(sessionId, 55);
+    expect(skip.canGoToHighlight()).toBe(false);
+    expect(skip.goToHighlight()).toBe(false);
+    skip.dispose();
+  });
 });
 
 describe('ClearViewModule acceptance', () => {

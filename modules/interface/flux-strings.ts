@@ -161,6 +161,7 @@ const EN = {
   'menu.audioFormat': 'Preferred audio',
   'menu.next': 'Next in queue',
   'menu.undoSkip': 'Undo skip',
+  'menu.highlight': 'Go to highlight',
   'menu.settings': 'VireoPlayTV',
   'menu.playNext': 'Play next',
   'menu.enqueue': 'Add to queue',
@@ -325,6 +326,7 @@ const ES: Record<FluxMessageKey, string> = {
   'menu.audioFormat': 'Audio preferido',
   'menu.next': 'Siguiente en la cola',
   'menu.undoSkip': 'Deshacer salto',
+  'menu.highlight': 'Ir al momento destacado',
   'menu.settings': 'VireoPlayTV',
   'menu.playNext': 'Reproducir a continuación',
   'menu.enqueue': 'Añadir a la cola',
@@ -413,6 +415,10 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   'smartSkip.enabled': {
     label: 'Saltar segmentos',
     description: 'Patrocinios e intros marcados por la comunidad SponsorBlock',
+  },
+  'smartSkip.highlight': {
+    label: 'Ir al momento destacado',
+    description: 'Ofrece un botón al momento principal si la comunidad lo marcó',
   },
   'smartSkip.policy.sponsor': { label: 'Patrocinios', description: 'Promoción pagada dentro del video' },
   'smartSkip.policy.selfpromo': { label: 'Autopromoción', description: 'Productos, otros canales y menciones propias' },

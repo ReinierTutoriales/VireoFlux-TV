@@ -5,6 +5,7 @@ export type FluxCommandId =
   | 'playback.next'
   | 'playback.previous'
   | 'skip.undo'
+  | 'skip.highlight'
   | 'ui.toggleSettings'
   | (string & {});
 

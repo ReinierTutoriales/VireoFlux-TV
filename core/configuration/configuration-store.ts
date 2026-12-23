@@ -73,6 +73,8 @@ export interface SmartSkipSettings {
   readonly enabled: boolean;
   readonly apiBaseUrl: string;
   readonly categoryPolicies: Readonly<Record<SponsorCategory, SkipPolicy>>;
+  /** Offers a jump to the moment the community marked as the point of the video. */
+  readonly highlight: boolean;
   readonly channelAllowlist: readonly string[];
 }
 
@@ -337,6 +339,7 @@ const DEFAULT_SETTINGS: VireoFluxSettings = {
       music_offtopic: 'off',
       filler: 'off',
     },
+    highlight: false,
     channelAllowlist: [],
   },
   clearView: {
@@ -609,6 +612,7 @@ function migrateSettings(raw: unknown): {
         DEFAULT_SETTINGS.smartSkip.apiBaseUrl,
       ),
       categoryPolicies: sanitizeCategoryPolicies(smartSkipRaw['categoryPolicies']),
+      highlight: readBoolean(smartSkipRaw['highlight'], DEFAULT_SETTINGS.smartSkip.highlight),
       channelAllowlist: sanitizeIdList(smartSkipRaw['channelAllowlist']),
     },
     clearView: {
