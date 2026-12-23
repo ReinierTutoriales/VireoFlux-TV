@@ -67,7 +67,7 @@
     "||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xhr,domain=youtube.com": {
       "source": "ubo/filters.txt",
       "decision": "adopted",
-      "as": "||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xmlhttprequest,important,domain=youtube.com"
+      "as": "/^https?:\\/\\/(?:[a-z0-9-]+\\.)*googlevideo\\.com\\/initplayback\\?(?:[^&#]*&)*(?:source=youtube&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*oad=[1-9][0-9]*|source=youtube&(?:[^&#]*&)*oad=[1-9][0-9]*&(?:[^&#]*&)*c=TVHTML5|c=TVHTML5&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*oad=[1-9][0-9]*|c=TVHTML5&(?:[^&#]*&)*oad=[1-9][0-9]*&(?:[^&#]*&)*source=youtube|oad=[1-9][0-9]*&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*c=TVHTML5|oad=[1-9][0-9]*&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*source=youtube)(?:[&#]|$)/$xmlhttprequest,important,domain=youtube.com"
     },
     "||www.youtube.com/playlist?list=$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",

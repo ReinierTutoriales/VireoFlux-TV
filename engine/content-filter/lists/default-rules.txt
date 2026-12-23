@@ -19,7 +19,7 @@
 
 ! Adapted from uBlock Origin uAssets (GPL-3.0, https://github.com/uBlockOrigin/uAssets), checked 2026-12-05:
 ! TV client ad-stream initialization (filters/filters.txt). `important` overrides the googlevideo playback exception below.
-||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xmlhttprequest,important,domain=youtube.com
+/^https?:\/\/(?:[a-z0-9-]+\.)*googlevideo\.com\/initplayback\?(?:[^&#]*&)*(?:source=youtube&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*oad=[1-9][0-9]*|source=youtube&(?:[^&#]*&)*oad=[1-9][0-9]*&(?:[^&#]*&)*c=TVHTML5|c=TVHTML5&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*oad=[1-9][0-9]*|c=TVHTML5&(?:[^&#]*&)*oad=[1-9][0-9]*&(?:[^&#]*&)*source=youtube|oad=[1-9][0-9]*&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*c=TVHTML5|oad=[1-9][0-9]*&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*source=youtube)(?:[&#]|$)/$xmlhttprequest,important,domain=youtube.com
 ! Client telemetry batches (filters/privacy.txt).
 ||youtube.com/youtubei/v1/log_event
 ! Mid-roll ad-break requests. The endpoint was confirmed in the TV player script (player 05692067,
