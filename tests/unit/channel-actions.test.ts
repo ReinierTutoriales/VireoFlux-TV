@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_HIDDEN_CHANNELS, MAX_SKIP_EXEMPTIONS } from '../../core/configuration/configuration-store.js';
 import { readPlayerMetadata } from '../../core/runtime/tv-document.js';
@@ -206,5 +207,43 @@ describe('rule version row', () => {
       expect(await rt.ui.rowInfo('contentFilter.ruleVersion')).toBe(rt.ui.text(key, { generation: Number(generation) }));
       await rt.dispose();
     }
+  });
+});
+
+describe('FluxShield activity row', () => {
+  const show = async (contentEngineCounters: unknown): Promise<string | null> => {
+    const rt = new VireoPlayRuntime({
+      bridgeTransport: { invoke: (op) => (op === 'settings.read' ? { contentEngineCounters } : true) },
+    });
+    await rt.start();
+    await rt.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
+    rt.ui.enable();
+    const text = await rt.ui.rowInfo('contentFilter.activity');
+    await rt.dispose();
+    return text;
+  };
+
+  it('shows the native totals and names only the reasons that happened', async () => {
+    const text = await show(JSON.stringify({
+      requestsExamined: 120, requestsBlocked: 9, requestsMarked: 3, responsesCleaned: 5,
+      playerResponsesCleaned: 2, responsesUnmatched: 4, keptByOption: 1, skippedType: 0, skippedUnreadable: 6,
+    }));
+    expect(text).toBe(
+      'Requests: 120 checked, 9 blocked, 3 changed. Responses: 5 cleaned (2 from the player), 4 with nothing to remove. ' +
+        'Skipped: 1 kept by “Fast-forward video ads”, 6 unreadable',
+    );
+    expect(await show('{}')).toContain('Skipped: none');
+  });
+
+  it('says when the numbers are missing or malformed', async () => {
+    for (const raw of [undefined, '', 'null', '{']) expect(await show(raw)).toBe('FluxShield activity is not available');
+  });
+
+  it('reads every counter the native engine reports', () => {
+    const patch = readFileSync('engine/cobalt/patches/0001-vireoplay-content-engine.patch', 'utf8');
+    const names = [...(/kNames = \{([^}]+)\}/.exec(patch)?.[1] ?? '').matchAll(/"(\w+)"/g)].map((match) => match[1]);
+    const runtime = readFileSync('core/runtime/vireoplay-runtime.ts', 'utf8');
+    expect(names).toHaveLength(12);
+    for (const name of names) expect(runtime, name).toContain(`'${name}'`);
   });
 });

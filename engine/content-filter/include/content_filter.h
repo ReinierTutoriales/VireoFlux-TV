@@ -75,7 +75,11 @@ typedef enum VireoplayResponseStatus {
   VIREOPLAY_RESPONSE_UNCHANGED = 1,
   VIREOPLAY_RESPONSE_BUFFER_TOO_SMALL = 2,
   VIREOPLAY_RESPONSE_INVALID_INPUT = 3,
-  VIREOPLAY_RESPONSE_INTERNAL_ERROR = 4
+  VIREOPLAY_RESPONSE_INTERNAL_ERROR = 4,
+  // Nothing removed: `ads.fast-forward` keeps the ads of this response.
+  VIREOPLAY_RESPONSE_KEPT_BY_OPTION = 5,
+  // Nothing removed: malformed JSON or beyond the depth limit.
+  VIREOPLAY_RESPONSE_UNREADABLE = 6
 } VireoplayResponseStatus;
 
 // Returns true when the active snapshot has a `!vf-prune` rule for `url` with `options`, so

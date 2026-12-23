@@ -2019,3 +2019,32 @@ Generation 1798050937 retains the initialization fix and covers the exact get_wa
 Four runtime cases failed before correction and pass with the updated bundle. An opted-in session can find the TV player by ancestor ID if the standard class is absent. A reused video that resets its rate and mute state during an ad is handled again on synchronization without losing the user's original state. Protected playback only mutes a marked ad and leaves playback speed to the player. A late protection signal releases only a rate still owned by the ad handler. No seeking or extra polling. The signed list can reach installed clients independently. Runtime changes require a new ARMv7 APK.
 
 On device compare the same title, account and settings on both packages. Record active generation, preroll and mid-roll, seek behavior, return to normal audio, and protected playback. Check normal blocking first with fast-forward off, then opt in separately. No live playback claim.
+
+## FluxShield generations, startup race and local counters (2026-12-23)
+
+Owner request: compare the rule generations on both engines and correct the initialization rule, the rule inventory and the startup race, and add local counters. Baseline d3adae3. The owner's original architecture stays: ad blocking does not depend on DRM.
+
+Rule generations from the signed channel, each run on the 0.1.20 engine (adblock 0.13.10) and the current one (0.14.0). Both engines gave the same result in every network and JSON case. They differ only in the manifest they accept.
+
+| Case | 1797305912 | 1797979006 | 1798020780 | 1798025381 | 1798050937 | 1798058124 |
+|---|---|---|---|---|---|---|
+| Manifest accepted by 0.1.20 | yes | yes | yes | no | no | no |
+| Manifest accepted by 0.1.23 and this branch | no | no | no | yes | yes | yes, once signed |
+| `initplayback`, usual order, `oad=3200` | blocked | blocked | blocked | blocked | blocked | blocked |
+| Same, other parameter orders | passes | passes | passes | passes | blocked | blocked |
+| `oad` zero, empty or a list, usual order | blocked | blocked | blocked | blocked | passes | blocked |
+| `notoad=1` (not an ad parameter) | blocked | blocked | blocked | blocked | passes | passes |
+| `get_midroll_info`, `userpaneltv-pa` | passes | passes | blocked | blocked | blocked | blocked |
+| `player/ad_break`, `pagead`, DoubleClick | blocked | blocked | blocked | blocked | blocked | blocked |
+| Ad schedules in `player` and `reel` | removed | removed | removed | removed | removed | removed |
+| Ad schedules and tiles in `get_watch` | kept | kept | kept | kept | removed | removed |
+| Shopping card, promotion bar | kept | kept | removed | removed | removed | removed |
+| Hidden channels on lockup cards | no | yes | yes | yes | yes | yes |
+
+- **Reading.** Up to 1798025381 every change adds coverage, and 1798020780 and 1798025381 differ only in the product name. No tested case that 0.1.20 blocked was lost in the rules shipped with 0.1.23, so these cases do not explain the regression seen on the TV. Generation 1798050937, published later, did lose one: `oad` values other than a positive decimal.
+- **Rule.** Generation `1798058124` keeps the six orders and accepts any `oad` value, as uBlock Origin does. The new cases fail on 1798050937.
+- **Inventory.** The four HTML `/watch?` and `/playlist?` entries said "covered" with no rule for them. They are now "rejected" with the reason.
+- **Startup race.** Startup and the restore of stored rules can load the packaged list at the same time. The second load was refused because the first had finished, and the restore took that for a failure: the stored rules stayed inactive until a later channel check. The service now checks again before reporting a failure. `tooling/test-content-engine-service.py` compiles the service from patch 0001 with host stand-ins and forces that order; both loading cases fail before the change. The race exists in 0.1.20 and 0.1.23 and was not observed on a TV.
+- **Counters.** FluxShield has an "Activity since start" row: requests checked, blocked and changed, responses cleaned and left out, with the reason. Twelve 32-bit counters in memory, with relaxed atomic additions. No URL or personal data, no storage, no sending. Media responses stop at one prefix comparison. The cost on ARMv7 was not measured.
+- **Checks.** `npm run check` (392 tests, Node 22, not the pinned 26.15.1), 78 Rust tests in debug and release, formatting, Clippy, the module link with 22 exports, every `tooling/test-*` and the upstream rule check passed. All eleven patches apply in order on the pinned Cobalt commit.
+- **Not verified.** The Cobalt build, the new GTests (`ConcurrentBundledLoadsAllSucceed`, `CountsWorkAndTheReasonOfEachSkippedResponse`), the ARMv7 module and a TV. No independent review of the native patches was available. The loss of blocking first seen on 0.1.23 stays open until both versions run on the same TV.

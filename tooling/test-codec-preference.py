@@ -69,13 +69,14 @@ struct ContentEngineService {
   std::atomic<bool> enabled_{false};
   bool IsSettingsEntryRequest(const GURL& url) const { return url.spec() == "settings"; }
   size_t JsonBufferLimit(const GURL&) const;
+  bool PruneRulesApply(const GURL&) const;
   std::atomic<uint8_t> video_codec_{0}, audio_preference_{0};
   void SetAudioPreference(const std::string&);
   void SetVideoCodecPreference(const std::string&);
   static bool SupportsClearFormat(const char*);
 };
 """ + "\n".join(function(s) for s in (
-    "bool IsPlayerResponse(", "bool ContentEngineService::SupportsClearFormat(const char* mime) {\n  return SbMedia",
+    "bool IsPlayerResponse(", "bool IsTvApiUrl(", "bool ContentEngineService::PruneRulesApply(", "bool ContentEngineService::SupportsClearFormat(const char* mime) {\n  return SbMedia",
     "void ContentEngineService::SetVideoCodecPreference(",
     "void ContentEngineService::SetAudioPreference(",
     "size_t ContentEngineService::JsonBufferLimit(")) + r"""

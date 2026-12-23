@@ -12,7 +12,7 @@ index 111dc2d..7f8b306 100644
        }
        return true;
 diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
-index 5f04631..1145ba1 100644
+index 5f04631..787872b 100644
 --- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 +++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
 @@ -16,7 +16,10 @@ package dev.cobalt.coat;
@@ -167,7 +167,7 @@ index 5f04631..1145ba1 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +647,578 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +647,583 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -736,6 +736,11 @@ index 5f04631..1145ba1 100644
 +    }
 +
 +    @CobaltJavaScriptInterface
++    public String getContentEngineCounters() {
++      return isCallerAuthorized() ? CobaltContentBrowserClient.getContentEngineCounters() : "{}";
++    }
++
++    @CobaltJavaScriptInterface
 +    public String getCosmeticSelectors() {
 +      if (!isCallerAuthorized()) {
 +        return "{\"status\":\"error\",\"generation\":0,\"selectors\":[]}";
@@ -750,7 +755,7 @@ index 5f04631..1145ba1 100644
    }
  
    /**
-@@ -641,6 +1295,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1300,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -760,7 +765,7 @@ index 5f04631..1145ba1 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1354,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1359,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }

@@ -55,6 +55,33 @@ type FeatureKey = (typeof featureKeys)[number];
 const isModuleOn = (settings: VireoPlaySettings, key: FeatureKey): boolean =>
   key === 'smartSpeed' || key === 'captions' || settings[key].enabled;
 
+/** Native counters of work FluxShield left out, in the order the activity row names them. */
+const SKIP_REASONS = [
+  'requestsBeforeRules',
+  'keptByOption',
+  'skippedStatus',
+  'skippedType',
+  'skippedSize',
+  'skippedUnreadable',
+] as const;
+
+/** Reads the native counters; null when this build has none or the text is not an object. */
+function readEngineCounters(raw: unknown): ((name: string) => number) | null {
+  if (typeof raw !== 'string' || raw === '') return null;
+  let counters: unknown;
+  try {
+    counters = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof counters !== 'object' || counters === null) return null;
+  const values = counters as Readonly<Record<string, unknown>>;
+  return (name) => {
+    const value = values[name];
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0;
+  };
+}
+
 export interface VireoPlayRuntimeOptions {
   readonly storage?: StorageAdapter;
   readonly allowedOrigins?: readonly string[];
@@ -508,6 +535,28 @@ export class VireoPlayRuntime {
             return generation === 1
               ? this.ui.text('rules.packaged')
               : this.ui.text('rules.generation', { generation });
+          },
+        ),
+        infoItem(
+          'contentFilter.activity',
+          'Protection',
+          'Activity since start',
+          'Counts what FluxShield did since the app started. The numbers stay on this TV',
+          async () => {
+            const result = await this.bridge.readSettings(getContext());
+            const count = readEngineCounters(result.ok ? result.data['contentEngineCounters'] : undefined);
+            if (!count) return this.ui.text('shield.unavailable');
+            const skipped = SKIP_REASONS.filter((name) => count(name) > 0)
+              .map((name) => this.ui.text(`shield.${name}`, { count: count(name) }));
+            return this.ui.text('shield.activity', {
+              examined: count('requestsExamined'),
+              blocked: count('requestsBlocked'),
+              marked: count('requestsMarked'),
+              cleaned: count('responsesCleaned'),
+              player: count('playerResponsesCleaned'),
+              unmatched: count('responsesUnmatched'),
+              skipped: skipped.join(', ') || this.ui.text('shield.noneSkipped'),
+            });
           },
         ),
         actionItem(

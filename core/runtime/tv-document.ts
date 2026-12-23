@@ -93,6 +93,7 @@ interface WindowWithNativeBridge extends Window {
     isContentEngineEnabled?: () => boolean;
     setContentEngineEnabled?: (enabled: boolean) => boolean;
     getContentEngineGeneration?: () => number;
+    getContentEngineCounters?: () => string;
     setFrameRateHint?: (fps: number, seamlessOnly: boolean, token: number) => boolean;
     restoreFrameRate?: (token: number) => boolean;
     getCosmeticSelectors?: () => string;
@@ -565,6 +566,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
                 return {
                   contentEngineEnabled: nativeBridge.isContentEngineEnabled?.() ?? false,
                   contentEngineGeneration: nativeBridge.getContentEngineGeneration?.() ?? 0,
+                  contentEngineCounters: nativeBridge.getContentEngineCounters?.() ?? '',
                 };
               }
               if (operation === 'settings.write') {

@@ -15,6 +15,8 @@ pub(crate) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 256;
 /// Only responses from this origin and API prefix are ever pruned.
 const API_PREFIX: &str = "https://www.youtube.com/youtubei/v1/";
+/// Keeps player ads so the bundle can speed them up, the only option that does.
+pub(crate) const FAST_FORWARD: &str = "ads.fast-forward";
 /// Line prefix of a prune rule inside the rule list.
 pub(crate) const RULE_PREFIX: &str = "!vf-prune ";
 const MAX_RULES: usize = 256;
@@ -248,11 +250,22 @@ impl PruneRules {
         self.active(url, options).next().is_some()
     }
 
-    /// Finds what the rules for `url` and `options` remove from `body`. `None` means the body
-    /// stays unchanged: nothing matched, or it could not be inspected safely.
-    pub(crate) fn plan(&self, url: &str, options: &Options<'_>, body: &[u8]) -> Option<Removals> {
+    /// Whether the fast-forward option disables a rule for `url`.
+    fn keeps_ads(&self, url: &str, options: &Options<'_>) -> bool {
+        options.has(FAST_FORWARD)
+            && endpoint_path(url).is_some_and(|path| {
+                self.rules.iter().any(|rule| {
+                    rule.negated
+                        && rule.option.as_deref() == Some(FAST_FORWARD)
+                        && rule.endpoints.iter().any(|e| e.matches(path))
+                })
+            })
+    }
+
+    /// Finds what the rules for `url` and `options` remove from `body`, or why it stays unchanged.
+    pub(crate) fn plan(&self, url: &str, options: &Options<'_>, body: &[u8]) -> Plan {
         if body.len() > MAX_RESPONSE_BYTES {
-            return None;
+            return Plan::Unreadable;
         }
         let mut members = Vec::new();
         let mut elements = Vec::new();
@@ -280,8 +293,13 @@ impl PruneRules {
                 }),
             }
         }
+        let unchanged = if self.keeps_ads(url, options) {
+            Plan::KeptByOption
+        } else {
+            Plan::Nothing
+        };
         if members.is_empty() && elements.is_empty() {
-            return None;
+            return unchanged;
         }
         let mut scanner = Scanner {
             input: body,
@@ -292,26 +310,40 @@ impl PruneRules {
             path: Vec::new(),
             open: Vec::new(),
         };
-        if scanner.document().is_none() || scanner.removals.is_empty() {
-            return None;
+        if scanner.document().is_none() {
+            return Plan::Unreadable;
+        }
+        if scanner.removals.is_empty() {
+            return unchanged;
         }
         let mut ranges = scanner.removals;
         ranges.sort_unstable_by_key(|range| range.0);
-        Some(Removals::new(ranges))
+        Plan::Remove(Removals::new(ranges))
     }
 
     /// Prunes `body` into a new buffer; the engine path writes into its own buffer instead.
     #[cfg(test)]
     pub(crate) fn prune(&self, url: &str, options: &Options<'_>, body: &[u8]) -> PruneOutcome {
         match self.plan(url, options, body) {
-            None => PruneOutcome::Unchanged,
-            Some(removals) => {
+            Plan::Nothing | Plan::KeptByOption | Plan::Unreadable => PruneOutcome::Unchanged,
+            Plan::Remove(removals) => {
                 let mut out = vec![0; removals.output_len(body.len())];
                 removals.write_kept(body, &mut out);
                 PruneOutcome::Pruned(out)
             }
         }
     }
+}
+
+/// What to do with one response body. Every variant but `Remove` leaves it unchanged.
+pub(crate) enum Plan {
+    Remove(Removals),
+    /// The rules matched nothing.
+    Nothing,
+    /// The rules matched nothing else, and the fast-forward option keeps this response's ads.
+    KeptByOption,
+    /// Malformed JSON, or beyond the depth or size limits.
+    Unreadable,
 }
 
 /// Sorted, non-overlapping byte ranges to drop from the body they were planned for.
@@ -878,9 +910,9 @@ mod tests {
     #[test]
     fn merges_adjacent_removals_and_discards_runs_inside_pruned_parents() {
         let body = br#"[ {"adSlotRenderer":1}, {"adSlotRenderer":2}, {"keep":3,"adSlots":4,"playerAds":5}, {"adSlotRenderer":[{"playerAds":6}]}, {"adSlotRenderer":7} ]"#;
-        let plan = rules(BASE_RULES)
-            .plan(PLAYER, &Options::parse(""), body)
-            .unwrap();
+        let Plan::Remove(plan) = rules(BASE_RULES).plan(PLAYER, &Options::parse(""), body) else {
+            panic!("nothing to remove");
+        };
         assert_eq!(plan.ranges.len(), 3);
         let mut bytes = body.to_vec();
         let len = plan.compact(&mut bytes).unwrap();
@@ -1159,6 +1191,31 @@ mod tests {
             PruneOutcome::Unchanged
         );
         assert!(!r.applies(url, &Options::parse("ads.fast-forward")));
+    }
+
+    #[test]
+    fn plans_say_why_a_response_stays_unchanged() {
+        let r = rules(
+            "!vf-prune player member adSlots unless ads.fast-forward\n\
+             !vf-prune player member mealbarPromoRenderer",
+        );
+        let url = "https://www.youtube.com/youtubei/v1/player";
+        let clear = br#"{"v":1}"#;
+        for options in ["", "ads.fast-forward"] {
+            let options = Options::parse(options);
+            assert!(matches!(
+                r.plan(url, &options, br#"{"adSlots":[1]"#),
+                Plan::Unreadable
+            ));
+        }
+        assert!(matches!(
+            r.plan(url, &Options::parse(""), clear),
+            Plan::Nothing
+        ));
+        assert!(matches!(
+            r.plan(url, &Options::parse("ads.fast-forward"), clear),
+            Plan::KeptByOption
+        ));
     }
 
     #[test]

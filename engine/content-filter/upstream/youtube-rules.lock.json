@@ -67,37 +67,37 @@
     "||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xhr,domain=youtube.com": {
       "source": "ubo/filters.txt",
       "decision": "adopted",
-      "as": "/^https?:\\/\\/(?:[a-z0-9-]+\\.)*googlevideo\\.com\\/initplayback\\?(?:[^&#]*&)*(?:source=youtube&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*oad=[1-9][0-9]*|source=youtube&(?:[^&#]*&)*oad=[1-9][0-9]*&(?:[^&#]*&)*c=TVHTML5|c=TVHTML5&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*oad=[1-9][0-9]*|c=TVHTML5&(?:[^&#]*&)*oad=[1-9][0-9]*&(?:[^&#]*&)*source=youtube|oad=[1-9][0-9]*&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*c=TVHTML5|oad=[1-9][0-9]*&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*source=youtube)(?:[&#]|$)/$xmlhttprequest,important,domain=youtube.com"
+      "as": "/^https?:\\/\\/(?:[a-z0-9-]+\\.)*googlevideo\\.com\\/initplayback\\?(?:[^&#]*&)*(?:source=youtube&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*oad=[^&#]*|source=youtube&(?:[^&#]*&)*oad=[^&#]*&(?:[^&#]*&)*c=TVHTML5|c=TVHTML5&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*oad=[^&#]*|c=TVHTML5&(?:[^&#]*&)*oad=[^&#]*&(?:[^&#]*&)*source=youtube|oad=[^&#]*&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*c=TVHTML5|oad=[^&#]*&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*source=youtube)(?:[&#]|$)/$xmlhttprequest,important,domain=youtube.com"
     },
     "||www.youtube.com/playlist?list=$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",
-      "decision": "covered",
-      "note": "Native rules cover player and get_watch JSON schedules. HTML watch and playlist pages are outside the TV API scope."
+      "decision": "rejected",
+      "note": "HTML watch and playlist pages, outside the TV API scope. Prune rules read only youtubei/v1 JSON, so no FluxShield rule covers them."
     },
     "||www.youtube.com/playlist?list=$xhr,1p,replace=/\"adSlots\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",
-      "decision": "covered",
-      "note": "Native rules cover player and get_watch JSON schedules. HTML watch and playlist pages are outside the TV API scope."
+      "decision": "rejected",
+      "note": "HTML watch and playlist pages, outside the TV API scope. Prune rules read only youtubei/v1 JSON, so no FluxShield rule covers them."
     },
     "||www.youtube.com/watch?$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",
-      "decision": "covered",
-      "note": "Native rules cover player and get_watch JSON schedules. HTML watch and playlist pages are outside the TV API scope."
+      "decision": "rejected",
+      "note": "HTML watch and playlist pages, outside the TV API scope. Prune rules read only youtubei/v1 JSON, so no FluxShield rule covers them."
     },
     "||www.youtube.com/watch?$xhr,1p,replace=/\"adSlots\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",
-      "decision": "covered",
-      "note": "Native rules cover player and get_watch JSON schedules. HTML watch and playlist pages are outside the TV API scope."
+      "decision": "rejected",
+      "note": "HTML watch and playlist pages, outside the TV API scope. Prune rules read only youtubei/v1 JSON, so no FluxShield rule covers them."
     },
     "||www.youtube.com/youtubei/v1/player?$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",
       "decision": "covered",
-      "note": "Native rules cover player and get_watch JSON schedules. HTML watch and playlist pages are outside the TV API scope."
+      "note": "!vf-prune removes this schedule from the JSON response."
     },
     "||www.youtube.com/youtubei/v1/player?$xhr,1p,replace=/\"adSlots\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",
       "decision": "covered",
-      "note": "Native rules cover player and get_watch JSON schedules. HTML watch and playlist pages are outside the TV API scope."
+      "note": "!vf-prune removes this schedule from the JSON response."
     },
     "||youtube-nocookie.com/api/stats/atr?ns=": {
       "source": "easyprivacy/easyprivacy_specific.txt",
@@ -203,12 +203,12 @@
     "||youtube.com/youtubei/v1/get_watch?$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",
       "decision": "covered",
-      "note": "Native rules cover player and get_watch JSON schedules. HTML watch and playlist pages are outside the TV API scope."
+      "note": "!vf-prune removes this schedule from the JSON response."
     },
     "||youtube.com/youtubei/v1/get_watch?$xhr,1p,replace=/\"adSlots\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",
       "decision": "covered",
-      "note": "Native rules cover player and get_watch JSON schedules. HTML watch and playlist pages are outside the TV API scope."
+      "note": "!vf-prune removes this schedule from the JSON response."
     },
     "||youtube.com/youtubei/v1/log_event": {
       "source": "ubo/privacy.txt",

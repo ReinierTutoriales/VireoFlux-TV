@@ -8,7 +8,7 @@ mod stream_policy;
 use adblock::Engine;
 use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
 use adblock::request::Request;
-use response::{Options, PruneRules};
+use response::{Options, Plan, PruneRules};
 use sha2::{Digest, Sha256};
 use std::ffi::{CStr, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -410,6 +410,8 @@ pub enum VireoplayResponseStatus {
     BufferTooSmall = 2,
     InvalidInput = 3,
     InternalError = 4,
+    KeptByOption = 5,
+    Unreadable = 6,
 }
 
 /// Reads an optional NUL-terminated UTF-8 string; NULL reads as empty.
@@ -468,7 +470,9 @@ pub extern "C" fn vireoplay_response_max_bytes() -> usize {
 ///
 /// On `Pruned`, `out_buf` holds the rewritten body and `*out_len` its length. The result is
 /// never longer than `length`, so `out_cap >= length` always suffices. Every other status
-/// means the caller must deliver the original body unchanged. Passing `out_buf == body` with
+/// means the caller must deliver the original body unchanged: `Unchanged` when nothing matched,
+/// `KeptByOption` when nothing matched and `ads.fast-forward` keeps the ads, `Unreadable` when
+/// the body is malformed or too deep. Passing `out_buf == body` with
 /// `out_cap >= length` rewrites the body in place, without a second buffer; any status other
 /// than `Pruned` then leaves it untouched.
 ///
@@ -527,8 +531,11 @@ pub unsafe extern "C" fn vireoplay_content_filter_prune_response(
         let Ok(active) = filter.active.read() else {
             return VireoplayResponseStatus::InternalError;
         };
-        let Some(removals) = active.prune.plan(url_str, &Options::parse(options), input) else {
-            return VireoplayResponseStatus::Unchanged;
+        let removals = match active.prune.plan(url_str, &Options::parse(options), input) {
+            Plan::Remove(removals) => removals,
+            Plan::Nothing => return VireoplayResponseStatus::Unchanged,
+            Plan::KeptByOption => return VireoplayResponseStatus::KeptByOption,
+            Plan::Unreadable => return VireoplayResponseStatus::Unreadable,
         };
         let rewritten_len = removals.output_len(input.len());
         // SAFETY: out_len is non-null and writable.
@@ -1127,14 +1134,26 @@ mod tests {
             "c=TVHTML5&oad=1&source=youtube",
             "oad=1&source=youtube&c=TVHTML5",
             "oeis=1&oad=1&c=TVHTML5&x=y&source=youtube&z=1",
+            // Any value counts: zero, empty, lists, encoded lists, decimals and negatives.
+            "source=youtube&c=TVHTML5&oad=0",
+            "source=youtube&c=TVHTML5&oad=",
+            "oad=&c=TVHTML5&source=youtube",
+            "source=youtube&c=TVHTML5&oad=3200,1500",
+            "oad=3200%2C1500&source=youtube&c=TVHTML5",
+            "c=TVHTML5&oad=0,1500&source=youtube",
+            "source=youtube&oad=0%2C1500&c=TVHTML5",
+            "source=youtube&c=TVHTML5&oad=3200.5",
+            "source=youtube&c=TVHTML5&oad=-1#t=1",
         ] {
             assert!(blocks(query, c""), "{query}");
             assert!(!blocks(query, c"ads.fast-forward"));
         }
         for query in [
             "source=youtube&c=TVHTML5&notoad=1",
-            "source=youtube&c=TVHTML5&oad=0",
-            "source=youtube&c=TVHTML5&oad=",
+            "source=youtube&c=TVHTML5&road=1",
+            "source=youtube&c=TVHTML5&oadx=1",
+            "source=youtube&c=TVHTML5&oad",
+            "source=youtube&c=TVHTML5_SIMPLY&oad=1",
             "source=youtube&c=TVHTML5&x=1#&oad=1",
             "source=youtube&c=WEB&oad=1",
             "source=youtube&c=TVHTML5",
@@ -1771,6 +1790,28 @@ mod tests {
     }
 
     #[test]
+    fn ad_removal_is_the_same_for_protected_and_clear_titles() {
+        let handle = default_handle();
+        for endpoint in ["player", "get_watch", "reel/reel_item_watch"] {
+            let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}");
+            for streams in [
+                r#""adaptiveFormats":[{"itag":137}]"#,
+                r#""licenseInfos":[{"drmFamily":"WIDEVINE"}]"#,
+                r#""drmParams":"Q0FB""#,
+                r#""adaptiveFormats":[{"itag":137,"drmFamilies":["WIDEVINE"]}]"#,
+            ] {
+                let kept = format!(r#""streamingData":{{{streams}}}"#);
+                let body =
+                    format!(r#"{{"adPlacements":[1],"adSlots":[1],"playerAds":[1],{kept}}}"#);
+                let (status, out) = prune(handle, &url, "", body.as_bytes());
+                assert_eq!(status, VireoplayResponseStatus::Pruned);
+                assert_eq!(String::from_utf8(out).unwrap(), format!("{{{kept}}}"));
+            }
+        }
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
     fn packaged_prune_rules_cover_shorts_ads_and_user_options() {
         let handle = default_handle();
         let reel = "https://www.youtube.com/youtubei/v1/reel/reel_watch_sequence";
@@ -1809,7 +1850,7 @@ mod tests {
         assert_eq!(String::from_utf8(out).unwrap(), r#"{"v":1}"#);
         assert_eq!(
             prune(handle, player, "ads.fast-forward", schedule).0,
-            VireoplayResponseStatus::Unchanged
+            VireoplayResponseStatus::KeptByOption
         );
         let next = "https://www.youtube.com/youtubei/v1/next";
         let (status, _) = prune(handle, next, "ads.fast-forward", schedule);

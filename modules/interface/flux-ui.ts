@@ -804,7 +804,7 @@ const MENU_LAYOUT: readonly FluxUIPageLayout[] = [
       { title: 'section.home', rows: ['contentFilter.hideShorts', 'contentFilter.hideWatchedAtPercent', 'contentFilter.hideEndScreens', 'contentFilter.hiddenGuideEntries'] },
       { title: 'section.prompts', rows: ['contentFilter.hideSignInReminders', 'contentFilter.suppressStillWatching'] },
       { title: 'section.channels', rows: ['contentFilter.hideChannel', 'contentFilter.showHiddenChannels'] },
-      { title: 'section.about', rows: ['contentFilter.ruleVersion'] },
+      { title: 'section.about', rows: ['contentFilter.ruleVersion', 'contentFilter.activity'] },
     ],
   },
   {
