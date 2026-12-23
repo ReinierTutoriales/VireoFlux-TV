@@ -1,7 +1,7 @@
 [Adblock Plus 2.0]
-! Title: VireoFlux TV Local Baseline Network & Cosmetic Rules
+! Title: VireoPlayTV Local Baseline Network & Cosmetic Rules
 ! License: GPL-3.0-only
-! Homepage: https://github.com/ReinierTutoriales/VireoFlux-TV
+! Homepage: https://github.com/ReinierTutoriales/VireoPlayTV
 ! Description: Offline network and pure-CSS cosmetic rule snapshot verified by SHA-256 before compilation.
 ! Executable scriptlets are rejected at validation and engine parse boundaries.
 
@@ -19,7 +19,7 @@
 
 ! Adapted from uBlock Origin uAssets (GPL-3.0, https://github.com/uBlockOrigin/uAssets), checked 2026-12-05:
 ! TV client ad-stream initialization (filters/filters.txt). `important` overrides the googlevideo playback exception below.
-||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xmlhttprequest,important,domain=youtube.com
+/^https?:\/\/(?:[a-z0-9-]+\.)*googlevideo\.com\/initplayback\?(?:[^&#]*&)*(?:source=youtube&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*oad=[^&#]*|source=youtube&(?:[^&#]*&)*oad=[^&#]*&(?:[^&#]*&)*c=TVHTML5|c=TVHTML5&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*oad=[^&#]*|c=TVHTML5&(?:[^&#]*&)*oad=[^&#]*&(?:[^&#]*&)*source=youtube|oad=[^&#]*&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*c=TVHTML5|oad=[^&#]*&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*source=youtube)(?:[&#]|$)/$xmlhttprequest,important,domain=youtube.com
 ! Client telemetry batches (filters/privacy.txt).
 ||youtube.com/youtubei/v1/log_event
 ! Mid-roll ad-break requests. The endpoint was confirmed in the TV player script (player 05692067,
@@ -53,10 +53,10 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune next,browse,search member playerAds
 ! Player ad schedules. With ads.fast-forward they are kept, so the player can run its ads, and
 ! the module fast-forwards them muted while the player shows them.
-!vf-prune player,reel/* member adPlacements unless ads.fast-forward
-!vf-prune player,reel/* member adSlots unless ads.fast-forward
-!vf-prune player,reel/* member playerAds unless ads.fast-forward
-!vf-prune next,browse,search,guide element adSlotRenderer
+!vf-prune player,get_watch,reel/* member adPlacements unless ads.fast-forward
+!vf-prune player,get_watch,reel/* member adSlots unless ads.fast-forward
+!vf-prune player,get_watch,reel/* member playerAds unless ads.fast-forward
+!vf-prune next,browse,search,guide,get_watch element adSlotRenderer
 ! Streaming wait cap. With ads removed, a streaming response can tell the player to wait seconds
 ! for an ad that no longer exists before it requests video; waits above 500 ms are lowered to
 ! 500 ms. The cap still spaces requests if the server keeps answering with a wait.
