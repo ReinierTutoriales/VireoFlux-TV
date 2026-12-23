@@ -188,6 +188,7 @@ export class VireoPlayRuntime {
         const filter = this.config.get().contentFilter;
         return filter.enabled && filter.fastForwardPlayerAds;
       },
+      playerManaged: () => this.smartSpeed.isPlayerManaged,
       holdSpeed: (held) => this.smartSpeed.setHeld(held),
     });
     this.player = new MediaSessionBinding(this.playback, this.smartSpeed, this.stitchedAds, () => this.syncPlayerHud());

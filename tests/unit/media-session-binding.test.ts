@@ -424,6 +424,28 @@ it('follows a late or replaced ad container on the same video without restarting
   }
 });
 
+it('mutes a detected protected ad without writing a playback rate', async () => {
+  const runtime = new VireoPlayRuntime();
+  const root = { classList: { contains: (name: string) => name === 'ad-showing' } };
+  const video = Object.assign(videoFixture(), { muted: false, closest: () => root });
+  const write = vi.fn();
+  Object.defineProperty(video, 'playbackRate', { get: () => 1, set: write });
+  await runtime.start();
+  try {
+    await runtime.config.update((c) => ({
+      ...c, contentFilter: { ...c.contentFilter, enabled: true, fastForwardPlayerAds: true },
+    }));
+    runtime.smartSpeed.setPlayerManaged(true);
+    runtime.player.bind(video, { videoId: 'protected' });
+    expect(video.muted).toBe(true);
+    runtime.player.unbind();
+    expect(video.muted).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    await runtime.dispose();
+  }
+});
+
 it('changes ad playback only when opted in and restores the rate when opted out', async () => {
   const callbacks: Array<() => void> = [];
   vi.stubGlobal('MutationObserver', class {

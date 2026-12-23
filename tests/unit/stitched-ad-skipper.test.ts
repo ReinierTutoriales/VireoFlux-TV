@@ -43,6 +43,44 @@ function harness(options: { enabled?: boolean; maxRate?: number } = {}) {
 }
 
 describe('StitchedAdSkipper', () => {
+  it('releases an applied ad rate when protection arrives late and leaves later player changes alone', () => {
+    const h = harness();
+    const media = Object.assign(h.media, { mediaKeys: null as MediaKeys | null });
+    h.skipper.attach(media, h.root as unknown as Element);
+    h.showAd(true);
+    expect(media.playbackRate).toBe(4);
+    media.mediaKeys = {} as MediaKeys;
+    h.skipper.sync();
+    expect(media.playbackRate).toBe(1.5);
+    media.playbackRate = 1;
+    h.showAd(false);
+    expect(media.playbackRate).toBe(1);
+    expect(media.muted).toBe(false);
+  });
+
+  it('recognizes a TV-only ancestor without selecting a different player', () => {
+    const root = new FakeRoot();
+    const video = { closest: (selector: string) =>
+      selector === '#ytlr-player__player-container-player' ? root : null };
+    expect(findAdStateElement(video as unknown as Element)).toBe(root);
+  });
+
+  it('restores the original state after the player resets a running ad', () => {
+    const h = harness();
+    h.skipper.attach(h.media, h.root as unknown as Element);
+    h.showAd(true);
+    h.media.muted = false;
+    h.media.playbackRate = 1;
+    h.skipper.attach(h.media, h.root as unknown as Element);
+    expect(h.media.muted).toBe(true);
+    expect(h.media.playbackRate).toBe(4);
+    expect(h.observing()).toBe(1);
+    h.showAd(false);
+    expect(h.media.muted).toBe(false);
+    expect(h.media.playbackRate).toBe(1.5);
+    expect(h.holds).toEqual([true, false]);
+  });
+
   it('mutes and fast-forwards only while the player shows an ad, then restores the user state', () => {
     const h = harness();
     h.skipper.attach(h.media, h.root as unknown as Element);

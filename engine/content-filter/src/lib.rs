@@ -1758,6 +1758,19 @@ mod tests {
     }
 
     #[test]
+    fn combined_watch_preserves_playback_and_keeps_the_fast_forward_exception() {
+        let handle = default_handle();
+        let url = "https://www.youtube.com/youtubei/v1/get_watch?prettyPrint=false";
+        let body = br#"[{"playerResponse":{"adPlacements":[1],"adSlots":[],"playerAds":[],"streamingData":{"licenseInfos":[1],"adaptiveFormats":[{"itag":137}]}}},{"watchNextResponse":{"items":[{"adSlotRenderer":{}},{"tileRenderer":{"videoId":"keep"}}]}}]"#;
+        let (status, out) = prune(handle, url, "", body);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
+        assert_eq!(out, br#"[{"playerResponse":{"streamingData":{"licenseInfos":[1],"adaptiveFormats":[{"itag":137}]}}},{"watchNextResponse":{"items":[{"tileRenderer":{"videoId":"keep"}}]}}]"#);
+        let (_, fast) = prune(handle, url, "ads.fast-forward", body);
+        assert_eq!(fast, br#"[{"playerResponse":{"adPlacements":[1],"adSlots":[],"playerAds":[],"streamingData":{"licenseInfos":[1],"adaptiveFormats":[{"itag":137}]}}},{"watchNextResponse":{"items":[{"tileRenderer":{"videoId":"keep"}}]}}]"#);
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
     fn packaged_prune_rules_cover_shorts_ads_and_user_options() {
         let handle = default_handle();
         let reel = "https://www.youtube.com/youtubei/v1/reel/reel_watch_sequence";

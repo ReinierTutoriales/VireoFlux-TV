@@ -186,6 +186,10 @@ export class SmartSpeedModule implements FeatureModule {
     if (!held) this.applyEffectiveRate();
   }
 
+  public get isPlayerManaged(): boolean {
+    return this.playerManaged;
+  }
+
   /** Leaves the rate to the player. Releasing waits for the next title to be attached. */
   public setPlayerManaged(managed: boolean): void {
     if (this.playerManaged === managed) return;
