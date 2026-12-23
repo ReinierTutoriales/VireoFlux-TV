@@ -158,7 +158,7 @@ const EN = {
   'shield.unavailable': 'FluxShield activity is not available',
   'shield.noneSkipped': 'none',
   'shield.requestsBeforeRules': '{count} requests before the rules loaded',
-  'shield.keptByOption': '{count} kept by “Fast-forward video ads”',
+  'shield.keptByOption': '{count} with legacy ad filtering exception',
   'shield.skippedStatus': '{count} with a server error',
   'shield.skippedType': '{count} in another format',
   'shield.skippedSize': '{count} too large',
@@ -333,7 +333,7 @@ const ES: Record<FluxMessageKey, string> = {
   'shield.unavailable': 'La actividad de FluxShield no está disponible',
   'shield.noneSkipped': 'ninguna',
   'shield.requestsBeforeRules': '{count} solicitudes antes de cargar las reglas',
-  'shield.keptByOption': '{count} conservadas por «Acelerar anuncios de video»',
+  'shield.keptByOption': '{count} con excepción antigua de filtrado',
   'shield.skippedStatus': '{count} con error del servidor',
   'shield.skippedType': '{count} en otro formato',
   'shield.skippedSize': '{count} demasiado grandes',
@@ -385,8 +385,8 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
     description: 'Quita los mensajes que piden iniciar sesión, también el de Inicio sin sesión',
   },
   'contentFilter.fastForwardPlayerAds': {
-    label: 'Acelerar anuncios de video',
-    description: 'Acelera y silencia los anuncios en vez de quitarlos; úsalo si el video queda en negro',
+    label: 'Acelerar anuncios residuales',
+    description: 'Silencia los anuncios que pasan el bloqueo y los acelera cuando es posible',
   },
   'contentFilter.suppressStillWatching': {
     label: 'Omitir aviso de inactividad',

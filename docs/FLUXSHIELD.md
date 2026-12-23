@@ -21,9 +21,9 @@ Está en FluxShield, bajo «Versión de reglas». Suma lo ocurrido desde que se 
 |---|---|
 | Cero solicitudes revisadas | La interceptación no llega al servicio, o el interruptor nativo está apagado. |
 | Solicitudes antes de cargar las reglas | Tráfico que pasó sin revisar durante el arranque. Si no deja de crecer, la lista no se cargó. |
-| Cero modificadas tras reproducir varios vídeos | La marca de reproducción sin anuncios no se aplica: cuerpo distinto, otra ruta como `get_watch` o avance rápido encendido. |
-| Cero limpiadas del reproductor, con anuncios en pantalla | Las respuestas de `player` no traen los campos conocidos. Los anuncios llegan por otra vía. |
-| Conservadas por «Acelerar anuncios de video» | La opción mantiene los anuncios a propósito. Apagarla para medir el bloqueo. |
+| Cero modificadas tras reproducir varios vídeos | La marca de reproducción sin anuncios no se aplica: cuerpo distinto, otra ruta como `get_watch` o motor sin reglas activas. |
+| Cero limpiadas del reproductor, con anuncios en pantalla | Comprobar primero las respuestas omitidas. El contador por sí solo no identifica la vía de entrega. |
+| Excepción antigua de filtrado | Debe valer cero desde 0.1.24. En clientes anteriores indicaba una excepción aplicable a la ruta, sin confirmar que hubiera publicidad. |
 | Con error del servidor, en otro formato, demasiado grandes o ilegibles | Respuestas que una regla nombra y pasaron intactas. El motivo indica la ruta del código que hay que revisar. |
 
 ## Bloqueo y DRM
@@ -36,7 +36,7 @@ Decisión del propietario: FluxShield bloquea la publicidad igual en todo el con
 2. El motor evalúa la URL, el origen y el tipo de recurso. La excepción general de Google Video protege el contenido legítimo. La regla específica de inicialización tiene prioridad. Comprueba los seis órdenes de `source=youtube`, `c=TVHTML5` y `oad` con cualquier valor: positivo, cero, vacío, lista o lista codificada. uBlock Origin tampoco mira el valor. Un nombre parecido, como `notoad`, no coincide.
 3. En modo normal, `!vf-request` intenta marcar `isInlinePlaybackNoAd` en el contexto de reproducción de una solicitud compatible. `!vf-prune` elimina campos como `adPlacements`, `adSlots` y `playerAds` en las rutas configuradas. El analizador calcula los rangos antes de compactar el búfer. Ante datos incompatibles o fuera de presupuesto se conserva la respuesta. Una regla para JSON no cubre automáticamente HTML, otros dominios ni una solicitud con otro cuerpo.
 4. `!vf-sabr` limita determinadas esperas a 500 ms según la regla actual. No identifica anuncios. El filtrado cosmético oculta elementos de la página. FluxSkip gestiona segmentos comunitarios dentro del contenido y tiene su propio interruptor.
-5. **Acelerar anuncios de vídeo** es un modo alternativo. Con `ads.fast-forward` se conservan los anuncios programados del reproductor y se permiten ciertas solicitudes. El módulo intenta silenciarlos y acelerar a 4× o 2× cuando detecta el anuncio. La salida de audio puede limitar la velocidad. Al terminar recupera el sonido y libera solo la velocidad que aún controla. En contenido protegido deja la velocidad al reproductor. Para medir el bloqueo normal, desactiva esta opción.
+5. **Acelerar anuncios residuales** está apagado por defecto. Desde 0.1.24 solo interviene si el reproductor señala un anuncio con `ad-showing`. Silencia e intenta 4× o 2×, oculta el indicador de velocidad y los avisos de salto propios durante la intervención y restaura el sonido y la velocidad que aún controla. En contenido protegido deja la velocidad al reproductor. El bloqueo sigue activo en ambos casos.
 6. La selección de códec, HDR, calidad y audio sigue una ruta independiente. Conserva los formatos y las licencias protegidas. Una lista larga de formatos no demuestra DRM. No modifiques la gestión de claves ni bloquees el dominio completo de vídeo para corregir una regla.
 
 ## Dependencias y adaptaciones que hay que conservar
@@ -93,3 +93,9 @@ bash tooling/check-content-filter-android.sh "$ANDROID_NDK_HOME" armeabi-v7a
 | Solo documentación | Ejecutar `npm run verify:docs`. No requiere APK ni publicación de reglas. |
 
 Para corregir una lista publicada, prepara una generación superior con las últimas reglas buenas. El canal rechaza retrocesos. Conserva la sesión al verificar la actualización. El servicio comprueba el canal al volver al primer plano cuando corresponde y periódicamente mientras está visible y habilitado. Consulta [ADR 0003](adr/0003-fluxshield-shared-module.md), [ADR 0004](adr/0004-fluxshield-signed-rule-channel.md), [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md) y [ADR 0006](adr/0006-fluxshield-upstream-rule-watch.md) para los contratos del motor y del canal.
+
+## Actualización desde 0.1.23
+
+El ajuste guardado `fastForwardPlayerAds` sigue en el menú. El módulo deja de enviar `ads.fast-forward` y el puente Android descarta esa entrada al restaurar opciones antes de la primera solicitud. Mantener el resto de opciones, incluidos los canales ocultos. Las listas firmadas conservan la condición para clientes antiguos. La corrección requiere actualizar el APK.
+
+Si aparece pantalla negra, comparar temporalmente con el interruptor principal apagado, recuperar su estado y anotar generación, ruta, demora y actividad. Esa prueba desactiva el filtro completo. La aceleración residual ya no recupera los anuncios programados. Véase [contraste en TV](VALIDATION.md#residual-ad-playback).

@@ -230,7 +230,7 @@ describe('FluxShield activity row', () => {
     }));
     expect(text).toBe(
       'Requests: 120 checked, 9 blocked, 3 changed. Responses: 5 cleaned (2 from the player), 4 with nothing to remove. ' +
-        'Skipped: 1 kept by “Fast-forward video ads”, 6 unreadable',
+        'Skipped: 1 with legacy ad filtering exception, 6 unreadable',
     );
     expect(await show('{}')).toContain('Skipped: none');
   });

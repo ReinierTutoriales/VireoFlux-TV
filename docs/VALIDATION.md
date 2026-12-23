@@ -2048,3 +2048,11 @@ Rule generations from the signed channel, each run on the 0.1.20 engine (adblock
 - **Counters.** FluxShield has an "Activity since start" row: requests checked, blocked and changed, responses cleaned and left out, with the reason. Twelve 32-bit counters in memory, with relaxed atomic additions. No URL or personal data, no storage, no sending. Media responses stop at one prefix comparison. The cost on ARMv7 was not measured.
 - **Checks.** `npm run check` (392 tests, Node 22, not the pinned 26.15.1), 78 Rust tests in debug and release, formatting, Clippy, the module link with 22 exports, every `tooling/test-*` and the upstream rule check passed. All eleven patches apply in order on the pinned Cobalt commit.
 - **Not verified.** The Cobalt build, the new GTests (`ConcurrentBundledLoadsAllSucceed`, `CountsWorkAndTheReasonOfEachSkippedResponse`), the ARMv7 module and a TV. No independent review of the native patches was available. The loss of blocking first seen on 0.1.23 stays open until both versions run on the same TV.
+
+### Residual ad playback
+
+Owner ADB report, 2026-12-23, Android 14 ARMv7 guest playback. On jarvis2, 0.1.23 with generation 1798025381 and FluxShield enabled showed sponsored prerolls at 4× on aAkMkVFwAoo and E8gmARGvPlI. After turning off acceleration and restarting, both started without visible prerolls. On wayne, 0.1.20 with generation 1797305912 and acceleration off also showed neither preroll. Ad delivery varies. These observations cover two music videos and do not establish removal rates or DRM behavior.
+
+0.1.24 keeps the playback preference while dropping the native exception. Before the fix the encoder emitted the bypass, the Android restore test retained it and the prompt remained visible. Host checks cover option isolation, legacy restore, HUD suppression and media reuse. No change to the signed list is needed for this switch.
+
+Pending on the new APK: upgrade with acceleration on, check preserved settings and active generation after cold start, compare both titles with the toggle off and on, and verify no startup stall. During a residual ad check focus, skip controls, rate and mute restoration. On a protected movie check mute only and intact playback. Record any black screen separately.

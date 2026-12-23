@@ -35,5 +35,7 @@ For playback preferences, test protection signals before metadata and after a fi
 Replay the same player popup objects across clear, protected and clear titles. Assert the forwarded controls, the untouched source commands, a usable selector with unknown rows, and correct fallback with unsorted levels.
 Before retiring a matcher override, test the unmodified registry build against positive and misleading suffix cases. Compare response compaction byte for byte with the prior revision, including adjacent deletions, nested removals and malformed input. Exercise a replaced player root and a cached Back navigation with a pending cosmetic lookup.
 Test DRM markers in both progressive and adaptive lists, including route-matched metadata that disappears before the video becomes ready. Check the next clear title restores preferences.
-For TV ad initialization rules test all query parameter orders, unrelated keys, fragment boundaries, normal playback and the fast-forward exception through the bundled matcher.
+For TV ad initialization rules test all query parameter orders, unrelated keys, fragment boundaries, normal playback and the legacy fast-forward exception through the bundled matcher.
 Exercise combined player and watch-next responses, a reused TV-only player during an ad break, and protected ad rate ownership before changing ad handling.
+
+For residual ads, verify identical native options with the toggle on and off, legacy Android restore with unrelated entries, protected mute-only playback, HUD and prompt suppression, and restoration on exit or element reuse. Separate guest observations from candidate device validation.

@@ -35,6 +35,14 @@ class FakeStorageArea {
 }
 
 describe('FluxShield response options', () => {
+  it('keeps residual acceleration out of every native policy', async () => {
+    const filter = { ...(await new ConfigurationStore().load()).contentFilter, hideShorts: true };
+    for (const fastForwardPlayerAds of [false, true]) {
+      expect(encodeResponseOptions({ ...filter, fastForwardPlayerAds })).toBe('feed.shorts');
+    }
+    expect(isValidResponseOptions('ads.fast-forward')).toBe(false);
+  });
+
   it('encodes settings into the option list the native prune rules read', async () => {
     const store = new ConfigurationStore();
     const defaults = (await store.load()).contentFilter;
@@ -83,6 +91,8 @@ describe('FluxShield response options', () => {
       const gate = /^!vf-prune .* (?:if|unless) (\S+)$/.exec(line)?.[1];
       for (const entry of gate?.split(',') ?? []) ruleOptions.add(entry.split('=')[0] ?? '');
     }
+    // Existing signed lists must still support older clients with the alternative mode.
+    expect(ruleOptions.delete('ads.fast-forward')).toBe(true);
     expect([...ruleOptions].sort()).toEqual([...RESPONSE_OPTION_NAMES].sort());
   });
 

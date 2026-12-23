@@ -216,7 +216,11 @@ export class VireoPlayRuntime {
         return filter.enabled && filter.fastForwardPlayerAds;
       },
       playerManaged: () => this.smartSpeed.isPlayerManaged,
-      holdSpeed: (held) => this.smartSpeed.setHeld(held),
+      holdSpeed: (held) => {
+        this.smartSpeed.setHeld(held);
+        if (held) this.ui.clearSkipPrompt();
+        this.syncPlayerHud();
+      },
     });
     this.player = new MediaSessionBinding(this.playback, this.smartSpeed, this.stitchedAds, () => this.syncPlayerHud());
     this.smartSkip = new SmartSkipModule({
@@ -234,6 +238,7 @@ export class VireoPlayRuntime {
         ? { onManualPrompt: options.onManualSkipPrompt }
         : {}),
       onHighlightPrompt: (sessionId) => {
+        if (this.stitchedAds.isActive()) return;
         this.ui.showSkipPrompt(this.ui.text('menu.highlight'), () => {
           this.smartSkip.goToHighlight(sessionId);
         });
@@ -889,7 +894,7 @@ export class VireoPlayRuntime {
     const video = showResolution || showAudio ? this.player.getActiveVideo() : null;
     const videoId = snap.videoId;
     this.ui.updatePlayerHud({
-      active: this.hudOnWatch && this.hudInputTimer === null && snap.sessionId > 0 &&
+      active: !this.stitchedAds.isActive() && this.hudOnWatch && this.hudInputTimer === null && snap.sessionId > 0 &&
         snap.phase !== 'idle' && snap.phase !== 'ended' && snap.phase !== 'paused',
       playbackRate: snap.playbackRate,
       queueIndex: this.queue.getCurrentIndex(),

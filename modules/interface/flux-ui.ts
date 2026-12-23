@@ -430,8 +430,8 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   boolItem(
     'contentFilter.fastForwardPlayerAds',
     'Protection',
-    'Fast-forward video ads',
-    'Plays video ads muted at top speed instead of removing them; try it if videos stay black',
+    'Speed up remaining ads',
+    'Mute ads that get through and speed them up when playback allows',
     (s) => s.contentFilter.fastForwardPlayerAds,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, fastForwardPlayerAds: !s.contentFilter.fastForwardPlayerAds } }),
   ),

@@ -407,6 +407,8 @@ it('follows a late or replaced ad container on the same video without restarting
     await runtime.config.update((c) => ({
       ...c, contentFilter: { ...c.contentFilter, enabled: true, fastForwardPlayerAds: true },
     }));
+    const clear = vi.spyOn(runtime.ui, 'clearSkipPrompt');
+    const hud = vi.spyOn(runtime.ui, 'updatePlayerHud');
     const bind = () => runtime.player.bind(video, { videoId: 'same' });
     bind();
     const session = runtime.playback.getSnapshot().sessionId;
@@ -414,6 +416,8 @@ it('follows a late or replaced ad container on the same video without restarting
     bind();
     expect(video.muted).toBe(true);
     expect(video.playbackRate).toBe(4);
+    expect(clear).toHaveBeenCalled();
+    expect(hud).toHaveBeenLastCalledWith(expect.objectContaining({ active: false }));
     root = { classList: { contains: () => false } };
     bind();
     expect(video.muted).toBe(false);

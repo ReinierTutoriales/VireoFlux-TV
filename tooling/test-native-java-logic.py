@@ -211,6 +211,10 @@ HARNESS_MAIN = r"""
     String channel = "UC" + "a".repeat(22);
     check("feed.shorts,feed.watched=90".equals(sanitizeResponseOptions("feed.shorts,feed.watched=90")),
         "known options");
+    check("feed.shorts,feed.watched=90".equals(sanitizeResponseOptions(
+        "ads.fast-forward,feed.shorts,ads.fast-forward,feed.watched=90,ads.fast-forward")),
+        "restore unrelated choices without the old ad bypass");
+    check(sanitizeResponseOptions("ads.fast-forward").isEmpty(), "legacy ad bypass alone");
     String hidden = "channel.hidden=" + String.join("|", Collections.nCopies(200, channel));
     check(hidden.equals(sanitizeResponseOptions(hidden)), "200 hidden channels");
     String thirtyTwo = String.join(",", Collections.nCopies(32, "feed.shorts"));

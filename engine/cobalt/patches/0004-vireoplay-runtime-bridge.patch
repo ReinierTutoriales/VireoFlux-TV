@@ -76,7 +76,7 @@ index 5f04631..787872b 100644
  
  /* Abstract activity used by AndroidTV. Extends the base with the Chromium content-shell wiring. */
  public abstract class CobaltActivity extends BaseCobaltActivity {
-@@ -83,6 +103,70 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -83,6 +103,69 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
    private static final String YOUTUBE_URL = "https://www.youtube.com/tv";
    private static final String COBALT_USING_ANDROID_OVERLAY = "cobalt-using-android-overlay";
  
@@ -109,7 +109,6 @@ index 5f04631..787872b 100644
 +                  "clarity.end-screen",
 +                  "clarity.signin-reminder",
 +                  "presence.still-watching",
-+                  "ads.fast-forward",
 +                  "feed.shorts",
 +                  "feed.watched",
 +                  "channel.hidden",
@@ -147,7 +146,7 @@ index 5f04631..787872b 100644
    // How many seconds before the app exits if it fails to land YouTube home page.
    private static final int DEFAULT_HANG_APP_CRASH_TIMEOUT_SECONDS = 120;
  
-@@ -502,6 +586,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -502,6 +585,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      super.onCreate(savedInstanceState);
  
      setupStartupGuard();
@@ -157,7 +156,7 @@ index 5f04631..787872b 100644
      createContent(savedInstanceState);
  
      NetworkChangeNotifier.init();
-@@ -550,7 +637,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -550,7 +636,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      //    This makes the annotated methods in these objects accessible from JavaScript.
      JavascriptInjector javascriptInjector = JavascriptInjector.fromWebContents(webContents);
  
@@ -167,7 +166,7 @@ index 5f04631..787872b 100644
      for (CobaltJavaScriptAndroidObject javascriptAndroidObject : mJavaScriptAndroidObjectList) {
        Log.d(
            TAG,
-@@ -559,12 +647,583 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -559,12 +646,588 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
            javascriptAndroidObject,
            javascriptAndroidObject.getJavaScriptInterfaceName(),
            CobaltJavaScriptInterface.class,
@@ -285,7 +284,10 @@ index 5f04631..787872b 100644
 +    if (entries.length > VIREOPLAY_MAX_RESPONSE_OPTIONS) {
 +      return "";
 +    }
++    // Drop the former ad bypass before the first request on upgrade.
++    StringBuilder kept = new StringBuilder(options.length());
 +    for (String entry : entries) {
++      if ("ads.fast-forward".equals(entry)) continue;
 +      int eq = entry.indexOf('=');
 +      String name = eq < 0 ? entry : entry.substring(0, eq);
 +      if (!VIREOPLAY_RESPONSE_OPTIONS.contains(name)) {
@@ -301,8 +303,10 @@ index 5f04631..787872b 100644
 +          return "";
 +        }
 +      }
++      if (kept.length() > 0) kept.append(',');
++      kept.append(entry);
 +    }
-+    return options;
++    return kept.toString();
 +  }
 +
 +  private void activateVireoPlayBundleIfReady() {
@@ -755,7 +759,7 @@ index 5f04631..787872b 100644
    }
  
    /**
-@@ -641,6 +1300,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -641,6 +1304,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
@@ -765,7 +769,7 @@ index 5f04631..787872b 100644
      DisplayUtil.removeDisplayListener(this);
      AudioOutputManager.removeAudioDeviceListener(this);
      super.onStop();
-@@ -697,6 +1359,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+@@ -697,6 +1363,17 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
      if (isNvidiaShield()) {
        unregisterDisplayListener();
      }
