@@ -16,7 +16,7 @@ Distribution inventory pending: Cobalt, Chromium, Starboard and their exact tran
 
 SponsorBlock and DeArrow data (optional, default off): "The API and database follow CC BY-NC-SA 4.0 unless you have explicit permission" ([Database and API License](https://github.com/ajayyy/SponsorBlock/wiki/Database-and-API-License), checked 2026-12-06), and "The DeArrow API is free to use for all non browser-extensions". Data is fetched at runtime only when the user enables the feature; none is bundled. Obligations: attribution to SponsorBlock and DeArrow with the licence, no commercial use of the data, and share-alike for any redistributed data.
 
-EasyList: no list text is bundled. `default-rules.txt` contains one own rule for the TV player endpoint `youtube.com/youtubei/v1/player/ad_break`, confirmed in the TV player script; EasyList is credited as a reference that lists the same endpoint. The EasyList licence page could not be fetched from the build environment on 2026-12-06.
+EasyList: no list text is bundled. `default-rules.txt` contains own rules for the TV player endpoints `youtube.com/youtubei/v1/player/ad_break`, confirmed in the TV player script, and `youtube.com/get_midroll_info`, seen in a live player response; EasyList is credited as a reference that lists the first endpoint. The EasyList licence page could not be fetched from the build environment on 2026-12-06.
 
 FluxUI renders text in the system typeface and bundles no font.
 

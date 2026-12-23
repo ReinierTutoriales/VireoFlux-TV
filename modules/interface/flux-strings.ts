@@ -113,6 +113,7 @@ const EN = {
   'toast.skipRestored': 'Skipped segment restored',
   'toast.queueAdded': 'Added to queue ({count})',
   'toast.queueNext': 'Plays after this video',
+  'toast.queueFull': 'The queue is full',
   'toast.skipped': 'Skipped {category}',
   'queue.empty': 'No videos in the queue',
   'queue.cleared': 'Queue cleared',
@@ -276,6 +277,7 @@ const ES: Record<FluxMessageKey, string> = {
   'toast.skipRestored': 'Segmento restaurado',
   'toast.queueAdded': 'Añadido a la cola ({count})',
   'toast.queueNext': 'Se reproducirá después de este video',
+  'toast.queueFull': 'La cola está llena',
   'toast.skipped': 'Segmento saltado: {category}',
   'queue.empty': 'No hay videos en la cola',
   'queue.cleared': 'Cola vaciada',
@@ -492,6 +494,10 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
     description: 'Muestra un código QR para abrirlo en el teléfono',
   },
   'playback.queue': { label: 'Siguientes', description: 'Videos en espera' },
+  'playback.playQueue': {
+    label: 'Reproducir la cola',
+    description: 'Abre el siguiente video en espera, aunque no haya nada en reproducción',
+  },
   'playback.clearQueue': {
     label: 'Vaciar cola',
     description: 'Quita todos los videos de la cola; el actual sigue',

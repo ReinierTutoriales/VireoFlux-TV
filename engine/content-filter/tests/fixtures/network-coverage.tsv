@@ -6,3 +6,4 @@ xmlhttprequest	https://redirector.googlevideo.com/initplayback?source=youtube&oe
 script	https://static.doubleclick.net/instream/ad_status.js
 xmlhttprequest	https://www.youtube.com/pagead/adview?ai=x
 xmlhttprequest	https://www.youtube.com/youtubei/v1/log_event?prettyPrint=false
+xmlhttprequest	https://www.youtube.com/get_midroll_info?ei=x&m_pos=0&token=x&index=0

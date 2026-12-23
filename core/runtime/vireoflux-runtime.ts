@@ -277,6 +277,12 @@ export class VireoFluxRuntime {
           const more = pending.length - shown.length;
           return [...shown, ...(more > 0 ? [`+${more}`] : [])].join('  ·  ');
         }),
+        actionItem('playback.playQueue', 'Playback', 'Play queue',
+          'Starts the next queued video, also when nothing is playing', () => {
+            const opened = this.queue.next();
+            this.syncPlayerHud();
+            return Promise.resolve(opened ? null : this.ui.text('panel.actionFailed'));
+          }, { unavailable: () => (this.queue.getPending().length === 0 ? 'queue.empty' : null) }),
         actionItem('playback.clearQueue', 'Playback', 'Clear queue',
           'Removes every queued video; the current one keeps playing', () => {
             this.queue.clear();
@@ -706,12 +712,10 @@ export class VireoFluxRuntime {
       validateArgs: isValidQueuePayload,
       execute: (item) => {
         const added = this.queue.add(this.withTitle(item));
-        if (added) {
-          this.syncPlayerHud();
-          this.ui.showActionToast(
-            this.ui.text('toast.queueAdded', { count: this.queue.getItems().length }),
-          );
-        }
+        if (added) this.syncPlayerHud();
+        this.ui.showActionToast(added
+          ? this.ui.text('toast.queueAdded', { count: this.queue.getPending().length })
+          : this.ui.text('toast.queueFull'));
         return added;
       },
     });
@@ -722,10 +726,8 @@ export class VireoFluxRuntime {
       validateArgs: isValidQueuePayload,
       execute: (item) => {
         const added = this.queue.insertNext(this.withTitle(item));
-        if (added) {
-          this.syncPlayerHud();
-          this.ui.showActionToast(this.ui.text('toast.queueNext'));
-        }
+        if (added) this.syncPlayerHud();
+        this.ui.showActionToast(this.ui.text(added ? 'toast.queueNext' : 'toast.queueFull'));
         return added;
       },
     });

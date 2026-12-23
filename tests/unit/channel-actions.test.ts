@@ -88,6 +88,29 @@ describe('per-channel actions', () => {
     expect(rt.playback.getSnapshot().videoId).toBe('abcdefghijk');
   });
 
+  it('starts the queue from the menu with nothing playing, and counts only waiting videos', async () => {
+    const opened: string[] = [];
+    const rt = new VireoFluxRuntime({ onOpenQueuedVideo: ({ videoId }) => opened.push(videoId) > 0 });
+    runtime = rt;
+    await rt.start();
+    await rt.config.update((s) => ({ ...s, ui: { ...s.ui, enabled: true } }));
+    const toast = vi.spyOn(rt.ui, 'showActionToast').mockImplementation(() => undefined);
+    const play = (): Promise<boolean> => rt.ui.activateRow(rt.ui.getItemIndex('playback.playQueue'));
+    const enqueue = (videoId: string): Promise<unknown> => rt.commands.execute('queue.enqueue', { videoId });
+    expect(await play()).toBe(false);
+    await enqueue('vid_0000001');
+    await enqueue('vid_0000002');
+    expect(toast).toHaveBeenLastCalledWith(rt.ui.text('toast.queueAdded', { count: 2 }));
+    expect(await play()).toBe(true);
+    expect(opened).toEqual(['vid_0000001']);
+    await enqueue('vid_0000003');
+    expect(toast).toHaveBeenLastCalledWith(rt.ui.text('toast.queueAdded', { count: 2 }));
+    for (let index = 0; index < 97; index += 1) rt.queue.add({ videoId: 'vid_0000004' });
+    expect(rt.queue.getPending()).toHaveLength(99);
+    await enqueue('vid_0000005');
+    expect(toast).toHaveBeenLastCalledWith(rt.ui.text('toast.queueFull'));
+  });
+
   it('saves and then removes the speed for the current channel', async () => {
     const { rt, run } = await start(CHANNEL);
     expect(await run('smartSpeed.channelRate')).toBe(rt.ui.text('speed.channelSaved', { rate: 1.5 }));

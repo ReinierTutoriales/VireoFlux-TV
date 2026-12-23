@@ -1105,6 +1105,7 @@ mod tests {
     #[test]
     fn fast_forward_only_allows_ad_requests_from_youtube() {
         let rules = b"||youtube.com/youtubei/v1/player/ad_break\n\
+                      ||youtube.com/get_midroll_info\n\
                       ||googlevideo.com/initplayback^$important\n\
                       ||youtube.com/pagead/\n\
                       ||other.test/youtubei/v1/player/ad_break\n";
@@ -1128,6 +1129,7 @@ mod tests {
 
         for url in [
             c"https://www.youtube.com/youtubei/v1/player/ad_break?x=1",
+            c"https://www.youtube.com/get_midroll_info?ei=x&m_pos=0",
             c"https://r1.googlevideo.com/initplayback?x=1&oad=1",
             c"https://r1.googlevideo.com/initplayback?oad=1",
         ] {

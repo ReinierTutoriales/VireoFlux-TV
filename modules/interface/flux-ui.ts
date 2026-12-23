@@ -820,7 +820,7 @@ const MENU_LAYOUT: readonly FluxUIPageLayout[] = [
     sections: [
       { title: null, rows: ['smartSpeed.defaultRate', 'smartSpeed.channelRate', 'smartSpeed.preservesPitch'] },
       { title: 'section.controls', rows: ['ui.numberKeySeek', 'playback.share'] },
-      { title: 'section.queue', rows: ['playback.queue', 'playback.clearQueue'] },
+      { title: 'section.queue', rows: ['playback.queue', 'playback.playQueue', 'playback.clearQueue'] },
     ],
   },
   {

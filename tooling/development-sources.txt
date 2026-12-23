@@ -11,7 +11,7 @@ cargo RustCrypto/traits 9488e7ea66763b5cbdc7a4814a96421e0114dc97 signature@3.0.0
 cargo RustCrypto/utils 12dd7b667648e2b290140bba3513ca24b0212df4 block-buffer@0.12.3
 cargo RustCrypto/utils 2fc6c859c8ae574a73a5f7adec530b0d92e9c3dd cpufeatures@0.3.2
 cargo addr-rs/addr 700d7969abdb38c533012d98dff541f5313b6c7e addr@0.15.6
-cargo addr-rs/psl e218d8eef0c17c83656e04ddbd793b341d407431 psl@2.1.282
+cargo addr-rs/psl 78f41535c74c2bf009d3db4937fdfc522f8a351c psl@2.1.283
 cargo addr-rs/psl-types c0b9c35c4cc306c4f8a888814a68e652571e2730 psl-types@2.0.11
 cargo bitflags/bitflags 80ce9b545acb0bd42150695fc351889cac1d8eb4 bitflags@2.13.2
 cargo bluss/arrayvec f1a57539648565150cace9873f86240a7186aa0e arrayvec@0.7.9
@@ -67,7 +67,7 @@ npm jridgewell/resolve-uri 74c25446288322038f23f3d0aa4cc7252f50ce0a @jridgewell/
 npm jridgewell/sourcemaps 74fc8e11d30641b82e3ca3532cd89477671afeab @jridgewell/trace-mapping@0.3.31
 npm jridgewell/sourcemaps 94c82a925ca79d5eb193ce45d7f0824a4d91e77d @jridgewell/sourcemap-codec@1.6.0
 npm lovell/detect-libc 98928b7d26bd5c50dee12af0e433b47825d84df0 detect-libc@2.1.2
-npm made-in-common/magic-string 645236101c11ac6b7da2859a72dac518a10f684d magic-string@1.5.1
+npm made-in-common/magic-string ba8d7fea28252cd9f02b65818a3707ea04871390 magic-string@1.5.3
 npm mafintosh/why-is-node-running 35e08215151fc8254d8e1397e25beece4907dfb7 why-is-node-running@3.2.1
 npm micromatch/picomatch 6bb40679c218cefba5d4e9662408c5fdf699a8bb picomatch@4.0.7
 npm mmkal/expect-type 48743118a1da38f84269f9f6970c6861614092e0 expect-type@1.4.0
@@ -79,9 +79,9 @@ npm rolldown/rolldown c2591e1ce0bcc1ec828fbdbbba338429e0c7b2c7 rolldown@1.5.1
 npm sapphi-red/napi-windows-process-start-time 81fe30d5f48cee7443b32ffa1e55e73aeaab2169 napi-windows-process-start-time@0.1.0
 npm sxzz/obug 1be5243fa1d578ba5f6ea5ae307840b8b447bc2f obug@3.0.0
 npm thecodrr/fdir 14c678e70e714f32e511cdf24c8d2392ac25ba0f fdir@6.5.0
-npm tinylibs/tinybench 3adfb934c1f1846fa1c16e94d6566025da70cc8e tinybench@6.2.5
-npm tinylibs/tinyexec 50f3d0d5d63c5f8b5918a197c1ea3a69f9fbd98b tinyexec@1.5.1
+npm tinylibs/tinybench d8b9ca1461398ba3ca196356b514efffa1a97103 tinybench@6.2.6
+npm tinylibs/tinyexec f2f1d37069bb50acaa23842799140e0109a8dc9b tinyexec@1.6.0
 npm unjs/std-env 55f056ef2ea475d3536cbb16891c0f77ae164a86 std-env@4.3.0
-npm vitejs/vite c88b7c42d606c79af71a43bb9275f72fdd1145ab vite@8.4.4
+npm vitejs/vite 1fe551f1c791a0495f9a32ad041f88d9a4680203 vite@8.4.5
 npm oxc-project/oxc fb1f146b8c52beeda053eca28fc0cf0fb48b7c9d @oxc-project/types@0.163.0
 cargo redox-os/seahash 94b632aeac099031c373599313d5b5f0acbbaec0 seahash@4.1.0

@@ -25,6 +25,10 @@
 ! Mid-roll ad-break requests. The endpoint was confirmed in the TV player script (player 05692067,
 ! 2026-12-05). The rule states only that endpoint address; EasyList lists the same endpoint.
 ||youtube.com/youtubei/v1/player/ad_break
+! The older mid-roll request. A live player response for the TV client carried its address in
+! `adBreakServiceRenderer.getAdBreakUrl` (2026-12-23). The prune rules remove that schedule; this
+! covers a schedule they miss.
+||youtube.com/get_midroll_info
 @@||googlevideo.com^
 @@||accounts.google.com^
 @@||ytimg.com^

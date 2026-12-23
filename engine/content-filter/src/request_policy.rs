@@ -47,7 +47,7 @@ pub(crate) fn allows_ad_request<'a>(
                             .any(|pair| pair.starts_with("oad="))
                     })
         }
-        "/youtubei/v1/player/ad_break" => {
+        "/youtubei/v1/player/ad_break" | "/get_midroll_info" => {
             request.hostname == "youtube.com" || request.hostname.ends_with(".youtube.com")
         }
         _ => false,
