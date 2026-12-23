@@ -4,9 +4,9 @@ import { FluxCommandDispatcher } from '../../core/commands/flux-command.js';
 import { TvCommandAdapter } from '../../core/commands/tv-command-adapter.js';
 import { formatMessage } from '../../modules/interface/flux-strings.js';
 
-// The native engine adds a category with one "VireoFlux TV settings" action as the first item of
+// The native engine adds a category with one "VireoPlayTV settings" action as the first item of
 // the TV client's Settings page (engine/content-filter/src/settings_entry.rs). OK on the action
-// makes the client resolve its serviceEndpoint; that command must open the VireoFlux TV panel and
+// makes the client resolve its serviceEndpoint; that command must open the VireoPlayTV panel and
 // must not reach the client. The entry is read from the Rust source so both sides stay in step.
 const RUST_SOURCE = readFileSync(
   new URL('../../engine/content-filter/src/settings_entry.rs', import.meta.url),
@@ -29,7 +29,7 @@ function serviceEndpoint(): Record<string, unknown> {
   return JSON.parse(match[1]) as Record<string, unknown>;
 }
 
-describe('VireoFlux TV category in the TV Settings page', () => {
+describe('VireoPlayTV category in the TV Settings page', () => {
   it('names the action like the panel it opens, in each panel language', () => {
     for (const [constant, locale] of [
       ['ENTRY_EN', 'en'],

@@ -233,12 +233,11 @@ Host evidence: `tests/regression/picture-in-picture.test.ts` covers enter and ex
 
 ## Unified Vireo logo (2026-12-22)
 
-The owner approved one logo for the three Vireo apps: a ring around a folded V with a play mark, the app name and "Android TV", in Google Sans Flex Bold. It replaces the artwork of the 2026-12-14 section below.
+The owner approved one logo for the three Vireo apps: a ring around a folded V with a play mark, followed by the rest of the name. Since 2026-12-23 the emblem stands for the letter V, the lettering is "ireoPlay", and "TV" in four colours replaces "Android TV" on the line below. The letters are drawn with one round stroke in the generator, without a font; their size, stroke and margins are the same in the three apps. The app name shown on the TV and in the interface is VireoPlayTV since 2026-12-23. The package, signing key, repository, update URLs and APK file names keep the previous identifier, because installed versions look them up by exact name. The engine APK with these strings has not been built yet. This logo replaces the artwork of the 2026-12-14 section below.
 
-- The [card](../assets/brand/vireoflux-readme.svg) is 1280 × 480 with transparent rounded corners. The [TV banner](../assets/brand/vireoflux-banner.svg) is 320 × 180 (160 × 90 dp), opaque to every edge. It sets the name on two lines so that the emblem is 140 units high and the artwork keeps a margin of 12 units on the left. The previous emblem was 88 units high.
+- The [card](../assets/brand/vireoflux-readme.svg) is 1280 × 480 with transparent rounded corners. The [TV banner](../assets/brand/vireoflux-banner.svg) is 320 × 180 (160 × 90 dp), opaque to every edge. It sets the name and "TV" on three lines so that the emblem is 144 units high and the artwork keeps a margin of 10 units on the left. The previous emblem was 88 units high.
 - The adaptive icon ring is 70 dp, because the [TV icon guidelines](https://developer.android.com/design/ui/tv/guides/system/tv-app-icon-guidelines) state that the inner 72 dp are never clipped. The legacy icon ring is 47 of 48 dp. The fold and the ring use vector gradients (API 24, the minimum here).
 - FluxUI uses a one-colour version. The Settings thumbnail is in full colour and its encoded size grows from 6,080 to 44,292 bytes.
-- The Android brand guidelines ask for prior approval to use "Android TV" to market a product ([brand guidelines](https://developer.android.com/distribute/tools/promote/brand)). The owner chose this text; approval is an open item before distribution.
 
 Host checks: `--check` matches, `npm run check` passes and the XML was previewed in Chromium at 160 × 90 and 400 × 225. Not verified: `aapt2` compilation, the engine build and the appearance on a TV.
 

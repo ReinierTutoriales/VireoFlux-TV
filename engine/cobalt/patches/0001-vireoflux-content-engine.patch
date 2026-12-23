@@ -2486,13 +2486,13 @@ index 0000000..4b01d30
 +  // The entry follows the system language; unknown languages get English.
 +  const std::string spanish = ContentEngineService::AddSettingsEntry(
 +      settings.spec(), "es-US", original);
-+  EXPECT_NE(spanish.find("Ajustes de VireoFlux TV"), std::string::npos);
++  EXPECT_NE(spanish.find("Ajustes de VireoPlayTV"), std::string::npos);
 +  for (const char* locale : {"en-US", "fr-FR", ""}) {
 +    const std::string english = ContentEngineService::AddSettingsEntry(
 +        settings.spec(), locale, original);
-+    EXPECT_NE(english.find("VireoFlux TV settings"), std::string::npos)
++    EXPECT_NE(english.find("VireoPlayTV settings"), std::string::npos)
 +        << locale;
-+    EXPECT_EQ(english.find("Ajustes de VireoFlux TV"), std::string::npos);
++    EXPECT_EQ(english.find("Ajustes de VireoPlayTV"), std::string::npos);
 +  }
 +}
 +
@@ -3615,7 +3615,7 @@ index 0000000..d103e50
 @@ -0,0 +1,6 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
-+    <string name="vireoflux_settings_title">Ajustes de VireoFlux TV</string>
++    <string name="vireoflux_settings_title">Ajustes de VireoPlayTV</string>
 +    <string name="vireoflux_content_engine_toggle">FluxShield (bloqueo de anuncios)</string>
 +    <string name="vireoflux_settings_close">Cerrar</string>
 +</resources>
@@ -3627,7 +3627,7 @@ index 58dd9d4..5983d05 100644
      <string name="starboard_missing_account">Account not available:\n%1$s</string>
      <!-- Toast message shown when the user has denied permission to get device accounts. -->
      <string name="starboard_accounts_permission">Sign in requires Contacts permission to be granted in system settings.</string>
-+    <string name="vireoflux_settings_title">VireoFlux TV Settings</string>
++    <string name="vireoflux_settings_title">VireoPlayTV Settings</string>
 +    <string name="vireoflux_content_engine_toggle">FluxShield (ad blocking)</string>
 +    <string name="vireoflux_settings_close">Close</string>
  </resources>
