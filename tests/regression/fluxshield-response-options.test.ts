@@ -43,6 +43,18 @@ describe('FluxShield response options', () => {
     expect(isValidResponseOptions('ads.fast-forward')).toBe(false);
   });
 
+  it('restores the playback preference without restoring the native ad bypass', async () => {
+    const storage = new InMemoryStorageAdapter();
+    storage.writeAtomic(SETTINGS_STORAGE_KEY, JSON.stringify({
+      schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
+      contentFilter: { enabled: true, fastForwardPlayerAds: true, hidePaidPromotionOverlay: true },
+    }));
+    const { contentFilter } = await new ConfigurationStore(storage).load();
+    expect(contentFilter).toMatchObject({ enabled: true, fastForwardPlayerAds: true });
+    expect(encodeResponseOptions(contentFilter)).toBe('clarity.paid-overlay');
+    expect(isValidResponseOptions('clarity.paid-overlay,ads.fast-forward')).toBe(false);
+  });
+
   it('encodes settings into the option list the native prune rules read', async () => {
     const store = new ConfigurationStore();
     const defaults = (await store.load()).contentFilter;

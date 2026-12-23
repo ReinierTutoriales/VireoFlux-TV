@@ -145,7 +145,7 @@ Host review of every FluxShield step that runs per request, per response or per 
   - `npm run check` (158).
   - Patches 0001 to 0007 apply on `5b112bd`.
   - The C++ tests (`ReportsGenericHidingOfVerificationSnapshot`, bundled snapshot reports `generic: false`) run only in the engine build.
-- **TV client coverage, re-checked 2026-12-08.**
+- **TV client coverage, re-checked 2026-12-08.** Historical fast-forward behavior. For 0.1.24 onward use [residual ad playback](#residual-ad-playback).
   - `fluxshield-upstream.mjs check` reports no reviewable change; the lock covers 48 YouTube rules: 3 adopted, 12 covered natively, 33 rejected with evidence.
   - Player response ad data (`adPlacements`, `adSlots`, `playerAds`, also nested in `playerResponse`) is pruned at any depth in `player`, `next`, `browse`, `search` and `reel/*`. The TV ad-stream start (`initplayback` with `c=TVHTML5` and `oad=`) and ad tracking endpoints are blocked by network rules. Ad tiles (`adSlotRenderer`), Shorts ads (`isAd`) and `player/ad_break` are pruned.
   - The Home masthead ad (`tvMastheadRenderer`) is pruned from `browse`, with the cosmetic fallback `ytlr-tv-masthead-renderer`; host-verified by the Rust prune test and the bundled CSS test. A captured response must still confirm the path.

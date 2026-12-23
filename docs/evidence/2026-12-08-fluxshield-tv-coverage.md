@@ -1,5 +1,7 @@
 # FluxShield coverage of the YouTube TV client (2026-12-08)
 
+> Historical behavior. The [current blocking contract](../FLUXSHIELD.md#prioridad-del-bloqueo) supersedes the alternative ad mode below from 0.1.24 onward.
+
 > **Scope:** Static evidence only: guest TVHTML5 API captures and a Playwright load of `https://www.youtube.com/tv` with the Cobalt Android TV User-Agent, in a cloud Linux VM. This is **not** Cobalt or Android TV hardware evidence.
 
 The later [maintenance audit](2026-12-08-fluxshield-maintenance-audit.md) records the source-level findings and the targeted device validation plan.

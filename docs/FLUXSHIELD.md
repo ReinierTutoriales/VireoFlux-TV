@@ -2,6 +2,18 @@
 
 Guía de mantenimiento y diagnóstico para Android TV ARMv7. Si reaparecen anuncios, empieza por anotar **versión del APK, generación activa en FluxShield → Rule version, estado del interruptor principal, modo de avance rápido y el texto de FluxShield → Actividad desde el inicio**. Dos equipos con el mismo APK pueden tener reglas distintas.
 
+## Prioridad del bloqueo
+
+Desde 0.1.24, al cambiar solo «Acelerar anuncios residuales», las opciones enviadas al motor deben ser idénticas, incluso tras reiniciar. Con FluxShield activo comprobar estas tres garantías en solicitudes y respuestas compatibles:
+
+1. Mantener los bloqueos de red, incluido `initplayback` con los parámetros publicitarios de TV.
+2. Mantener la marca `isInlinePlaybackNoAd` en `player`.
+3. Eliminar la programación publicitaria de `player`, `reel/*` y `get_watch`, sin alterar licencias. El DRM limita la intervención sobre los formatos y la reproducción.
+
+La aceleración solo actúa después, sobre anuncios visibles. Si reaparece publicidad, comprobar primero el ajuste guardado y la generación activa en el mismo equipo. En 0.1.23 el interruptor enviaba `ads.fast-forward` y permitía anuncios. El [contraste ADB](VALIDATION.md#residual-ad-playback) aisló ese cambio en dos vídeos, sin determinar cuánto aporta cada capa por separado.
+
+Antes de publicar, ejecutar `npm run check`, `python3 tooling/test-native-java-logic.py` y `cargo test --locked --manifest-path engine/content-filter/Cargo.toml`. Verificar la actualización sobre una instalación con el ajuste activado. Una prueba del token antiguo en el motor comprueba compatibilidad, nunca autoriza volver a emitirlo desde el menú.
+
 ## Qué cambiar según el síntoma
 
 | Síntoma | Primera comprobación | Código responsable |
