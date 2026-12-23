@@ -143,7 +143,7 @@ jobs:
           sha256=$(jq -r .apk_sha256 "$manifest")
           cert=$(tr -d '\n' < engine/cobalt/release-certificate.sha256)
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
-          **VireoFlux TV $version** para Android TV / Google TV · for Android TV / Google TV.
+          **VireoPlayTV $version** para Android TV / Google TV · for Android TV / Google TV.
 
           ### Instalar · Install
           1. Descarga \`$apk_file\` (abajo, en *Assets*) · Download \`$apk_file\` from *Assets* below.
@@ -193,7 +193,7 @@ jobs:
               echo "Release $tag already exists" >&2
               exit 1
             fi
-            gh release create "$tag" --draft --target "$SHA" --title "VireoFlux TV $version" \
+            gh release create "$tag" --draft --target "$SHA" --title "VireoPlayTV $version" \
               --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
             echo "Drafted $tag with $apk_file for owner review" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -233,7 +233,7 @@ jobs:
               # Promote the reviewed draft in place: a failure here leaves the draft and its asset.
               gh release edit "$tag" --draft=false --latest --notes-file "$RUNNER_TEMP/notes.md"
             else
-              gh release create "$tag" --verify-tag --latest --title "VireoFlux TV $version" \
+              gh release create "$tag" --verify-tag --latest --title "VireoPlayTV $version" \
                 --notes-file "$RUNNER_TEMP/notes.md" "$OUT/apks/$apk_file"
             fi
             echo "Published $tag as Latest with $apk_file" >> "$GITHUB_STEP_SUMMARY"
