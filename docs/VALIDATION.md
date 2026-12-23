@@ -1798,6 +1798,14 @@ Build review before dispatch (cobalt-engine runs on `main` from 2026-12-18 to 20
 
 Release validation requires a gold ARMv7 APK and verification of its signature and version. The owner then uses it on TV; problems found are reported and fixed.
 
+### 0.1.23 release candidate
+
+Version 0.1.23 maps to Android version code 123. Source changes since 0.1.22:
+- Every identifier uses the new name ([rename](#rename-to-vireoplaytv-2026-12-23)). It is a new application for Android: VireoFlux TV does not update to it and keeps its own settings and sign-in.
+- The [second runtime audit](#second-runtime-audit-2026-12-23), the [source development review](#source-development-review-2026-12-23) and the [protected title changes](#protected-titles-and-menu-tools-2026-12-23).
+
+The patches and the native content filter changed, so the engine must be rebuilt. Release validation requires a gold ARMv7 APK and verification of its application ID, signature and version. The owner approved publication on 2026-12-23 without a draft first; TV checks follow publication.
+
 ### 0.1.22 release candidate
 
 Version 0.1.22 maps to Android version code 122. Source changes since the unpublished 0.1.21 draft (`7a0326c`):

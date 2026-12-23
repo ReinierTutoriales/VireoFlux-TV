@@ -148,7 +148,8 @@ jobs:
           ### Instalar · Install
           1. Descarga \`$apk_file\` (abajo, en *Assets*) · Download \`$apk_file\` from *Assets* below.
           2. Instálalo en la TV con un instalador de archivos o \`adb install -r\` · Install it on the TV with a file installer or \`adb install -r\`.
-          3. Se instala encima de la versión anterior y conserva tus ajustes y tu sesión · It updates the previous version and keeps your settings and sign-in.
+          3. Actualiza VireoPlayTV 0.1.23 o posterior y conserva tus ajustes y tu sesión · It updates VireoPlayTV 0.1.23 or later and keeps your settings and sign-in.
+          4. VireoFlux TV (0.1.22 o anterior) es otra aplicación para Android: no se actualiza a esta ni pasa sus datos. Instala VireoPlayTV, inicia sesión y desinstala la anterior · VireoFlux TV (0.1.22 or earlier) is a different application for Android: it does not update to this one or transfer its data. Install VireoPlayTV, sign in and uninstall the old one.
 
           ### Verificar · Verify
           \`\`\`
