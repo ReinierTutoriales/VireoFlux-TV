@@ -1,7 +1,7 @@
 import { VIDEO_LEVELS, outputLevel } from '../configuration/video-quality.js';
 import { ChannelSequence } from './channel-sequence.js';
 import { isDiscoveryCard } from '../../modules/interface/flux-discovery.js';
-import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
+import { findAdStateElement, TV_PLAYER_ELEMENT_ID } from '../../modules/playback/stitched-ad-skipper.js';
 import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { brandingSourceChanged } from '../../modules/interface/clear-view.js';
@@ -51,9 +51,6 @@ function showsPlaybackRoute(href: string): boolean {
   const route = url.hash.startsWith('#/') ? url.hash.slice(1) : url.pathname;
   return /^\/(?:tv\/)?(?:watch|shorts|reel)\b/.test(route);
 }
-
-/** Element id of the TV client's player; it exposes the client's own player API. */
-const TV_PLAYER_ELEMENT_ID = 'ytlr-player__player-container-player';
 
 // During navigation the player can still expose the preceding title's response.
 export function readPlayerMetadata(doc: Pick<Document, 'getElementById'>, videoId: string) {

@@ -4,7 +4,7 @@
  * With that option, player ad schedules are kept, and ads stitched into the stream cannot be
  * pruned at all. The TV player marks its root element with `ad-showing` while an ad plays. Only
  * while that class is present, this module mutes the video and plays it at the fastest rate the
- * engine actually plays. It then restores the user's mute state and lets FluxSpeed reapply its
+ * engine actually plays unless playback is protected. It then restores the user's mute state and lets FluxSpeed reapply its
  * rate. It observes one attribute of one element, and only while `isEnabled` holds (FluxShield and
  * the option both on). It never seeks and never touches content outside an ad.
  */
@@ -20,26 +20,31 @@ const AD_RATES = [4, 2] as const;
 export interface StitchedAdMedia {
   muted: boolean;
   playbackRate: number;
+  readonly mediaKeys?: MediaKeys | null;
 }
 
 export interface StitchedAdSkipperDeps {
   /** FluxShield and "Fast-forward video ads" both on; the skipper acts only while it returns true. */
   readonly isEnabled: () => boolean;
+  /** Protected titles keep the player rate even during an ad. */
+  readonly playerManaged?: () => boolean;
   /** Asks FluxSpeed to stop managing the rate (true) or to reapply it (false). */
   readonly holdSpeed: (held: boolean) => void;
   readonly createObserver?: (callback: () => void) => Pick<MutationObserver, 'observe' | 'disconnect'> | null;
 }
 
+export const TV_PLAYER_ELEMENT_ID = 'ytlr-player__player-container-player';
+
 /** The player root that carries the `ad-showing` class, or null outside the player. */
 export function findAdStateElement(video: Element | null | undefined): Element | null {
-  return video?.closest?.('.html5-video-player') ?? null;
+  return video?.closest?.('.html5-video-player') ?? video?.closest?.('#' + TV_PLAYER_ELEMENT_ID) ?? null;
 }
 
 export class StitchedAdSkipper {
   private media: StitchedAdMedia | null = null;
   private root: Element | null = null;
   private observer: Pick<MutationObserver, 'observe' | 'disconnect'> | null = null;
-  private saved: { muted: boolean; rate: number } | null = null;
+  private saved: { muted: boolean; rate: number; applied?: number } | null = null;
 
   public constructor(private readonly deps: StitchedAdSkipperDeps) {}
 
@@ -73,8 +78,8 @@ export class StitchedAdSkipper {
       this.observer = null;
     }
     const showing = enabled && (this.root?.classList?.contains('ad-showing') ?? false);
-    if (showing && !this.saved) this.start();
-    else if (!showing && this.saved) this.stop();
+    if (showing) this.applyAdState();
+    else if (this.saved) this.stop();
   }
 
   public detach(): void {
@@ -95,34 +100,54 @@ export class StitchedAdSkipper {
     return typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => this.sync());
   }
 
-  private start(): void {
+  private applyAdState(): void {
     const media = this.media;
     if (!media) return;
-    this.saved = { muted: media.muted, rate: media.playbackRate };
-    this.deps.holdSpeed(true);
-    media.muted = true;
+    // A new source can reset the same element without ending the ad break.
+    if (!this.saved) {
+      this.saved = { muted: media.muted, rate: media.playbackRate };
+      this.deps.holdSpeed(true);
+    }
+    if (!media.muted) media.muted = true;
+    if (media.mediaKeys || this.deps.playerManaged?.()) {
+      this.releaseRate(media);
+      return;
+    }
+    if (media.playbackRate === this.saved.applied) return;
     for (const rate of AD_RATES) {
       try {
         media.playbackRate = rate;
       } catch {
         continue;
       }
-      if (media.playbackRate === rate) break;
+      if (media.playbackRate === rate) {
+        this.saved.applied = rate;
+        break;
+      }
+    }
+  }
+
+  private releaseRate(media: StitchedAdMedia): void {
+    const saved = this.saved;
+    if (!saved || saved.applied === undefined) return;
+    const applied = saved.applied;
+    delete saved.applied;
+    if (media.playbackRate !== applied || saved.rate === applied) return;
+    try {
+      media.playbackRate = saved.rate;
+    } catch {
+      // The player can reject a rate after switching sources.
     }
   }
 
   private stop(): void {
     const media = this.media;
     const saved = this.saved;
-    this.saved = null;
     if (media && saved) {
-      try {
-        media.playbackRate = saved.rate;
-      } catch {
-        // FluxSpeed reapplies its own rate below.
-      }
+      this.releaseRate(media);
       media.muted = saved.muted;
     }
+    this.saved = null;
     this.deps.holdSpeed(false);
   }
 }

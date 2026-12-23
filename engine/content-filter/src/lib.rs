@@ -1103,6 +1103,49 @@ mod tests {
     }
 
     #[test]
+    fn tv_init_requires_complete_ad_parameters_in_any_order() {
+        let handle = default_handle();
+        let blocks = |query: &str, options: &CStr| {
+            let url =
+                CString::new(format!("https://rr1.googlevideo.com/initplayback?{query}")).unwrap();
+            // SAFETY: All inputs live through this synchronous call.
+            unsafe {
+                vireoplay_content_filter_blocks(
+                    handle,
+                    url.as_ptr(),
+                    c"https://www.youtube.com/tv".as_ptr(),
+                    c"xmlhttprequest".as_ptr(),
+                    c"GET".as_ptr(),
+                    options.as_ptr(),
+                )
+            }
+        };
+        for query in [
+            "source=youtube&c=TVHTML5&oad=3200",
+            "source=youtube&oad=1&c=TVHTML5",
+            "c=TVHTML5&source=youtube&oad=1",
+            "c=TVHTML5&oad=1&source=youtube",
+            "oad=1&source=youtube&c=TVHTML5",
+            "oeis=1&oad=1&c=TVHTML5&x=y&source=youtube&z=1",
+        ] {
+            assert!(blocks(query, c""), "{query}");
+            assert!(!blocks(query, c"ads.fast-forward"));
+        }
+        for query in [
+            "source=youtube&c=TVHTML5&notoad=1",
+            "source=youtube&c=TVHTML5&oad=0",
+            "source=youtube&c=TVHTML5&oad=",
+            "source=youtube&c=TVHTML5&x=1#&oad=1",
+            "source=youtube&c=WEB&oad=1",
+            "source=youtube&c=TVHTML5",
+        ] {
+            assert!(!blocks(query, c""), "{query}");
+        }
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
     fn fast_forward_only_allows_ad_requests_from_youtube() {
         let rules = b"||youtube.com/youtubei/v1/player/ad_break\n\
                       ||youtube.com/get_midroll_info\n\
@@ -1712,6 +1755,19 @@ mod tests {
             }
         }
         depth == 0 && !in_string && !text.contains(",]") && !text.contains("[,")
+    }
+
+    #[test]
+    fn combined_watch_preserves_playback_and_keeps_the_fast_forward_exception() {
+        let handle = default_handle();
+        let url = "https://www.youtube.com/youtubei/v1/get_watch?prettyPrint=false";
+        let body = br#"[{"playerResponse":{"adPlacements":[1],"adSlots":[],"playerAds":[],"streamingData":{"licenseInfos":[1],"adaptiveFormats":[{"itag":137}]}}},{"watchNextResponse":{"items":[{"adSlotRenderer":{}},{"tileRenderer":{"videoId":"keep"}}]}}]"#;
+        let (status, out) = prune(handle, url, "", body);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
+        assert_eq!(out, br#"[{"playerResponse":{"streamingData":{"licenseInfos":[1],"adaptiveFormats":[{"itag":137}]}}},{"watchNextResponse":{"items":[{"tileRenderer":{"videoId":"keep"}}]}}]"#);
+        let (_, fast) = prune(handle, url, "ads.fast-forward", body);
+        assert_eq!(fast, br#"[{"playerResponse":{"adPlacements":[1],"adSlots":[],"playerAds":[],"streamingData":{"licenseInfos":[1],"adaptiveFormats":[{"itag":137}]}}},{"watchNextResponse":{"items":[{"tileRenderer":{"videoId":"keep"}}]}}]"#);
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]

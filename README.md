@@ -22,6 +22,7 @@ The published APK is for **32-bit ARM (`armeabi-v7a`)**. Open the release notes 
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) · [Feature contracts](docs/FEATURES.md) | Runtime layers, repository layout and feature boundaries |
 | [Build and release guide](docs/BUILD.md) · [Engineering guide](docs/ENGINEERING-GUIDE.md) | Local checks, Cobalt builds, packaging and signing |
+| [FluxShield maintenance guide · Español](docs/FLUXSHIELD.md) | Filtering layers, dependency reviews, regression tests and signed rule delivery |
 | [Validation](docs/VALIDATION.md) · [Pending work](docs/PENDING-WORK.md) | Verified results by build and the checks still open |
 | [Project rules](AGENTS.md) · [Roadmap](docs/ROADMAP.md) | Development workflow and planned work |
 

@@ -500,7 +500,7 @@ References: [official Music device guidance](https://support.google.com/youtubem
 
 Every feature is accepted in both modes ([requirement](FEATURES.md#owner-approved-architecture-baseline-2026-12-01)). The rules rest on guest captures only ([2026-12-05](evidence/2026-12-05-tv-client-cloud.md), Live 2026-12-07); no signed-in response has been captured. Run each row on the same APK and device, first signed out, then signed in, with FluxShield on and off, and record pass, fail or not offered. Keep codes, tokens, cookies and account identifiers out of reports and captures.
 
-Before a round, confirm which rule generation is active, from the TV alone. The APK restores the signed rules it stored earlier, which can be older than its packaged list, and checks the channel at most every 12 hours. So wait until the rule channel has published the generation built from the tested commit, clear the app's data in the TV settings (Apps, VireoPlayTV, Clear data) so the first start with FluxShield on checks at once, then open FluxShield and select Rule version; record the generation it shows with the results.
+Before each round, record the APK version, package, FluxShield switch, fast-forward option and active generation shown under FluxShield → Rule version. Preserve the session and settings. An older saved snapshot cannot replace a newer bundled generation. For a channel update, confirm publication and allow the enabled foreground updater to check when due. Record the generation again before comparing results. See the [FluxShield maintenance guide](FLUXSHIELD.md) for the two-version comparison and delivery checks.
 
 | Feature | Signed out | Signed in |
 |---|---|---|
@@ -1993,3 +1993,21 @@ Owner decision: everything uses the new name, not only the label.
 - **Rule channel.** The manifest header is now `vireoplay-rules 1`, with generation `1798025381` and the same rules. The channel needs the owner's signature after the merge; until then the application uses the packaged list. Versions with the old name reject the new manifest and keep the rules they have.
 - **Order.** The repository must be renamed on GitHub before the first release: the updater asks for `ReinierTutoriales/VireoPlayTV` and does not follow redirects.
 - **Checks.** `npm run check` passed (385 tests), as did `cargo test --locked` (74 tests) and every `tooling/test-*`. The QR code of the repository link equals the output of the `qrcode` 8 Python library with the same mask.
+
+## FluxShield TV initialization requests (2026-12-23)
+
+On 6afed48 the bundled matcher missed a TV initialization request when the positive oad parameter preceded the client parameter. Generation 1798049240 matches all six orders of the three complete parameters on the existing host, path, request type and source domain. The single signed-list rule retains the playback exception elsewhere and the explicit fast-forward option. It uses positive decimal values based on the captured 3200 and the existing 1 fixture. The meaning of zero is unconfirmed and the rule leaves it alone.
+
+The new native regression failed before the change and passed after it. It checks all six orders, extra parameters, fast-forward, lookalike names, missing or empty values, zero, URL fragments and a different client. All 75 Rust tests passed in debug and release. Formatting, Clippy and the ARMv7 API 24 link and hardening checks passed with 22 exports.
+
+The upstream rule watch found no new reviewable entries. The matcher development head e164df5 adds an empty-domain test and string sharing since 0.14.0. The experimental host and domain hash changes at 694feb1 and f15b312 affect matcher internals and do not address parameter order. The reviewed list heads 6fd6d4e and b58bb1e supplied no replacement TV rule. No compatible lock update was available. The public TV page returned HTTP 403 from the audit host. After signed publication, check the active generation on ARMv7 and replay a previously affected title with fast-forward disabled. Check preroll, a mid-roll boundary, a protected title and normal seeking. Live ad delivery and playback remain unverified.
+
+## Combined watch responses and TV ad playback
+
+Compared the 0.1.20 and 0.1.23 host filters with both APK lists. Each blocked eight of ten fixture requests with the earlier list and ten with the later list. Neither covered reordered initialization parameters before the rule update. These fixtures cannot identify the cause of a device ad.
+
+Generation 1798050937 retains the initialization fix and covers the exact get_watch API endpoint already tracked by the rule inventory. A synthetic combined response passed through unchanged on cd5f369. The updated native rules remove schedules and ad tiles while preserving license metadata, formats and normal tiles. The optional fast-forward mode keeps schedules. TV use of this endpoint remains unconfirmed.
+
+Four runtime cases failed before correction and pass with the updated bundle. An opted-in session can find the TV player by ancestor ID if the standard class is absent. A reused video that resets its rate and mute state during an ad is handled again on synchronization without losing the user's original state. Protected playback only mutes a marked ad and leaves playback speed to the player. A late protection signal releases only a rate still owned by the ad handler. No seeking or extra polling. The signed list can reach installed clients independently. Runtime changes require a new ARMv7 APK.
+
+On device compare the same title, account and settings on both packages. Record active generation, preroll and mid-roll, seek behavior, return to normal audio, and protected playback. Check normal blocking first with fast-forward off, then opt in separately. No live playback claim.

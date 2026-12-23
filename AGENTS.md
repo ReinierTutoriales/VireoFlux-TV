@@ -8,6 +8,7 @@
 - Do not introduce any other owner, personal, sibling-product, competitor, or AI/tool identity in code, documentation, branches, commit metadata, or pull requests, except legally required third-party copyright and license notices documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Workflow
+For FluxShield changes, read [the maintenance guide](docs/FLUXSHIELD.md) before reviewing dependencies or rules. Keep its layer map, local adaptations and delivery instructions aligned with changes in the same PR. Record measured results and remaining device checks in docs/VALIDATION.md.
 Read docs/FEATURES.md before functional module, content filtering or provider integration changes. Keep owned shared logic portable and platform adapters isolated.
 Read docs/ENGINEERING-GUIDE.md for implementation boundaries and staged acceptance before engine, playback, security or platform changes.
 1. Inspect current code, relevant history, and official upstream documentation before editing. Reproduce defects or identify a precise static invariant violation; label hypotheses separately.
