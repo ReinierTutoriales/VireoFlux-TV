@@ -1785,6 +1785,22 @@ mod tests {
             String::from_utf8(out).unwrap(),
             r#"{"messages":[{"other":1}],"v":1}"#
         );
+
+        // Shopping cards and promotion bars over the video go without any option; the other
+        // timely actions and messages stay.
+        let overlays = br#"{"playerOverlays":{"playerOverlayRenderer":{"timelyActionRenderers":[{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SHOPPING"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_UP_NEXT"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SKIP_INTRO"}}]}},"overlay":{"mealbarPromoRenderer":{"isVisible":true}}}"#;
+        let (status, out) = prune(handle, next, "", overlays);
+        assert_eq!(status, VireofluxResponseStatus::Pruned);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            r#"{"playerOverlays":{"playerOverlayRenderer":{"timelyActionRenderers":[{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_UP_NEXT"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SKIP_INTRO"}}]}},"overlay":{}}"#
+        );
+        let messages = br#"{"messages":[{"mealbarPromoRenderer":{}},{"youThereRenderer":{}}]}"#;
+        let (_, out) = prune(handle, player, "", messages);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            r#"{"messages":[{},{"youThereRenderer":{}}]}"#
+        );
         // SAFETY: The handle is live and owned by this test.
         unsafe { vireoflux_content_filter_destroy(handle) };
     }
