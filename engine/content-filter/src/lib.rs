@@ -937,6 +937,26 @@ mod tests {
     use std::ptr;
 
     #[test]
+    fn empty_domain_entries_do_not_match_unrelated_sources() {
+        let mut filters = super::FilterSet::new(false);
+        filters.add_filter_list(
+            "||include.test^$domain=|site.test\n||exclude.test^$domain=~|~site.test\n||empty.test^$domain=".to_owned(),
+            super::ParseOptions::default(),
+        );
+        let engine = super::Engine::new_with_filter_set(filters);
+        let blocked = |url, source| {
+            let req = super::Request::new(url, source, "script", "GET").unwrap();
+            engine.check_network_request(&req).should_block()
+        };
+        for source in ["", "https://other.test", "https://site.test"] {
+            let site = source == "https://site.test";
+            assert_eq!(blocked("https://include.test/", source), site);
+            assert_eq!(blocked("https://exclude.test/", source), !site);
+            assert!(!blocked("https://empty.test/", source));
+        }
+    }
+
+    #[test]
     fn rules_channel_ffi_rejects_releases_not_signed_by_a_packaged_anchor() {
         // Every key line in keys/rules-signing.pub must parse: a malformed line would be
         // skipped silently and leave TVs without the owner's trust anchor.

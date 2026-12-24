@@ -245,6 +245,7 @@ mod tests {
         out.extend(varint(backoff));
         out.extend([0x3a, 3, 1, 2, 3]);
         out.extend([0x42, 2, b'a', b'b']);
+        out.extend([0x48, 1]); // sendInitialSabrRequest (field 9)
         out
     }
 
@@ -286,7 +287,10 @@ mod tests {
             decode_backoff(&body[policy_start..policy_start + policy_len]),
             Some(100)
         );
-        assert_eq!(body[..policy_start], original[..policy_start]);
+        // Both 12000 and the padded replacement occupy two bytes after the field key.
+        let backoff_start = policy_start + 4;
+        assert_eq!(body[..backoff_start], original[..backoff_start]);
+        assert_eq!(body[backoff_start + 2..], original[backoff_start + 2..]);
         assert_eq!(body[body.len() - media.len()..], media[..]);
         let changed = body.iter().zip(&original).filter(|(a, b)| a != b).count();
         assert!(changed <= 3, "only the backoff bytes change");

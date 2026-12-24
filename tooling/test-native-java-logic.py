@@ -554,7 +554,55 @@ def run_output_test() -> None:
 """)
 
 
+def run_session_test() -> None:
+    patch = ROOT / "engine/cobalt/patches/0013-tv-media-session.patch"
+    source = added_source((patch,), TARGET.replace("CobaltActivity", "CobaltMediaSession"))
+    methods = "\n".join(extract_method(source, m) for m in ("scheduleDeactivation", "cancelPendingDeactivation"))
+    run_java_class("SessionTest", "public class SessionTest {\n" + methods + r"""
+  final SessionTest mMainHandler = this;
+  final Runnable mReleaseSession = this::deactivateMediaSession;
+  Object mMediaSession;
+  boolean mReleasePending;
+  boolean stopped;
+  Runnable queued;
+  boolean postDelayed(Runnable task, long delay) {
+    if (queued != null || delay != 3000L) throw new AssertionError();
+    if (stopped) return false;
+    queued = task;
+    return true;
+  }
+  void removeCallbacks(Runnable task) {
+    if (task != queued) throw new AssertionError();
+    queued = null;
+  }
+  void deactivateMediaSession() {
+    cancelPendingDeactivation();
+    mMediaSession = null;
+  }
+  void test() {
+    scheduleDeactivation();
+    if (queued != null) throw new AssertionError();
+    mMediaSession = this;
+    scheduleDeactivation();
+    scheduleDeactivation();
+    if (queued == null || mMediaSession != this) throw new AssertionError();
+    cancelPendingDeactivation();
+    if (queued != null || mMediaSession != this) throw new AssertionError();
+    scheduleDeactivation();
+    queued.run();
+    if (mMediaSession != null || mReleasePending) throw new AssertionError();
+    mMediaSession = this;
+    stopped = true;
+    scheduleDeactivation();
+    if (mMediaSession != null || mReleasePending) throw new AssertionError();
+  }
+  public static void main(String[] args) { new SessionTest().test(); }
+}
+""")
+
+
 def main() -> None:
+    run_session_test()
     run_output_test()
     source = added_source(PATCHES, TARGET)
     body = "\n".join(extract_constant(source, c) for c in CONSTANTS)

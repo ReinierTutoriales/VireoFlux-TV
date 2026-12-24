@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 const NATIVE_INPUTS = [
   /^engine\/cobalt\/(?!.*\.md$)/,
   /^engine\/content-filter\/(src|include|keys)\//,
+  /^engine\/content-filter\/vendor\/[^/]+\/(src\/|Cargo\.toml$|build\.rs$)/,
   /^engine\/content-filter\/(Cargo\.toml|Cargo\.lock|content_filter\.exports|rust-toolchain\.toml)$/,
   /^tooling\/(build-cobalt|build-cobalt-container|sync-cobalt|fetch-cobalt)\.sh$/,
   /^\.github\/workflows\/cobalt-engine(-job)?\.yml$/,

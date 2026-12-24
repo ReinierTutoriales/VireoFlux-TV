@@ -91,3 +91,13 @@
 # ADR: docs/adr/0007-native-services.md
 # Removal condition: Cobalt exposes equivalent per-session output metadata to the TV surface.
 0011-playback-output.patch
+
+# Purpose: Skip redundant focus layout for non-editable preventScroll targets on TV.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Blink includes Cobalt #14610 and #14763 or equivalent Android behavior.
+0012-tv-focus.patch
+
+# Purpose: Preserve Android transport controls through short gaps between player sessions.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Android MediaSession includes Cobalt #14711 or equivalent delayed release.
+0013-tv-media-session.patch

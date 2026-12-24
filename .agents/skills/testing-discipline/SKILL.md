@@ -38,4 +38,4 @@ Test DRM markers in both progressive and adaptive lists, including route-matched
 For TV ad initialization rules test all query parameter orders, unrelated keys, fragment boundaries, normal playback and the legacy fast-forward exception through the bundled matcher.
 Exercise combined player and watch-next responses, a reused TV-only player during an ad break, and protected ad rate ownership before changing ad handling.
 
-For residual ads, verify identical native options with the toggle on and off, legacy Android restore with unrelated entries, protected mute-only playback, HUD and prompt suppression, and restoration on exit or element reuse. Separate guest observations from candidate device validation.
+For residual ads, verify identical native options with the toggle on and off, legacy Android restore with unrelated entries, protected mute-only playback, HUD and prompt suppression, and restoration on exit or element reuse. Check the first content time update after rate restoration: eligible prompts must appear exactly once and expired segments must stay silent. Separate guest observations from candidate device validation.

@@ -224,6 +224,7 @@ export class VireoPlayRuntime {
     });
     this.player = new MediaSessionBinding(this.playback, this.smartSpeed, this.stitchedAds, () => this.syncPlayerHud());
     this.smartSkip = new SmartSkipModule({
+      deferForAd: () => this.stitchedAds.deferContentActions(),
       config: this.config,
       playback: this.playback,
       ...(options?.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
@@ -238,7 +239,6 @@ export class VireoPlayRuntime {
         ? { onManualPrompt: options.onManualSkipPrompt }
         : {}),
       onHighlightPrompt: (sessionId) => {
-        if (this.stitchedAds.isActive()) return;
         this.ui.showSkipPrompt(this.ui.text('menu.highlight'), () => {
           this.smartSkip.goToHighlight(sessionId);
         });

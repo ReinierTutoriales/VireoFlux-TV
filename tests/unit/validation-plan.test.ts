@@ -22,6 +22,8 @@ describe('validation plan', () => {
       'engine/cobalt/patches/0004-vireoplay-runtime-bridge.patch',
       'engine/cobalt/upstream.lock',
       'engine/content-filter/src/lib.rs',
+      'engine/content-filter/vendor/adblock/src/filters/fb_builder.rs',
+      'engine/content-filter/vendor/adblock/Cargo.toml',
       'engine/content-filter/keys/rules-signing.pub',
       'tooling/build-cobalt.sh',
       '.github/workflows/cobalt-engine-job.yml',

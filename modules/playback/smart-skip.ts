@@ -104,6 +104,7 @@ export class SmartSkipModule implements FeatureModule {
   private readonly onSeekTo: (targetTimeSec: number, sessionId: number) => void;
   private readonly onManualPrompt: ((prompt: ManualSkipPrompt) => void) | undefined;
   private readonly onAutoSkip: ((category: SponsorCategory) => void) | undefined;
+  private readonly deferForAd: (() => boolean) | undefined;
   private readonly onHighlightPrompt: ((sessionId: number) => void) | undefined;
 
   private readonly cache = new Map<string, CacheEntry>();
@@ -132,6 +133,7 @@ export class SmartSkipModule implements FeatureModule {
     readonly onManualPrompt?: (prompt: ManualSkipPrompt) => void;
     /** Called after a segment was skipped without asking. */
     readonly onAutoSkip?: (category: SponsorCategory) => void;
+    readonly deferForAd?: () => boolean;
     /** Called once per video when it has a highlight ahead. */
     readonly onHighlightPrompt?: (sessionId: number) => void;
   }) {
@@ -143,6 +145,7 @@ export class SmartSkipModule implements FeatureModule {
     this.onSeekTo = deps.onSeekTo;
     this.onManualPrompt = deps.onManualPrompt;
     this.onAutoSkip = deps.onAutoSkip;
+    this.deferForAd = deps.deferForAd;
     this.onHighlightPrompt = deps.onHighlightPrompt;
   }
 
@@ -407,6 +410,7 @@ export class SmartSkipModule implements FeatureModule {
       snapshot.phase !== 'playing' ||
       snapshot.sessionId === 0 ||
       snapshot.sessionId !== this.activeSessionId ||
+      this.deferForAd?.() ||
       !this.isEffectiveEnabled(snapshot)
     ) {
       return;
@@ -434,6 +438,7 @@ export class SmartSkipModule implements FeatureModule {
       this.pendingTimer = null;
       const latest = this.playback.getSnapshot();
       if (
+        this.deferForAd?.() ||
         !this.isEffectiveEnabled(latest) ||
         latest.sessionId !== expectedSessionId ||
         latest.phase !== 'playing'

@@ -8,7 +8,7 @@ import type {
 interface StoredCardState {
   readonly videoId: string;
   readonly titleEl: HTMLElement;
-  readonly originalTitle: string;
+  originalTitle: string;
   readonly imgEl: HTMLImageElement | null;
   readonly originalSrc: string;
   readonly bgThumbEl: HTMLElement | null;
@@ -317,8 +317,12 @@ export class ClearViewDomObserver {
       stored = this.originals.get(el);
       if (!stored) return;
     }
-    const title = resolved.isTitleReplaced ? resolved.title : stored.originalTitle;
     const currentTitle = stored.titleEl.textContent;
+    // The player can also update the same text node while a lookup is pending.
+    if (resolved.isTitleReplaced && currentTitle && currentTitle !== stored.appliedTitle) {
+      stored.originalTitle = currentTitle;
+    }
+    const title = resolved.isTitleReplaced ? resolved.title : stored.originalTitle;
     if ((resolved.isTitleReplaced || currentTitle === stored.appliedTitle) && currentTitle !== title) {
       stored.appliedTitle = title;
       stored.titleEl.textContent = title;

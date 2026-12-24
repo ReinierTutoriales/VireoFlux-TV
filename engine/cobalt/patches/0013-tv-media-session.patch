@@ -1,0 +1,57 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltMediaSession.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltMediaSession.java
+index 6b0a469..fb51335 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltMediaSession.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltMediaSession.java
+@@ -55,4 +55,6 @@ public class CobaltMediaSession implements ArtworkLoader.Callback {
+   private MediaSessionCompat mMediaSession;
+   private MediaSessionObserver mMediaSessionObserver;
++  private final Runnable mReleaseSession = this::deactivateMediaSession;
++  private boolean mReleasePending;
+   private boolean mIsControllable;
+   private boolean mIsPaused;
+@@ -154,4 +156,7 @@ public class CobaltMediaSession implements ArtworkLoader.Callback {
+     }
+
++    if (mReleasePending) {
++      deactivateMediaSession();
++    }
+     if (mWebContentsObserver != null) {
+       mWebContentsObserver.observe(null);
+@@ -200,5 +205,24 @@ public class CobaltMediaSession implements ArtworkLoader.Callback {
+   }
+
++  // Keep transport controls through a short gap between ads and content. Repeated
++  // state notifications must not extend the deadline. All calls use the main looper.
++  private void scheduleDeactivation() {
++    if (mMediaSession != null && !mReleasePending) {
++      mReleasePending = mMainHandler.postDelayed(mReleaseSession, 3000L);
++      if (!mReleasePending) {
++        deactivateMediaSession();
++      }
++    }
++  }
++
++  private void cancelPendingDeactivation() {
++    if (mReleasePending) {
++      mMainHandler.removeCallbacks(mReleaseSession);
++      mReleasePending = false;
++    }
++  }
++
+   private void deactivateMediaSession() {
++    cancelPendingDeactivation();
+     if (mMediaSession == null) {
+       return;
+@@ -287,9 +311,10 @@ public class CobaltMediaSession implements ArtworkLoader.Callback {
+   private void updatePlaybackState() {
+     if (!mIsControllable) {
+-      deactivateMediaSession();
++      scheduleDeactivation();
+       return;
+     }
+
+-    if (mIsControllable && mMediaSession == null) {
++    cancelPendingDeactivation();
++    if (mMediaSession == null) {
+       activateMediaSession();
+     }
