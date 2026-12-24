@@ -1792,6 +1792,14 @@ Build review before dispatch (cobalt-engine runs on `main` from 2026-12-18 to 20
 
 Release validation requires a gold ARMv7 APK and verification of its signature and version. The owner then uses it on TV; problems found are reported and fixed.
 
+### 0.1.25 release candidate
+
+Base `daee73e` includes #234. The signed rules channel already carries generation `1798122434`. The APK build and device checks are pending.
+
+- Build `android-arm` gold `full-apk` from the integrated commit. The patches and the native content filter changed, so the engine must be rebuilt. Verify version 0.1.25 (125), package and signing certificate.
+- TV checks follow publication. Install over 0.1.24 and check that preferences and sign-in survive, then startup, playback and ad blocking.
+- Check the redesigned menu, [picture-in-picture and refresh rate](#picture-in-picture-and-settings-that-did-not-act-2026-12-24), and the [updates and support pages](#updates-support-and-creator-pages-2026-12-24).
+
 ### 0.1.24 release candidate
 
 Base `6cb86e4` includes #231. The signed rules channel already carries generation `1798050937`. The APK build and device checks are pending.
