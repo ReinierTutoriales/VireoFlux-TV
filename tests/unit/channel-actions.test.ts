@@ -227,10 +227,12 @@ describe('FluxShield activity row', () => {
     const text = await show(JSON.stringify({
       requestsExamined: 120, requestsBlocked: 9, requestsMarked: 3, responsesCleaned: 5,
       playerResponsesCleaned: 2, responsesUnmatched: 4, keptByOption: 1, skippedType: 0, skippedUnreadable: 6,
+      streamWaitsCapped: 7, streamStartsAllowed: 8, unmarkedRoute: 0,
     }));
     expect(text).toBe(
       'Requests: 120 checked, 9 blocked, 3 changed. Responses: 5 cleaned (2 from the player), 4 with nothing to remove. ' +
-        'Skipped: 1 with legacy ad filtering exception, 6 unreadable',
+        'Waits shortened: 7. Ad breaks on screen: 0. ' +
+        'Skipped: 1 with legacy ad filtering exception, 6 unreadable, 8 stream starts allowed',
     );
     expect(await show('{}')).toContain('Skipped: none');
   });
@@ -243,7 +245,7 @@ describe('FluxShield activity row', () => {
     const patch = readFileSync('engine/cobalt/patches/0001-vireoplay-content-engine.patch', 'utf8');
     const names = [...(/kNames = \{([^}]+)\}/.exec(patch)?.[1] ?? '').matchAll(/"(\w+)"/g)].map((match) => match[1]);
     const runtime = readFileSync('core/runtime/vireoplay-runtime.ts', 'utf8');
-    expect(names).toHaveLength(12);
+    expect(names).toHaveLength(18);
     for (const name of names) expect(runtime, name).toContain(`'${name}'`);
   });
 });

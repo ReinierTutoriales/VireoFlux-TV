@@ -148,4 +148,34 @@ describe('StitchedAdSkipper', () => {
     expect(h.observing()).toBe(0);
     expect(findAdStateElement(null)).toBeNull();
   });
+
+  it('counts each ad break on screen once, with acceleration off and without touching playback', () => {
+    let counting = true;
+    let observers = 0;
+    const skipper = new StitchedAdSkipper({
+      isEnabled: () => false,
+      isCounting: () => counting,
+      holdSpeed: () => { throw new Error('the rate must stay with the player'); },
+      createObserver: () => { observers += 1; return null; },
+    });
+    const root = new FakeRoot();
+    const video = Object.assign(new FakeMedia(), { closest: () => root }) as unknown as HTMLVideoElement;
+    const tick = (ad: boolean): void => {
+      if (ad) root.classes.add('ad-showing'); else root.classes.delete('ad-showing');
+      skipper.onTimeUpdate();
+    };
+    skipper.syncVideo(video);
+    for (const ad of [false, true, true, false, true]) tick(ad);
+    expect(skipper.adBreaksShown).toBe(2);
+    // The same break goes on after the session is bound again.
+    skipper.detach();
+    skipper.syncVideo(video);
+    tick(true);
+    expect(skipper.adBreaksShown).toBe(2);
+    tick(false);
+    counting = false;
+    tick(true);
+    expect(skipper.adBreaksShown).toBe(2);
+    expect([video.muted, video.playbackRate, observers]).toEqual([false, 1.5, 0]);
+  });
 });

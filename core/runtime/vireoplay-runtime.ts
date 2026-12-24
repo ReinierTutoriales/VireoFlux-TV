@@ -65,6 +65,11 @@ const SKIP_REASONS = [
   'skippedType',
   'skippedSize',
   'skippedUnreadable',
+  'streamStartsAllowed',
+  'unmarkedRoute',
+  'unmarkedForm',
+  'unmarkedContent',
+  'streamsWithoutLength',
 ] as const;
 
 /** Reads the native counters; null when this build has none or the text is not an object. */
@@ -218,6 +223,7 @@ export class VireoPlayRuntime {
         const filter = this.config.get().contentFilter;
         return filter.enabled && filter.fastForwardPlayerAds;
       },
+      isCounting: () => this.config.get().contentFilter.enabled,
       playerManaged: () => this.smartSpeed.isPlayerManaged,
       holdSpeed: (held) => {
         this.smartSpeed.setHeld(held);
@@ -569,6 +575,8 @@ export class VireoPlayRuntime {
               cleaned: count('responsesCleaned'),
               player: count('playerResponsesCleaned'),
               unmatched: count('responsesUnmatched'),
+              capped: count('streamWaitsCapped'),
+              ads: this.stitchedAds.adBreaksShown,
               skipped: skipped.join(', ') || this.ui.text('shield.noneSkipped'),
             });
           },

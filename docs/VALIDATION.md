@@ -2113,3 +2113,20 @@ Owner decision: offer three existing actions from the player's own menu, show Fl
 - **NFL watermark.** A rule removes `TIMELY_ACTION_TYPE_NFL_WATERMARK` from `next`, beside the shopping cards. No captured response carried one here. Other timely actions stay. Rule generation `1798089776`, 8528 bytes, grammar 3. It needs the owner's signature to reach installed versions. Network rules, SABR, the player request and DRM are unchanged.
 - **Checks.** `npm run check` (408 tests; script bundle 281849 bytes), 79 Rust tests, `cargo fmt`, clippy with warnings denied, the rule source check and the native Java logic tests passed. In Chromium the full path ran: SponsorBlock answer, marks, switch, next video, and the three menu rows. The held key case fails on the previous code.
 - **Not verified.** YouTube was not reachable from the build environment, so the bar was checked on a page that reproduces the documented structure, with and without chapters, at 1280 × 720, 1920 × 1080 and 3840 × 2160. The real client's bar, the three icons and Picture-in-picture from this menu need a TV. No APK was built.
+
+## FluxShield scanner cost and blind-spot counters (2026-12-24)
+
+Owner request: make the blocker lighter and more effective without losing coverage. Baseline `caebe47`. Rules, size and depth limits, the 500 ms wait cap, the DRM separation and the delivery of the original body on any doubt are unchanged.
+
+- **Scanner.** `response.rs` skips string contents one machine word at a time, and compares a key only when its length matches a rule. Synthetic TV-shaped bodies, packaged rules, x86-64 instructions counted by Callgrind over ten prunes (five with default options, five with the feed filters and 200 hidden channels):
+
+| Body | Before | After |
+|---|---|---|
+| Player, 40 KB | 6.4 million | 3.6 million (43% fewer) |
+| Search, 1.1 MB | 286 million | 171 million (40% fewer) |
+
+- **Same result.** 180,000 mutated guide, browse, search and player bodies, over seven endpoints and three option sets, gave the same status and bytes before and after. 21,660 of them had content removed. Both new Rust tests cover the word scan at every offset and byte value, and key lengths that share a filter bit.
+- **Counters.** The activity row adds `initplayback` requests that no rule blocked, playback requests sent without the no-ads mark by reason, streaming waits lowered, and streaming responses without a declared length. The bundle counts ad breaks shown by the player from the time updates it already receives, with no new observer, whatever the acceleration setting. No URL, title or identifier is kept.
+- **Why counters before rules.** Run against the engine, these cases pass today: `initplayback` without `oad`, playback requests through `get_watch` or `reel/reel_item_watch` for the mark, streaming responses without a length for the cap, and `adSlotRenderer` nested in another renderer, outside an array or in `reel`. Whether the TV client uses them is not known. New rules or marks wait for a device reading or a captured response. A `member` rule for `adSlotRenderer` would leave an empty object in its list; use `element`.
+- **Checks.** `npm run check` (409 tests, Node 22, not the pinned 26.15.1), 81 Rust tests in debug and release, formatting, Clippy with warnings denied and the x86-64 module link with 22 exports passed. The same 81 tests passed as a 32-bit ARMv7 Linux build under emulation, which exercises the 4-byte word. Every `tooling/test-*` and the upstream rule check passed. The host service harness covers each new counter, its exclusions and the switch off. All 15 patches apply in order on the pinned Cobalt commit. The Android NDK was not reachable, so the Android module link is left to CI.
+- **Not verified.** The Cobalt build, the new GTest `CountsPlaybackThatTheRulesDoNotReach` and a TV. No independent review of the native patch was available. On ARMv7 compare Home and search with the previous APK, and read the activity row after a video with and without an ad.
