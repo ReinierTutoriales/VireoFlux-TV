@@ -1,73 +1,54 @@
 /**
  * FluxDisplay picture-in-picture.
  *
- * Uses the standard HTMLVideoElement Picture-in-Picture API, which the pinned engine maps to
- * its native Android TV PiP activity. No native bridge method is involved: the engine applies
- * its own policy and the device decides whether PiP is available. Calls must originate from a
- * user key press so the browser's activation requirement is met.
+ * Android shrinks the whole app into its picture-in-picture window (patch 0021), so the video keeps
+ * the hardware surface it already plays on. The web Picture-in-Picture API is not used: the engine
+ * copies only videos decoded to a texture into its window, and the TV client's videos are not.
+ * Android decides whether the TV has the mode, and the viewer returns or closes it from there.
  */
 
-/** Outcome of a toggle request, used for user feedback and tests. */
-export type PictureInPictureResult = 'entered' | 'exited' | 'unsupported' | 'no-video' | 'failed';
+/** Outcome of a request, used for user feedback and tests. */
+export type PictureInPictureResult = 'entered' | 'unsupported' | 'no-video' | 'failed';
 
-/** HAVE_METADATA: the API rejects elements that have not loaded metadata yet. */
+/** Asks Android for the window with the video's shape; false when it refuses. */
+export type EnterPictureInPicture = (width: number, height: number) => Promise<boolean>;
+
+/** HAVE_METADATA: the video's size is known. */
 const HAVE_METADATA = 1;
 
-type PictureInPictureDocument = Pick<
-  Document,
-  'pictureInPictureEnabled' | 'pictureInPictureElement' | 'exitPictureInPicture'
->;
-
 export class FluxPictureInPicture {
-  private readonly doc: PictureInPictureDocument | null;
   private readonly getVideo: () => HTMLVideoElement | null;
+  private readonly request: EnterPictureInPicture | undefined;
   private pending: Promise<PictureInPictureResult> | null = null;
 
   public constructor(deps: {
-    readonly document: PictureInPictureDocument | null;
     readonly getVideo: () => HTMLVideoElement | null;
+    /** Absent when this TV has no picture-in-picture. */
+    readonly enter?: EnterPictureInPicture | undefined;
   }) {
-    this.doc = deps.document;
     this.getVideo = deps.getVideo;
+    this.request = deps.enter;
   }
 
-  /** True when the engine and device expose picture-in-picture for documents. */
+  /** True when Android reports picture-in-picture on this TV. */
   public isSupported(): boolean {
-    return this.doc?.pictureInPictureEnabled === true;
+    return this.request !== undefined;
   }
 
-  public isActive(): boolean {
-    return Boolean(this.doc?.pictureInPictureElement);
-  }
-
-  /** Enters picture-in-picture for the active video, or leaves it if already active. */
-  public toggle(): Promise<PictureInPictureResult> {
-    // Repeated presses while a transition is in flight share one request.
-    this.pending ??= this.runToggle().finally(() => {
+  /** Moves the app to the small window. Repeated presses while Android answers share one request. */
+  public enter(): Promise<PictureInPictureResult> {
+    this.pending ??= this.run().finally(() => {
       this.pending = null;
     });
     return this.pending;
   }
 
-  private async runToggle(): Promise<PictureInPictureResult> {
-    const doc = this.doc;
-    if (!doc || !this.isSupported()) {
-      return 'unsupported';
-    }
+  private async run(): Promise<PictureInPictureResult> {
+    if (!this.request) return 'unsupported';
+    const video = this.getVideo();
+    if (!video || !video.isConnected || video.readyState < HAVE_METADATA) return 'no-video';
     try {
-      if (doc.pictureInPictureElement) {
-        await doc.exitPictureInPicture();
-        return 'exited';
-      }
-      const video = this.getVideo();
-      if (!video || !video.isConnected || video.readyState < HAVE_METADATA) {
-        return 'no-video';
-      }
-      if (video.disablePictureInPicture || typeof video.requestPictureInPicture !== 'function') {
-        return 'unsupported';
-      }
-      await video.requestPictureInPicture();
-      return 'entered';
+      return (await this.request(video.videoWidth, video.videoHeight)) ? 'entered' : 'failed';
     } catch {
       return 'failed';
     }

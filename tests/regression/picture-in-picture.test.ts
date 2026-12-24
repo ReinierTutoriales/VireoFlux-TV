@@ -1,117 +1,62 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
+import { readStartupCapabilities } from '../../core/runtime/tv-document.js';
 import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import {
   FluxPictureInPicture,
+  type EnterPictureInPicture,
 } from '../../modules/display/flux-picture-in-picture.js';
 import { FluxUIModule, actionItem } from '../../modules/interface/flux-ui.js';
 import { formatMessage } from '../../modules/interface/flux-strings.js';
 
-interface FakeVideo {
-  isConnected: boolean;
-  readyState: number;
-  disablePictureInPicture: boolean;
-  requestPictureInPicture?: () => Promise<unknown>;
-}
+// Regression (owner report, 2026-12-24): picture-in-picture did nothing useful even when it was on.
+// It used the web API, whose window shows only videos decoded to a texture; the TV client's videos
+// play on the hardware video surface. The app now asks Android to shrink the app itself.
+const video = (overrides: Partial<HTMLVideoElement> = {}): HTMLVideoElement =>
+  ({ isConnected: true, readyState: 4, videoWidth: 1920, videoHeight: 1080, ...overrides }) as HTMLVideoElement;
 
-function fakeDocument(enabled: boolean) {
-  const doc = {
-    pictureInPictureEnabled: enabled,
-    pictureInPictureElement: null as Element | null,
-    exitPictureInPicture: vi.fn(async () => {
-      doc.pictureInPictureElement = null;
-    }),
-  };
-  return doc;
-}
-
-function fakeVideo(doc: ReturnType<typeof fakeDocument>, overrides: Partial<FakeVideo> = {}) {
-  const video: FakeVideo = {
-    isConnected: true,
-    readyState: 4,
-    disablePictureInPicture: false,
-    requestPictureInPicture: vi.fn(async () => {
-      doc.pictureInPictureElement = video as unknown as Element;
-    }),
-    ...overrides,
-  };
-  return video;
-}
-
-function controller(doc: ReturnType<typeof fakeDocument> | null, video: FakeVideo | null) {
-  return new FluxPictureInPicture({
-    document: doc as unknown as Document | null,
-    getVideo: () => video as unknown as HTMLVideoElement | null,
-  });
-}
+const controller = (current: HTMLVideoElement | null, enter?: EnterPictureInPicture): FluxPictureInPicture =>
+  new FluxPictureInPicture({ getVideo: () => current, enter });
 
 describe('FluxDisplay picture-in-picture', () => {
-  it('enters and then leaves picture-in-picture for the active video', async () => {
-    const doc = fakeDocument(true);
-    const video = fakeVideo(doc);
-    const pip = controller(doc, video);
-
+  it('asks Android for a window with the shape of the video and never the web API', async () => {
+    const enter = vi.fn(async () => true);
+    const requestPictureInPicture = vi.fn();
+    const pip = controller(video({ requestPictureInPicture }), enter);
     expect(pip.isSupported()).toBe(true);
-    expect(await pip.toggle()).toBe('entered');
-    expect(video.requestPictureInPicture).toHaveBeenCalledTimes(1);
-    expect(pip.isActive()).toBe(true);
-
-    expect(await pip.toggle()).toBe('exited');
-    expect(doc.exitPictureInPicture).toHaveBeenCalledTimes(1);
-    expect(pip.isActive()).toBe(false);
+    expect(await pip.enter()).toBe('entered');
+    expect(enter).toHaveBeenCalledWith(1920, 1080);
+    expect(requestPictureInPicture).not.toHaveBeenCalled();
   });
 
-  it('reports unsupported devices and videos without calling the API', async () => {
-    const off = fakeDocument(false);
-    const offVideo = fakeVideo(off);
-    expect(await controller(off, offVideo).toggle()).toBe('unsupported');
-    expect(offVideo.requestPictureInPicture).not.toHaveBeenCalled();
-    expect(await controller(null, null).toggle()).toBe('unsupported');
-
-    const doc = fakeDocument(true);
-    const blocked = fakeVideo(doc, { disablePictureInPicture: true });
-    expect(await controller(doc, blocked).toggle()).toBe('unsupported');
-    expect(blocked.requestPictureInPicture).not.toHaveBeenCalled();
-
-    const noApi = fakeVideo(doc);
-    delete noApi.requestPictureInPicture;
-    expect(await controller(doc, noApi).toggle()).toBe('unsupported');
+  it('is unsupported when Android reports no picture-in-picture', async () => {
+    const pip = controller(video());
+    expect(pip.isSupported()).toBe(false);
+    expect(await pip.enter()).toBe('unsupported');
+    expect(readStartupCapabilities({ getDeviceCapabilitiesJson: () => '{"pictureInPicture":true}' }).pictureInPicture).toBe(true);
+    expect(readStartupCapabilities({ getDeviceCapabilitiesJson: () => '{"pictureInPicture":"yes"}' }).pictureInPicture).toBeUndefined();
   });
 
   it('requires a connected video with metadata', async () => {
-    const doc = fakeDocument(true);
-    expect(await controller(doc, null).toggle()).toBe('no-video');
-    const loading = fakeVideo(doc, { readyState: 0 });
-    expect(await controller(doc, loading).toggle()).toBe('no-video');
-    const detached = fakeVideo(doc, { isConnected: false });
-    expect(await controller(doc, detached).toggle()).toBe('no-video');
-    expect(loading.requestPictureInPicture).not.toHaveBeenCalled();
+    const enter = vi.fn(async () => true);
+    for (const current of [null, video({ readyState: 0 }), video({ isConnected: false })]) {
+      expect(await controller(current, enter).enter()).toBe('no-video');
+    }
+    expect(enter).not.toHaveBeenCalled();
   });
 
-  it('contains engine rejections and shares one request across rapid presses', async () => {
-    const doc = fakeDocument(true);
-    const rejecting = fakeVideo(doc, {
-      requestPictureInPicture: vi.fn(async () => {
-        throw new Error('NotAllowedError');
-      }),
-    });
-    expect(await controller(doc, rejecting).toggle()).toBe('failed');
-
-    const video = fakeVideo(doc);
-    const pip = controller(doc, video);
-    const [first, second] = await Promise.all([pip.toggle(), pip.toggle()]);
-    expect(first).toBe('entered');
-    expect(second).toBe('entered');
-    expect(video.requestPictureInPicture).toHaveBeenCalledTimes(1);
+  it('reports a refusal and shares one request across rapid presses', async () => {
+    expect(await controller(video(), async () => false).enter()).toBe('failed');
+    expect(await controller(video(), async () => { throw new Error('bridge gone'); }).enter()).toBe('failed');
+    const enter = vi.fn(async () => true);
+    const pip = controller(video(), enter);
+    expect(await Promise.all([pip.enter(), pip.enter()])).toEqual(['entered', 'entered']);
+    expect(enter).toHaveBeenCalledTimes(1);
   });
 
-  it('describes every outcome for the user in English and Spanish', () => {
-    for (const result of ['entered', 'exited', 'unsupported', 'no-video', 'failed'] as const) {
-      const english = formatMessage('en', `pip.${result}`);
-      const spanish = formatMessage('es', `pip.${result}`);
-      expect(english.length).toBeGreaterThan(0);
-      expect(spanish.length).toBeGreaterThan(0);
-      expect(spanish).not.toBe(english);
+  it('describes every problem for the user in English and Spanish', () => {
+    for (const result of ['unsupported', 'no-video', 'failed'] as const) {
+      expect(formatMessage('es', `pip.${result}`)).not.toBe(formatMessage('en', `pip.${result}`));
     }
   });
 });
@@ -151,13 +96,26 @@ describe('FluxUI action rows', () => {
     expect(rows.at(-1)).toBe('display.test');
   });
 
-  it('exposes picture-in-picture as a menu action', async () => {
-    const runtime = new VireoPlayRuntime({ document: null });
-    expect(runtime.ui.getItemIndex('display.pictureInPicture')).toBeGreaterThanOrEqual(0);
+  it('offers picture-in-picture only when this TV has it', async () => {
+    const without = new VireoPlayRuntime({ document: null });
+    await without.start();
+    // The row stays visible and gives the reason in place of its description.
+    expect(await without.ui.runActionById('display.pictureInPicture')).toBe(false);
+    await without.dispose();
+
+    const enterPictureInPicture = vi.fn(async () => false);
+    const runtime = new VireoPlayRuntime({ document: null, enterPictureInPicture });
     await runtime.start();
+    vi.spyOn(runtime.player, 'getActiveVideo').mockReturnValue(video());
     const toast = vi.spyOn(runtime.ui, 'showActionToast');
-    await runtime.ui.activateRow(runtime.ui.getItemIndex('display.pictureInPicture'));
-    expect(toast).toHaveBeenCalledWith(runtime.ui.text('pip.unsupported'), expect.any(Number));
+    expect(await runtime.ui.runActionById('display.pictureInPicture')).toBe(true);
+    expect(toast).toHaveBeenCalledWith(runtime.ui.text('pip.failed'), expect.any(Number));
+
+    // Nothing is written over the small window when it works.
+    toast.mockClear();
+    enterPictureInPicture.mockResolvedValue(true);
+    await runtime.ui.runActionById('display.pictureInPicture');
+    expect(toast).not.toHaveBeenCalled();
     await runtime.dispose();
   });
 });

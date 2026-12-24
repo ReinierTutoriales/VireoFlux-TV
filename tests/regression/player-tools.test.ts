@@ -287,6 +287,51 @@ describe('FluxDim', () => {
     dim.dispose();
   });
 
+  it('counts the idle time through buffering and from one video to the next', () => {
+    // Before 2026-12-24 every stall and every new video started the count again, so a list of
+    // videos shorter than the chosen time never dimmed.
+    vi.useFakeTimers();
+    try {
+      const { doc } = fakeDocument();
+      const playback = new PlaybackStateMachine();
+      const dim = new FluxDim({ document: doc, playback, getDimAfterMinutes: () => 5 });
+      const start = (videoId: string): number => {
+        const { sessionId } = playback.startSession({ videoId, durationSec: 180 }).snapshot;
+        playback.updateSession({ sessionId, phase: 'playing' });
+        return sessionId;
+      };
+      const first = start('abcDEF12345');
+      vi.advanceTimersByTime(2 * 60_000);
+      playback.updateSession({ sessionId: first, phase: 'buffering' });
+      vi.advanceTimersByTime(5000);
+      playback.updateSession({ sessionId: first, phase: 'playing' });
+      vi.advanceTimersByTime(55_000);
+      playback.updateSession({ sessionId: first, phase: 'ended' });
+      const second = start('zyxWVU98765');
+      vi.advanceTimersByTime(2 * 60_000 - 1);
+      expect(dim.getState()).toBe('off');
+      vi.advanceTimersByTime(1);
+      expect(dim.getState()).toBe('dimmed');
+
+      // The next video keeps the dimmed picture; with nothing left to play it returns.
+      playback.updateSession({ sessionId: second, phase: 'ended' });
+      const third = start('abcDEF12345');
+      vi.advanceTimersByTime(BLACK_SCREEN_WAIT_MS);
+      expect(dim.getState()).toBe('dimmed');
+      playback.updateSession({ sessionId: third, phase: 'paused' });
+      vi.advanceTimersByTime(BLACK_SCREEN_WAIT_MS);
+      expect(dim.getState()).toBe('off');
+
+      // Resumed from a phone after a long pause: the idle time starts again.
+      playback.updateSession({ sessionId: third, phase: 'playing' });
+      vi.advanceTimersByTime(5 * 60_000 - 1);
+      expect(dim.getState()).toBe('off');
+      dim.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the black screen while the key that chose it is still held', () => {
     const { doc, view } = fakeDocument();
     const dim = new FluxDim({ document: doc, playback: new PlaybackStateMachine(), getDimAfterMinutes: () => 0 });

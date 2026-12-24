@@ -5,7 +5,7 @@ import {
   InMemoryStorageAdapter,
 } from '../../core/configuration/configuration-store.js';
 import { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
-import { FluxBridgeClient, type NativeCapabilities } from '../../core/security/flux-bridge.js';
+import { FluxBridgeClient, type FrameRateHintResult, type NativeCapabilities } from '../../core/security/flux-bridge.js';
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 
 // Regression (device audit, onn 4K and onn 4K Pro, Android 14, 2026-12-09): with a 24 fps video the
@@ -18,7 +18,7 @@ const TRUSTED_CTX = { origin: 'https://www.youtube.com', isTopFrame: true, docum
 async function setup(
   caps: Partial<NativeCapabilities> = {},
   seamlessOnly = false,
-  hintResult: true | 'already-matched' | 'not-seamless' = true,
+  hintResult: FrameRateHintResult = true,
   /** When given, native answers each hint only when the test calls the stored answer. */
   answers?: Array<() => void>,
 ) {
@@ -29,6 +29,7 @@ async function setup(
   const hints: Array<{ fps: number; seamlessOnly: boolean }> = [];
   const blocked: number[] = [];
   const notSeamless: number[] = [];
+  const noMode: number[] = [];
   const display = new FluxDisplayModule({
     config: store,
     playback,
@@ -50,9 +51,10 @@ async function setup(
     getContext: () => TRUSTED_CTX,
     onSwitchBlocked: (fps) => blocked.push(fps),
     onSeamlessUnavailable: (fps) => notSeamless.push(fps),
+    onRateUnavailable: (fps) => noMode.push(fps),
   });
   display.enable();
-  return { display, hints, blocked, notSeamless, store, playback };
+  return { display, hints, blocked, notSeamless, noMode, store, playback };
 }
 
 const media = (duration: number) => ({
@@ -194,8 +196,31 @@ describe('FluxDisplay switch strategy', () => {
     expect(hints.map((h) => h.seamlessOnly)).toEqual([true]);
   });
 
+  it('switches with the TV setting as it comes from the factory, and holds the video', async () => {
+    // Android ignores a frame rate that needs a blank unless the setting is "Always". Both of the
+    // owner's TVs have no seamless rates and the setting unchanged, so the option never acted.
+    // Native now asks for the display mode there (patch 0022) and answers 'mode-switch'.
+    const { display, blocked, noMode, store } = await setup(
+      { matchContentFrameRate: 'seamless', supportedRefreshRates: [24, 60] }, false, 'mode-switch');
+    await store.update((s) => ({ ...s, display: { ...s.display, switchHoldMs: 1000 } }));
+    const playing = { ...media(7200), paused: false, pause: vi.fn() };
+    expect(await display.applyVideoFrameRate(24, playing)).toBe(true);
+    expect(playing.pause).toHaveBeenCalledOnce();
+    expect([blocked, noMode]).toEqual([[], []]);
+    display.dispose();
+  });
+
+  it('tells the viewer once when the TV has no rate for the video', async () => {
+    const { display, blocked, noMode } = await setup({ matchContentFrameRate: 'always' }, false, 'no-mode');
+    await display.applyVideoFrameRate(24, media(7200));
+    await display.applyVideoFrameRate(25, media(7200));
+    expect(noMode).toEqual([24]);
+    expect(blocked).toEqual([]);
+    display.dispose();
+  });
+
   it('tells the viewer once when the TV setting keeps the switch from happening', async () => {
-    const { display, blocked } = await setup({ matchContentFrameRate: 'seamless' });
+    const { display, blocked } = await setup({ matchContentFrameRate: 'never' });
     await display.applyVideoFrameRate(24, media(7200));
     await display.applyVideoFrameRate(23.976, media(7200));
     expect(blocked).toEqual([24]);

@@ -622,17 +622,6 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     (s) => ({ ...s, ui: { ...s.ui, showResolution: !s.ui.showResolution } }),
   ),
   boolItem(
-    'smartSpeed.preservesPitch',
-    'Playback',
-    'Keep audio pitch',
-    'Natural voices at other speeds',
-    (s) => s.smartSpeed.preservesPitch,
-    (s) => ({
-      ...s,
-      smartSpeed: { ...s.smartSpeed, preservesPitch: !s.smartSpeed.preservesPitch },
-    }),
-  ),
-  boolItem(
     'ui.numberKeySeek',
     'PlaybackMore',
     'Number keys jump',
@@ -976,7 +965,7 @@ const CATEGORIES: readonly FluxUICategoryLayout[] = [
   {
     id: 'Playback', icon: 'speed', brand: 'FluxPlayback  ·  FluxSkip',
     sections: [
-      { title: 'section.speed', rows: ['smartSpeed.defaultRate', 'smartSpeed.preservesPitch'] },
+      { title: 'section.speed', rows: ['smartSpeed.defaultRate'] },
       { title: 'section.skip', rows: ['smartSkip.enabled', ...MAIN_SKIP_CATEGORIES.map((category) => `smartSkip.policy.${category}`), 'page.SkipMore'] },
       { title: null, rows: ['page.PlaybackMore'] },
     ],

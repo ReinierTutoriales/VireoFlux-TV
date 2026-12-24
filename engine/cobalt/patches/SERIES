@@ -139,3 +139,15 @@
 # ADR: docs/adr/0007-native-services.md
 # Removal condition: Pinned net/cert blocklist includes Cobalt #13797 or equivalent.
 0020-emudhra-blocklist.patch
+
+# Purpose: Shrink the app itself into Android's picture-in-picture window. The engine's own window
+#          only receives video drawn as a texture, and TV video goes to the hardware surface.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Cobalt shows hardware-surface video in picture-in-picture on Android TV.
+0021-tv-picture-in-picture.patch
+
+# Purpose: Ask for the display mode that fits the video when the TV only allows seamless frame-rate
+#          switches, its factory setting.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Android applies CHANGE_FRAME_RATE_ALWAYS on TV without a change of TV settings.
+0022-tv-display-mode-switch.patch

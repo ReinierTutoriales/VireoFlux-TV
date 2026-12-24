@@ -25,6 +25,7 @@ import { FluxBridgeClient, type NativeBridgeTransport } from '../security/flux-b
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import {
   FluxPictureInPicture,
+  type EnterPictureInPicture,
 } from '../../modules/display/flux-picture-in-picture.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
 import { findCardTitle } from '../../modules/interface/clear-view-observer.js';
@@ -114,6 +115,8 @@ export interface VireoPlayRuntimeOptions {
   readonly getOutputLines?: () => number | undefined;
   /** Whether the display shows HDR now; FluxVideo then lists HDR qualities. */
   readonly getSupportsHdr?: () => boolean;
+  /** Moves the app to Android's picture-in-picture window; absent when this TV has none. */
+  readonly enterPictureInPicture?: EnterPictureInPicture;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   /** Opens a queued video; returns false when it could not be opened. */
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
@@ -276,6 +279,9 @@ export class VireoPlayRuntime {
       onSeamlessUnavailable: (fps) => {
         this.ui.showActionToast(this.ui.text('toast.frameRateNotSeamless', { fps: Number(fps.toFixed(3)) }), 8000);
       },
+      onRateUnavailable: (fps) => {
+        this.ui.showActionToast(this.ui.text('toast.frameRateNoMode', { fps: Number(fps.toFixed(3)) }), 8000);
+      },
     });
     const doc =
       options?.document !== undefined
@@ -286,8 +292,8 @@ export class VireoPlayRuntime {
     this.discoveryDocument = doc ?? undefined;
     this.captions = new FluxCaptionsModule({ config: this.config, document: doc });
     this.pictureInPicture = new FluxPictureInPicture({
-      document: doc,
       getVideo: () => this.player.getActiveVideo(),
+      enter: options?.enterPictureInPicture,
     });
     this.dim = new FluxDim({
       document: doc,
@@ -430,8 +436,12 @@ export class VireoPlayRuntime {
           'display.pictureInPicture',
           'PlaybackMore',
           'Picture-in-picture',
-          'Keeps the video in a small window',
-          async () => this.ui.text(`pip.${await this.pictureInPicture.toggle()}`),
+          'Shrinks the app to a small window over the TV home screen',
+          async () => {
+            const result = await this.pictureInPicture.enter();
+            return result === 'entered' ? null : this.ui.text(`pip.${result}`);
+          },
+          { unavailable: () => (this.pictureInPicture.isSupported() ? null : 'pip.unsupported') },
         ),
         actionItem(
           'display.blackScreen',

@@ -44,9 +44,10 @@ const DEFAULT_CAPABILITIES: NativeCapabilities = {
 
 /**
  * A frame-rate hint answer: false when not applied, 'already-matched' when the display already shows
- * the rate, 'not-seamless' when a seamless-only hint has no seamless mode to switch to.
+ * the rate, 'not-seamless' when a seamless-only hint has no seamless mode to switch to, 'mode-switch'
+ * when Android was asked for the display mode itself, 'no-mode' when the TV offers no fitting rate.
  */
-export type FrameRateHintResult = boolean | 'already-matched' | 'not-seamless';
+export type FrameRateHintResult = boolean | 'already-matched' | 'not-seamless' | 'mode-switch' | 'no-mode';
 
 export type BridgeInvokeResult<T = unknown> =
   | { readonly ok: true; readonly data: T }

@@ -12,7 +12,7 @@ describe('FluxUI menu audit 2026-12-19', () => {
     for (const id of ['smartSpeed.enabled', 'captions.enabled', 'ui.freshAutoplay', 'ui.discoveryEnabled', 'ui.discoveryDays', 'playback.info', 'smartSkip.savedTime']) {
       expect(MENU_ROW_IDS).not.toContain(id);
     }
-    for (const id of ['smartSpeed.preservesPitch', 'smartSpeed.channelRate', 'smartSpeed.defaultRate', 'captions.textColor', 'discover.clear']) {
+    for (const id of ['smartSpeed.channelRate', 'smartSpeed.defaultRate', 'captions.textColor', 'discover.clear']) {
       expect(disabledDependency(id, s)).toBeNull();
     }
   });

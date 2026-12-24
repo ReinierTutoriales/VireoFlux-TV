@@ -54,7 +54,6 @@ export type VideoCodecPreference = (typeof VIDEO_CODEC_PREFERENCES)[number];
 
 export interface SmartSpeedSettings {
   readonly defaultRate: number;
-  readonly preservesPitch: boolean;
   readonly presets: readonly number[];
   readonly channelRates: Readonly<Record<string, number>>;
   readonly videoFpsLimit?: (typeof VIDEO_FPS_LIMITS)[number];
@@ -319,7 +318,6 @@ const DEFAULT_SETTINGS: VireoPlaySettings = {
   schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
   smartSpeed: {
     defaultRate: 1,
-    preservesPitch: true,
     presets: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
     channelRates: {},
     videoFpsLimit: 'auto',
@@ -597,10 +595,6 @@ function migrateSettings(raw: unknown): {
     schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
     smartSpeed: {
       defaultRate: clampRate(smartSpeedRaw['defaultRate'], DEFAULT_SETTINGS.smartSpeed.defaultRate),
-      preservesPitch: readBoolean(
-        smartSpeedRaw['preservesPitch'],
-        DEFAULT_SETTINGS.smartSpeed.preservesPitch,
-      ),
       presets: sanitizePresets(smartSpeedRaw['presets'], DEFAULT_SETTINGS.smartSpeed.presets),
       channelRates: sanitizeChannelRates(smartSpeedRaw['channelRates']),
       videoFpsLimit: VIDEO_FPS_LIMITS.find((v) => v === smartSpeedRaw['videoFpsLimit']) ?? 'auto',

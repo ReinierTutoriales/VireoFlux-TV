@@ -225,11 +225,7 @@ Device gates: listed in [PENDING-WORK](PENDING-WORK.md).
 
 ## FluxDisplay picture-in-picture
 
-Status: host-verified; not validated on Android TV hardware.
-
-The pinned engine implements the standard HTMLVideoElement Picture-in-Picture API on Android TV through its native `CobaltPictureInPictureActivity` (`cobalt/shell/browser/picture_in_picture/README.md` at the pinned revision). `FluxPictureInPicture` (`modules/display/flux-picture-in-picture.ts`) calls only that API, so no native bridge method is added. It is offered as the FluxUI **Display → Picture-in-picture** action started by a remote key press as the API requires. It checks `document.pictureInPictureEnabled`, the video's `disablePictureInPicture` flag and metadata readiness, shares one request across repeated presses, and reports unsupported devices instead of failing.
-
-Host evidence: `tests/regression/picture-in-picture.test.ts` covers enter and exit, unsupported engines and videos, missing or unloaded videos, contained rejections, deduplicated presses, the overlay closing before the action runs, contiguous menu grouping and the runtime command. Device gates: PiP entry from the menu during playback, return to full screen, Home while in PiP, and behavior on devices without PiP support.
+Replaced on 2026-12-24: the standard web API used until then opened a window without video. See [picture-in-picture and settings that did not act](#picture-in-picture-and-settings-that-did-not-act-2026-12-24).
 
 ## Unified Vireo logo (2026-12-22)
 
@@ -2196,3 +2192,18 @@ Owner request: apply the interface proposals without damaging the menu, the bloc
 - **Unchanged by default.** At 1920 × 1080 with the initial settings, 14 of the 16 earlier pages render pixel by pixel as before in Spanish and English. The other two are System, for the moved row, and Playback, More options, for the timer.
 - **Checks.** `npm run check` (420 tests, Node 22, not the pinned 26.15.1). All 17 pages rendered in Chromium at 720p, 1080p and 4K, both languages and three sizes, and with high contrast at 1080p, without clipped text or overlaps; at Normal no category scrolls. A real pointer was driven over the panel in Chromium.
 - **Not verified.** The APK and a TV: a pointer remote, reading distance, the pause at the end with the real player, and whether the YouTube client already offers a timer of its own.
+
+## Picture-in-picture and settings that did not act (2026-12-24)
+
+Owner report: picture-in-picture does not work when activated, and many settings are there but hardly act. Every row of the menu was traced again to the code that applies it, this time down to the engine and Android.
+
+- **Picture-in-picture, cause (read in source at the pin).** The engine's window (`CobaltPictureInPictureActivity`) receives compositor output, so it only shows video in decode-to-texture mode, as its own demo says. `sbplayer_bridge.cc` picks that mode only when the page asks for it, and the TV player does not: its video goes to the hardware surface. The window had no picture, the menu still said it was on, and Cobalt closed it when the app left the screen.
+- **Picture-in-picture, fix (patch 0021).** Android shrinks the main activity, so the video keeps its surface and fills the window. The refresh rate request is dropped while another app fills the screen and restored after. The menu reports the native answer.
+- **Picture-in-picture, limits.** On a TV, Android offers the mode [from Android 14](https://developer.android.com/training/tv/get-started/multitasking) and only on models that report `FEATURE_PICTURE_IN_PICTURE`; elsewhere the row says so. Google's TV policy reserves the mode for calls, smart home, health and live tickers. No such category is declared, because it would be false. A TV that enforces the policy may refuse the window.
+- **Match the TV refresh rate.** Android ignores a rate change that blanks the screen unless "Match content frame rate" is Always, and TVs come with Seamless only. Both of the owner's TVs report no seamless rates, so the option only showed a notice. Patch 0022 asks for the display mode instead, as the [Android guide](https://developer.android.com/media/optimize/performance/frame-rate) recommends for TV switches that blank. Never in the TV settings is respected. A TV without a fitting rate now says so. A rate that is already an even multiple, such as 30 fps at 60 Hz, no longer shows the notice or pauses the video.
+- **Dim the screen.** Every stall and every new video started the count again, so videos shorter than the chosen time never dimmed. The count now lasts through them, and so does the dimmed picture. After 60 s without playback the picture returns.
+- **Starting speed.** A rate set back to 1x by the player while a video starts was taken as the viewer's choice. It is now corrected, at most three times and only until 3 s after playback begins. That the TV player does this was not observed; the path existed.
+- **Keep audio pitch, removed.** `starboard_renderer.h` does not support `preservesPitch=false`: the engine always keeps the pitch, so the switch did nothing in either position.
+- **Act, with a condition that the row or its notice states.** Hidden Shorts, watched videos, end screens, reminders, menu entries and channels need Block ads. HDR needs an HDR display. Codec, sound format and HDR start with the next video, and do not apply to protected titles.
+- **Checks.** `tests/regression/picture-in-picture.test.ts`, `frame-rate-strategy.test.ts`, `player-tools.test.ts` and `modules-acceptance.test.ts` cover each fix; `tooling/test-native-java-logic.py` compiles the window and mode logic of both patches. The 22 patches apply in order on `bfcce9d`.
+- **Not verified.** The `android-arm` build and a TV; no independent native review was available. On a TV: enter picture-in-picture during playback, open another app, return to full screen and close the window; play 24, 25, 30 and 60 fps videos with the TV setting unchanged and check that the menu returns to its usual rate after the video.
