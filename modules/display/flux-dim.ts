@@ -46,6 +46,8 @@ export class FluxDim {
   private state: FluxDimState = 'off';
   private phase: PlaybackPhase;
   private timer: unknown = null;
+  /** The black screen waits for a key even when nothing follows. */
+  private untilKey = false;
   private overlay: HTMLElement | null = null;
   private sheet: DocumentStylesheet | null = null;
   private readonly timers: FluxDimTimers;
@@ -81,9 +83,18 @@ export class FluxDim {
     return this.state;
   }
 
-  /** Turns the screen black until the next remote key; false when there is no document. */
-  public showBlackScreen(): boolean {
+  /**
+   * Turns the screen black until the next remote key; false when there is no document. The picture
+   * also returns when playback stops for good, unless `untilKey` is set.
+   */
+  public showBlackScreen(untilKey = false): boolean {
+    this.untilKey = untilKey;
     return this.show('black');
+  }
+
+  /** Brings the picture back without a key. */
+  public restore(): void {
+    if (this.state !== 'off') this.wake();
   }
 
   /** Applies a changed idle time. */
@@ -111,7 +122,7 @@ export class FluxDim {
     // Dimming belongs to playback; the black screen stays while audio continues and from one video
     // to the next. When nothing follows, the picture returns.
     if (this.state === 'black') {
-      if ((phase === 'ended' || phase === 'idle') && this.timer === null) {
+      if (!this.untilKey && (phase === 'ended' || phase === 'idle') && this.timer === null) {
         this.timer = this.timers.setTimeout(() => {
           this.timer = null;
           this.wake(false);

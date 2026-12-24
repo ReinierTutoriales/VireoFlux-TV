@@ -110,6 +110,31 @@ describe('FluxUI stylesheet', () => {
     expect(540 / 33.75).toBe(16);
   });
 
+  it('scales every surface from the same base, only when a larger text is chosen', () => {
+    const scaled = [...FLUX_UI_CSS.matchAll(/html\[data-vireoplay-size="(\w+)"\]\{--vf-base:calc\((.*?)\*([\d.]+)\)\}/g)];
+    expect(scaled.map(([, size]) => size)).toEqual(['large', 'larger']);
+    const height = (selector: string, property: string): number =>
+      Number(new RegExp(`${selector}\\{[^}]*${property}:([\\d.]+)em`).exec(FLUX_UI_CSS)?.[1]);
+    // The six categories never scroll, so they must fit the panel (90% of 33.75em) at every size.
+    const row = height('\\.vf-nav-row', 'min-height');
+    const nav = 1.25 * 2 + 1.5 + 0.875 + 6 * row + 6 * 0.25;
+    for (const [, size, base, scale] of scaled) {
+      expect(base).toBe('max(14px,min(calc(100vw / 60),calc(100vh / 33.75)))');
+      expect(nav * Number(scale), size).toBeLessThanOrEqual(33.75 * 0.9);
+      expect(38.4 * Number(scale), size).toBeLessThanOrEqual(60 * 0.9);
+    }
+  });
+
+  it('draws high contrast with outlines, on VireoPlayTV surfaces only', () => {
+    const rules = FLUX_UI_CSS.split('}').filter((rule) => rule.includes('data-vireoplay-contrast'));
+    expect(rules.length).toBeGreaterThan(5);
+    for (const rule of rules.slice(1)) {
+      for (const selector of (rule.split('{')[0] ?? '').split(',')) expect(selector).toMatch(/ #vireoplay-/);
+      // Turning it on must not move anything.
+      expect(rule).not.toMatch(/border|padding|margin|width:|height:/);
+    }
+  });
+
   it('draws TV Material 3 switches and radio buttons at their token sizes', () => {
     // androidx tv-material 9ca0b820 SwitchTokens: 40 x 24dp track, 1.5dp outline, 12dp handle off,
     // 18dp on. 1em is 16dp.

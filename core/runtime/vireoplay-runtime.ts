@@ -14,6 +14,7 @@ import {
 import type { DisposeFn } from '../events/typed-event-bus.js';
 import { FluxPlaybackQueue, type QueuedVideoItem } from '../lifecycle/flux-queue.js';
 import { FluxDim } from '../../modules/display/flux-dim.js';
+import { FluxSleep, SLEEP_CHOICES, type FluxSleepChoice } from '../../modules/display/flux-sleep.js';
 import { FluxSkipBar } from '../../modules/playback/flux-skip-bar.js';
 import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
 import { FluxShareOverlay, REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
@@ -28,7 +29,7 @@ import {
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
 import { findCardTitle } from '../../modules/interface/clear-view-observer.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
-import { FluxUIModule, actionItem, infoItem, inRow, listItem } from '../../modules/interface/flux-ui.js';
+import { FluxUIModule, actionItem, choiceItem, formatClockText, infoItem, inRow, listItem } from '../../modules/interface/flux-ui.js';
 import { FluxCaptionsModule } from '../../modules/playback/flux-captions.js';
 import {
   SmartSkipModule,
@@ -172,6 +173,7 @@ export class VireoPlayRuntime {
   private readonly skipBar: FluxSkipBar;
   public readonly pictureInPicture: FluxPictureInPicture;
   public readonly dim: FluxDim;
+  public readonly sleep: FluxSleep;
   public readonly share: FluxShareOverlay;
   private originalAudioSessionId = 0;
   public readonly captions: FluxCaptionsModule;
@@ -292,11 +294,22 @@ export class VireoPlayRuntime {
       playback: this.playback,
       getDimAfterMinutes: () => this.config.get().display.dimAfterMinutes,
     });
-    this.share = new FluxShareOverlay(doc);
-    this.skipBar = new FluxSkipBar({
-      document: doc,
-      isAdShowing: () => findAdStateElement(this.player.getActiveVideo())?.classList?.contains('ad-showing') ?? false,
+    const isAdShowing = (): boolean =>
+      findAdStateElement(this.player.getActiveVideo())?.classList?.contains('ad-showing') ?? false;
+    this.sleep = new FluxSleep({
+      playback: this.playback,
+      getVideo: () => this.player.getActiveVideo(),
+      isAdShowing,
+      darken: () => {
+        if (doc?.visibilityState !== 'hidden') this.dim.showBlackScreen(true);
+      },
+      isDark: () => this.dim.getState() === 'black',
+      brighten: () => this.dim.restore(),
+      onWarning: () => this.ui.showActionToast(this.ui.text('sleep.warning'), 8000),
+      onDone: () => this.ui.refreshDisplayChoices(),
     });
+    this.share = new FluxShareOverlay(doc);
+    this.skipBar = new FluxSkipBar({ document: doc, isAdShowing });
     this.ui = new FluxUIModule({
       getAudioLanguages: () => uniqueAudioLanguages(findPlayerApi(this.player.getActiveVideo())),
       getChoiceEnv: () => {
@@ -427,6 +440,20 @@ export class VireoPlayRuntime {
           'Audio keeps playing; press any key to return',
           () => Promise.resolve(this.dim.showBlackScreen() ? null : this.ui.text('dim.unavailable')),
         ),
+        inRow(choiceItem(
+          'playback.sleep',
+          'PlaybackMore',
+          'Sleep timer',
+          'Pauses the video and leaves the screen black. Lasts until the app closes',
+          () => this.sleep.getChoice() !== 'off',
+          () => sleepValue(this.sleep.getChoice()),
+          () => SLEEP_CHOICES.map((choice) => ({
+            value: sleepValue(choice),
+            selected: choice === this.sleep.getChoice(),
+            apply: (s) => s,
+            run: () => this.setSleep(choice),
+          })),
+        ), 'all', true),
         actionItem(
           'smartSpeed.channelRate',
           'PlaybackMore',
@@ -850,6 +877,18 @@ export class VireoPlayRuntime {
     return result;
   }
 
+  private setSleep(choice: FluxSleepChoice): void {
+    if (choice === this.sleep.getChoice()) return;
+    this.sleep.set(choice);
+    if (choice === 'off') {
+      this.ui.clearActionToast();
+      return;
+    }
+    const time = choice === 'end' ? '' : formatClockText(
+      new Date(Date.now() + choice * 60_000), this.config.get().ui.clock24Hour, this.ui.getLocale());
+    this.ui.showActionToast(time ? this.ui.text('sleep.at', { time }) : this.ui.text('sleep.atEnd'));
+  }
+
   /** Reports whether the host shows the watch route; the HUD is hidden elsewhere. */
   public setPlayerHudRoute(onWatch: boolean): void {
     if (this.hudOnWatch === onWatch) return;
@@ -985,6 +1024,7 @@ export class VireoPlayRuntime {
       await this.registry.disposeAll();
     } finally {
       this.skipBar.dispose();
+      this.sleep.dispose();
       this.dim.dispose();
       this.share.dispose();
       this.queue.dispose();
@@ -1016,6 +1056,11 @@ export class VireoPlayRuntime {
     this.settingsQueue = transition.catch(() => undefined);
     return transition;
   }
+}
+
+/** The name of a sleep choice in the menu. */
+function sleepValue(choice: FluxSleepChoice): string {
+  return choice === 'end' ? 'sleep-end' : choice === 'off' ? 'off' : `${choice} min`;
 }
 
 /** English names of the selectable codecs; the list shows these, and Auto is localized. */

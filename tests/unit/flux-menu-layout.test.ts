@@ -8,7 +8,7 @@ import { actionItem, FluxUIModule, MENU_ROW_IDS } from '../../modules/interface/
 const CATEGORIES = ['Ads', 'Home', 'Video', 'Audio', 'Playback', 'System'];
 const SUBPAGES = [
   'Activity', 'Hidden', 'VideoMore', 'AudioMore', 'CaptionStyle', 'SkipMore', 'PlaybackMore',
-  'Updates', 'Backup', 'Support',
+  'Accessibility', 'Updates', 'Backup', 'Support',
 ];
 const PAGES = [...CATEGORIES, ...SUBPAGES];
 

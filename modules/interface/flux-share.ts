@@ -34,8 +34,8 @@ export function shareUrlFor(videoId: string): string | null {
 
 /**
  * FluxShare shows the current video, or one of the fixed VireoPlayTV links, as a QR code generated
- * on the TV, so a phone camera can open it. No network request is made. Any remote key, or one
- * minute, closes it; the key is consumed.
+ * on the TV, so a phone camera can open it. No network request is made. Any remote key, a
+ * click or one minute closes it; the key is consumed.
  */
 export class FluxShareOverlay {
   private overlay: HTMLElement | null = null;
@@ -128,6 +128,7 @@ export class FluxShareOverlay {
       },
       { capture: true, signal: this.keyController.signal },
     );
+    overlay.onclick = () => this.close();
     this.closeTimer = setTimeout(() => this.close(), AUTO_CLOSE_MS);
     return true;
   }

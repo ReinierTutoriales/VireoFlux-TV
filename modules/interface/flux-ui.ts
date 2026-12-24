@@ -7,10 +7,12 @@ import {
   DIM_AFTER_MINUTES_STEPS,
   SWITCH_HOLD_MS_STEPS,
   WATCHED_PERCENT_STEPS,
+  MENU_SIZES,
   GUIDE_ENTRIES,
   type AudioChannels,
   type CaptionEdgeStyle,
   type ConfigurationStore,
+  type MenuSize,
   type SkipPolicy,
   type SponsorCategory,
   type VireoPlaySettings,
@@ -49,6 +51,7 @@ export type FluxUIPageId =
   | 'CaptionStyle'
   | 'SkipMore'
   | 'PlaybackMore'
+  | 'Accessibility'
   | 'Updates'
   | 'Backup'
   | 'Support';
@@ -103,6 +106,8 @@ export interface FluxChoice {
   readonly value: string;
   readonly selected: boolean;
   readonly apply: (settings: VireoPlaySettings) => VireoPlaySettings;
+  /** For a choice that lasts until the app closes: runs in place of a stored setting. */
+  readonly run?: () => void;
 }
 
 /** What this TV can show, for lists and values that depend on it. */
@@ -831,9 +836,28 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ui: { ...s.ui, showClock: mode !== 'off', clock24Hour: mode === 'off' ? s.ui.clock24Hour : mode === 'clock-24' },
     }),
   )),
+  inRow(listItem(
+    'ui.menuSize',
+    'Accessibility',
+    'Text size',
+    'Of this menu, its messages and the clock',
+    (s) => s.ui.menuSize !== 'normal',
+    () => MENU_SIZES,
+    (s) => s.ui.menuSize,
+    (value) => `size-${value}`,
+    (s, menuSize) => ({ ...s, ui: { ...s.ui, menuSize } }),
+  )),
+  boolItem(
+    'ui.highContrast',
+    'Accessibility',
+    'High contrast',
+    'White text and an outline around each option',
+    (s) => s.ui.highContrast,
+    (s) => ({ ...s, ui: { ...s.ui, highContrast: !s.ui.highContrast } }),
+  ),
   boolItem(
     'ui.reduceMotion',
-    'System',
+    'Accessibility',
     'Reduce motion',
     'Turns off animations',
     (s) => s.ui.reduceMotion,
@@ -861,6 +885,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   pageItem('CaptionStyle', 'Audio', 'Letters', 'Color and edge of the text'),
   pageItem('SkipMore', 'Playback', 'More parts', 'Reminders, previews, filler, and this channel'),
   pageItem('PlaybackMore', 'Playback', 'More options', 'This video, the queue, picture-in-picture and the remote'),
+  pageItem('Accessibility', 'System', 'Accessibility', 'Text size, contrast and animations'),
   pageItem('Updates', 'System', 'Updates', 'Looks for a new version and turns notices on or off'),
   pageItem('Backup', 'System', 'Restore and reset', 'Bring back your settings or return to the initial ones'),
   pageItem('Support', 'System', 'About and support', 'Source code, releases and donations'),
@@ -959,7 +984,7 @@ const CATEGORIES: readonly FluxUICategoryLayout[] = [
   {
     id: 'System', icon: 'system', brand: 'FluxUI  ·  FluxUpdate',
     sections: [
-      { title: 'section.look', rows: ['ui.theme', 'ui.locale', 'ui.clock', 'ui.reduceMotion'] },
+      { title: 'section.look', rows: ['ui.theme', 'ui.locale', 'ui.clock', 'page.Accessibility'] },
       { title: 'section.app', rows: ['page.Updates', 'page.Backup', 'page.Support'] },
     ],
   },
@@ -998,10 +1023,12 @@ const SUBPAGES: readonly FluxUISubpageLayout[] = [
     id: 'PlaybackMore', parent: 'Playback',
     sections: [
       { title: 'section.thisVideo', rows: ['playback.share', 'display.pictureInPicture', 'display.blackScreen', 'smartSpeed.channelRate'] },
+      { title: 'section.sleep', rows: ['playback.sleep'] },
       { title: 'section.queue', rows: ['playback.queue', 'playback.playQueue', 'playback.clearQueue'] },
       { title: 'section.controls', rows: ['contentFilter.suppressStillWatching', 'ui.numberKeySeek'] },
     ],
   },
+  { id: 'Accessibility', parent: 'System', sections: [{ title: null, rows: ['ui.menuSize', 'ui.highContrast', 'ui.reduceMotion'] }] },
   { id: 'Updates', parent: 'System', sections: [{ title: null, rows: ['update.autoCheck', 'update.checkNow'] }] },
   { id: 'Backup', parent: 'System', sections: [{ title: null, rows: ['ui.restoreSettings', 'ui.resetSettings', 'discover.clear'] }] },
   { id: 'Support', parent: 'System', sections: [{ title: null, rows: ['support.donate', 'support.repository'] }] },
@@ -1121,6 +1148,8 @@ export class FluxUIModule implements FeatureModule {
   private scrollThumbEl: HTMLElement | null = null;
   private scrollOffset = 0;
   private listObserver: ResizeObserver | null = null;
+  /** Where the pointer was last seen over the panel. */
+  private pointer: readonly [number, number] | null = null;
   private clockEl: HTMLElement | null = null;
   private hudEl: HTMLElement | null = null;
   private actionToastEl: HTMLElement | null = null;
@@ -1193,7 +1222,8 @@ export class FluxUIModule implements FeatureModule {
       this.surfaceConfigSub = this.config.onChange(({ previous, current }) => {
         const before = previous.ui;
         const after = current.ui;
-        if (before.theme !== after.theme || before.reduceMotion !== after.reduceMotion) {
+        if (before.theme !== after.theme || before.reduceMotion !== after.reduceMotion ||
+            before.menuSize !== after.menuSize || before.highContrast !== after.highContrast) {
           this.syncSurfaceAttributes();
         }
         if (before.showClock !== after.showClock || before.clock24Hour !== after.clock24Hour || before.locale !== after.locale) {
@@ -1299,7 +1329,7 @@ export class FluxUIModule implements FeatureModule {
       if (visible.value === 'confirm') await this.runAction(item);
       return;
     }
-    await this.config.update((current) => applyIfChanged(current, visible));
+    await this.storeChoice(visible);
   }
 
   /** The options drawn in a row, with the one just chosen marked even before it is stored. */
@@ -1329,13 +1359,18 @@ export class FluxUIModule implements FeatureModule {
     this.refreshRows();
   }
 
+  private async storeChoice(choice: FluxChoice): Promise<void> {
+    if (choice.run) choice.run();
+    else await this.config.update((current) => applyIfChanged(current, choice));
+  }
+
   /** Stores the option a selector is on. */
   private commitPending(): void {
     if (this.pendingTimer !== null) clearTimeout(this.pendingTimer);
     this.pendingTimer = null;
     const { pending } = this;
     if (!pending) return;
-    this.trackWork(this.config.update((current) => applyIfChanged(current, pending.choice)).finally(() => {
+    this.trackWork(this.storeChoice(pending.choice).finally(() => {
       // Kept until the store answers, so the row never shows the earlier option in between.
       if (this.pending === pending) this.pending = null;
       if (this.isOpenState) this.refreshRows();
@@ -1393,7 +1428,7 @@ export class FluxUIModule implements FeatureModule {
     const choice = (item?.getPlayerChoices ?? item?.getChoices)?.(this.config.get(), this.choiceEnv())
       .find((entry) => entry.value === value);
     if (!choice) return false;
-    await this.config.update((current) => applyIfChanged(current, choice));
+    await this.storeChoice(choice);
     if (this.isOpenState) this.refreshDisplayChoices();
     return true;
   }
@@ -1881,6 +1916,23 @@ export class FluxUIModule implements FeatureModule {
       if (!Number.isFinite(top) || !Number.isFinite(height)) return;
       next = listScrollOffset(this.scrollOffset, top, height, view, content, Math.round(row.offsetHeight / 4));
     }
+    this.scrollList(list, track, next, view, content, glide);
+  }
+
+  /** A pointer's wheel moves the list and leaves focus where it is. */
+  private scrollBy(delta: number): void {
+    const { listEl: list, trackEl: track } = this;
+    if (!list || !track) return;
+    const view = list.clientHeight;
+    const content = track.offsetHeight;
+    if (!(content > view)) return;
+    const next = Math.round(Math.max(0, Math.min(content - view, this.scrollOffset + delta)));
+    this.scrollList(list, track, next, view, content, false);
+  }
+
+  private scrollList(
+    list: HTMLElement, track: HTMLElement, next: number, view: number, content: number, glide: boolean,
+  ): void {
     // Focus may still scroll a clipped container on some engines; the track transform is the only scroll.
     if (list.scrollTop !== 0) list.scrollTop = 0;
     if (next !== this.scrollOffset) {
@@ -1977,6 +2029,15 @@ export class FluxUIModule implements FeatureModule {
     const uiSettings = this.config.get().ui;
     setAttr(root, 'data-vireoplay-theme', uiSettings.theme);
     setAttr(root, 'data-vireoplay-reduce-motion', String(uiSettings.reduceMotion));
+    // The initial look carries neither attribute.
+    for (const [name, value] of [
+      ['data-vireoplay-size', uiSettings.menuSize === 'normal' ? null : uiSettings.menuSize],
+      ['data-vireoplay-contrast', uiSettings.highContrast ? 'high' : null],
+    ] as const) {
+      if (value !== null) setAttr(root, name, value);
+      else if (root.getAttribute(name) !== null) root.removeAttribute(name);
+    }
+    this.keepRowVisible();
   }
 
   private clearSurfaceAttributes(): void {
@@ -1984,6 +2045,8 @@ export class FluxUIModule implements FeatureModule {
     if (!root || typeof root.removeAttribute !== 'function') return;
     root.removeAttribute('data-vireoplay-theme');
     root.removeAttribute('data-vireoplay-reduce-motion');
+    root.removeAttribute('data-vireoplay-size');
+    root.removeAttribute('data-vireoplay-contrast');
   }
 
   private span(doc: Document, className: string, text = ''): HTMLElement {
@@ -2025,6 +2088,14 @@ export class FluxUIModule implements FeatureModule {
     overlay.addEventListener('mousedown', (event) => {
       if (event.target === overlay) event.preventDefault();
     }, { signal });
+    overlay.addEventListener('mousemove', (event) => this.followPointer(event), { signal });
+    overlay.addEventListener('wheel', (event) => {
+      // The TV client underneath must not scroll.
+      event.preventDefault();
+      event.stopPropagation();
+      const line = Number.parseFloat(doc.defaultView?.getComputedStyle(overlay).fontSize ?? '') || 16;
+      this.scrollBy(event.deltaY * (event.deltaMode === 1 ? line : event.deltaMode === 2 ? line * 10 : 1));
+    }, { passive: false, signal });
     keyTarget.addEventListener('focusin', (event) => {
       if (!overlay.contains(event.target as Node)) this.focusCursor();
     }, { capture: true, signal });
@@ -2052,6 +2123,20 @@ export class FluxUIModule implements FeatureModule {
     overlay.appendChild(panel);
     this.panelEl = panel;
     this.renderPane(false);
+  }
+
+  /**
+   * A pointer over a row of the page focuses it, as the remote does. The categories only light up,
+   * so crossing them on the way to a row does not change the page. The engine also reports a move
+   * when the list slides under a still pointer; that one is ignored.
+   */
+  private followPointer(event: MouseEvent): void {
+    const { clientX: x, clientY: y } = event;
+    const last = this.pointer;
+    this.pointer = [x, y];
+    if (!last || (x === last[0] && y === last[1])) return;
+    const row = (event.target as Element | null)?.closest?.<HTMLElement>('.vireoplay-setting-row');
+    if (row && row !== this.focusedRow()) row.focus({ preventScroll: true });
   }
 
   private buildCategories(doc: Document, locale: FluxLocale): HTMLElement {
@@ -2107,7 +2192,12 @@ export class FluxUIModule implements FeatureModule {
     header.className = 'vf-header';
     const link = this.items[this.getItemIndex(`page.${layout.id}`)];
     const titled = choiceItem ?? (layout.parent ? link : undefined);
-    if (titled) header.appendChild(this.icon(doc, 'back', 'vf-back'));
+    if (titled) {
+      header.appendChild(this.icon(doc, 'back', 'vf-back'));
+      // For a pointer: the title goes back one level, like Back.
+      header.className += ' vf-return';
+      header.addEventListener('click', () => this.routeKey('Escape'));
+    }
     header.appendChild(this.span(doc, 'vf-title', titled
       ? localizeItemText(locale, titled.id, titled).label : formatMessage(locale, `page.${layout.id}` as FluxMessageKey)));
     if (!titled && !layout.parent) header.appendChild(this.span(doc, 'vf-module', layout.brand));
@@ -2573,6 +2663,11 @@ function brandMask(): string {
 }
 
 const O = `#${OVERLAY_ID}`;
+const HIGH = 'html[data-vireoplay-contrast="high"]';
+const BASE = 'max(14px,min(calc(100vw / 60),calc(100vh / 33.75)))';
+/** Text sizes over the base; at the largest the six categories still fit the panel. */
+const SIZE_SCALE: Readonly<Record<Exclude<MenuSize, 'normal'>, number>> = { large: 1.12, larger: 1.25 };
+const LARGE = 'html[data-vireoplay-size]';
 
 /** Each category's color: its icon, headers and chosen options; then the ink drawn on it. */
 const CATEGORY_COLORS: Readonly<Record<string, readonly [string, string]>> = {
@@ -2595,10 +2690,12 @@ const CATEGORY_COLORS: Readonly<Record<string, readonly [string, string]>> = {
  * option become full pills, after the connected groups of Material 3 Expressive.
  */
 export const FLUX_UI_CSS = [
-  `:root{--vf-base:max(14px,min(calc(100vw / 60),calc(100vh / 33.75)));--vf-font:"${FONT_FAMILY}",Roboto,"Noto Sans",sans-serif;--vf-panel:#0f1617;--vf-nav:#162022;--vf-row:#1d292b;--vf-raised:#2c3b3e;--vf-track:#2f3637;--vf-outline:#8da0a3;--vf-text:#e6eeef;--vf-muted:#b4c4c7;--vf-focus-bg:#e6eeef;--vf-focus-text:#152022;--vf-focus-muted:#4a5a5d;--vf-focus-raised:#cbd7d9;--vf-accent:#7fd8e6;--vf-on-accent:#04363d;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
+  `:root{--vf-base:${BASE};--vf-font:"${FONT_FAMILY}",Roboto,"Noto Sans",sans-serif;--vf-panel:#0f1617;--vf-nav:#162022;--vf-row:#1d292b;--vf-raised:#2c3b3e;--vf-track:#2f3637;--vf-outline:#8da0a3;--vf-text:#e6eeef;--vf-muted:#b4c4c7;--vf-focus-bg:#e6eeef;--vf-focus-text:#152022;--vf-focus-muted:#4a5a5d;--vf-focus-raised:#cbd7d9;--vf-accent:#7fd8e6;--vf-on-accent:#04363d;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
   // AMOLED: pure black VireoPlayTV surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
   `html[data-vireoplay-theme="amoled"]{--vf-panel:#000;--vf-nav:#0b1011;--vf-row:#151d1e;--vf-raised:#263335;--vf-track:#252b2c}`,
+  ...Object.entries(SIZE_SCALE).map(([size, scale]) => `html[data-vireoplay-size="${size}"]{--vf-base:calc(${BASE}*${scale})}`),
+  `${HIGH}{--vf-text:#fff;--vf-muted:#f0f5f6;--vf-outline:#fff;--vf-focus-bg:#fff;--vf-focus-muted:#152022}`,
   // CSS containment keeps layout and paint of VireoPlayTV surfaces from invalidating the TV page.
   // Per Cobalt's clients performance guide (cobalt/doc/clients_performance_guide.md, 27.lts.22): no
   // overflow clipping under rounded corners (the categories round their own), no opacity animation
@@ -2619,7 +2716,7 @@ export const FLUX_UI_CSS = [
   `${O} .vf-nav-row,${O} .vireoplay-setting-row{display:flex;align-items:center;flex-shrink:0;width:100%;margin:0;border:0;color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer}`,
   `${O} .vf-nav-row{gap:.625em;min-height:2.875em;padding:0 .625em;border-radius:1.4375em;background:transparent}`,
   `${O} .vf-nav-label{min-width:0;font-size:.9375em;font-weight:500;line-height:1.1}`,
-  `${O} .vf-nav-row[aria-selected="true"]{background:var(--vf-raised)}`,
+  `${O} .vf-nav-row[aria-selected="true"],${O} .vf-nav-row:hover:not(:focus){background:var(--vf-raised)}`,
   `${O} .vf-nav-row[aria-selected="true"] .vf-nav-label{font-weight:600}`,
   `${O} .vf-nav-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text)}`,
   `${O} .vf-icon-chip{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:1.75em;height:1.75em;border-radius:50%;background:var(--vf-accent);color:var(--vf-on-accent)}`,
@@ -2629,6 +2726,7 @@ export const FLUX_UI_CSS = [
   `${O} .vf-pane{display:flex;flex-direction:column;flex:1;min-width:0;padding-block:1.25em .75em}`,
   `${O} .vf-header{display:flex;align-items:center;gap:.5em;padding:0 1.5em .5em}`,
   `${O} .vf-back{color:var(--vf-muted)}`,
+  `${O} .vf-return{cursor:pointer}`,
   `${O} .vf-title{flex:1;min-width:0;font-size:1.4375em;font-weight:600;line-height:1.15}`,
   `${O} .vf-module{font-size:.75em;line-height:1.33;color:var(--vf-muted);white-space:nowrap}`,
   // Track and thumb move together. A single press glides; a held key snaps so the list never trails input.
@@ -2697,6 +2795,9 @@ export const FLUX_UI_CSS = [
   `${O} .vf-help{display:flex;align-items:center;flex-shrink:0;box-sizing:border-box;height:3em;padding:.4em 1.85em 0;font-size:.8125em;line-height:1.3;color:var(--vf-muted)}`,
   `${O} .vf-sample{position:absolute;inset-block-end:calc(var(--vf-safe-y) + 1.5em);inset-inline-start:var(--vf-safe-x);width:calc(100vw - 2 * var(--vf-safe-x) - 39.9em);font-size:1.125em;line-height:1.3;text-align:center}`,
   `${O} .vf-sample-text{padding:.1em .35em;box-decoration-break:clone}`,
+  // A larger menu leaves no room beside the panel: the sample goes under the list, in space kept for it.
+  `${LARGE} ${O} .vf-pane[data-view="Audio"] .vf-list,${LARGE} ${O} .vf-pane[data-view="CaptionStyle"] .vf-list{margin-block-end:3.25em}`,
+  `${LARGE} ${O} .vf-sample{display:flex;align-items:center;justify-content:center;inset-block-end:calc(var(--vf-safe-y) + 3.5em);inset-inline:auto calc(var(--vf-safe-x) + 1.25em);width:26.5em;height:3.4em;border-radius:1em;background:var(--vf-raised);font-size:.9em;white-space:nowrap}`,
   // Ambient surfaces
   `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.85);letter-spacing:.02em;pointer-events:none}`,
   `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;contain:layout paint style;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border-radius:2em;padding:.65em 1.3em}`,
@@ -2710,6 +2811,14 @@ export const FLUX_UI_CSS = [
   // at 80% at rest, on surface with a 1.1 scale on focus.
   `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;border:0;outline:none;background:rgba(44,59,62,.85);color:rgba(230,238,239,.9);transition:transform .15s var(--vf-ease)}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.1)}`,
+  // High contrast: white text and an outline on every surface and option. An outline takes no space.
+  `${HIGH} ${O} .vf-panel,${HIGH} #${HUD_ID},${HIGH} #${ACTION_TOAST_ID},${HIGH} #${SKIP_TOAST_ID}{outline:.125em solid var(--vf-outline)}`,
+  `${HIGH} ${O} .vireoplay-setting-row,${HIGH} ${O} .vf-segment,${HIGH} ${O} .vf-nav-row[aria-selected="true"]{outline:.0625em solid var(--vf-outline);outline-offset:-.0625em}`,
+  `${HIGH} ${O} .vireoplay-setting-row:focus,${HIGH} ${O} .vf-nav-row:focus{outline:.125em solid var(--vf-focus-text);outline-offset:-.25em}`,
+  `${HIGH} ${O} .vireoplay-setting-row:focus .vf-segment{outline-color:var(--vf-focus-text)}`,
+  `${HIGH} ${O} .vireoplay-setting-row[aria-disabled="true"] .vf-row-label,${HIGH} ${O} .vireoplay-setting-row[aria-disabled="true"] .vf-control{opacity:.65}`,
+  `${HIGH} #${CLOCK_ID}{color:#fff}`,
+  `${HIGH} #${SKIP_TOAST_ID}:not(:focus){background:#000;color:#fff}`,
   // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoPlayTV surfaces.
   `html[data-vireoplay-reduce-motion="true"] *{transition:none!important;animation:none!important}`,
   `@media (prefers-reduced-motion:reduce){${O} *,#${SKIP_TOAST_ID}{transition:none!important;animation:none!important}}`,

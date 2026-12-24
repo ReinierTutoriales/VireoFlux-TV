@@ -154,6 +154,9 @@ export interface FluxCaptionsSettings {
 
 export type FluxUITheme = 'amoled' | 'standard';
 
+export const MENU_SIZES = ['normal', 'large', 'larger'] as const;
+export type MenuSize = (typeof MENU_SIZES)[number];
+
 export interface FluxUISettings {
   readonly enabled: boolean;
   /** `amoled`: pure black VireoPlayTV surfaces; TV client surfaces are never painted (they would hide the video). */
@@ -165,6 +168,9 @@ export interface FluxUISettings {
   readonly showAudio: boolean;
   readonly clock24Hour: boolean;
   readonly reduceMotion: boolean;
+  /** Scale of every VireoPlayTV surface. */
+  readonly menuSize: MenuSize;
+  readonly highContrast: boolean;
   readonly locale: string;
   /** FluxSeek: number keys 0-9 jump to 0-90% of the playing video. */
   readonly numberKeySeek: boolean;
@@ -387,6 +393,8 @@ const DEFAULT_SETTINGS: VireoPlaySettings = {
     showAudio: false,
     clock24Hour: false,
     reduceMotion: false,
+    menuSize: 'normal',
+    highContrast: false,
     locale: 'auto',
     numberKeySeek: false,
   },
@@ -731,6 +739,8 @@ function migrateSettings(raw: unknown): {
       showAudio: readBoolean(uiRaw['showAudio'], DEFAULT_SETTINGS.ui.showAudio),
       clock24Hour: readBoolean(uiRaw['clock24Hour'], DEFAULT_SETTINGS.ui.clock24Hour),
       reduceMotion: readBoolean(uiRaw['reduceMotion'], DEFAULT_SETTINGS.ui.reduceMotion),
+      menuSize: MENU_SIZES.find((size) => size === uiRaw['menuSize']) ?? DEFAULT_SETTINGS.ui.menuSize,
+      highContrast: readBoolean(uiRaw['highContrast'], DEFAULT_SETTINGS.ui.highContrast),
       locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
       numberKeySeek: readBoolean(uiRaw['numberKeySeek'], DEFAULT_SETTINGS.ui.numberKeySeek),
     },
