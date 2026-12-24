@@ -417,20 +417,18 @@ Host-verified 2026-12-06; engine build verified 2026-12-07 (below); no device ru
 
 ## Cobalt 27 runtime feature candidates (not enabled)
 
-Reviewed 2026-12-08 against 27.lts.22 (`5b112bd`); none of the features in this table is enabled in the APK. Each one is measured alone, so a regression can be traced to one feature. Two other features are on by owner decision; see [tile lookahead and hidden GPU channel](#engine-fixes-and-features-2026-12-24).
+Reviewed 2026-12-08 against 27.lts.22 (`5b112bd`); none of the features in this table is enabled in the APK. Each one is measured alone, so a regression can be traced to one feature. Features turned on later by owner decision, without that run, are in [tile lookahead and hidden GPU channel](#engine-fixes-and-features-2026-12-24) and [startup, network and graphics memory](#engine-startup-network-and-graphics-memory-2026-12-24).
 - **Source.** `cobalt/browser/features.cc` and `cobalt/media/audio/cobalt_audio_device_factory.cc` define 30 features. `HangWatchRendererThreadDump`, `CobaltVirtualAddressSpaceMetrics`, `PictureInPicture` and `CobaltProcessStateSummary` are on upstream. A feature can be turned on for a build with the activity meta-data `cobalt.ENABLE_FEATURES`, which `CobaltActivity.appendMetaDataArgs` reads in every build type, or for one launch with the intent argument `commandLineArgs`, which non-gold builds accept.
 - **Candidates and what to measure for each.**
 
 | Feature | What it does (27.lts.22 source) | Measure |
 |---|---|---|
-| `CobaltStartupPreconnect` | Opens a socket to the launch URL origin while WebContents creation is deferred | Cold start, 3 runs |
-| `CobaltFlushHttpServerPropertiesOnPause` | Writes Alt-Svc and broken-QUIC data on pause instead of on a 60 s timer | Cold start after a background kill |
 | `CobaltFreezeOnBackground` | Sends page freeze and resume when the activity stops and starts | Home and return, playback resume, voice search |
 | `EnableCobaltMemoryPressureEvaluator` | Registers the Cobalt and Android OS memory pressure evaluators; RAM-tier budget, 10 s poll | `dumpsys meminfo` over a session; recovery after memory pressure |
 | `CobaltAsyncAudioSinkCreate` | Creates and destroys Starboard audio sinks on a background sequence | Time to first sound; audio after seek and resume |
 | `CobaltSkipTrustedHeaderClient` | Hands client hint headers to the network service once instead of per request | FluxShield blocking, redirects and community fetches still work; request headers unchanged |
 
-  Upstream main made `CobaltStartupPreconnect` the default on Android in [PR #14372](https://github.com/youtube/cobalt/pull/14372) (`d3e1b1a6ff`, 2026-12-02); 27.lts.30 still gates it behind the feature, which is off. This is upstream's own result, not a measurement on this product, so the feature stays a candidate under the protocol below. When enabled after its run, it goes through `cobalt.ENABLE_FEATURES` and needs no patch.
+  Upstream main made `CobaltStartupPreconnect` the default on Android in [PR #14372](https://github.com/youtube/cobalt/pull/14372) (`d3e1b1a6ff`, 2026-12-02); 27.lts.30 still gates it behind the feature, and patch 0002 turns it on since 2026-12-24. This is upstream's own result, not a measurement on this product.
   Patch 0001 installs the content filter before the `CobaltSkipTrustedHeaderClient` early return in `WillCreateURLLoaderFactory`; the request and redirect paths still need a device check.
 - **Left off for good.**
   - `CobaltNativeMemoryAblation` and `CobaltGpuMemoryAblation` hold extra memory on purpose.
@@ -2162,3 +2160,39 @@ Owner request: find what still escapes for ads and telemetry, and what is superf
 - **Checked and already closed.** Chromium's Reporting and Network Error Logging uploads need a permission that Cobalt's `ShellBrowserContext` cannot grant (`GetPermissionControllerDelegate` returns null, so the result is denied).
 - **Checks.** Rust tests, `npm run check`, the upstream check against the lists downloaded today and every `tooling/test-*` passed. Patch 0016 applies to the pinned file, which no other patch changes.
 - **Not verified.** The Cobalt build and a TV. On a TV, check playback, sign-in and casting with the new generation, and that a forced crash leaves its dump on the device without a request to `clients2.google.com`.
+
+## Engine: startup, network and graphics memory (2026-12-24)
+
+Owner request: apply the improvements found in the latest Cobalt work. Pinned base unchanged: 27.lts.30, `bfcce9d`.
+
+| Change | Where | Upstream result, not measured on this product |
+|---|---|---|
+| GPU tile memory 64 to 96 MB on 32-bit builds | Patch 0017 | From [#14357](https://github.com/youtube/cobalt/pull/14357), measured on a 32-bit set-top box, not on Android TV |
+| Skia GPU resource cache 2 to 16 MB | Patch 0018 ([#14430](https://github.com/youtube/cobalt/pull/14430)), on through patch 0002 | Chromecast 4K: drawing p95 3.4% lower between shelves and 6.0% between rows; no clear change on another device |
+| APK directory listings kept in memory | Patch 0019 ([#14701](https://github.com/youtube/cobalt/pull/14701)) | 64 ms less to the home screen |
+| `CobaltStartupPreconnect` | Patch 0002 | On by default upstream since [#14372](https://github.com/youtube/cobalt/pull/14372) |
+| `CobaltFlushHttpServerPropertiesOnPause` | Patch 0002 | Keeps connection data when the app is closed in the background |
+| Eight compromised eMudhra intermediates refused | Patch 0020 ([#13797](https://github.com/youtube/cobalt/pull/13797)) | Security, no speed change |
+
+- **Memory limit.** 27.lts.30 writes the 64 MB default as a command-line switch, and that switch wins over the upstream feature, so the default itself changes. A value the server sends still wins. The upstream test now expects 96. More tile memory can raise peak memory together with the lookahead of patch 0002.
+- **Adaptation.** Patches 0018 and 0020 are the upstream changes without edits. Patch 0019 differs only in the neighboring line of the test list in `starboard/android/shared/BUILD.gn`.
+- **Not included.** R8 ([#14613](https://github.com/youtube/cobalt/pull/14613)), which can strip methods the page calls by name; [#14441](https://github.com/youtube/cobalt/pull/14441), which conflicts with the pinned line; the native splash ([#14413](https://github.com/youtube/cobalt/pull/14413)); and [#14332](https://github.com/youtube/cobalt/pull/14332), already the behavior on Android TV.
+- **Owner decision.** Turned on together, without the one-at-a-time TV run of the [feature protocol](#cobalt-27-runtime-feature-candidates-not-enabled). On a qa build `--disable-features=<name>` turns one off for comparison.
+- **Checks.** The 20 patches apply in order on `bfcce9d`. A test pins the five names of the manifest entry. FluxShield, its rules and patch 0001 are unchanged; its 86 Rust tests and every `tooling/test-*` pass.
+- **Not verified.** Nothing was compiled: the `android-arm` build, `gpu_unittests`, `net_unittests`, `starboard_platform_tests` and the flag map test have not run, and no independent native review was available. On a TV compare cold start, fast scrolling and memory while scrolling Shorts.
+
+## FluxUI pointer, text size and contrast; sleep timer (2026-12-24)
+
+Owner request: apply the interface proposals without damaging the menu, the blocker or the tools.
+
+- **Pointer.** For mice and remotes that send pointer events. A row under the pointer takes focus, the wheel scrolls the list and never the page underneath, and the title of a page or list goes back one level. Categories only light up, so crossing them does not change the page. A panel that opens under a still pointer keeps focus where it was.
+- **Not declared.** The manifest does not set the [`android.software.leanback.supports_touch`](https://developer.android.com/training/tv/get-started/hardware) property. It would replace the platform's D-pad emulation in the whole app, the TV client included, and how that client behaves without it is not known.
+- **Text size.** Normal, 12% and 25% larger, for the panel, messages, HUD, clock and QR dialog, all through the shared base unit. At the larger sizes the categories still fit and long pages scroll. There the caption sample moves under the list, because no room is left beside the panel.
+- **High contrast.** White text and outlines on surfaces and options. Outlines take no space, so nothing moves.
+- **Place.** System, Accessibility: size, contrast and Reduce motion, which was in System. Categories keep seven rows at most.
+- **Sleep timer.** `modules/display/flux-sleep.ts`, in Playback, More options: 30, 60 or 90 minutes, or the end of the video. It pauses and leaves the screen black until a key is pressed. It warns one minute before a timed pause. The choice is not stored.
+  - The end of the video stops one second early, before the queue, a channel row or autoplay can open another. If a skip lands on the end, the video that follows is paused. A resume without a key, by voice for example, brings the picture back.
+  - An ad's end does not count. A live stream has no end, so that choice waits for the next video.
+- **Unchanged by default.** At 1920 × 1080 with the initial settings, 14 of the 16 earlier pages render pixel by pixel as before in Spanish and English. The other two are System, for the moved row, and Playback, More options, for the timer.
+- **Checks.** `npm run check` (420 tests, Node 22, not the pinned 26.15.1). All 17 pages rendered in Chromium at 720p, 1080p and 4K, both languages and three sizes, and with high contrast at 1080p, without clipped text or overlaps; at Normal no category scrolls. A real pointer was driven over the panel in Chromium.
+- **Not verified.** The APK and a TV: a pointer remote, reading distance, the pause at the end with the real player, and whether the YouTube client already offers a timer of its own.
