@@ -2091,3 +2091,11 @@ Owner request: the menu had options without a clear purpose, a confusing order a
 - **Performance, desktop Chromium, 6× CPU throttling, 1920 × 1080, median.** Opening a page took 15.7 ms before and 8 to 14 ms after; a held key 5.9 ms before and 2 ms after. The script bundle grew from 239 KB to 276 KB.
 - **Checks.** `npm run check` (404 tests). Twenty views rendered in Spanish and English without clipped text or console errors. New cases cover category and page navigation, one write per selector change, leaving from the first option, held keys, HDR against the player's list, the merged rows, the font and text contrast of at least 4.5:1.
 - **Not verified.** No APK was built and nothing ran on a TV: remote feel, reading distance, font loading in the engine and speed on ARMv7 remain in [pending work](PENDING-WORK.md).
+
+### Panel on screen when entering the app (2026-12-24)
+
+Owner report on 0.1.24: the panel is sometimes on the right when the app opens, without going to Settings.
+
+- **Every way it opens.** The remote's Menu or Settings key, the VireoPlayTV entry in Settings, and the entries in the player's menu. No timer, startup step or update check opens it.
+- **Defect.** The panel stayed open when the app went to the background. After Home, Android keeps the page in memory, so the panel was there on return. It now closes when the page is hidden, and the option a selector rests on is stored. The regression case failed before the change.
+- **Other possible cause.** Android turns the HDMI-CEC Setup Menu command into `KEYCODE_SETTINGS` ([HdmiCecKeycode](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/services/core/java/com/android/server/hdmi/HdmiCecKeycode.java)), one of the two keys that open the panel. A TV remote with CEC could therefore open it. Not observed on the owner's device, and the key behavior is unchanged.

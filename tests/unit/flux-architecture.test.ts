@@ -2049,6 +2049,17 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await new Promise((r) => setTimeout(r, 25));
     expect(softReloads()).toBe(1);
 
+    // Regression (owner report 2026-12-24, 0.1.24): the panel appeared on entering the app. Home
+    // with it open left it in place, since the page stays in memory behind the launcher.
+    for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(panelOpen()).toBe(true);
+    for (const visibilityState of ['hidden', 'visible']) {
+      Object.assign(fakeDoc, { visibilityState });
+      for (const fn of docListeners.get('visibilitychange') ?? []) fn();
+      expect(panelOpen()).toBe(false);
+    }
+
     for (const fn of listeners.get('pagehide') ?? []) {
       (fn as (ev: { persisted: boolean }) => void)({ persisted: false });
     }

@@ -1338,6 +1338,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         runtime.ui.syncClock();
         if (doc.visibilityState === 'hidden') {
           cancelRecovery();
+          // The app stays in memory behind Home: a panel left open would be there on return.
+          runtime.ui.close();
           flushSettingsCopy();
         }
         if (doc.visibilityState === 'visible') {
