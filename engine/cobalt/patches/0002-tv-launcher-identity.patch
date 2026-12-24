@@ -324,7 +324,7 @@ index 0000000000000000000000000000000000000000..85b6ac90b6612a308aaf26090096481d
 +    <path android:fillColor="#FFFFFF" android:pathData="M23.092,14.012L31.592,17.446A0.384,0.384 0 0,1 31.684,18.104L24.46,23.748A0.384,0.384 0 0,1 23.844,23.499L22.568,14.421A0.384,0.384 0 0,1 23.092,14.012Z" />
 +</vector>
 diff --git a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2 b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
-index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..cd131d3cc5fcf0b993425509525a1ac7ede9d6d5 100644
+index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..83aac976b5ab02dace938bce837b041a24b2b2ed 100644
 --- a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
 +++ b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
 @@ -26,17 +26,11 @@
@@ -360,10 +360,11 @@ index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..cd131d3cc5fcf0b993425509525a1ac7
              {# ENABLE_FEATURES accepts a semi-colon-separated list of Chromium features. #}
 -            {# Always enable Perfetto tracing for 1P CoAT development. Although this manifest is shared with 3P AOSP, this metadata is
 -               only read by 1P CoAT (and does not affect production Kimono or 3P AOSP). #}
-+            {# Perfetto system tracing only in debuggable builds: Chromium disables it by default on Android. #}
-+            {% if debuggable == 'true' %}
-             <meta-data android:name="cobalt.ENABLE_FEATURES" android:value="EnablePerfettoSystemTracing"/>
-+            {% endif %}
+-            <meta-data android:name="cobalt.ENABLE_FEATURES" android:value="EnablePerfettoSystemTracing"/>
++            {# Both Cobalt features match upstream main defaults (ADR 0007). Perfetto system tracing only in debuggable
++               builds: Chromium disables it by default on Android. #}
++            <meta-data android:name="cobalt.ENABLE_FEATURES"
++                       android:value="CobaltAnimationTileLookahead;CobaltSkipSyncGpuChannelWhenHidden{% if debuggable == 'true' %};EnablePerfettoSystemTracing{% endif %}"/>
              <meta-data android:name="android.app.lib_name" android:value="cobalt"/>
              <intent-filter>
                <action android:name="android.intent.action.MAIN"/>

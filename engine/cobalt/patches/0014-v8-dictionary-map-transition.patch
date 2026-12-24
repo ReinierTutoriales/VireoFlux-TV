@@ -1,0 +1,38 @@
+diff --git a/v8/src/objects/js-objects.cc b/v8/src/objects/js-objects.cc
+index 66e0a1f8b..0107b8016 100644
+--- a/v8/src/objects/js-objects.cc
++++ b/v8/src/objects/js-objects.cc
+@@ -3611,6 +3611,7 @@ bool TryFastAddDataProperty(Isolate* isolate, DirectHandle<JSObject> object,
+   InternalIndex descriptor = new_map->LastAdded();
+   new_map = Map::PrepareForDataProperty(isolate, new_map, descriptor,
+                                         PropertyConstness::kConst, value);
++  if (new_map->is_dictionary_map()) return false;
+   JSObject::MigrateToMap(isolate, object, new_map);
+   // TODO(leszeks): Avoid re-loading the property details, which we already
+   // loaded in PrepareForDataProperty.
+diff --git a/v8/test/mjsunit/regress/regress-crbug-506689381.js b/v8/test/mjsunit/regress/regress-crbug-506689381.js
+new file mode 100644
+index 000000000..6ba2dc8e0
+--- /dev/null
++++ b/v8/test/mjsunit/regress/regress-crbug-506689381.js
+@@ -0,0 +1,20 @@
++// Copyright 2026 the V8 project authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++let key = 'AA';
++let value = 2;
++class C extends Function {
++  [key] = value;
++}
++
++// First object creation triggers transition MapA----(AA, kData, SMI)--->MapB
++let o1 = new C('\'use strict\'');
++
++value = 1.1;
++
++// Second object creation triggers TryFastAddDataProperty() which reconfigures
++// the property from Smi to Double. This reconfigures MapB in-place (or
++// normalizes it). TryFastAddDataProperty must not crash if the map is
++// normalized during preparation.
++let o2 = new C('\'use strict\'');

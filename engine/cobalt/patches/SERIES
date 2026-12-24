@@ -101,3 +101,13 @@
 # ADR: docs/adr/0007-native-services.md
 # Removal condition: Pinned Android MediaSession includes Cobalt #14711 or equivalent delayed release.
 0013-tv-media-session.patch
+
+# Purpose: Stop TryFastAddDataProperty when V8 returns a dictionary map (CVE-2026-11645).
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned V8 includes Cobalt #14404 or V8 3c869652b039 or equivalent.
+0014-v8-dictionary-map-transition.patch
+
+# Purpose: Report decoded and dropped frames as deltas and keep totals across player counter resets.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Starboard renderer includes Cobalt #13807 or equivalent.
+0015-decoded-statistics.patch

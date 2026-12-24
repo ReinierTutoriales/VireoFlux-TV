@@ -25,3 +25,5 @@ FluxUI icons: `modules/interface/flux-icons.ts` holds path data of eleven Materi
 VireoPlayTV brand assets: the banner wordmark in `assets/brand/` and patch 0002 is drawn as strokes in `tooling/build-brand-assets.py` and uses no font. The lettering, emblem and colours are original owner artwork. The panel palette was computed once with `@material/material-color-utilities` 0.4.0 (Apache License 2.0); that library is not distributed.
 
 Patch 0010 modifies Cobalt Android media sources at 27.lts.30 following upstream [eb91689](https://github.com/youtube/cobalt/commit/eb91689f4f5f9b8c63a42dc6c469fabfbb3b3760) and [72fce64](https://github.com/youtube/cobalt/commit/72fce644116a9a8f7daba9855fb18a0e731d90c9). Preserve Cobalt's Apache-2.0 license, file notices and the Chromium BSD notice on MediaCodecBridge.
+
+Patches 0014 and 0015 modify V8 and Cobalt media sources at 27.lts.30 following upstream [74e3428](https://github.com/youtube/cobalt/commit/74e34289352797625b1302c2a06bbf54324c86e8) and [7216b5c](https://github.com/youtube/cobalt/commit/7216b5c631337db4f699c9ab0d6f3d6452fb21ce). Preserve the V8 BSD notice, Cobalt's Apache-2.0 license and the file notices.
