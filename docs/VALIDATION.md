@@ -2207,3 +2207,16 @@ Owner report: picture-in-picture does not work when activated, and many settings
 - **Act, with a condition that the row or its notice states.** Hidden Shorts, watched videos, end screens, reminders, menu entries and channels need Block ads. HDR needs an HDR display. Codec, sound format and HDR start with the next video, and do not apply to protected titles.
 - **Checks.** `tests/regression/picture-in-picture.test.ts`, `frame-rate-strategy.test.ts`, `player-tools.test.ts` and `modules-acceptance.test.ts` cover each fix; `tooling/test-native-java-logic.py` compiles the window and mode logic of both patches. The 22 patches apply in order on `bfcce9d`.
 - **Not verified.** The `android-arm` build and a TV; no independent native review was available. On a TV: enter picture-in-picture during playback, open another app, return to full screen and close the window; play 24, 25, 30 and 60 fps videos with the TV setting unchanged and check that the menu returns to its usual rate after the video.
+
+## Updates, support and creator pages (2026-12-24)
+
+Owner report: the redesign left updates, support and contributing to the creator without real work.
+
+- **Found.** Updates had two rows and did not show the installed version or what a check found: the answer was a message that vanished. The startup notice did not say where to install. The native download showed no progress. Support had no way to report a problem, and closing a QR code left the viewer outside the menu.
+- **Updates.** The page keeps the installed version, the result and the time of the last check. With a newer version the action reads "Install" with its number, System shows it beside Updates, and the startup notice names the path and stays 8 s. A failed check says so without hiding a version already found.
+- **Download (patch 0008).** The dialog shows the version, a progress bar, the percentage and the size, then the verification. A resumed download counts the part already on the TV. Origin, digest, signer, ABI and consent checks are unchanged.
+- **Support.** "Report a problem" opens a new GitHub issue with version, Android and ABI in the title, through the [documented `title` parameter](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue). The page says that it is public and needs a GitHub account. "This TV" shows the technical data. Nothing is sent from the TV.
+- **Creator.** PayPal, recommending the app (latest release) and the source code. Each code has a title, what it is for, an address short enough to type and how to go back; closing it returns to its row. `.github/FUNDING.yml` adds the donation link to the repository page once it is in main.
+- **QR.** Version 5-L (106 bytes) holds the report link. An independent decoder (jsQR) read the four codes from screenshots at 720p and 1080p in both languages, with the exact address.
+- **Checks.** `npm run check` and `tooling/test-native-java-logic.py`, which covers progress on a resumed download. The pages were rendered in Chromium at 720p and 1080p in Spanish and English; Support does not scroll. The 22 patches apply in order on `bfcce9d`.
+- **Not verified.** The `android-arm` build, the native progress dialog and a TV; no independent native review was available. The PayPal page could not be opened from the build environment, so only the address is checked.

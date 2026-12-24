@@ -92,6 +92,15 @@ export class FluxUpdateModule implements FeatureModule {
     this.cachedResult = null;
   }
 
+  /** What the last answered check found and when, or null before the first; and whether one failed since. */
+  public getState(): { readonly result: UpdateCheckResult | null; readonly checkedAtMs: number; readonly failed: boolean } {
+    return {
+      result: this.cachedResult,
+      checkedAtMs: this.cacheExpiresAtMs - CACHE_TTL_MS,
+      failed: this.consecutiveFailures > 0,
+    };
+  }
+
   /** `manual` is a check the user asked for; it does not need automatic checks to be on. */
   public async checkForUpdate(callerSignal?: AbortSignal, manual = false): Promise<UpdateCheckResult> {
     const settings = this.config.get().update;

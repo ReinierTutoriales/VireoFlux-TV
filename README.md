@@ -16,6 +16,11 @@ The published APK is for **32-bit ARM (`armeabi-v7a`)**. Open the release notes 
 - **Playback controls** include speed presets, a play queue, subtitle styling and display options that depend on device support.
 - **FluxSkip and ClearView** offer optional community-based segment skipping and title or artwork replacements.
 
+## Support
+
+- [Report a problem](https://github.com/ReinierTutoriales/VireoPlayTV/issues/new), or use **System → Support and creator → Report a problem** on the TV, which fills in your version and Android.
+- [Donate with PayPal](https://www.paypal.com/paypalme/ReinierTutoriales) to support the creator. Donations are voluntary and unlock nothing.
+
 ## Development
 
 | Start here | What it covers |

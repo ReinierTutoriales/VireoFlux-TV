@@ -130,6 +130,7 @@ const STARTUP_UPDATE_CHECK_DELAY_MS = 60_000;
 export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDeviceCapabilitiesJson'> | undefined): {
   readonly appVersion?: string;
   readonly abi?: SupportedAbi;
+  readonly androidApi?: number;
   readonly hardwareVideoCodecs: readonly VideoCodecPreference[];
   /** Short edge of the display mode the TV outputs now, in pixels (patch 0007). */
   readonly displayModeLines?: number;
@@ -144,6 +145,7 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
     if (!isRecord(raw)) return { hardwareVideoCodecs: [] };
     const version = raw['appVersion'];
     const abi = SUPPORTED_ABIS.find((value) => value === raw['abi']);
+    const api = raw['sdkInt'];
     const codecs = Array.isArray(raw['hardwareVideoCodecs']) ? raw['hardwareVideoCodecs'] : [];
     const lines = displayModeLines(raw['displayMode']);
     const match = raw['matchContentFrameRate'];
@@ -153,6 +155,7 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
       ...(typeof match === 'string' && /^(never|seamless|always|unknown)$/.test(match) ? { matchContentFrameRate: match } : {}),
       ...(typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? { appVersion: version } : {}),
       ...(abi ? { abi } : {}),
+      ...(Number.isInteger(api) && (api as number) > 0 && (api as number) < 100 ? { androidApi: api as number } : {}),
       hardwareVideoCodecs: HARDWARE_CODECS.filter((codec) => codecs.includes(codec)),
       ...(lines !== undefined ? { displayModeLines: lines } : {}),
     };
@@ -531,6 +534,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     storage: settingsStorage,
     ...(startup.appVersion !== undefined ? { appVersion: startup.appVersion } : {}),
     ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
+    ...(startup.androidApi !== undefined ? { androidApi: startup.androidApi } : {}),
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
     getOutputLines: () => outputLines,
     getSupportsHdr: () => supportsHdr === true,

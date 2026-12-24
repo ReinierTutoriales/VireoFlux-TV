@@ -18,7 +18,7 @@ import { autoQualityCeiling, availableAudioFormats, playbackReport, playingAudio
 import { effectiveVideoCodec, VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import { BridgeGuard } from '../../core/security/bridge-guard.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
-import { REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
+import { RELEASE_URL, REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
 
 const CTX = { origin: 'https://www.youtube.com', isTopFrame: true, documentVisibilityState: 'visible' as const };
 const SEGMENTS = 'https://sponsor.ajay.app/api/skipSegments/1a2b';
@@ -462,15 +462,65 @@ describe('manual update check', () => {
 });
 
 describe('FluxSupport page', () => {
-  it('shows the donation and repository links as QR codes', async () => {
-    const runtime = new VireoPlayRuntime();
+  it('shows each link as a QR code and returns to its row when the viewer closes it', async () => {
+    const runtime = new VireoPlayRuntime({ appVersion: '0.1.25', androidApi: 34, abi: 'armeabi-v7a' });
     try {
       await runtime.start();
-      const shown = vi.spyOn(runtime.share, 'showLink').mockReturnValue(true);
-      await runtime.ui.activateRow(runtime.ui.getItemIndex('support.donate'));
-      await runtime.ui.activateRow(runtime.ui.getItemIndex('support.repository'));
-      expect(shown.mock.calls.map((call) => call[0])).toEqual([SUPPORT_URL, REPOSITORY_URL]);
+      const link = vi.spyOn(runtime.share, 'showLink').mockReturnValue(true);
+      const report = vi.spyOn(runtime.share, 'showReport').mockReturnValue(true);
+      runtime.ui.open();
+      expect(runtime.ui.openPage('Support')).toBe(true);
+      for (const row of ['support.report', 'support.donate', 'support.recommend', 'support.repository']) {
+        await runtime.ui.activateRow(runtime.ui.getItemIndex(row));
+        expect(runtime.ui.isOpen()).toBe(false);
+        const call = (row === 'support.report' ? report : link).mock.lastCall;
+        expect(call?.[1]).toBe(runtime.ui.itemLabel(row));
+        call?.[2]?.onDismiss?.();
+        expect(runtime.ui.getView()).toBe('Support');
+      }
+      expect(link.mock.calls.map((call) => call[0])).toEqual([SUPPORT_URL, RELEASE_URL, REPOSITORY_URL]);
       expect(SUPPORT_URL).toBe('https://www.paypal.com/paypalme/ReinierTutoriales');
+      expect(report.mock.calls[0]?.[0]).toEqual({ version: '0.1.25', android: 'Android 14', abi: 'armeabi-v7a' });
+      expect(await runtime.ui.rowInfo('support.device')).toBe('0.1.25  ·  Android 14  ·  armeabi-v7a');
+    } finally {
+      await runtime.dispose();
+    }
+  });
+});
+
+describe('Updates page', () => {
+  it('keeps what the last check found in view, there and in System', async () => {
+    const file = 'VireoPlayTV-0.2.0-armeabi-v7a-gold.apk';
+    const release = {
+      tag_name: 'v0.2.0', draft: false, prerelease: false, body: `${'a'.repeat(64)}  ${file}`,
+      assets: [{
+        name: file, size: 80_000_000,
+        browser_download_url: `https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.2.0/${file}`,
+      }],
+    };
+    let answer = (): Response => new Response(null, { status: 404 });
+    const runtime = new VireoPlayRuntime({
+      appVersion: '0.1.25', abi: 'armeabi-v7a', showUpdateDialog: () => true, fetchFn: async () => answer(),
+    });
+    try {
+      await runtime.start();
+      const text = runtime.ui.text.bind(runtime.ui);
+      const status = () => runtime.ui.rowInfo('update.status');
+      const check = () => runtime.ui.activateRow(runtime.ui.getItemIndex('update.checkNow'));
+      expect(await status()).toBe(`0.1.25  ·  ${text('update.stateUnchecked')}`);
+      await check();
+      expect(await status()).toMatch(new RegExp(`^0\\.1\\.25  ·  ${text('update.stateCurrent', { time: '\\d+:\\d\\d.*' })}$`));
+      answer = () => new Response(null, { status: 418 });
+      await check();
+      expect(await status()).toBe(`0.1.25  ·  ${text('update.stateFailed')}`);
+      answer = () => Response.json(release);
+      await check();
+      expect(await status()).toBe(`0.1.25  ·  ${text('update.availableShort', { version: '0.2.0' })}`);
+      expect(runtime.ui.itemLabel('update.checkNow')).toBe(text('update.install', { version: '0.2.0' }));
+      // A later failure does not hide the version already found.
+      answer = () => new Response(null, { status: 418 });
+      await check();
+      expect(await status()).toContain('0.2.0');
     } finally {
       await runtime.dispose();
     }

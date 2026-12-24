@@ -17,7 +17,7 @@ import { FluxDim } from '../../modules/display/flux-dim.js';
 import { FluxSleep, SLEEP_CHOICES, type FluxSleepChoice } from '../../modules/display/flux-sleep.js';
 import { FluxSkipBar } from '../../modules/playback/flux-skip-bar.js';
 import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
-import { FluxShareOverlay, REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
+import { FluxShareOverlay, RELEASE_URL, REPOSITORY_URL, SUPPORT_URL, type ShareDetails } from '../../modules/interface/flux-share.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine, type PlaybackSessionSnapshot } from '../lifecycle/playback-state-machine.js';
 import { redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
@@ -102,6 +102,8 @@ export interface VireoPlayRuntimeOptions {
   readonly document?: Document | null;
   readonly appVersion?: string;
   readonly abi?: SupportedAbi;
+  /** Android API level, as native reports it. */
+  readonly androidApi?: number;
   readonly resumePendingUpdate?: () => boolean;
   readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
@@ -129,6 +131,16 @@ export interface VireoPlayRuntimeOptions {
  * TV client, long enough for a short browse of the controls to pass without the HUD on top.
  */
 export const PLAYER_HUD_REST_MS = 5000;
+
+/** Android versions by API level, for the TVs this app runs on. */
+const ANDROID_VERSIONS: Readonly<Record<number, string>> = {
+  24: '7', 25: '7.1', 26: '8', 27: '8.1', 28: '9', 29: '10', 30: '11', 31: '12', 32: '12', 33: '13', 34: '14', 35: '15', 36: '16',
+};
+
+function androidName(api: number | undefined): string | undefined {
+  if (api === undefined) return undefined;
+  return `Android ${ANDROID_VERSIONS[api] ?? `API ${api}`}`;
+}
 
 /** Queued videos named in the menu; the rest are counted. */
 const MAX_LISTED_QUEUE = 3;
@@ -325,7 +337,10 @@ export class VireoPlayRuntime {
           supportsHdr: options?.getSupportsHdr?.() === true,
         };
       },
-      ...(options?.appVersion !== undefined ? { appVersion: options.appVersion } : {}),
+      getVersionLabel: () => {
+        const available = this.availableVersion();
+        return available ? this.ui.text('update.availableShort', { version: available }) : options?.appVersion ?? '';
+      },
       isInputBlocked: () => this.share.isOpen() || this.dim.getState() !== 'off',
       config: this.config,
       bridge: this.bridge,
@@ -394,6 +409,18 @@ export class VireoPlayRuntime {
             return this.ui.text('audio.available', { total: formats.length, formats: formats.join('  ·  ') });
           },
         ),
+        infoItem('update.status', 'Updates', 'Installed version', 'The one you use, and whether a newer one is available', () => {
+          const version = options?.appVersion;
+          if (!version) return this.ui.text('update.unknownVersion');
+          const { result, checkedAtMs, failed } = this.update.getState();
+          const available = this.availableVersion() ?? result?.availableVersion;
+          const time = formatClockText(new Date(checkedAtMs), this.config.get().ui.clock24Hour, this.ui.getLocale());
+          return `${version}  ·  ${
+            available ? this.ui.text('update.availableShort', { version: available })
+              : failed ? this.ui.text('update.stateFailed')
+                : result ? this.ui.text('update.stateCurrent', { time })
+                  : this.ui.text('update.stateUnchecked')}`;
+        }),
         actionItem(
           'update.checkNow',
           'Updates',
@@ -430,7 +457,16 @@ export class VireoPlayRuntime {
                   : this.ui.text('update.failed', { version });
             }
           },
-          { keepOpen: true, exclusive: true },
+          {
+            keepOpen: true,
+            exclusive: true,
+            getCopy: () => {
+              const version = options?.showUpdateDialog && this.availableVersion();
+              return version
+                ? { label: this.ui.text('update.install', { version }), description: this.ui.text('update.installHelp') }
+                : null;
+            },
+          },
         ),
         actionItem(
           'display.pictureInPicture',
@@ -493,29 +529,55 @@ export class VireoPlayRuntime {
           () => {
             const videoId = this.playback.getSnapshot().videoId;
             if (!videoId) return Promise.resolve(this.ui.text('share.noVideo'));
-            const shown = this.share.show(videoId, this.ui.text('share.caption'));
+            const shown = this.share.show(videoId, this.ui.text('share.caption'), { hint: this.ui.text('share.hint') });
             return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
           },
         ),
         actionItem(
+          'support.report',
+          'Support',
+          'Report a problem',
+          'Opens a report on your phone with the data of this TV',
+          () => this.showSupportCode('support.report', (title, details) =>
+            this.share.showReport({
+              version: options?.appVersion, android: androidName(options?.androidApi), abi: options?.abi,
+            }, title, details)),
+        ),
+        infoItem('support.device', 'Support', 'This TV', 'What support needs to know about it', () => {
+          const lines = options?.getOutputLines?.();
+          const codecs = options?.hardwareVideoCodecs ?? [];
+          return [
+            options?.appVersion,
+            androidName(options?.androidApi),
+            options?.abi,
+            lines ? `${lines}p` : null,
+            options?.getSupportsHdr?.() ? 'HDR' : null,
+            codecs.length > 0 ? codecs.map((codec) => codec.toUpperCase()).join('/') : null,
+          ].filter(Boolean).join('  ·  ') || this.ui.text('support.deviceUnknown');
+        }),
+        actionItem(
           'support.donate',
           'Support',
-          'Support with PayPal',
-          'Shows a QR code to donate from your phone',
-          () => {
-            const shown = this.share.showLink(SUPPORT_URL, this.ui.text('support.donateCaption'));
-            return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
-          },
+          'Donate with PayPal',
+          'A voluntary contribution, from your phone',
+          () => this.showSupportCode('support.donate', (title, details) =>
+            this.share.showLink(SUPPORT_URL, title, details)),
+        ),
+        actionItem(
+          'support.recommend',
+          'Support',
+          'Recommend the app',
+          'A code with the official download, for another person or TV',
+          () => this.showSupportCode('support.recommend', (title, details) =>
+            this.share.showLink(RELEASE_URL, title, details)),
         ),
         actionItem(
           'support.repository',
           'Support',
-          'Source code and releases',
-          'Shows a QR code of the official repository',
-          () => {
-            const shown = this.share.showLink(REPOSITORY_URL, this.ui.text('support.repositoryCaption'));
-            return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
-          },
+          'Source code',
+          'The official repository: code, licenses and releases',
+          () => this.showSupportCode('support.repository', (title, details) =>
+            this.share.showLink(REPOSITORY_URL, title, details)),
         ),
         actionItem(
           'contentFilter.hideChannel',
@@ -865,7 +927,7 @@ export class VireoPlayRuntime {
       execute: async () => {
         const res = await this.update.checkForUpdate();
         if (res.status === 'update_available' && res.update?.version) {
-          this.ui.showActionToast(this.ui.text('toast.update', { version: res.update.version }));
+          this.ui.showActionToast(this.ui.text('toast.update', { version: res.update.version }), 8000);
         }
         return res.status;
       },
@@ -958,6 +1020,24 @@ export class VireoPlayRuntime {
       this.syncPlayerHud();
     }, PLAYER_HUD_REST_MS);
     if (resting) this.syncPlayerHud();
+  }
+
+  /** The newer version the last check can offer for this installation. */
+  private availableVersion(): string | undefined {
+    return this.update.getState().result?.update?.version;
+  }
+
+  /** Shows a code of the Support page; closing it returns to its row. */
+  private showSupportCode(
+    row: 'support.report' | 'support.donate' | 'support.recommend' | 'support.repository',
+    show: (title: string, details: ShareDetails) => boolean,
+  ): Promise<string | null> {
+    const shown = show(this.ui.itemLabel(row), {
+      text: this.ui.text(`${row}.text`),
+      hint: this.ui.text('share.hint'),
+      onDismiss: () => this.ui.openAtRow(row),
+    });
+    return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
   }
 
   public syncPlayerHud(): void {

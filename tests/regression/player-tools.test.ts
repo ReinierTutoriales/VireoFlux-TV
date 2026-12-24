@@ -14,6 +14,7 @@ import { encodeQr, QR_MAX_BYTES } from '../../modules/interface/flux-qr.js';
 import {
   FluxShareOverlay,
   REPOSITORY_URL,
+  reportUrlFor,
   shareUrlFor,
   SUPPORT_URL,
 } from '../../modules/interface/flux-share.js';
@@ -194,10 +195,12 @@ describe('FluxShare QR', () => {
     expect(rows).toEqual(GOLDEN);
   });
 
-  it('uses version 3-M up to 42 bytes and version 4-L up to 78', () => {
+  it('uses version 3-M up to 42 bytes, 4-L up to 78 and 5-L up to 106', () => {
     expect(encodeQr('x'.repeat(42))).toHaveLength(29);
     expect(encodeQr('x'.repeat(43))).toHaveLength(33);
-    expect(QR_MAX_BYTES).toBe(78);
+    expect(encodeQr('x'.repeat(78))).toHaveLength(33);
+    expect(encodeQr('x'.repeat(79))).toHaveLength(37);
+    expect(QR_MAX_BYTES).toBe(106);
     expect(encodeQr(SUPPORT_URL)).toHaveLength(33);
     const rows = encodeQr(REPOSITORY_URL)?.map((row) => row.map((d) => (d ? '1' : '0')).join(''));
     expect(rows).toEqual(GOLDEN_V4);
@@ -225,6 +228,17 @@ describe('FluxShare QR', () => {
     expect(share.showLink(SUPPORT_URL, 'Donate')).toBe(true);
     expect(share.showLink(REPOSITORY_URL, 'Source')).toBe(true);
     share.dispose();
+  });
+
+  it('fills the report page with plain facts that fit in the code, and nothing else', () => {
+    const base = `${REPOSITORY_URL}/issues/new`;
+    const full = reportUrlFor({ version: '12.34.56', android: 'Android 8.1', abi: 'armeabi-v7a' });
+    expect(full).toBe(`${base}?title=12.34.56,+Android+8.1,+armeabi-v7a:+`);
+    expect(new URL(full).searchParams.get('title')).toBe('12.34.56, Android 8.1, armeabi-v7a: ');
+    expect(encodeQr(full)).toHaveLength(37);
+    expect(reportUrlFor({ version: '0.1.25' })).toBe(`${base}?title=0.1.25:+`);
+    expect(reportUrlFor({})).toBe(base);
+    expect(reportUrlFor({ version: '1&labels=x', android: '\u00f1' })).toBe(base);
   });
 
   it('rejects text over capacity and invalid video ids', () => {

@@ -188,6 +188,6 @@ describe('FluxUI stylesheet', () => {
     const base = 'var(--vf-base,max(14px,min(calc(100vw / 60),calc(100vh / 33.75))))';
     expect(FLUX_SHARE_CSS).toContain(base);
     expect(FLUX_SHARE_CSS.replace(base, '')).not.toMatch(/\d+px/);
-    expect(FLUX_SHARE_CSS).toMatch(/canvas\{width:min\(11em,50vh\);height:auto;/);
+    expect(FLUX_SHARE_CSS).toMatch(/canvas\{width:min\(12em,50vh\);height:auto;/);
   });
 });

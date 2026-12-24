@@ -95,6 +95,8 @@ export interface FluxUISettingItem {
   readonly confirm?: boolean;
   /** For `action` rows that switch something for the current video or channel: its state now. */
   readonly getSwitch?: (settings: VireoPlaySettings) => boolean;
+  /** For `action` rows whose next step depends on what is known now: replaces the row's text. */
+  readonly getCopy?: () => { readonly label: string; readonly description: string } | null;
   /** For `info` rows: the text shown under the label, read each time the page is shown. */
   readonly getInfo?: () => string | null | Promise<string | null>;
   /** Why the row cannot be used now, shown instead of its description; null when it can. */
@@ -151,6 +153,11 @@ export function listItem<T extends string | number>(
   });
 }
 
+/** The row's text now, in the menu's language. */
+function itemCopy(locale: FluxLocale, item: FluxUISettingItem): { readonly label: string; readonly description: string } {
+  return item.getCopy?.() ?? localizeItemText(locale, item.id, item);
+}
+
 /** Builds a one-shot action row that never changes settings by itself. */
 export function actionItem(
   id: string,
@@ -158,7 +165,7 @@ export function actionItem(
   label: string,
   description: string,
   run: (signal?: AbortSignal) => Promise<string | null>,
-  behavior?: Pick<FluxUISettingItem, 'keepOpen' | 'exclusive' | 'confirm' | 'getSwitch' | 'unavailable'>,
+  behavior?: Pick<FluxUISettingItem, 'keepOpen' | 'exclusive' | 'confirm' | 'getSwitch' | 'getCopy' | 'unavailable'>,
 ): FluxUISettingItem {
   return {
     id,
@@ -875,14 +882,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   pageItem('SkipMore', 'Playback', 'More parts', 'Reminders, previews, filler, and this channel'),
   pageItem('PlaybackMore', 'Playback', 'More options', 'This video, the queue, picture-in-picture and the remote'),
   pageItem('Accessibility', 'System', 'Accessibility', 'Text size, contrast and animations'),
-  pageItem('Updates', 'System', 'Updates', 'Looks for a new version and turns notices on or off'),
+  pageItem('Updates', 'System', 'Updates', 'The installed version, new versions and their notices'),
   pageItem('Backup', 'System', 'Restore and reset', 'Bring back your settings or return to the initial ones'),
-  pageItem('Support', 'System', 'About and support', 'Source code, releases and donations'),
+  pageItem('Support', 'System', 'Support and creator', 'Report a problem, donate or recommend the app'),
   boolItem(
     'update.autoCheck',
     'Updates',
     'Update notices',
-    'Checks official releases',
+    'Tells you when the app opens if there is a new version',
     (s) => s.update.enabled && s.update.autoCheck,
     (s) => ({
       ...s,
@@ -1018,9 +1025,15 @@ const SUBPAGES: readonly FluxUISubpageLayout[] = [
     ],
   },
   { id: 'Accessibility', parent: 'System', sections: [{ title: null, rows: ['ui.menuSize', 'ui.highContrast', 'ui.reduceMotion'] }] },
-  { id: 'Updates', parent: 'System', sections: [{ title: null, rows: ['update.autoCheck', 'update.checkNow'] }] },
+  { id: 'Updates', parent: 'System', sections: [{ title: null, rows: ['update.status', 'update.checkNow', 'update.autoCheck'] }] },
   { id: 'Backup', parent: 'System', sections: [{ title: null, rows: ['ui.restoreSettings', 'ui.resetSettings', 'discover.clear'] }] },
-  { id: 'Support', parent: 'System', sections: [{ title: null, rows: ['support.donate', 'support.repository'] }] },
+  {
+    id: 'Support', parent: 'System',
+    sections: [
+      { title: 'section.help', rows: ['support.report', 'support.device'] },
+      { title: 'section.creator', rows: ['support.donate', 'support.recommend', 'support.repository'] },
+    ],
+  },
 ];
 
 const LAYOUTS = [...CATEGORIES, ...SUBPAGES];
@@ -1048,6 +1061,8 @@ type SpeechWindow = Window & {
 
 /** A rendered setting row, or a row of an open list. */
 interface RowView {
+  /** The label of an item's row, which can change with `getCopy`. */
+  readonly label?: HTMLElement;
   readonly row: HTMLButtonElement;
   readonly itemIndex: number | null;
   readonly value: HTMLElement | null;
@@ -1167,8 +1182,8 @@ export class FluxUIModule implements FeatureModule {
     readonly getAudioLanguages?: () => readonly string[];
     readonly getChoiceEnv?: () => FluxChoiceEnv;
     readonly extraItems?: readonly FluxUISettingItem[];
-    /** Shown beside the Updates page's row. */
-    readonly appVersion?: string;
+    /** Shown beside the Updates page's row: the installed version, or the one available. */
+    readonly getVersionLabel?: () => string;
   }) {
     this.isInputBlocked = deps.isInputBlocked;
     this.getChoiceEnv = deps.getChoiceEnv;
@@ -1182,9 +1197,9 @@ export class FluxUIModule implements FeatureModule {
           ? document
           : null;
     this.getAudioLanguages = deps.getAudioLanguages;
-    const { appVersion } = deps;
+    const { getVersionLabel } = deps;
     this.items = [...DEFAULT_SETTINGS_ITEMS, languageItem(() => this.audioLanguages), ...(deps.extraItems ?? [])]
-      .map((item) => (item.id === 'page.Updates' && appVersion ? { ...item, getDisplayValue: () => appVersion } : item));
+      .map((item) => (item.id === 'page.Updates' && getVersionLabel ? { ...item, getDisplayValue: getVersionLabel } : item));
     this.pages = buildPages(this.items);
   }
 
@@ -1456,7 +1471,7 @@ export class FluxUIModule implements FeatureModule {
   /** The name of a menu row in the active language, for the same action offered elsewhere. */
   public itemLabel(id: string): string {
     const item = this.items.find((candidate) => candidate.id === id);
-    return item ? localizeItemText(this.getLocale(), id, item).label : '';
+    return item ? itemCopy(this.getLocale(), item).label : '';
   }
 
   public open(): void {
@@ -1551,6 +1566,14 @@ export class FluxUIModule implements FeatureModule {
     if (!this.isOpenState || index < 0) return false;
     this.showPage(index, 0);
     return true;
+  }
+
+  /** Opens the panel on this row, as if the viewer had walked to it. */
+  public openAtRow(id: string): void {
+    const itemIndex = this.getItemIndex(id);
+    const page = this.pages.findIndex((candidate) => candidate.itemIndexes.includes(itemIndex));
+    this.open();
+    if (this.isOpenState && page >= 0) this.showPage(page, this.pages[page]?.itemIndexes.indexOf(itemIndex) ?? 0);
   }
 
   /** Awaits the key's side effects; the handled decision itself is synchronous (see routeKey). */
@@ -1843,7 +1866,7 @@ export class FluxUIModule implements FeatureModule {
       if (hasMessage(key)) text = formatMessage(locale, key);
     } else if (item) {
       const reason = open ? null : this.unavailable(item, this.config.get());
-      text = reason ? formatMessage(locale, reason) : localizeItemText(locale, item.id, item).description;
+      text = reason ? formatMessage(locale, reason) : itemCopy(locale, item).description;
       if (!open && !reason && typeof item.segments === 'function') text += `. ${formatMessage(locale, 'help.fullList')}`;
     }
     setText(this.helpEl, text);
@@ -2319,7 +2342,8 @@ export class FluxUIModule implements FeatureModule {
     row.setAttribute('role', kind === 'switch' ? 'switch' : kind === 'info' ? 'note' : item.segments ? 'slider' : 'button');
     if ((kind === 'choice' && item.segments !== 'all') || item.confirm) row.setAttribute('aria-haspopup', 'listbox');
     const textBox = this.span(doc, 'vf-row-text');
-    textBox.appendChild(this.span(doc, 'vf-row-label', localizeItemText(locale, item.id, item).label));
+    const label = this.span(doc, 'vf-row-label', itemCopy(locale, item).label);
+    textBox.appendChild(label);
     const detail = kind === 'info' ? this.span(doc, 'vf-row-desc') : null;
     if (detail) textBox.appendChild(detail);
     row.appendChild(textBox);
@@ -2347,7 +2371,7 @@ export class FluxUIModule implements FeatureModule {
       }
       row.appendChild(control);
     }
-    const view: RowView = { row, itemIndex, value, detail, segments: [], segmentBox };
+    const view: RowView = { row, label, itemIndex, value, detail, segments: [], segmentBox };
     row.addEventListener('click', (event) => {
       if (row.isConnected === false) return;
       if (this.doc?.activeElement !== row) row.focus({ preventScroll: true });
@@ -2461,7 +2485,8 @@ export class FluxUIModule implements FeatureModule {
       }
       const item = view.itemIndex === null ? undefined : this.items[view.itemIndex];
       if (!item) continue;
-      const copy = localizeItemText(locale, item.id, item);
+      const copy = itemCopy(locale, item);
+      if (view.label) setText(view.label, copy.label);
       const reason = this.unavailable(item, settings);
       const text = reason ? formatMessage(locale, reason) : (view.info ?? copy.description);
       setAttr(view.row, 'aria-disabled', String(reason !== null));

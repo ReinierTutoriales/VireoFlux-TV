@@ -377,6 +377,8 @@ RULES_MAIN = r"""
 
 APK_MAIN = r'''
   private boolean closed;
+  private static final List<Integer> PERCENTS = new ArrayList<>();
+  private void showProgress(int percent, long size) { PERCENTS.add(percent); }
   private static final class SystemClock {
     static long elapsedRealtime() { return System.nanoTime() / 1_000_000L; }
   }
@@ -452,11 +454,16 @@ APK_MAIN = r'''
       }
 
       RANGES.clear();
+      PERCENTS.clear();
       RESPONSES.add(298);
       new ApkDownloadTest().downloadForInstall(url, apk, PAYLOAD.length, digest, cancelled);
       if (!RANGES.equals(List.of("bytes=3-"))
           || !Arrays.equals(PAYLOAD, Files.readAllBytes(apk.toPath()))) {
         throw new AssertionError("A later attempt did not resume and verify the APK");
+      }
+      if (!PERCENTS.equals(List.of(100)) || progressPercent(3, 6) != 50 || progressPercent(5, 0) != 0
+          || progressPercent(250_000_000L, 256_000_000L) != 97) {
+        throw new AssertionError("Download progress does not count the part already on the TV: " + PERCENTS);
       }
 
       Files.write(apk.toPath(), Arrays.copyOf(PAYLOAD, 3));
@@ -797,7 +804,7 @@ def main() -> None:
 ''',
     )
     methods = ("updateArchive", "downloadForInstall", "download", "downloadAttempt",
-               "transfer", "hex", "localize")
+               "transfer", "withProgress", "progressPercent", "hex", "localize")
     failure = source.split("  private static final class UpdateFailure", 1)[1].split("\n  }", 1)[0]
     body = "\n".join(extract_method(source, method) for method in methods)
     run_java_class(
