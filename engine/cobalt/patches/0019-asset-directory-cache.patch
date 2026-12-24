@@ -1,0 +1,294 @@
+diff --git a/starboard/android/shared/BUILD.gn b/starboard/android/shared/BUILD.gn
+index d63f2a62569c52cc4c0bb36cbbbef8577f707f7a..a6d04f7e5576d68a6ae65389ef8b5e236702a533 100644
+--- a/starboard/android/shared/BUILD.gn
++++ b/starboard/android/shared/BUILD.gn
+@@ -472,6 +472,7 @@ test("starboard_platform_tests") {
+               "audio_track_audio_sink_type_test.cc",
+               "drm_session_id_mapper_test.cc",
+               "features_extension_test.cc",
++              "file_internal_test.cc",
+               "media_capabilities_cache_test.cc",
+               "media_codec_decoder_test.cc",
+               "media_codec_video_decoder_helpers_test.cc",
+diff --git a/starboard/android/shared/file_internal.cc b/starboard/android/shared/file_internal.cc
+index a3d21f01f812f378c95dcf4d2640f2ff410e0d96..472456b4da0c1c6941d7cea24e640de70dd2efdf 100644
+--- a/starboard/android/shared/file_internal.cc
++++ b/starboard/android/shared/file_internal.cc
+@@ -18,13 +18,20 @@
+ #include <android/log.h>
+ #include <string.h>
+ 
++#include <algorithm>
++#include <atomic>
++#include <map>
++#include <memory>
++#include <mutex>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
+ #include "base/android/jni_array.h"
+ #include "base/android/jni_string.h"
+ #include "starboard/common/check_op.h"
+ #include "starboard/common/log.h"
++#include "starboard/common/no_destructor.h"
+ #include "starboard/common/string.h"
+ #include "third_party/jni_zero/jni_zero.h"
+ 
+@@ -58,6 +65,21 @@ using jni_zero::ScopedJavaGlobalRef;
+ // allowing native code to load assets packaged within the APK.
+ ScopedJavaGlobalRef<jobject> g_java_asset_manager;
+ AAssetManager* g_asset_manager;
++
++// Contents of asset directories by path. They're cached, as APK assets don't
++// change. Empty listings aren't cached, so only real directories are kept.
++struct AssetDirCache {
++  std::mutex mutex;
++  std::map<std::string, std::shared_ptr<const std::vector<std::string>>>
++      contents;
++};
++
++AssetDirCache& GetAssetDirCache() {
++  static NoDestructor<AssetDirCache> cache;
++  return *cache;
++}
++
++std::atomic<int> g_asset_dir_list_calls{0};
+ }  // namespace
+ 
+ void SbFileAndroidInitialize(ScopedJavaGlobalRef<jobject> asset_manager,
+@@ -86,6 +108,12 @@ void SbFileAndroidInitialize(ScopedJavaGlobalRef<jobject> asset_manager,
+ }
+ 
+ void SbFileAndroidTeardown() {
++  {
++    AssetDirCache& cache = GetAssetDirCache();
++    std::lock_guard<std::mutex> lock(cache.mutex);
++    cache.contents.clear();
++  }
++
+   if (g_java_asset_manager) {
+     g_java_asset_manager.Reset();
+     g_asset_manager = NULL;
+@@ -116,11 +144,14 @@ AAsset* OpenAndroidAsset(const char* path) {
+   return AAssetManager_open(g_asset_manager, asset_path, AASSET_MODE_RANDOM);
+ }
+ 
+-std::vector<std::string> ListAndroidAssetDir(const char* path) {
++namespace {
++
++std::vector<std::string> ListAndroidAssetDirUncached(const char* path) {
+   std::vector<std::string> names;
+   if (!IsAndroidAssetPath(path) || g_java_asset_manager.is_null()) {
+     return names;
+   }
++  g_asset_dir_list_calls++;
+   const char* asset_path = path + strlen(g_app_assets_dir);
+   if (*asset_path == '/') {
+     asset_path++;
+@@ -148,6 +179,76 @@ std::vector<std::string> ListAndroidAssetDir(const char* path) {
+   return names;
+ }
+ 
++// Returns the contents of asset directory `dir`, listing it with a JNI call
++// only until it is cached.
++std::shared_ptr<const std::vector<std::string>> GetAssetDirContents(
++    const std::string& dir) {
++  AssetDirCache& cache = GetAssetDirCache();
++  {
++    std::lock_guard<std::mutex> lock(cache.mutex);
++    auto it = cache.contents.find(dir);
++    if (it != cache.contents.end()) {
++      return it->second;
++    }
++  }
++  auto contents = std::make_shared<const std::vector<std::string>>(
++      ListAndroidAssetDirUncached(dir.c_str()));
++  if (!contents->empty()) {
++    std::lock_guard<std::mutex> lock(cache.mutex);
++    cache.contents.try_emplace(dir, contents);
++  }
++  return contents;
++}
++
++// Returns true if each name in `relative_path` (e.g. "/fonts/a.ttf") is
++// non-empty and not "." or "..".
++bool IsCanonicalAssetPath(std::string_view relative_path) {
++  while (!relative_path.empty()) {
++    relative_path.remove_prefix(1);
++    const std::string_view name =
++        relative_path.substr(0, relative_path.find('/'));
++    if (name.empty() || name == "." || name == "..") {
++      return false;
++    }
++    relative_path.remove_prefix(name.size());
++  }
++  return true;
++}
++
++}  // namespace
++
++std::vector<std::string> ListAndroidAssetDir(const char* path) {
++  if (!IsAndroidAssetPath(path) || g_java_asset_manager.is_null()) {
++    return {};
++  }
++  std::string_view relative_path(path + strlen(g_app_assets_dir));
++  if (!IsCanonicalAssetPath(relative_path)) {
++    return ListAndroidAssetDirUncached(path);
++  }
++  // Each listing is a JNI call. Walk down from the assets root with cached
++  // listings and stop at the first name that isn't in the APK, e.g. for fonts
++  // in `fonts.xml` that are loaded from `/system/fonts` instead.
++  std::string dir(g_app_assets_dir);
++  std::shared_ptr<const std::vector<std::string>> entries =
++      GetAssetDirContents(dir);
++  while (!relative_path.empty()) {
++    relative_path.remove_prefix(1);
++    const std::string_view name =
++        relative_path.substr(0, relative_path.find('/'));
++    if (std::find(entries->begin(), entries->end(), name) == entries->end()) {
++      return {};
++    }
++    dir.append("/").append(name);
++    entries = GetAssetDirContents(dir);
++    relative_path.remove_prefix(name.size());
++  }
++  return *entries;
++}
++
++int GetAndroidAssetDirListCallsForTesting() {
++  return g_asset_dir_list_calls.load();
++}
++
+ // NOTE: While Cobalt now provides a mechanism for loading system fonts through
+ //       SbSystemGetPath(), using the fallback logic here is still preferred for
+ //       Android's fonts. The reason for this is that the Android OS actually
+diff --git a/starboard/android/shared/file_internal.h b/starboard/android/shared/file_internal.h
+index 225ba8df53e318f519092a1ada4521f5b51d5794..20a4fa3a3feaeb2d76611bc7c95dd5150b1cc761 100644
+--- a/starboard/android/shared/file_internal.h
++++ b/starboard/android/shared/file_internal.h
+@@ -61,6 +61,9 @@ AAsset* OpenAndroidAsset(const char* path);
+ 
+ std::vector<std::string> ListAndroidAssetDir(const char* path);
+ 
++// Returns the number of JNI `AssetManager.list()` calls made so far.
++int GetAndroidAssetDirListCallsForTesting();
++
+ // Returns the fallback for the given asset path, or an empty string if none.
+ std::string FallbackPath(const std::string& path);
+ 
+diff --git a/starboard/android/shared/file_internal_test.cc b/starboard/android/shared/file_internal_test.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..8d8e494c84bc57acac0fae4d69f8c85f1a5e141e
+--- /dev/null
++++ b/starboard/android/shared/file_internal_test.cc
+@@ -0,0 +1,109 @@
++// Copyright 2026 The Cobalt Authors. All Rights Reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++#include "starboard/android/shared/file_internal.h"
++
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "testing/gtest/include/gtest/gtest.h"
++
++namespace starboard {
++namespace {
++
++std::string AssetPath(const std::string& relative_path) {
++  return std::string(g_app_assets_dir) + relative_path;
++}
++
++// Returns the path of a non-empty asset directory.
++std::optional<std::string> FindAssetDir() {
++  for (const std::string& name : ListAndroidAssetDir(g_app_assets_dir)) {
++    const std::string path = AssetPath("/" + name);
++    if (!ListAndroidAssetDir(path.c_str()).empty()) {
++      return path;
++    }
++  }
++  return std::nullopt;
++}
++
++// Returns the path of an asset file in `dir`.
++std::optional<std::string> FindAssetFile(const std::string& dir) {
++  for (const std::string& name : ListAndroidAssetDir(dir.c_str())) {
++    const std::string path = dir + "/" + name;
++    if (ListAndroidAssetDir(path.c_str()).empty()) {
++      return path;
++    }
++  }
++  return std::nullopt;
++}
++
++TEST(FileInternalTest, ListAndroidAssetDirReturnsEmptyForMissingPaths) {
++  EXPECT_TRUE(ListAndroidAssetDir(nullptr).empty());
++  EXPECT_TRUE(ListAndroidAssetDir("").empty());
++  EXPECT_TRUE(ListAndroidAssetDir("/non_asset/path").empty());
++  EXPECT_TRUE(ListAndroidAssetDir(AssetPath("/missing.ttf").c_str()).empty());
++  EXPECT_TRUE(
++      ListAndroidAssetDir(AssetPath("/missing_dir/file").c_str()).empty());
++  EXPECT_TRUE(ListAndroidAssetDir(AssetPath("/missing_dir/.").c_str()).empty());
++  EXPECT_TRUE(
++      ListAndroidAssetDir(AssetPath("/missing_dir/..").c_str()).empty());
++  EXPECT_TRUE(ListAndroidAssetDir(AssetPath("//missing_dir/").c_str()).empty());
++}
++
++TEST(FileInternalTest, ListAndroidAssetDirSkipsJniCallForMissingNames) {
++  ASSERT_FALSE(ListAndroidAssetDir(g_app_assets_dir).empty());
++  const std::optional<std::string> dir = FindAssetDir();
++  ASSERT_TRUE(dir.has_value());
++
++  const int calls = GetAndroidAssetDirListCallsForTesting();
++  EXPECT_TRUE(ListAndroidAssetDir(AssetPath("/missing.ttf").c_str()).empty());
++  EXPECT_TRUE(
++      ListAndroidAssetDir(AssetPath("/missing_dir/file").c_str()).empty());
++  EXPECT_TRUE(ListAndroidAssetDir((*dir + "/missing.ttf").c_str()).empty());
++  EXPECT_EQ(calls, GetAndroidAssetDirListCallsForTesting());
++}
++
++TEST(FileInternalTest, ListAndroidAssetDirCachesDirectories) {
++  const std::optional<std::string> dir = FindAssetDir();
++  ASSERT_TRUE(dir.has_value());
++  const std::vector<std::string> entries = ListAndroidAssetDir(dir->c_str());
++
++  const int calls = GetAndroidAssetDirListCallsForTesting();
++  EXPECT_EQ(entries, ListAndroidAssetDir(dir->c_str()));
++  EXPECT_EQ(calls, GetAndroidAssetDirListCallsForTesting());
++}
++
++TEST(FileInternalTest, ListAndroidAssetDirListsNonCanonicalPaths) {
++  const std::optional<std::string> dir = FindAssetDir();
++  ASSERT_TRUE(dir.has_value());
++  EXPECT_EQ(ListAndroidAssetDir(dir->c_str()),
++            ListAndroidAssetDir((*dir + "/").c_str()));
++}
++
++TEST(FileInternalTest, ListAndroidAssetDirDoesNotCacheFiles) {
++  const std::optional<std::string> dir = FindAssetDir();
++  ASSERT_TRUE(dir.has_value());
++  const std::optional<std::string> file = FindAssetFile(*dir);
++  ASSERT_TRUE(file.has_value());
++
++  const int calls = GetAndroidAssetDirListCallsForTesting();
++  EXPECT_TRUE(ListAndroidAssetDir(file->c_str()).empty());
++  EXPECT_EQ(calls + 1, GetAndroidAssetDirListCallsForTesting());
++  EXPECT_TRUE(ListAndroidAssetDir(file->c_str()).empty());
++  EXPECT_EQ(calls + 2, GetAndroidAssetDirListCallsForTesting());
++}
++
++}  // namespace
++}  // namespace starboard

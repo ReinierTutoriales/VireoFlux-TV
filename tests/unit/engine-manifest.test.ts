@@ -42,7 +42,7 @@ describe('patch 0002 manifest', () => {
     expect(build).not.toMatch(/enable_ad_id_permission=(false|False|0)"/);
   });
 
-  it('enables the two Cobalt features in every build and Perfetto only in debuggable ones', () => {
+  it('enables the five Cobalt features in every build and Perfetto only in debuggable ones', () => {
     // CobaltActivity reads a single cobalt.ENABLE_FEATURES entry, so the condition stays inside its value.
     const added = manifest.split('\n').filter((line) => line.startsWith('+')).join('\n');
     const values = [...added.matchAll(/android:name="cobalt\.ENABLE_FEATURES"\s*\+?\s*android:value="(.*)"\/>/g)].map((m) => m[1]);
@@ -51,7 +51,10 @@ describe('patch 0002 manifest', () => {
     const condition = /\{% if debuggable == 'true' %\}(.*?)\{% endif %\}/;
     const release = value.replace(condition, '').split(';');
     const debug = value.replace(condition, '$1').split(';');
-    expect(release).toEqual(['CobaltAnimationTileLookahead', 'CobaltSkipSyncGpuChannelWhenHidden']);
+    expect(release).toEqual([
+      'CobaltAnimationTileLookahead', 'CobaltSkipSyncGpuChannelWhenHidden', 'CobaltStartupPreconnect',
+      'CobaltFlushHttpServerPropertiesOnPause', 'CobaltGaneshResourceCacheLimit',
+    ]);
     expect(debug).toEqual([...release, 'EnablePerfettoSystemTracing']);
     expect(manifest).toContain('-            <meta-data android:name="cobalt.ENABLE_FEATURES" android:value="EnablePerfettoSystemTracing"/>');
   });
