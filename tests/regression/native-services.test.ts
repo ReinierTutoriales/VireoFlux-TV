@@ -553,6 +553,8 @@ describe('audio channel preference', () => {
     const runtime = new VireoPlayRuntime({ storage });
     const expected = [
       ['audio-original', 'auto', 'auto', 'auto'],
+      ['audio-surround', '5.1', 'auto', 'highest'],
+      ['audio-stereo', 'stereo', 'auto', 'highest'],
       ['audio-eac3', '5.1', 'eac3', 'highest'],
       ['audio-ac3', '5.1', 'ac3', 'highest'],
       ['audio-opus-high', 'stereo', 'opus', 'highest'],

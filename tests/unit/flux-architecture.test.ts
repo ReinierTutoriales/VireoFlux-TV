@@ -302,11 +302,11 @@ describe('FluxUIModule', () => {
     expect(ui.isOpen()).toBe(true);
     expect(ui.getFocusedIndex()).toBe(0);
 
-    // Select opens the FluxShield page, a second Select toggles FluxShield.
+    // Select enters the first category, a second Select toggles FluxShield.
     expect(await ui.handleKeyDown('Enter')).toBe(true);
-    expect(ui.getView()).toBe('Protection');
+    expect(ui.getView()).toBe('Ads');
     expect(ui.routeKey('5')).toBe(true);
-    expect(ui.getView()).toBe('Protection');
+    expect(ui.getView()).toBe('Ads');
     expect(store.get().contentFilter.enabled).toBe(false);
     expect(await ui.handleKeyDown('Enter')).toBe(true);
     expect(store.get().contentFilter.enabled).toBe(true);
@@ -344,7 +344,7 @@ describe('FluxUIModule', () => {
     ui.enable();
     ui.open();
     expect(await ui.handleKeyDown('Enter')).toBe(true);
-    expect(ui.getView()).toBe('Protection');
+    expect(ui.getView()).toBe('Ads');
 
     await Promise.all([ui.activateRow(0), ui.activateRow(0)]);
 
@@ -672,7 +672,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     ui.disable();
   });
 
-  it('renders the technology menu and pages with switches, lists and sections, localizes, and cleans up on disable', async () => {
+  it('renders categories, pages, selectors and lists, localizes, and cleans up on disable', async () => {
     expect(formatClockText(new Date(2026, 0, 1, 0, 5), true)).toBe('00:05');
     expect(formatClockText(new Date(2026, 0, 1, 13, 7), false)).toBe('1:07 PM');
     expect(formatClockText(new Date(2026, 0, 1, 13, 7), false, 'es')).toBe('1:07 p. m.');
@@ -688,6 +688,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       type: string;
       textContent: string;
       dataset: Record<string, string>;
+      style: Record<string, string>;
       attrs: Record<string, string>;
       children: FakeEl[];
       removed: boolean;
@@ -712,6 +713,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
         type: '',
         textContent: '',
         dataset: {},
+        style: {},
         attrs: {},
         children: [],
         removed: false,
@@ -758,7 +760,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     } as unknown as Document;
 
     const walk = (node: FakeEl | undefined): FakeEl[] =>
-      node ? [node, ...node.children.flatMap((child) => walk(child))] : [];
+      node && !node.removed ? [node, ...node.children.flatMap((child) => walk(child))] : [];
 
     let blocked = true;
     const ui = new FluxUIModule({
@@ -783,255 +785,183 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
 
     const overlay = body.children.find((c) => c.id === 'vireoplay-tv-settings-overlay');
     expect(overlay?.getAttribute('lang')).toBe('en');
-    const livePanel = (): FakeEl | undefined => overlay?.children.filter((c) => !c.removed).at(-1);
+    const livePanel = (): FakeEl | undefined => walk(overlay).find((c) => c.className.split(' ').includes('vf-panel'));
     const liveRows = (): FakeEl[] =>
       walk(livePanel()).filter((c) => c.className.split(' ').includes('vireoplay-setting-row'));
     const textOf = (row: FakeEl | undefined, cls: string): string | undefined =>
       walk(row).find((c) => c.className.split(' ').includes(cls))?.textContent;
 
-    // Main menu: one card per technology, with icon, tagline and live state.
+    // Six categories stay in view on the left, each with its icon; the page is on the right.
     expect(ui.getView()).toBe('menu');
-    const menuRows = liveRows();
-    expect(menuRows.map((r) => r.dataset['page'])).toEqual([
-      'Protection',
-      'Video',
-      'Audio',
-      'Playback',
-      'Skip',
-      'Captions',
-      'Display',
-      'Clarity',
-      'Interface',
-      'Updates',
+    const tabs = walk(livePanel()).filter((c) => c.className === 'vf-nav-row');
+    expect(tabs.map((r) => r.dataset['page'])).toEqual(['Ads', 'Home', 'Video', 'Audio', 'Playback', 'System']);
+    expect(tabs.map((r) => textOf(r, 'vf-nav-label'))).toEqual([
+      'Ads', 'Home and lists', 'Video', 'Audio and captions', 'Playback', 'System',
     ]);
-    expect(menuRows.map((r) => textOf(r, 'vf-row-label'))).toEqual([
-      'FluxShield',
-      'FluxVideo',
-      'FluxAudio',
-      'FluxPlayback',
-      'FluxSkip',
-      'FluxCaptions',
-      'FluxDisplay',
-      'FluxClarity',
-      'FluxUI',
-      'FluxUpdate',
-    ]);
-    expect(walk(menuRows[0]).find((c) => c.className === 'vf-icon')?.dataset['icon']).toBe('shield');
-    expect(textOf(menuRows[0], 'vf-row-desc')).toBe('Ad blocking');
-    expect(textOf(menuRows[0], 'vf-state')).toBe('Off');
-    // Pages led by a list summarize with its value: FluxAudio's format, FluxUI's language.
-    expect(textOf(menuRows[2], 'vf-state')).toBe("Video's original");
-    expect(textOf(menuRows[8], 'vf-state')).toBe('Auto');
-    expect(textOf(menuRows[9], 'vf-state')).toBe('On');
-    // The FluxShield state is shown once, on its row; the header carries only the product name.
-    expect(textOf(livePanel(), 'vf-title')).toBe('VireoPlayTV');
-    expect(walk(livePanel()).some((c) => c.className === 'vf-status')).toBe(false);
-    expect(fakeDoc.activeElement).toBe(menuRows[0]);
+    expect(walk(tabs[0]).find((c) => c.className.split(' ').includes('vf-icon'))?.dataset['icon']).toBe('shield');
+    expect(textOf(livePanel(), 'vf-brand-name')).toBe('VireoPlayTV');
+    expect(textOf(livePanel(), 'vf-title')).toBe('Ads');
+    expect(textOf(livePanel(), 'vf-module')).toBe('FluxShield');
+    expect(fakeDoc.activeElement).toBe(tabs[0]);
 
     card.focus();
     ui.routeKey('ArrowUp');
-    expect(fakeDoc.activeElement).toBe(menuRows[0]);
+    expect(fakeDoc.activeElement).toBe(tabs[0]);
     ui.routeKey('Tab', { shiftKey: true });
-    expect(fakeDoc.activeElement).toBe(menuRows.at(-1));
+    expect(fakeDoc.activeElement).toBe(tabs.at(-1));
     ui.routeKey('Tab');
-    expect(fakeDoc.activeElement).toBe(menuRows[0]);
+    expect(fakeDoc.activeElement).toBe(tabs[0]);
 
-    // Repeated Enter from a held remote key does nothing; a fresh Enter opens FluxShield.
+    // Repeated Enter from a held remote key does nothing; a fresh Enter enters the page.
     await ui.handleKeyDown('Enter', { repeat: true });
     expect(ui.getView()).toBe('menu');
     await ui.handleKeyDown('Enter');
-    expect(ui.getView()).toBe('Protection');
+    expect(ui.getView()).toBe('Ads');
+    const help = (): string | undefined => textOf(livePanel(), 'vf-help');
     const shieldRows = liveRows();
     expect(shieldRows.map((r) => r.dataset['id'])).toEqual([
       'contentFilter.enabled',
       'contentFilter.cosmeticFiltering',
-      'contentFilter.fastForwardPlayerAds',
       'contentFilter.hidePaidPromotionOverlay',
-      'contentFilter.hideShorts',
-      'contentFilter.hideWatchedAtPercent',
-      'contentFilter.hideEndScreens',
-      'contentFilter.hiddenGuideEntries',
-      'contentFilter.hideSignInReminders',
-      'contentFilter.suppressStillWatching',
+      'contentFilter.fastForwardPlayerAds',
+      'page.Activity',
     ]);
     // Sections group the rows under headers that take no focus.
-    expect(walk(livePanel()).filter((c) => c.className === 'vf-section').map((c) => c.textContent))
-      .toEqual(['Ads', 'Home and feeds', 'Prompts']);
-    expect(textOf(livePanel(), 'vf-title')).toBe('FluxShield');
+    const sections = (): (string | undefined)[] =>
+      walk(livePanel()).filter((c) => c.className === 'vf-section').map((c) => c.textContent);
+    expect(sections()).toHaveLength(1);
     expect(fakeDoc.activeElement).toBe(shieldRows[0]);
-    // With FluxShield off its rows are disabled: OK changes nothing.
+    // With FluxShield off its rows are disabled: OK changes nothing, and the help line says why.
     expect(shieldRows[1]?.getAttribute('aria-disabled')).toBe('true');
-    expect(textOf(shieldRows[1], 'vf-row-desc')).toContain('Requires FluxShield');
-    expect(await ui.activateRow(ui.getItemIndex('contentFilter.cosmeticFiltering'))).toBe(false);
+    expect(shieldRows[1]?.getAttribute('aria-label')).toContain('Turn on Block ads');
+    await ui.handleKeyDown('ArrowDown');
+    expect(help()).toContain('Turn on Block ads');
+    await ui.handleKeyDown('Enter');
+    expect(store.get().contentFilter.cosmeticFiltering).toBe(false);
+    await ui.handleKeyDown('ArrowUp');
     await ui.handleKeyDown('Enter');
     expect(store.get().contentFilter.enabled).toBe(true);
     expect(shieldRows[1]?.getAttribute('aria-disabled')).toBe('false');
 
     // A synthesized click need not be preceded by pointer focus.
-    for (const click of shieldRows[6]?.listeners['click'] ?? []) click();
-    expect(fakeDoc.activeElement).toBe(shieldRows[6]);
+    const promo = store.get().contentFilter.hidePaidPromotionOverlay;
+    for (const click of shieldRows[2]?.listeners['click'] ?? []) click();
+    expect(fakeDoc.activeElement).toBe(shieldRows[2]);
     await ui.settled();
-    expect(store.get().contentFilter.hideEndScreens).toBe(true);
-    shieldRows[6]?.focus();
-    expect(ui.getFocusedIndex()).toBe(6);
+    expect(store.get().contentFilter.hidePaidPromotionOverlay).toBe(!promo);
+    shieldRows[3]?.focus();
+    expect(ui.getFocusedIndex()).toBe(3);
     expect(ui.routeKey('Tab', { shiftKey: true })).toBe(true);
-    expect(fakeDoc.activeElement).toBe(shieldRows[5]);
+    expect(fakeDoc.activeElement).toBe(shieldRows[2]);
     await ui.handleKeyDown('Escape', { repeat: true });
-    expect(ui.getView()).toBe('Protection');
-    shieldRows[0]?.focus();
-
-    // Toggle cosmeticFiltering via ArrowDown + Enter; the card reflects the state in place.
-    await ui.handleKeyDown('ArrowDown');
+    expect(ui.getView()).toBe('Ads');
+    // A switch reflects its state in place, and the help line follows the focus.
+    await ui.handleKeyDown('ArrowUp');
+    expect(help()).not.toContain('Turn on');
     await ui.handleKeyDown('Enter');
     expect(store.get().contentFilter.cosmeticFiltering).toBe(true);
     expect(shieldRows[1]?.getAttribute('data-state')).toBe('on');
     expect(shieldRows[1]?.getAttribute('aria-checked')).toBe('true');
-    // Numbers are lists too: OK opens the steps with radio buttons, on the stored one.
-    const watchedRow = shieldRows[5];
-    expect(textOf(watchedRow, 'vf-value')).toBe('Off');
-    expect(watchedRow?.getAttribute('role')).toBe('button');
-    expect(watchedRow?.getAttribute('aria-haspopup')).toBe('listbox');
-    expect(watchedRow?.getAttribute('aria-valuenow')).toBeNull();
-    for (let i = 1; i < 5; i += 1) await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('Enter');
-    expect(ui.getOpenChoice()).toBe('contentFilter.hideWatchedAtPercent');
-    expect(liveRows().map((r) => r.dataset['value'])).toEqual(['off', '50%', '75%', '90%', '100%']);
-    expect(liveRows().every((r) => walk(r).some((c) => c.className === 'vf-radio'))).toBe(true);
-    expect(ui.getFocusedIndex()).toBe(0);
-    await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('Enter');
-    await ui.settled();
-    expect(store.get().contentFilter.hideWatchedAtPercent).toBe(50);
-    expect(ui.getFocusedIndex()).toBe(5);
-    const pageRow = (position: number): FakeEl | undefined => liveRows()[position];
-    expect(textOf(pageRow(5), 'vf-value')).toBe('50%');
-    // Side menu entries: one list of checkboxes; each OK toggles one and the list stays open.
-    await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('Enter');
-    expect(ui.getOpenChoice()).toBe('contentFilter.hiddenGuideEntries');
-    expect(liveRows().every((r) => walk(r).some((c) => c.className === 'vf-checkbox'))).toBe(true);
-    expect(textOf(livePanel(), 'vf-hint')).toBe('OK to turn on or off  ·  Back to return');
-    await ui.handleKeyDown('Enter');
-    await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('Enter');
-    await ui.settled();
-    expect(ui.getOpenChoice()).toBe('contentFilter.hiddenGuideEntries');
-    expect(store.get().contentFilter.hiddenGuideEntries).toEqual(['music', 'live']);
-    expect(liveRows().filter((r) => r.getAttribute('aria-selected') === 'true')).toHaveLength(2);
+    // Up and Down stop at the ends instead of wrapping.
+    for (let i = 0; i < 8; i += 1) await ui.handleKeyDown('ArrowDown');
+    expect(ui.getFocusedIndex()).toBe(4);
     await ui.handleKeyDown('BrowserBack');
-    expect(ui.getFocusedIndex()).toBe(7);
-    expect(textOf(pageRow(7), 'vf-value')).toBe('2/5');
-    // Up/Down stop at the ends instead of wrapping.
-    for (let i = 0; i < 6; i += 1) await ui.handleKeyDown('ArrowDown');
-    expect(ui.getFocusedIndex()).toBe(9);
-
-    // Back returns to the menu with focus on the page just left.
-    await ui.handleKeyDown('BrowserBack');
-    expect(ui.isOpen()).toBe(true);
     expect(ui.getView()).toBe('menu');
     expect(ui.getFocusedIndex()).toBe(0);
+
+    // Numbers are selectors: every step is in view and announced as one.
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
-    // FluxVideo follows FluxShield; its settings open the page, in a fixed order.
-    expect(ui.getView()).toBe('Video');
-    const videoIds = liveRows().map((r) => r.dataset['id']);
-    expect(videoIds).toEqual(['smartSpeed.preferredQuality', 'smartSpeed.videoFpsLimit', 'ui.showResolution']);
-    const hintText = (): string | undefined => textOf(livePanel(), 'vf-hint');
+    expect(ui.getView()).toBe('Home');
+    await ui.handleKeyDown('ArrowDown');
+    const watchedRow = liveRows()[1];
+    const segments = (row: FakeEl | undefined): (string | undefined)[] =>
+      walk(row).filter((c) => c.className === 'vf-segment').map((c) => c.textContent);
+    const chosen = (row: FakeEl | undefined): (string | undefined)[] =>
+      walk(row).filter((c) => c.className === 'vf-segment' && c.getAttribute('data-on') === 'true').map((c) => c.textContent);
+    expect(segments(watchedRow)).toEqual(['Off', '50%', '75%', '90%', '100%']);
+    expect(chosen(watchedRow)).toEqual(['Off']);
+    expect(watchedRow?.getAttribute('role')).toBe('slider');
+    await ui.handleKeyDown('ArrowRight');
+    expect(store.get().contentFilter.hideWatchedAtPercent).toBe(50);
+    expect(chosen(watchedRow)).toEqual(['50%']);
+    expect(watchedRow?.getAttribute('aria-valuetext')).toBe('50%');
+    // A click on an option chooses it.
+    const option = walk(watchedRow).find((c) => c.className === 'vf-segment' && c.textContent === '90%');
+    for (const click of watchedRow?.listeners['click'] ?? []) click({ target: option });
+    await ui.settled();
+    expect(store.get().contentFilter.hideWatchedAtPercent).toBe(90);
+    await ui.handleKeyDown('BrowserBack');
 
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowRight');
+    expect(ui.getView()).toBe('Video');
     // Quality is a ceiling. With none chosen it shows the highest level the 2160-line mode shows.
     const qualityRow = liveRows()[0];
-    expect(textOf(qualityRow, 'vf-value')).toBe('4K (2160p)');
+    expect(chosen(qualityRow)).toEqual(['4K']);
     expect(qualityRow?.getAttribute('aria-haspopup')).toBe('listbox');
-    // Holding the key that entered FluxVideo must not open the list.
+    // Holding the key that entered the page must not change it.
     expect(await ui.handleKeyDown('ArrowRight', { repeat: true })).toBe(true);
-    expect(ui.getOpenChoice()).toBeNull();
-    // OK opens the full list: every level from 8K to 144p, each with its HDR form on an HDR TV.
+    expect(store.get().smartSpeed.preferredQuality).toBe('auto');
+    // OK opens the full list, from 8K to 144p.
     await ui.handleKeyDown('Enter');
     expect(ui.getOpenChoice()).toBe('smartSpeed.preferredQuality');
-    expect(livePanel()?.dataset['view']).toBe('choice');
+    expect(walk(livePanel()).find((c) => c.className.startsWith('vf-pane') && c.dataset['view'])?.dataset['view']).toBe('choice');
     const choiceValues = (): (string | undefined)[] => liveRows().map((r) => r.dataset['value']);
+    // Owner decision (2026-12-20): numbers only, no separate Automatic entry.
     expect(choiceValues()).toEqual([
-      '4320p-hdr', '4320p', '2880p-hdr', '2880p', '2160p-hdr', '2160p', '1440p-hdr', '1440p',
-      '1080p-hdr', '1080p', '720p-hdr', '720p', '480p-hdr', '480p', '360p-hdr', '360p',
-      '240p-hdr', '240p', '144p-hdr', '144p',
+      '4320p', '2880p', '2160p', '1440p', '1080p', '720p', '480p', '360p', '240p', '144p',
     ]);
+    expect(liveRows().every((r) => walk(r).some((c) => c.className === 'vf-radio'))).toBe(true);
     expect(walk(livePanel()).find((c) => c.className === 'vf-track')?.getAttribute('role')).toBe('listbox');
-    // Owner decision (2026-12-20): numbers only, no separate Automatic entry. With no choice the
-    // list marks the level the row shows, so the row, the player menu and the list agree.
-    expect(choiceValues()).not.toContain('auto');
-    expect(liveRows().map((r) => textOf(r, 'vf-row-label')).slice(4, 6)).toEqual(['4K HDR (2160p)', '4K (2160p)']);
-    expect(choiceValues()[ui.getFocusedIndex()]).toBe('2160p');
-    expect(liveRows()[5]?.getAttribute('role')).toBe('option');
-    expect(liveRows()[5]?.getAttribute('aria-selected')).toBe('true');
+    expect(textOf(liveRows()[2], 'vf-row-label')).toBe('4K (2160p)');
+    expect(ui.getFocusedIndex()).toBe(2);
+    expect(liveRows()[2]?.getAttribute('role')).toBe('option');
+    expect(liveRows().map((r) => r.getAttribute('aria-selected')).indexOf('true')).toBe(2);
     expect(liveRows().filter((r) => r.getAttribute('aria-selected') === 'true')).toHaveLength(1);
-    expect(hintText()).toBe('OK to choose  ·  Back to return');
-    // Back leaves the list without a change.
+    expect(help()).not.toContain('OK shows');
+    // Back and Left leave the list without a change.
     await ui.handleKeyDown('BrowserBack');
+    expect(ui.getOpenChoice()).toBeNull();
+    expect(help()).toContain('OK shows the full list');
+    await ui.handleKeyDown('Enter');
+    await ui.handleKeyDown('ArrowDown');
+    await ui.handleKeyDown('ArrowLeft');
     expect(ui.getOpenChoice()).toBeNull();
     expect(ui.getView()).toBe('Video');
     expect(ui.getFocusedIndex()).toBe(0);
     expect(store.get().smartSpeed.preferredQuality).toBe('auto');
-    // Right opens it too; Up and OK pick 4K HDR, which stores the level and Prefer HDR together.
-    await ui.handleKeyDown('ArrowRight');
-    await ui.handleKeyDown('ArrowUp');
+    // A level outside the usual ones joins the selector once it is chosen in the list.
     await ui.handleKeyDown('Enter');
-    await ui.settled();
-    expect(ui.getOpenChoice()).toBeNull();
-    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '2160p', preferHdr: true });
-    expect(textOf(liveRows()[0], 'vf-value')).toBe('4K HDR (2160p)');
-    // Picking 1080p clears Prefer HDR.
+    for (let step = 0; step < 4; step += 1) await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('Enter');
-    for (let step = 0; step < 5; step += 1) await ui.handleKeyDown('ArrowDown');
-    expect(choiceValues()[ui.getFocusedIndex()]).toBe('1080p');
-    await ui.handleKeyDown('Enter');
-    await ui.settled();
-    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '1080p', preferHdr: false });
-    await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('ArrowDown');
-    expect(store.get().ui.showResolution).toBe(false);
-    await ui.handleKeyDown('Enter');
-    expect(store.get().ui.showResolution).toBe(true);
+    expect(store.get().smartSpeed.preferredQuality).toBe('480p');
+    expect(segments(liveRows()[0])).toEqual(['480p', '720p', '1080p', '1440p', '4K', '8K']);
+    expect(chosen(liveRows()[0])).toEqual(['480p']);
     await ui.handleKeyDown('BrowserBack');
-    expect(ui.getView()).toBe('menu');
-    expect(ui.getFocusedIndex()).toBe(1);
-    expect(store.get().smartSpeed.preferredQuality).toBe('1080p');
-    expect(hintText()).toBe('OK to open  ·  Back to close');
+
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
     expect(ui.getView()).toBe('Audio');
-    // One format list leads FluxAudio, then language and original audio.
-    expect(liveRows().map((r) => r.dataset['id'])).toEqual([
-      'smartSpeed.audioFormat', 'smartSpeed.audioLanguage', 'smartSpeed.preferOriginalAudio', 'ui.showAudio',
+    expect(liveRows().map((r) => r.dataset['id']).slice(0, 4)).toEqual([
+      'smartSpeed.audioFormat', 'smartSpeed.audioLanguage', 'smartSpeed.preferOriginalAudio', 'page.AudioMore',
     ]);
-    expect(textOf(liveRows()[0], 'vf-value')).toBe("Video's original");
+    expect(sections()).toHaveLength(2);
+    expect(segments(liveRows()[0])).toHaveLength(3);
     await ui.handleKeyDown('Enter');
     expect(choiceValues()).toEqual([
-      'audio-original', 'audio-eac3', 'audio-ac3', 'audio-opus-high', 'audio-opus-low', 'audio-aac',
+      'audio-original', 'audio-surround', 'audio-stereo', 'audio-eac3', 'audio-ac3', 'audio-opus-high', 'audio-opus-low', 'audio-aac',
     ]);
-    await ui.handleKeyDown('ArrowDown');
+    for (let step = 0; step < 3; step += 1) await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('Enter');
-    await ui.settled();
     expect(store.get().smartSpeed).toMatchObject({ audioChannels: '5.1', audioCodec: 'eac3', audioBitrate: 'highest' });
-    expect(textOf(liveRows()[0], 'vf-value')).toBe('E-AC-3 5.1');
-    await ui.handleKeyDown('BrowserBack');
-    expect(ui.getFocusedIndex()).toBe(2);
-    await ui.handleKeyDown('ArrowDown');
+    // The selector marks surround for any 5.1 format, and moving off and on it drops the codec.
+    expect(chosen(liveRows()[0])).toEqual(segments(liveRows()[0]).slice(1, 2));
     await ui.handleKeyDown('ArrowRight');
-    expect(ui.getView()).toBe('Playback');
-    // Quality has its own page, FluxVideo; Playback keeps settings ahead of actions.
-    expect(liveRows().map((r) => r.dataset['id'])).not.toContain('smartSpeed.preferredQuality');
+    expect(store.get().smartSpeed).toMatchObject({ audioChannels: 'stereo', audioCodec: 'auto', audioBitrate: 'highest' });
     await ui.handleKeyDown('BrowserBack');
-    for (let step = 0; step < 4; step += 1) await ui.handleKeyDown('ArrowDown');
-    await ui.handleKeyDown('ArrowRight');
-    expect(ui.getView()).toBe('Clarity');
-    expect(hintText()).toBe('OK to change  ·  Back to return');
-    expect(liveRows()[1]?.getAttribute('aria-label')).toContain('Requires Clear titles');
-    expect(liveRows()[1]?.getAttribute('aria-disabled')).toBe('true');
-    // Left returns to the main menu, on the page just left.
-    await ui.handleKeyDown('ArrowLeft');
     expect(ui.getView()).toBe('menu');
-    expect(ui.getFocusedIndex()).toBe(7);
+    expect(ui.getFocusedIndex()).toBe(3);
 
     // Player HUD mounts only when active and removes itself when idle.
     ui.updatePlayerHud({ active: true, queueIndex: -1, queueTotal: 3 });
@@ -1064,17 +994,17 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(hudNode?.removed).toBe(true);
 
     // The clock is opt-in; toggling on mounts it, toggling off removes it, disable cleans it up.
-    const clockRowIdx = ui.getItemIndex('ui.showClock');
     expect(body.children.find((c) => c.id === 'vireoplay-tv-clock')).toBeUndefined();
-    await ui.activateRow(clockRowIdx);
+    await ui.applyChoice('ui.clock', 'clock-24');
     const clock = body.children.find((c) => c.id === 'vireoplay-tv-clock');
     expect(clock?.removed).toBe(false);
-    expect(clock?.textContent.length).toBeGreaterThan(0);
-    await ui.activateRow(clockRowIdx);
+    expect(clock?.textContent).toMatch(/^\d\d:\d\d$/);
+    await ui.applyChoice('ui.clock', 'off');
     expect(clock?.removed).toBe(true);
-    await ui.activateRow(clockRowIdx);
+    await ui.applyChoice('ui.clock', 'clock-12');
     const remountedClock = body.children.filter((c) => c.id === 'vireoplay-tv-clock').at(-1);
     expect(remountedClock?.removed).toBe(false);
+    expect(remountedClock?.textContent).toMatch(/ [AP]M$/);
 
     // AMOLED is on by default and can be switched to the standard dark surfaces.
     await ui.activateRow(ui.getItemIndex('ui.theme'));
@@ -1112,25 +1042,22 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     ui.open();
     const esOverlay = body.children.filter((c) => c.id === 'vireoplay-tv-settings-overlay').at(-1);
     expect(esOverlay?.getAttribute('lang')).toBe('es');
-    const esMenu = walk(esOverlay).filter((c) => c.className.includes('vf-page-row'));
-    expect(textOf(esMenu[0], 'vf-row-desc')).toBe('Bloqueo de anuncios');
-    expect(textOf(esMenu[0], 'vf-state')).toBe('Activado');
-    expect(walk(esOverlay).some((c) => c.className === 'vf-status')).toBe(false);
-    expect(ui.openPage('Protection')).toBe(true);
-    const esShield = walk(esOverlay?.children.at(-1)).filter((c) => c.dataset['id'] !== undefined);
-    expect(textOf(esShield[1], 'vf-row-label')).toBe('Ocultar promocionados');
+    const esTabs = walk(esOverlay).filter((c) => c.className === 'vf-nav-row');
+    expect(esTabs.map((r) => textOf(r, 'vf-nav-label'))).toEqual([
+      'Anuncios', 'Inicio y listas', 'Video', 'Audio y subtítulos', 'Reproducción', 'Sistema',
+    ]);
+    expect(ui.openPage('Ads')).toBe(true);
+    const esShield = walk(esOverlay).filter((c) => c.dataset['id'] !== undefined);
+    expect(textOf(esShield[1], 'vf-row-label')).toBe('Contenido promocionado');
     expect(ui.text('toast.queueAdded', { count: 2 })).toContain('2');
 
-    // Traverse every page in each locale, including pages without numeric rows.
+    // Traverse every page in each locale.
     for (const locale of ['en', 'es'] as const) {
       await store.update((current) => ({ ...current, ui: { ...current.ui, locale } }));
       expect(esOverlay?.getAttribute('lang')).toBe(locale);
-      for (const [index, entry] of esMenu.entries()) {
-        const category = entry.dataset['page'];
-        expect(category).toBeDefined();
-        if (!category) continue;
+      for (const [index, category] of esTabs.map((tab) => tab.dataset['page'] ?? '').entries()) {
         expect(ui.openPage(category)).toBe(true);
-        const rows = walk(esOverlay?.children.at(-1)).filter((row) => row.dataset['id'] !== undefined);
+        const rows = walk(esOverlay).filter((row) => row.dataset['id'] !== undefined);
         expect(rows.length).toBeGreaterThan(0);
         expect(activeElement).toBe(rows[0]);
         for (const row of rows.slice(1)) {
@@ -1526,8 +1453,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       runtime.ui.routeKey('Enter');
       await runtime.ui.settled();
       expect(runtime.ui.isOpen()).toBe(false);
-      expect(runtime.config.get().smartSpeed).toMatchObject({ audioChannels: '5.1', audioCodec: 'eac3' });
-      expect(runtime.ui.choiceValueText('smartSpeed.audioFormat')).toBe('E-AC-3 5.1');
+      expect(runtime.config.get().smartSpeed).toMatchObject({ audioChannels: '5.1', audioCodec: 'auto', audioBitrate: 'highest' });
+      expect(runtime.ui.choiceValueText('smartSpeed.audioFormat')).toBe('Surround 5.1');
       // Back from a list opened this way also closes the panel.
       await runtime.commands.execute('ui.openChoice', { item: 'smartSpeed.preferredQuality' }, { source: 'ui' });
       expect(runtime.ui.getOpenChoice()).toBe('smartSpeed.preferredQuality');
@@ -2033,12 +1960,12 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await new Promise((r) => setTimeout(r, 25));
     expect(cosmeticCalls).toBe(0);
 
-    // Enable cosmeticFiltering: the native Menu-key event opens FluxUI, then row 1 is clicked.
+    // Enable cosmeticFiltering: the native Menu-key event opens FluxUI, then its row is clicked.
     expect(bodyChildren.some((el) => el.id === 'vireoplay-tv-settings-overlay')).toBe(false);
     for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
     await new Promise((r) => setTimeout(r, 0));
     expect(bodyChildren.some((el) => el.id === 'vireoplay-tv-settings-overlay')).toBe(true);
-    const shieldPage = created.find((el) => el.dataset['page'] === 'Protection');
+    const shieldPage = created.find((el) => el.dataset['page'] === 'Ads' && el.className === 'vf-nav-row');
     expect(shieldPage).toBeDefined();
     for (const fn of shieldPage?.listeners['click'] ?? []) fn();
     const cosmeticRow = created.find((el) => el.dataset['id'] === 'contentFilter.cosmeticFiltering');
@@ -2091,7 +2018,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       if (!panelOpen()) for (const fn of listeners.get(OPEN_SETTINGS_EVENT) ?? []) fn();
       await new Promise((r) => setTimeout(r, 0));
       expect(panelOpen()).toBe(true);
-      const page = created.filter((el) => el.dataset['page'] === 'Protection' && !el.removed).pop();
+      const page = created.filter((el) => el.dataset['page'] === 'Home' && el.className === 'vf-nav-row' && !el.removed).pop();
       for (const fn of page?.listeners['click'] ?? []) fn();
       const shorts = created.filter((el) => el.dataset['id'] === 'contentFilter.hideShorts').pop();
       expect(shorts).toBeDefined();

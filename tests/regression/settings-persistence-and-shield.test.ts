@@ -119,7 +119,7 @@ describe('key activation (regression: handled decision was only known after an a
 
     // The DOM listener calls preventDefault() from this synchronous return value.
     expect(ui.routeKey('Enter')).toBe(true);
-    expect(ui.getView()).toBe('Protection');
+    expect(ui.getView()).toBe('Ads');
     expect(ui.routeKey('Enter')).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(store.get().contentFilter.enabled).toBe(true);

@@ -125,7 +125,7 @@ describe('FluxUI action rows', () => {
     const ui = new FluxUIModule({
       config,
       document: null,
-      extraItems: [actionItem('display.test', 'Display', 'Test action', 'Runs a test', run)],
+      extraItems: [actionItem('display.test', 'Video', 'Test action', 'Runs a test', run)],
     });
     ui.enable();
     ui.open();
@@ -144,10 +144,10 @@ describe('FluxUI action rows', () => {
     const ui = new FluxUIModule({
       config,
       document: null,
-      extraItems: [actionItem('display.test', 'Display', 'Test action', 'Runs a test', async () => null)],
+      extraItems: [actionItem('display.test', 'Video', 'Test action', 'Runs a test', async () => null)],
     });
-    const rows = ui.pageRows('Display');
-    expect(rows[0]).toBe('display.autoFrameRate');
+    const rows = ui.pageRows('Video');
+    expect(rows[0]).toBe('smartSpeed.preferredQuality');
     expect(rows.at(-1)).toBe('display.test');
   });
 

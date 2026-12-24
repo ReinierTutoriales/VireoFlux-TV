@@ -16,7 +16,7 @@ const AUTO_CLOSE_MS = 60_000;
 export const FLUX_SHARE_CSS =
   `#${OVERLAY_ID}{position:fixed;inset:0;z-index:2147483646;display:flex;flex-direction:column;` +
   'align-items:center;justify-content:center;gap:.75em;background:rgba(0,0,0,.85);color:#fff;' +
-  'font:500 var(--vf-base,max(14px,min(calc(100vw / 60),calc(100vh / 33.75))))/1.3 Roboto,"Noto Sans",sans-serif;' +
+  'font:500 var(--vf-base,max(14px,min(calc(100vw / 60),calc(100vh / 33.75))))/1.3 var(--vf-font,Roboto,"Noto Sans",sans-serif);' +
   'text-align:center}' +
   `#${OVERLAY_ID} canvas{width:min(11em,50vh);height:auto;image-rendering:pixelated}`;
 

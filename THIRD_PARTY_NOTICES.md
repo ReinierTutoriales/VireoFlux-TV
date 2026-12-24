@@ -1,6 +1,6 @@
 # Third-party policy
 
-The repository includes the modified matcher library described below. Bundled artwork includes the FluxUI icons and the banner wordmark outlines described below. The prose-only no-ai-slop skill is third-party MIT; its original LICENSE and eval.md are retained under .agents/skills/no-ai-slop/. Original owner-controlled software is licensed under GPL-3.0-only; third-party materials retain their licenses. Preserve all applicable notices and obligations before importing or distributing any component. Official Cobalt/Chromium contains multiple licenses; inspect exact revision and dependency inventory, not just root license. Verify and preserve all applicable licensing obligations. Reference links do not confer ownership of third-party code, branding or services. Review YouTube terms and API policies before service integration and distribution: https://developers.google.com/youtube/terms/developer-policies . No affiliation with Google or YouTube implied.
+The repository includes the modified matcher library described below. Bundled artwork includes the FluxUI icons and font and the banner wordmark outlines described below. The prose-only no-ai-slop skill is third-party MIT; its original LICENSE and eval.md are retained under .agents/skills/no-ai-slop/. Original owner-controlled software is licensed under GPL-3.0-only; third-party materials retain their licenses. Preserve all applicable notices and obligations before importing or distributing any component. Official Cobalt/Chromium contains multiple licenses; inspect exact revision and dependency inventory, not just root license. Verify and preserve all applicable licensing obligations. Reference links do not confer ownership of third-party code, branding or services. Review YouTube terms and API policies before service integration and distribution: https://developers.google.com/youtube/terms/developer-policies . No affiliation with Google or YouTube implied.
 
 Workflow provenance: docs/WORKFLOW-PROVENANCE.md.
 
@@ -18,9 +18,9 @@ SponsorBlock and DeArrow data (optional, default off): "The API and database fol
 
 EasyList: no list text is bundled. `default-rules.txt` contains own rules for the TV player endpoints `youtube.com/youtubei/v1/player/ad_break`, confirmed in the TV player script, and `youtube.com/get_midroll_info`, seen in a live player response; EasyList is credited as a reference that lists the first endpoint. The EasyList licence page could not be fetched from the build environment on 2026-12-06.
 
-FluxUI renders text in the system typeface and bundles no font.
+FluxUI font: `modules/interface/flux-font.ts` holds a Latin subset of Google Sans Flex, weights 400 to 600, from google/fonts commit `ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9`, SIL Open Font License 1.1 ([text](assets/fonts/google-sans-flex/OFL.txt)). Include the OFL text in the APK's notices.
 
-FluxUI icons: `modules/interface/flux-icons.ts` holds path data of eleven Material Symbols Rounded icons from google/material-design-icons commit `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`, Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Include the Apache-2.0 text in the APK's notices.
+FluxUI icons: `modules/interface/flux-icons.ts` holds path data of nine Material Symbols Rounded icons from google/material-design-icons commit `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`, Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Include the Apache-2.0 text in the APK's notices.
 
 VireoPlayTV brand assets: the banner wordmark in `assets/brand/` and patch 0002 is drawn as strokes in `tooling/build-brand-assets.py` and uses no font. The lettering, emblem and colours are original owner artwork. The panel palette was computed once with `@material/material-color-utilities` 0.4.0 (Apache License 2.0); that library is not distributed.
 

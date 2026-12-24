@@ -8,7 +8,7 @@ import {
 } from '../../modules/interface/flux-ui.js';
 
 // Regression (device, 2026-12-09): on the TV, moving focus below the last visible row of a page
-// (FluxSkip, nine categories) left the focused row outside the panel; the list never scrolled.
+// (nine skip categories) left the focused row outside the panel; the list never scrolled.
 // FluxUI now moves the list track itself so the focused row stays visible.
 describe('FluxUI list scrolling', () => {
   // A 500 px window over 1000 px of rows, 60 px rows, 15 px of room.
@@ -190,24 +190,21 @@ describe('FluxUI list scrolling', () => {
     }
     expect(layoutReads).toBe(0);
 
-    // Open FluxSkip (11 rows and the Categories header at 720p) and move to the last row.
-    expect(ui.openPage('Skip')).toBe(true);
+    // Open the skip categories (8 rows and one header at 720p) and move to the last row.
+    expect(ui.openPage('SkipMore')).toBe(true);
     const rows = () => getChildren(trackNode)?.filter((node) => String(node.className).includes('vireoplay-setting-row'));
     expect(getChildren(trackNode)?.filter((node) => node.className === 'vf-section')).toHaveLength(1);
-    const descriptions = () => rows()?.map((row) =>
-      getChildren(getChildren(row)?.[0])?.[1]?.textContent);
+    expect(rows()).toHaveLength(8);
     const edges = () => listNode?.attrs;
     expect(edges()).toMatchObject({ 'data-more-above': 'false', 'data-more-below': 'true' });
-    expect(descriptions()?.[0]).toContain('Activa');
-    expect(descriptions()?.slice(1).join(' ')).not.toContain('Requiere Saltar segmentos');
-    const categoryLabel = () => (rows()?.[1]?.attrs as Record<string, string> | undefined)?.['aria-label'];
-    expect(categoryLabel()).toContain('Requiere Saltar segmentos');
-    for (let i = 0; i < 12; i += 1) {
+    const categoryLabel = () => (rows()?.at(-1)?.attrs as Record<string, string> | undefined)?.['aria-label'];
+    expect(categoryLabel()).toContain('Activa Saltar');
+    for (let i = 0; i < 9; i += 1) {
       for (const fn of keyDownListeners) {
         fn({ key: 'ArrowDown', repeat: false, preventDefault: () => undefined, stopImmediatePropagation: () => undefined });
       }
     }
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-210px)');
     expect(edges()).toMatchObject({ 'data-more-above': 'true', 'data-more-below': 'false', 'data-glide': 'true' });
 
     // A held key (repeat) snaps the list instead of gliding behind the focus.
@@ -218,11 +215,11 @@ describe('FluxUI list scrolling', () => {
         }
       }
     };
-    press('ArrowUp', true, 12);
+    press('ArrowUp', true, 9);
     expect(getStyle(trackNode)?.transform).toBe('');
     expect(edges()).toMatchObject({ 'data-more-above': 'false', 'data-glide': 'false' });
-    press('ArrowDown', false, 12);
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
+    press('ArrowDown', false, 9);
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-210px)');
     expect(edges()).toMatchObject({ 'data-glide': 'true' });
 
     // On the TV the engine never sets repeat: key-downs with no key-up in between are a held key.
@@ -231,22 +228,22 @@ describe('FluxUI list scrolling', () => {
       const event = { key, repeat: false, timeStamp: (now += 50), preventDefault: () => undefined, stopImmediatePropagation: () => undefined };
       for (const fn of listeners.get(type) ?? []) fn(event);
     };
-    for (let i = 0; i < 12; i += 1) tvKey('keydown', 'ArrowUp');
+    for (let i = 0; i < 9; i += 1) tvKey('keydown', 'ArrowUp');
     tvKey('keyup', 'ArrowUp');
     expect(getStyle(trackNode)?.transform).toBe('');
     expect(edges()).toMatchObject({ 'data-glide': 'false' });
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i < 9; i += 1) {
       tvKey('keydown', 'ArrowDown');
       tvKey('keyup', 'ArrowDown');
     }
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-420px)');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-210px)');
     expect(edges()).toMatchObject({ 'data-glide': 'true' });
 
     // Resize from 720p to 1080p (1.5x): scroll offset must recalculate so the last row stays inside the list.
     scale = 1.5;
     if (supported) reflow();
     else for (const fn of listeners.get('resize') ?? []) fn({});
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-630px)');
+    expect(getStyle(trackNode)?.transform).toBe('translateY(-315px)');
     expect(edges()).toMatchObject({ 'data-glide': 'false' });
     const scrollEl = getChildren(listNode)?.[1];
     expect((scrollEl?.attrs as Record<string, string> | undefined)?.['data-visible']).toBe('true');
@@ -255,30 +252,24 @@ describe('FluxUI list scrolling', () => {
     await store.update((s) => ({ ...s, ui: { ...s.ui, clock24Hour: !s.ui.clock24Hour } }));
     expect(layoutReads).toBe(0);
 
-    // Changing Skip adds or removes dependency text without a viewport resize.
+    // Losing or gaining its switch changes a row's state, not its height: nothing is measured.
     const thumb = getChildren(scrollEl)?.[0];
-    expect(getStyle(thumb)?.height).toBe('315px');
-    rowPitch = 90;
+    expect(getStyle(thumb)?.height).toBe('420px');
     await store.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }));
-    expect(descriptions()?.[0]).not.toContain('Activa');
-    expect(categoryLabel()).not.toContain('Requiere Saltar segmentos');
-    expect(getStyle(thumb)?.height).toBe('245px');
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-971px)');
-    rowPitch = 70;
-    await store.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }));
-    expect(getStyle(thumb)?.height).toBe('315px');
-    expect(getStyle(trackNode)?.transform).toBe('translateY(-630px)');
+    expect(categoryLabel()).not.toContain('Activa Saltar');
+    expect(layoutReads).toBe(0);
 
     // A font substitution changes row heights with no resize or settings event.
     if (supported) {
       expect(observed.size).toBe(2);
       rowPitch = 90;
       reflow();
-      expect(getStyle(trackNode)?.transform).toBe('translateY(-971px)');
+      expect(getStyle(trackNode)?.transform).toBe('translateY(-566px)');
+      expect(getStyle(thumb)?.height).toBe('327px');
     }
-    // The short Clarity page fits, even after a long page was scrolled.
+    // The short caption style page fits, even after a long page was scrolled.
     rowReads = 0;
-    expect(ui.openPage('Clarity')).toBe(true);
+    expect(ui.openPage('CaptionStyle')).toBe(true);
     expect(edges()).toMatchObject({ 'data-more-above': 'false', 'data-more-below': 'false' });
     ui.routeKey('ArrowDown');
     expect(rowReads).toBe(0);

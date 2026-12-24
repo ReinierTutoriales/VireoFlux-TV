@@ -26,7 +26,7 @@ import {
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
 import { findCardTitle } from '../../modules/interface/clear-view-observer.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
-import { FluxUIModule, actionItem, infoItem, listItem } from '../../modules/interface/flux-ui.js';
+import { FluxUIModule, actionItem, infoItem, inRow, listItem } from '../../modules/interface/flux-ui.js';
 import { FluxCaptionsModule } from '../../modules/playback/flux-captions.js';
 import {
   SmartSkipModule,
@@ -293,13 +293,14 @@ export class VireoPlayRuntime {
           supportsHdr: options?.getSupportsHdr?.() === true,
         };
       },
+      ...(options?.appVersion !== undefined ? { appVersion: options.appVersion } : {}),
       isInputBlocked: () => this.share.isOpen() || this.dim.getState() !== 'off',
       config: this.config,
       bridge: this.bridge,
       getContext,
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
-        actionItem('discover.clear', 'Interface', 'Clear playback history',
+        actionItem('discover.clear', 'Backup', 'Clear playback history',
           'Forget all local plays on this TV', async () => {
             try {
               await this.discovery.clear();
@@ -308,20 +309,20 @@ export class VireoPlayRuntime {
               return this.ui.text('discover.clearFailed');
             }
           }, { keepOpen: true, exclusive: true, confirm: true }),
-        infoItem('playback.queue', 'Playback', 'Up next', 'Videos waiting to play', () => {
+        infoItem('playback.queue', 'PlaybackMore', 'Up next', 'Videos waiting to play', () => {
           const pending = this.queue.getPending();
           if (pending.length === 0) return this.ui.text('queue.empty');
           const shown = pending.slice(0, MAX_LISTED_QUEUE).map((item, index) => `${index + 1}. ${item.title ?? item.videoId}`);
           const more = pending.length - shown.length;
           return [...shown, ...(more > 0 ? [`+${more}`] : [])].join('  ·  ');
         }),
-        actionItem('playback.playQueue', 'Playback', 'Play queue',
+        actionItem('playback.playQueue', 'PlaybackMore', 'Play queue',
           'Starts the next queued video, also when nothing is playing', () => {
             const opened = this.queue.next();
             this.syncPlayerHud();
             return Promise.resolve(opened ? null : this.ui.text('panel.actionFailed'));
           }, { unavailable: () => (this.queue.getPending().length === 0 ? 'queue.empty' : null) }),
-        actionItem('playback.clearQueue', 'Playback', 'Clear queue',
+        actionItem('playback.clearQueue', 'PlaybackMore', 'Clear queue',
           'Removes every queued video; the current one keeps playing', () => {
             this.queue.clear();
             this.syncPlayerHud();
@@ -334,7 +335,7 @@ export class VireoPlayRuntime {
         ...codecItems(options?.hardwareVideoCodecs ?? []),
         infoItem(
           'playback.videoState',
-          'Video',
+          'VideoMore',
           'Playing video',
           'What plays now: resolution, HDR and the qualities in this video',
           () => {
@@ -346,7 +347,7 @@ export class VireoPlayRuntime {
         ),
         infoItem(
           'playback.audioInfo',
-          'Audio',
+          'AudioMore',
           'Audio in this video',
           'What plays now, how the sound goes out and the formats in this video',
           () => {
@@ -401,21 +402,21 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'display.pictureInPicture',
-          'Display',
+          'PlaybackMore',
           'Picture-in-picture',
           'Keeps the video in a small window',
           async () => this.ui.text(`pip.${await this.pictureInPicture.toggle()}`),
         ),
         actionItem(
           'display.blackScreen',
-          'Display',
+          'PlaybackMore',
           'Screen off',
           'Audio keeps playing; press any key to return',
           () => Promise.resolve(this.dim.showBlackScreen() ? null : this.ui.text('dim.unavailable')),
         ),
         actionItem(
           'smartSpeed.channelRate',
-          'Playback',
+          'PlaybackMore',
           'Speed for this channel',
           'Remembers the current speed for this channel, or removes it',
           async () => {
@@ -436,7 +437,7 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'playback.share',
-          'Playback',
+          'PlaybackMore',
           'Share this video',
           'Shows a QR code to open it on your phone',
           () => {
@@ -468,7 +469,7 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'contentFilter.hideChannel',
-          'Protection',
+          'Hidden',
           'Hide this channel',
           'Removes its videos from home, search and suggestions, or shows them again',
           async () => {
@@ -504,7 +505,7 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'contentFilter.showHiddenChannels',
-          'Protection',
+          'Hidden',
           'Show hidden channels',
           'Shows every hidden channel again',
           async () => {
@@ -527,7 +528,7 @@ export class VireoPlayRuntime {
         ),
         infoItem(
           'contentFilter.ruleVersion',
-          'Protection',
+          'Activity',
           'Rule version',
           'Shows which FluxShield rule generation is active',
           async () => {
@@ -544,7 +545,7 @@ export class VireoPlayRuntime {
         ),
         infoItem(
           'contentFilter.activity',
-          'Protection',
+          'Activity',
           'Activity since start',
           'Counts what FluxShield did since the app started. The numbers stay on this TV',
           async () => {
@@ -566,7 +567,7 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'smartSkip.channelExemption',
-          'Skip',
+          'SkipMore',
           'Skips on this channel',
           "Turns segment skipping on or off for the current video's channel",
           async () => {
@@ -603,7 +604,7 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'ui.restoreSettings',
-          'Interface',
+          'Backup',
           'Restore previous settings',
           'Returns to the settings saved before the last full change',
           async () =>
@@ -612,7 +613,7 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'ui.resetSettings',
-          'Interface',
+          'Backup',
           'Reset settings',
           'Returns to the initial values; Restore undoes it',
           async () => {
@@ -1014,16 +1015,16 @@ export function effectiveVideoCodec(
 }
 
 /**
- * Codec row of FluxVideo. Always shown; its choices are Auto plus the hardware codecs native
+ * Codec row of the Video page's advanced settings. Always shown; its choices are Auto plus the hardware codecs native
  * reports other than AV1, so a TV that reports none offers only Auto. The stored choice is never
  * rewritten here.
  */
 function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeof listItem>[] {
   const choices: readonly VideoCodecPreference[] = ['auto', ...hardware.filter((codec) => effectiveVideoCodec(codec, hardware) !== 'auto')];
   return [
-    listItem(
+    inRow(listItem(
       'smartSpeed.preferredCodec',
-      'Video',
+      'VideoMore',
       'Preferred codec',
       'From the next video, prefer a compatible format at the same resolution and frame rate',
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) !== 'auto',
@@ -1031,6 +1032,6 @@ function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeo
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware),
       (codec) => CODEC_LABELS[codec],
       (s, preferredCodec) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredCodec } }),
-    ),
+    )),
   ];
 }
