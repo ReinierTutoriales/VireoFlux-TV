@@ -1356,6 +1356,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     let playerManaged = false;
     const adapter = new TvCommandAdapter(doc, dispatcher, (key) => key, undefined, {
       value: () => null, text: () => null, available: (command) => ready.has(command), playerManaged: () => playerManaged,
+      actionLabel: (item) => `label:${item}`,
     });
     const popup = {
       openPopupAction: {
@@ -1388,8 +1389,13 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     ]);
     const rows = (forwarded.at(-1) as typeof popup).openPopupAction.popup.overlayPanelRenderer
       .content.overlayPanelItemListRenderer.items
-      .map((item) => item['compactLinkRenderer'] as { icon: { iconType: string }; serviceEndpoint: Record<string, unknown> });
-    expect(rows.slice(0, 3).map((row) => row.icon.iconType)).toEqual(['OPEN_IN_NEW', 'TV', 'EYE_OFF']);
+      .map((item) => item['compactLinkRenderer'] as { title: { simpleText: string }; subtitle: { simpleText: string }; icon: { iconType: string }; serviceEndpoint: Record<string, unknown> });
+    // Each keeps the name it has in the VireoPlayTV menu and says which module it belongs to.
+    expect(rows.slice(0, 3).map((row) => [row.title.simpleText, row.subtitle.simpleText, row.icon.iconType])).toEqual([
+      ['label:playback.share', 'FluxShare', 'OPEN_IN_NEW'],
+      ['label:display.pictureInPicture', 'FluxDisplay', 'TV'],
+      ['label:display.blackScreen', 'FluxDim', 'EYE_OFF'],
+    ]);
     for (const row of rows.slice(0, 3)) {
       instance.resolveCommand(row.serviceEndpoint);
       await Promise.resolve();

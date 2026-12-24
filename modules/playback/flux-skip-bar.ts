@@ -12,17 +12,17 @@ export interface BarMark {
 }
 
 /** The part of the playback state the bar follows. */
-export interface SegmentBarPlayback {
+export interface FluxSkipBarPlayback {
   readonly durationSec: number | null;
 }
 
-export interface SegmentBarOptions {
+export interface FluxSkipBarOptions {
   readonly document: Document | null;
   /** True while an ad plays: the bar then shows the ad's time, not the video's. */
   readonly isAdShowing: () => boolean;
 }
 
-/** SponsorBlock's default category colors, so the marks read the same as in its other clients. */
+/** SponsorBlock's default category colors. */
 const COLORS: Readonly<Record<BarMark['category'], string>> = {
   sponsor: '#00d400',
   selfpromo: '#ffff00',
@@ -36,8 +36,8 @@ const COLORS: Readonly<Record<BarMark['category'], string>> = {
   highlight: '#ff1684',
 };
 
-const LAYER_ID = 'vireoplay-segment-bar';
-const STYLE_ID = 'vireoplay-segment-bar-styles';
+const LAYER_ID = 'vireoplay-skip-bar';
+const STYLE_ID = 'vireoplay-skip-bar-styles';
 /** The client hides its bar with this class and keeps the element. */
 const HIDDEN_CLASS = 'zylon-hidden';
 const CSS =
@@ -74,13 +74,13 @@ export function markPlacement(
 }
 
 /**
- * Draws the community's marked parts over the TV client's progress bar.
+ * FluxSkip on the progress bar: draws the community's marked parts over the TV client's progress bar.
  *
  * The layer is a sibling of the client's bar, takes no focus or input and changes none of the
  * client's elements, so remote navigation stays as it was. It appears and hides with the bar.
  * Without marks nothing is observed. If the client's bar is not recognized, nothing is drawn.
  */
-export class SegmentBar {
+export class FluxSkipBar {
   private marks: readonly BarMark[] = [];
   private durationSec: number | null = null;
   private bar: Bar | null = null;
@@ -91,7 +91,7 @@ export class SegmentBar {
   private frame: number | null = null;
   private adShowing = false;
 
-  public constructor(private readonly options: SegmentBarOptions) {}
+  public constructor(private readonly options: FluxSkipBarOptions) {}
 
   /** Shows the marks of the playing video, or removes them with an empty list. */
   public setMarks(marks: readonly BarMark[]): void {
@@ -101,7 +101,7 @@ export class SegmentBar {
   }
 
   /** Follows the video's length, ads and a bar the client rebuilt; cheap enough for each update. */
-  public onPlayback(state: SegmentBarPlayback): void {
+  public onPlayback(state: FluxSkipBarPlayback): void {
     const changed = state.durationSec !== this.durationSec;
     this.durationSec = state.durationSec;
     if (this.marks.length === 0) return;

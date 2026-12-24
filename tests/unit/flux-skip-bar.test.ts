@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { markPlacement, SegmentBar, type BarMark } from '../../modules/playback/segment-bar.js';
+import { markPlacement, FluxSkipBar, type BarMark } from '../../modules/playback/flux-skip-bar.js';
 
 const MARKS: readonly BarMark[] = [
   { category: 'sponsor', startSec: 60, endSec: 120 },
@@ -19,7 +19,7 @@ describe('markPlacement', () => {
   });
 });
 
-describe('SegmentBar', () => {
+describe('FluxSkipBar', () => {
   it('does no page work without marks, and stops looking for the bar when they go', () => {
     const observers: { observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = [];
     let frames: (() => void)[] = [];
@@ -39,7 +39,7 @@ describe('SegmentBar', () => {
       },
     } as unknown as Document;
     const flush = (): void => { for (const run of frames.splice(0)) run(); };
-    const bar = new SegmentBar({ document: doc, isAdShowing: () => false });
+    const bar = new FluxSkipBar({ document: doc, isAdShowing: () => false });
     bar.onPlayback({ durationSec: 600 });
     expect(frames).toHaveLength(0);
 

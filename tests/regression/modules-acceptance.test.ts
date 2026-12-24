@@ -1,4 +1,4 @@
-import type { BarMark } from '../../modules/playback/segment-bar.js';
+import type { BarMark } from '../../modules/playback/flux-skip-bar.js';
 import crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';

@@ -1429,6 +1429,12 @@ export class FluxUIModule implements FeatureModule {
     return formatMessage(this.getLocale(), key, params);
   }
 
+  /** The name of a menu row in the active language, for the same action offered elsewhere. */
+  public itemLabel(id: string): string {
+    const item = this.items.find((candidate) => candidate.id === id);
+    return item ? localizeItemText(this.getLocale(), id, item).label : '';
+  }
+
   public open(): void {
     this.beginOpen(null);
   }

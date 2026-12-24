@@ -6,7 +6,7 @@ import {
   type SkipPolicy,
   type SponsorCategory,
 } from '../../core/configuration/configuration-store.js';
-import type { BarMark } from './segment-bar.js';
+import type { BarMark } from './flux-skip-bar.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type {

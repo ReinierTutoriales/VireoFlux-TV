@@ -14,7 +14,7 @@ import {
 import type { DisposeFn } from '../events/typed-event-bus.js';
 import { FluxPlaybackQueue, type QueuedVideoItem } from '../lifecycle/flux-queue.js';
 import { FluxDim } from '../../modules/display/flux-dim.js';
-import { SegmentBar } from '../../modules/playback/segment-bar.js';
+import { FluxSkipBar } from '../../modules/playback/flux-skip-bar.js';
 import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
 import { FluxShareOverlay, REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
@@ -165,7 +165,7 @@ export class VireoPlayRuntime {
   public readonly smartSkip: SmartSkipModule;
   public readonly clearView: ClearViewModule;
   public readonly display: FluxDisplayModule;
-  private readonly segmentBar: SegmentBar;
+  private readonly skipBar: FluxSkipBar;
   public readonly pictureInPicture: FluxPictureInPicture;
   public readonly dim: FluxDim;
   public readonly share: FluxShareOverlay;
@@ -246,7 +246,7 @@ export class VireoPlayRuntime {
           this.smartSkip.goToHighlight(sessionId);
         });
       },
-      onMarks: (marks) => this.segmentBar.setMarks(marks),
+      onMarks: (marks) => this.skipBar.setMarks(marks),
       onAutoSkip: (category) => {
         this.ui.showActionToast(this.ui.text('toast.skipped', {
           category: localizeSkipCategory(this.ui.getLocale(), category),
@@ -288,7 +288,7 @@ export class VireoPlayRuntime {
       getDimAfterMinutes: () => this.config.get().display.dimAfterMinutes,
     });
     this.share = new FluxShareOverlay(doc);
-    this.segmentBar = new SegmentBar({
+    this.skipBar = new FluxSkipBar({
       document: doc,
       isAdShowing: () => findAdStateElement(this.player.getActiveVideo())?.classList?.contains('ad-showing') ?? false,
     });
@@ -935,7 +935,7 @@ export class VireoPlayRuntime {
 
     this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
       this.discovery.observe(previous, current);
-      this.segmentBar.onPlayback(current);
+      this.skipBar.onPlayback(current);
       if (previous.sessionId !== current.sessionId && current.videoId) this.freshenAutoplay(current.videoId);
       if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
           previous.playbackRate !== current.playbackRate) {
@@ -977,7 +977,7 @@ export class VireoPlayRuntime {
     try {
       await this.registry.disposeAll();
     } finally {
-      this.segmentBar.dispose();
+      this.skipBar.dispose();
       this.dim.dispose();
       this.share.dispose();
       this.queue.dispose();

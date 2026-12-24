@@ -1180,6 +1180,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
             : command === 'display.pictureInPicture' ? runtime.pictureInPicture.isSupported()
             : command === 'display.blackScreen' ? true
             : runtime.queue.getPending().length > 0,
+          actionLabel: (item) => runtime.ui.itemLabel(item),
           onPlayerLevel: (level) => {
             const video = runtime.player.getActiveVideo();
             const player = video && findPlayer(video, 'setPlaybackQualityRange');
