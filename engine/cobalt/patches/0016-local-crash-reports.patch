@@ -1,0 +1,15 @@
+diff --git a/cobalt/app/cobalt_main_delegate.cc b/cobalt/app/cobalt_main_delegate.cc
+index ad5e9da..d75759b 100644
+--- a/cobalt/app/cobalt_main_delegate.cc
++++ b/cobalt/app/cobalt_main_delegate.cc
+@@ -294,7 +294,9 @@ void CobaltMainDelegate::PreSandboxStartup() {
+     CobaltCrashReporterClient::Create();
+     if (process_type != switches::kZygoteProcess) {
+       crash_reporter::InitializeCrashpad(process_type.empty(), process_type);
+-      crash_reporter::SetUploadConsent(true);
++      // Crash dumps stay on the device: upstream sends them to Google under
++      // the Cobalt product name, outside the page requests FluxShield reviews.
++      crash_reporter::SetUploadConsent(false);
+ #if BUILDFLAG(IS_ANDROIDTV)
+       // On 3P (Evergreen), the callback is registered by the Starboard-only
+       // Crashpad wrapper module (//starboard/crashpad_wrapper).

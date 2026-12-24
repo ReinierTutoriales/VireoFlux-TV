@@ -1098,6 +1098,48 @@ mod tests {
                 c"GET",
                 false,
             ),
+            (
+                c"https://www.google.com/pagead-help/a",
+                c"image",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://accounts.google.com/pagead/a",
+                c"image",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://www.gstatic.com/cv/js/sender/v1/cast_sender.js",
+                c"script",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://fonts.gstatic.com/s/roboto/a.woff2",
+                c"font",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://i.ytimg.com/vi/a/hqdefault.jpg",
+                c"image",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://www.youtube.com/redirect?q=google.com/pagead/a",
+                c"xmlhttprequest",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://www.youtube.com/api/stats/watchtime?cpn=a",
+                c"xmlhttprequest",
+                c"GET",
+                false,
+            ),
         ] {
             let blocked = unsafe {
                 vireoplay_content_filter_blocks(

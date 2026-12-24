@@ -45,6 +45,21 @@ describe('FluxShield upstream watch: classification', () => {
     }
   });
 
+  it('keeps rules for the ad hosts that serve YouTube, whatever list names them', () => {
+    for (const line of ['||2mdn.net^$~media,third-party', '||g.doubleclick.net^', '||adservice.google.', '||google.*/pagead/lvz?', '||fcmatch.youtube.com^']) {
+      expect(classify(line)?.kind, line).toBe('network');
+    }
+    for (const line of [
+      '||google.com/adsense/search/ads.js',
+      '||googletagmanager.com^',
+      '||not2mdn.net^',
+      '||g.doubleclick.net/gampad/ads$domain=example.com',
+      '@@||g.doubleclick.net/pagead/x$script',
+    ]) {
+      expect(classify(line), line).toBeNull();
+    }
+  });
+
   it('keeps TV-relevant network, cosmetic and scriptlet rules', () => {
     expect(classify('||youtube.com/youtubei/v1/player/ad_break')?.kind).toBe('network');
     expect(classify(UBO.split('\n')[8] ?? '')?.kind).toBe('network');

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewed": "2026-12-05",
+  "reviewed": "2026-12-24",
   "rules": {
     "*_ad_$media,domain=youtube.com,3p": {
       "source": "ubo/filters.txt",
@@ -22,21 +22,6 @@
       "decision": "rejected",
       "note": "cleans links opened in a browser; the TV client does not navigate to these URLs"
     },
-    "@@||music.youtube.com^$generichide": {
-      "source": "easylist/easylist_allowlist.txt",
-      "decision": "rejected",
-      "note": "disables generic cosmetic filters; FluxShield packages no generic cosmetic rules"
-    },
-    "@@||tv.youtube.com^$generichide": {
-      "source": "easylist/easylist_allowlist.txt",
-      "decision": "rejected",
-      "note": "disables generic cosmetic filters; FluxShield packages no generic cosmetic rules"
-    },
-    "@@||www.youtube.com^$generichide": {
-      "source": "easylist/easylist_allowlist.txt",
-      "decision": "rejected",
-      "note": "disables generic cosmetic filters; FluxShield packages no generic cosmetic rules"
-    },
     "@@||youtube.com/get_video_info?$xmlhttprequest,domain=music.youtube.com|tv.youtube.com": {
       "source": "easylist/easylist_specific_block.txt",
       "decision": "rejected",
@@ -46,6 +31,26 @@
       "source": "ubo/filters.txt",
       "decision": "rejected",
       "note": "procedural and locale-dependent; ad tiles are pruned as adSlotRenderer"
+    },
+    "||2mdn.net^$~media,third-party": {
+      "source": "easylist/easylist_adservers.txt",
+      "decision": "adopted",
+      "as": "||2mdn.net^$third-party",
+      "note": "Ad-system host; adopted without a TV capture (ADR 0006)"
+    },
+    "||ad.doubleclick.net^": {
+      "source": "easylist/easylist_adservers.txt",
+      "decision": "covered",
+      "note": "||doubleclick.net^$third-party",
+      "as_rule": "||doubleclick.net^$third-party",
+      "sample": "script\thttps://ad.doubleclick.net/a"
+    },
+    "||ade.googlesyndication.com^": {
+      "source": "easyprivacy/easyprivacy_thirdparty.txt",
+      "decision": "covered",
+      "note": "||googlesyndication.com^$third-party",
+      "as_rule": "||googlesyndication.com^$third-party",
+      "sample": "script\thttps://ade.googlesyndication.com/a"
     },
     "||ads.youtube.com^$badfilter": {
       "source": "ubo/unbreak.txt",
@@ -57,6 +62,124 @@
       "decision": "rejected",
       "note": "concerns ads.youtube.com, which the TV client does not load"
     },
+    "||adservice.google.": {
+      "source": "easyprivacy/easyprivacy_general.txt",
+      "decision": "adopted",
+      "as": "||adservice.google.$third-party",
+      "note": "Ad-system host; adopted without a TV capture (ADR 0006)"
+    },
+    "||adservice.google.com.*/adsid/integrator.js?domain=player.tubia.com$xhr,redirect=nooptext": {
+      "source": "ubo/filters.txt",
+      "decision": "rejected",
+      "note": "concerns another site; its host is covered by our adservice.google rule"
+    },
+    "||adtrafficquality.google^$third-party": {
+      "source": "easylist/easylist_adservers.txt",
+      "decision": "adopted",
+      "as": "||adtrafficquality.google^$third-party",
+      "note": "Ad-system host; adopted without a TV capture (ADR 0006)"
+    },
+    "||csi.gstatic.com^": {
+      "source": "easyprivacy/easyprivacy_thirdparty.txt",
+      "decision": "adopted",
+      "as": "||csi.gstatic.com^$third-party",
+      "note": "Ad-system host; adopted without a TV capture (ADR 0006)"
+    },
+    "||fcmatch.google.com^": {
+      "source": "easyprivacy/easyprivacy_thirdparty.txt",
+      "decision": "adopted",
+      "as": "||fcmatch.google.com^$third-party",
+      "note": "Ad-system host; adopted without a TV capture (ADR 0006)"
+    },
+    "||fcmatch.youtube.com^": {
+      "source": "easyprivacy/easyprivacy_thirdparty.txt",
+      "decision": "adopted",
+      "as": "||fcmatch.youtube.com^",
+      "note": "Ad-system host; adopted without a TV capture (ADR 0006)"
+    },
+    "||fls.doubleclick.net^": {
+      "source": "easylist/easylist_adservers.txt",
+      "decision": "covered",
+      "note": "||doubleclick.net^$third-party",
+      "as_rule": "||doubleclick.net^$third-party",
+      "sample": "script\thttps://fls.doubleclick.net/a"
+    },
+    "||g.doubleclick.net^": {
+      "source": "easylist/easylist_adservers.txt",
+      "decision": "covered",
+      "note": "||doubleclick.net^$third-party",
+      "as_rule": "||doubleclick.net^$third-party",
+      "sample": "script\thttps://g.doubleclick.net/a"
+    },
+    "||google.*/pagead/lvz?": {
+      "source": "easylist/easylist_thirdparty.txt",
+      "decision": "adopted",
+      "as": "||google.*/pagead/$third-party",
+      "note": "Ad-system host; adopted without a TV capture (ADR 0006)"
+    },
+    "||google.com/pagead/1p-conversion/": {
+      "source": "easyprivacy/easyprivacy_specific.txt",
+      "decision": "covered",
+      "note": "||google.*/pagead/$third-party",
+      "as_rule": "||google.*/pagead/$third-party",
+      "sample": "script\thttps://www.google.com/pagead/1p-conversion/"
+    },
+    "||google.com/pagead/1p-user-list/": {
+      "source": "easylist/easylist_thirdparty.txt",
+      "decision": "covered",
+      "note": "||google.*/pagead/$third-party",
+      "as_rule": "||google.*/pagead/$third-party",
+      "sample": "script\thttps://www.google.com/pagead/1p-user-list/"
+    },
+    "||google.com/pagead/conversion_async.js": {
+      "source": "easylist/easylist_thirdparty.txt",
+      "decision": "covered",
+      "note": "||google.*/pagead/$third-party",
+      "as_rule": "||google.*/pagead/$third-party",
+      "sample": "script\thttps://www.google.com/pagead/conversion_async.js"
+    },
+    "||google.com/pagead/drt/": {
+      "source": "easylist/easylist_thirdparty.txt",
+      "decision": "covered",
+      "note": "||google.*/pagead/$third-party",
+      "as_rule": "||google.*/pagead/$third-party",
+      "sample": "script\thttps://www.google.com/pagead/drt/"
+    },
+    "||google.com/pagead/form-data/": {
+      "source": "easylist/easylist_thirdparty.txt",
+      "decision": "covered",
+      "note": "||google.*/pagead/$third-party",
+      "as_rule": "||google.*/pagead/$third-party",
+      "sample": "script\thttps://www.google.com/pagead/form-data/"
+    },
+    "||google.com/pagead/landing?": {
+      "source": "easylist/easylist_thirdparty.txt",
+      "decision": "covered",
+      "note": "||google.*/pagead/$third-party",
+      "as_rule": "||google.*/pagead/$third-party",
+      "sample": "script\thttps://www.google.com/pagead/landing?x=1"
+    },
+    "||googleadservices.com^$third-party": {
+      "source": "easyprivacy/easyprivacy_trackingservers_thirdparty.txt",
+      "decision": "covered",
+      "note": "||googleadservices.com^$third-party",
+      "as_rule": "||googleadservices.com^$third-party",
+      "sample": "script\thttps://googleadservices.com/a"
+    },
+    "||googlesyndication.com/pagead/": {
+      "source": "easylist/easylist_thirdparty.txt",
+      "decision": "covered",
+      "note": "||googlesyndication.com^$third-party",
+      "as_rule": "||googlesyndication.com^$third-party",
+      "sample": "script\thttps://googlesyndication.com/pagead/"
+    },
+    "||googlesyndication.com/safeframe/": {
+      "source": "easylist/easylist_thirdparty.txt",
+      "decision": "covered",
+      "note": "||googlesyndication.com^$third-party",
+      "as_rule": "||googlesyndication.com^$third-party",
+      "sample": "script\thttps://googlesyndication.com/safeframe/"
+    },
     "||googlesyndication.com^$domain=blogto.com|youtube.com": {
       "source": "easylist/easylist_specific_block.txt",
       "decision": "covered",
@@ -64,10 +187,97 @@
       "as_rule": "||googlesyndication.com^$third-party",
       "sample": "script\thttps://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"
     },
+    "||googletagservices.com/tag/js/gpt.js$script,xhr,redirect=googletagservices.com/gpt.js:5": {
+      "source": "ubo/privacy.txt",
+      "decision": "covered",
+      "note": "||googletagservices.com^$third-party",
+      "as_rule": "||googletagservices.com^$third-party",
+      "sample": "script\thttps://googletagservices.com/tag/js/gpt.js"
+    },
+    "||googletagservices.com^": {
+      "source": "easylist/easylist_adservers.txt",
+      "decision": "covered",
+      "note": "||googletagservices.com^$third-party",
+      "as_rule": "||googletagservices.com^$third-party",
+      "sample": "script\thttps://googletagservices.com/a"
+    },
     "||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xhr,domain=youtube.com": {
       "source": "ubo/filters.txt",
       "decision": "adopted",
       "as": "/^https?:\\/\\/(?:[a-z0-9-]+\\.)*googlevideo\\.com\\/initplayback\\?(?:[^&#]*&)*(?:source=youtube&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*oad=[^&#]*|source=youtube&(?:[^&#]*&)*oad=[^&#]*&(?:[^&#]*&)*c=TVHTML5|c=TVHTML5&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*oad=[^&#]*|c=TVHTML5&(?:[^&#]*&)*oad=[^&#]*&(?:[^&#]*&)*source=youtube|oad=[^&#]*&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*c=TVHTML5|oad=[^&#]*&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*source=youtube)(?:[&#]|$)/$xmlhttprequest,important,domain=youtube.com"
+    },
+    "||gvt2.com^": {
+      "source": "easylist/easylist_adservers.txt",
+      "decision": "rejected",
+      "note": "browser network-error reports, not page requests; Cobalt denies their upload because it has no permission delegate"
+    },
+    "||imasdk.googleapis.com^": {
+      "source": "easylist/easylist_adservers.txt",
+      "decision": "covered",
+      "note": "||imasdk.googleapis.com^$third-party",
+      "as_rule": "||imasdk.googleapis.com^$third-party",
+      "sample": "script\thttps://imasdk.googleapis.com/a"
+    },
+    "||ogads-pa.googleapis.com^": {
+      "source": "easylist/easylist_thirdparty.txt",
+      "decision": "rejected",
+      "note": "Google account promotions; not requested by the current TV client"
+    },
+    "||pagead2.googlesyndication.com/tag/js/gpt.js$script,redirect=googletagservices_gpt.js:5": {
+      "source": "ubo/privacy.txt",
+      "decision": "covered",
+      "note": "||googlesyndication.com^$third-party",
+      "as_rule": "||googlesyndication.com^$third-party",
+      "sample": "script\thttps://pagead2.googlesyndication.com/tag/js/gpt.js"
+    },
+    "||pagead2.googlesyndication.com^": {
+      "source": "easylist/easylist_thirdparty.txt",
+      "decision": "covered",
+      "note": "||googlesyndication.com^$third-party",
+      "as_rule": "||googlesyndication.com^$third-party",
+      "sample": "script\thttps://pagead2.googlesyndication.com/a"
+    },
+    "||partner.googleadservices.com^$third-party": {
+      "source": "easylist/easylist_adservers.txt",
+      "decision": "covered",
+      "note": "||googleadservices.com^$third-party",
+      "as_rule": "||googleadservices.com^$third-party",
+      "sample": "script\thttps://partner.googleadservices.com/a"
+    },
+    "||securepubads.g.doubleclick.net/tag/js/gpt.js$script,redirect=googletagservices_gpt.js:5": {
+      "source": "ubo/privacy.txt",
+      "decision": "covered",
+      "note": "||doubleclick.net^$third-party",
+      "as_rule": "||doubleclick.net^$third-party",
+      "sample": "script\thttps://securepubads.g.doubleclick.net/tag/js/gpt.js"
+    },
+    "||static.doubleclick.net^": {
+      "source": "easylist/easylist_adservers.txt",
+      "decision": "covered",
+      "note": "||doubleclick.net^$third-party",
+      "as_rule": "||doubleclick.net^$third-party",
+      "sample": "script\thttps://static.doubleclick.net/a"
+    },
+    "||td.doubleclick.net^": {
+      "source": "easyprivacy/easyprivacy_thirdparty.txt",
+      "decision": "covered",
+      "note": "||doubleclick.net^$third-party",
+      "as_rule": "||doubleclick.net^$third-party",
+      "sample": "script\thttps://td.doubleclick.net/a"
+    },
+    "||tpc.googlesyndication.com^": {
+      "source": "easylist/easylist_specific_block.txt",
+      "decision": "covered",
+      "note": "||googlesyndication.com^$third-party",
+      "as_rule": "||googlesyndication.com^$third-party",
+      "sample": "script\thttps://tpc.googlesyndication.com/a"
+    },
+    "||video-ad-stats.googlesyndication.com^": {
+      "source": "easyprivacy/easyprivacy_thirdparty.txt",
+      "decision": "covered",
+      "note": "||googlesyndication.com^$third-party",
+      "as_rule": "||googlesyndication.com^$third-party",
+      "sample": "script\thttps://video-ad-stats.googlesyndication.com/a"
     },
     "||www.youtube.com/playlist?list=$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/": {
       "source": "ubo/filters.txt",

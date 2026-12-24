@@ -20,7 +20,7 @@ Así se recuperó el bloqueo en 0.1.24 y así se amplía. Cada paso deja algo co
 
 | Paso | Qué se hace | Dónde queda |
 |---|---|---|
-| 1. Fuente | Ocho listas de uAssets, EasyList y EasyPrivacy avisan de rutas y campos nuevos. Las capturas del cliente de TV y las pruebas ADB confirman cuáles existen ahí. | [Vigilancia de reglas](../tooling/fluxshield-upstream.mjs) y [evidencia](evidence) |
+| 1. Fuente | Once listas de uAssets, EasyList y EasyPrivacy avisan de rutas y campos nuevos. Las capturas del cliente de TV y las pruebas ADB confirman cuáles existen ahí. | [Vigilancia de reglas](../tooling/fluxshield-upstream.mjs) y [evidencia](evidence) |
 | 2. Decisión | Cada entrada se adopta, se declara cubierta o se rechaza con su motivo. No se copian listas ni guiones: se escribe una regla propia para la ruta de TV. | [Inventario](../engine/content-filter/upstream/youtube-rules.lock.json) |
 | 3. Capa | Se elige la primera capa que lo resuelve (tabla siguiente). Si basta una regla de la gramática instalada, no se toca el código. | [Lista](../engine/content-filter/lists/default-rules.txt) o motor |
 | 4. Prueba | Un caso con anuncio que falle antes y pase después, y uno legítimo que quede intacto byte a byte. | [Pruebas del motor](../engine/content-filter/src/lib.rs) |
@@ -40,6 +40,19 @@ Las capas actúan en este orden. Cada una cubre lo que se escapa de la anterior:
 | 6. Aceleración residual | Un anuncio unido al flujo pasa silenciado y acelerado. | Solo con `ad-showing`. Apagada por defecto. |
 
 La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el inventario con la lista empaquetada: si una fuente añade una ruta o alguien retira una regla, falla y obliga a decidir.
+
+**Telemetría: qué se corta y qué se deja.**
+
+| Destino | Decisión |
+|---|---|
+| `log_event`, `api/stats/ads`, `ptracking`, `pagead`, `userpaneltv-pa` | Bloqueado. |
+| `adtrafficquality.google`, `2mdn.net`, `adservice.google.*`, `google.*/pagead/`, `fcmatch`, `csi.gstatic.com` | Bloqueado desde la generación 1798122434. |
+| Informes de fallos de Cobalt a `clients2.google.com/cr/report` | No pasan por FluxShield: los envía un proceso nativo. El [parche 0016](../engine/cobalt/patches/0016-local-crash-reports.patch) los deja en el aparato. Requiere APK. |
+| Informes de error de red del navegador (`gvt2.com` y similares) | Cobalt ya deniega su envío: no tiene gestor de permisos y Chromium los rechaza. Sin cambios. |
+| Métricas internas de Cobalt | Se entregan a la página, que decide si las envía. No se sabe a qué dirección. Mirar en una captura de TV. |
+| `api/stats/playback`, `watchtime`, `delayplay` | Permitido: mantienen el historial y el punto donde se dejó el vídeo. |
+| `api/stats/qoe`, `api/stats/atr` | Permitido: calidad de la reproducción y comprobación del cliente. Ninguna lista de referencia los bloquea para todos los casos. |
+| Sonda `*-panelresearch.googlevideo.com` | Permitida: su fallo es lo que inicia el registro en el panel, y ese registro sí está bloqueado. |
 
 **Lo que no se hace y por qué.** No se bloquea `initplayback` sin `oad`: puede ser contenido. No se retienen respuestas de vídeo sin longitud: obligaría a copiar todo el vídeo en la TV. No se quita `adSlotRenderer` como miembro: dejaría un objeto vacío en la lista y la página puede fallar. No se tocan `daiConfig` ni `adBreakHeartbeatParams`, que no programan por sí solos un anuncio que hayamos observado. Estos casos se reabren con una lectura de «Actividad» o una captura.
 
@@ -101,7 +114,7 @@ Las versiones siguientes corresponden a la revisión de la rama sobre 0.1.23. Pa
 ## Cómo revisar las fuentes de desarrollo
 
 - [Vigilancia de versiones](../tooling/check-upstream-versions.py) e [inventario de dependencias](../tooling/development-sources.txt). Comparar el pin publicado de adblock-rust con `master` y la rama de versión configurada cuando exista. Si una rama desaparece tras una integración, comprobar el historial. Revisar también cambios de dominios, expresiones regulares, serialización y listas de sufijos. Para Cobalt usar [la revisión de parches](../tooling/check-upstream-fixes.py).
-- [Vigilancia de reglas](../tooling/fluxshield-upstream.mjs). La tabla `SOURCES` identifica ocho entradas de uAssets, EasyList y EasyPrivacy. El motor de uBlock Origin sirve de referencia para estudiar cambios de sintaxis. El APK ejecuta el motor Rust local. Las listas de referencia no se descargan directamente en la TV. Los scripts externos se excluyen.
+- [Vigilancia de reglas](../tooling/fluxshield-upstream.mjs). La tabla `SOURCES` identifica once entradas de uAssets, EasyList y EasyPrivacy. El filtro extrae las reglas que nombran a YouTube y las de los servidores publicitarios de Google que lo atienden, aunque la lista no nombre ningún sitio. Las listas que solo traen excepciones para otras webs quedan fuera. El motor de uBlock Origin sirve de referencia para estudiar cambios de sintaxis. El APK ejecuta el motor Rust local. Las listas de referencia no se descargan directamente en la TV. Los scripts externos se excluyen.
 - Para cada cambio relevante registrar repositorio, rama, SHA, ruta, problema, evidencia y decisión en [VALIDATION.md](VALIDATION.md). Revisar el diff completo desde el último punto verificado. Una alerta automática solo identifica candidatos. Dejar constancia de fuentes inaccesibles y de revisiones parciales.
 - Contrastar con las peticiones de TV y registrar cada decisión en el [inventario de reglas](../engine/content-filter/upstream/youtube-rules.lock.json). Una entrada marcada como cubierta necesita una prueba sobre la ruta exacta. Una regla de navegador de escritorio puede romper el inicio de sesión, las miniaturas o la reproducción en TV.
 

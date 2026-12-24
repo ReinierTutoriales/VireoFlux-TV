@@ -9,8 +9,13 @@
 ||doubleclick.net^$third-party
 ||googlesyndication.com^$third-party
 ||googleadservices.com^$third-party
-||adservice.google.com^$third-party
-||s0.2mdn.net^$third-party
+||adservice.google.$third-party
+||2mdn.net^$third-party
+||adtrafficquality.google^$third-party
+||google.*/pagead/$third-party
+||fcmatch.google.com^$third-party
+||fcmatch.youtube.com^
+||csi.gstatic.com^$third-party
 ||imasdk.googleapis.com^$third-party
 ||googletagservices.com^$third-party
 ||youtube.com/api/stats/ads^$xmlhttprequest,ping,image

@@ -111,3 +111,8 @@
 # ADR: docs/adr/0007-native-services.md
 # Removal condition: Pinned Starboard renderer includes Cobalt #13807 or equivalent.
 0015-decoded-statistics.patch
+
+# Purpose: Keep crash dumps on the device instead of uploading them to Google.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Upstream leaves crash upload consent to the embedder and it defaults to off.
+0016-local-crash-reports.patch

@@ -8,8 +8,9 @@ Status: accepted. The daily watcher and the signed rules channel are active. The
 - Copying upstream rules automatically is unsafe. On 2026-12-05, `quick-fixes.txt` carried a `videoplayback?expire=` rule bound to a timestamp range that would block every stream from January 2027. Most daily YouTube changes upstream are executable scriptlets, which FluxShield excludes by policy.
 
 ## Decision
-- **Daily detection.** The `fluxshield-upstream-watch` workflow runs `node tooling/fluxshield-upstream.mjs check` every day. It extracts the YouTube TV-relevant rules of the eight reference files and compares them with `engine/content-filter/upstream/youtube-rules.lock.json`.
+- **Daily detection.** The `fluxshield-upstream-watch` workflow runs `node tooling/fluxshield-upstream.mjs check` every day. It extracts the YouTube TV-relevant rules of the eleven reference files and compares them with `engine/content-filter/upstream/youtube-rules.lock.json`.
   - Network rules count when their pattern or `domain=` names a YouTube host.
+  - Since 2026-12-24, blocks for the Google ad and measurement hosts that serve YouTube count too, even when they name no site. The files that hold them (`easylist_adservers`, `easylist_thirdparty`, `easyprivacy_general`, `easyprivacy_thirdparty`, `easyprivacy_trackingservers_thirdparty`) replace the two allowlist files, whose only matches disabled cosmetic filters that FluxShield does not package.
   - Cosmetic rules count when they target TV client elements (`ytlr`).
   - Scriptlets count only through the ad-data keys they remove and the endpoints they match. Changes to scriptlet text alone are not review signals.
 - **Read-only signal.** The workflow has `contents: read`, never edits rules and never opens pull requests. A changed upstream set fails the run, and its step summary lists each change. Upstream text is parsed as data, never executed, and printed only on indented lines, so it cannot start a workflow command.
@@ -22,7 +23,7 @@ Status: accepted. The daily watcher and the signed rules channel are active. The
 - **Known-fix check.** Before designing a solution for a FluxShield failure, check the latest upstream watch, the relevant upstream change history and the pinned Cobalt implementation. If a maintained fix covers the same TV request, response path or renderer, confirm its match on the TV client and adapt the smallest relevant rule or supported platform change. Record the source revision, matching evidence and playback regression check. If the fix is already covered, record that decision and keep one implementation.
 - **Adoption criteria.**
   - Network block or prune-key data only; no scriptlets, no `redirect` resources.
-  - A rule is adopted only when the current TV client requests the target, checked by passive observation or in its scripts.
+  - A rule is adopted only when the current TV client requests the target, checked by passive observation or in its scripts. Exception: a host that only serves Google's ad system can be adopted as prevention, with a note, because ad playback has not been observed in full and such a host carries no content.
   - Rules that touch `googlevideo` playback, depend on dates, or depend on the interface language need explicit evidence that playback is unaffected.
   - Each adopted rule carries a host test and its source attribution.
 - **Release path.**
