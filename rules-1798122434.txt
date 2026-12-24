@@ -9,8 +9,13 @@
 ||doubleclick.net^$third-party
 ||googlesyndication.com^$third-party
 ||googleadservices.com^$third-party
-||adservice.google.com^$third-party
-||s0.2mdn.net^$third-party
+||adservice.google.$third-party
+||2mdn.net^$third-party
+||adtrafficquality.google^$third-party
+||google.*/pagead/$third-party
+||fcmatch.google.com^$third-party
+||fcmatch.youtube.com^
+||csi.gstatic.com^$third-party
 ||imasdk.googleapis.com^$third-party
 ||googletagservices.com^$third-party
 ||youtube.com/api/stats/ads^$xmlhttprequest,ping,image
@@ -19,7 +24,7 @@
 
 ! Adapted from uBlock Origin uAssets (GPL-3.0, https://github.com/uBlockOrigin/uAssets), checked 2026-12-05:
 ! TV client ad-stream initialization (filters/filters.txt). `important` overrides the googlevideo playback exception below.
-||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xmlhttprequest,important,domain=youtube.com
+/^https?:\/\/(?:[a-z0-9-]+\.)*googlevideo\.com\/initplayback\?(?:[^&#]*&)*(?:source=youtube&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*oad=[^&#]*|source=youtube&(?:[^&#]*&)*oad=[^&#]*&(?:[^&#]*&)*c=TVHTML5|c=TVHTML5&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*oad=[^&#]*|c=TVHTML5&(?:[^&#]*&)*oad=[^&#]*&(?:[^&#]*&)*source=youtube|oad=[^&#]*&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*c=TVHTML5|oad=[^&#]*&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*source=youtube)(?:[&#]|$)/$xmlhttprequest,important,domain=youtube.com
 ! Client telemetry batches (filters/privacy.txt).
 ||youtube.com/youtubei/v1/log_event
 ! Mid-roll ad-break requests. The endpoint was confirmed in the TV player script (player 05692067,
@@ -53,10 +58,15 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune next,browse,search member playerAds
 ! Player ad schedules. With ads.fast-forward they are kept, so the player can run its ads, and
 ! the module fast-forwards them muted while the player shows them.
-!vf-prune player,reel/* member adPlacements unless ads.fast-forward
-!vf-prune player,reel/* member adSlots unless ads.fast-forward
-!vf-prune player,reel/* member playerAds unless ads.fast-forward
-!vf-prune next,browse,search,guide element adSlotRenderer
+!vf-prune player,get_watch,reel/* member adPlacements unless ads.fast-forward
+!vf-prune player,get_watch,reel/* member adSlots unless ads.fast-forward
+!vf-prune player,get_watch,reel/* member playerAds unless ads.fast-forward
+! The TV client resolves links through navigation/resolve_url, whose response can carry the player
+! response of the video it opens (key and endpoint tracked in upstream/youtube-rules.lock.json).
+!vf-prune navigation/resolve_url member adPlacements unless ads.fast-forward
+!vf-prune navigation/resolve_url member adSlots unless ads.fast-forward
+!vf-prune navigation/resolve_url member playerAds unless ads.fast-forward
+!vf-prune next,browse,search,guide,get_watch,reel/* element adSlotRenderer
 ! Streaming wait cap. With ads removed, a streaming response can tell the player to wait seconds
 ! for an ad that no longer exists before it requests video; waits above 500 ms are lowered to
 ! 500 ms. The cap still spaces requests if the server keeps answering with a wait.
@@ -70,8 +80,10 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune browse element tvMastheadRenderer
 ! Ad entries in the Shorts sequence.
 !vf-prune reel/* element command.reelWatchEndpoint.adClientParams.isAd=true
-! Shopping cards over the video. Other timely actions (up next, skip intro, music) are kept.
+! Shopping cards and the league watermark over the video. Other timely actions (up next, skip
+! intro, music) are kept.
 !vf-prune next element timelyActionRenderer.type="TIMELY_ACTION_TYPE_SHOPPING"
+!vf-prune next element timelyActionRenderer.type="TIMELY_ACTION_TYPE_NFL_WATERMARK"
 ! Promotion bar over the video, delivered in player messages and in the watch overlay.
 !vf-prune player,next member mealbarPromoRenderer
 ! FluxClarity options.
