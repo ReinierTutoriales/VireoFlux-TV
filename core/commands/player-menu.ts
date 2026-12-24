@@ -5,11 +5,15 @@ import type { FluxMessageKey } from '../../modules/interface/flux-strings.js';
 /** Resolves menu labels in the active UI language. */
 export type FluxMenuLabel = (key: FluxMessageKey) => string;
 
+/** VireoPlayTV action rows the player's settings menu runs, by row id. */
+export const PLAYER_MENU_ACTIONS = ['playback.share', 'display.pictureInPicture', 'display.blackScreen'] as const;
+export type PlayerMenuAction = (typeof PLAYER_MENU_ACTIONS)[number];
+
 /** A VireoPlayTV choice row now: its stored value and its text in the active UI language. */
 export interface FluxMenuState {
   readonly playerManaged?: () => boolean;
   /** Whether a playback action has something to act on now; its row is left out otherwise. */
-  readonly available?: (command: 'playback.next' | 'skip.undo' | 'skip.highlight') => boolean;
+  readonly available?: (command: 'playback.next' | 'skip.undo' | 'skip.highlight' | PlayerMenuAction) => boolean;
   readonly onPlayerLevel?: (level: string) => void;
   readonly value: (itemId: string) => string | null;
   readonly text: (itemId: string) => string | null;
@@ -127,13 +131,17 @@ function makeMenuActionItem(
   };
 }
 
-// Icon names from the TV client's own icon table (kabuki 20261216).
+// Icon names from the TV client's own icon table (kabuki 20261216), except OPEN_IN_NEW, TV and
+// EYE_OFF: another client draws those in this menu (docs/VALIDATION.md, player menu actions).
 const PLAYBACK_ENTRIES = [
   ['vireoplay.choice.quality', 'menu.maxQuality', 'flux.ui.openChoice', { icon: 'VIDEO_QUALITY', opensPanel: true }],
   ['vireoplay.choice.audio', 'menu.audioFormat', 'flux.ui.openChoice', { icon: 'AUDIOTRACK', opensPanel: true }],
   ['vireoplay.playback.next', 'menu.next', 'flux.playback.next', { icon: 'SKIP_NEXT', opensPanel: false }],
   ['vireoplay.skip.highlight', 'menu.highlight', 'flux.skip.highlight', { icon: 'SKIP_NEXT', opensPanel: false }],
   ['vireoplay.skip.undo', 'menu.undoSkip', 'flux.skip.undo', { icon: 'UNDO', opensPanel: false }],
+  ['vireoplay.action.share', 'menu.share', 'flux.ui.runAction', { icon: 'OPEN_IN_NEW', opensPanel: false }],
+  ['vireoplay.action.pictureInPicture', 'menu.pictureInPicture', 'flux.ui.runAction', { icon: 'TV', opensPanel: false }],
+  ['vireoplay.action.screenOff', 'menu.screenOff', 'flux.ui.runAction', { icon: 'EYE_OFF', opensPanel: false }],
   ['vireoplay.settings.open', 'menu.settings', 'flux.ui.toggleSettings', { icon: 'SETTINGS', opensPanel: true }],
 ] as const;
 const QUEUE_ENTRIES = [
@@ -144,6 +152,11 @@ const MENU_IDS = new Set<string>([...PLAYBACK_ENTRIES, ...QUEUE_ENTRIES].map(([i
 const CHOICE_ROWS: Readonly<Record<string, string>> = {
   'vireoplay.choice.quality': 'smartSpeed.preferredQuality',
   'vireoplay.choice.audio': 'smartSpeed.audioFormat',
+};
+const ACTION_ROWS: Readonly<Record<string, PlayerMenuAction>> = {
+  'vireoplay.action.share': 'playback.share',
+  'vireoplay.action.pictureInPicture': 'display.pictureInPicture',
+  'vireoplay.action.screenOff': 'display.blackScreen',
 };
 
 // The client reuses popup commands across titles. Edit only the forwarded player popup,
@@ -194,6 +207,11 @@ function injectMenuEntries(cmd: Record<string, unknown>, label: FluxMenuLabel, m
     if ((id === 'vireoplay.playback.next' && available?.('playback.next') === false) ||
         (id === 'vireoplay.skip.highlight' && available?.('skip.highlight') !== true) ||
         (id === 'vireoplay.skip.undo' && available?.('skip.undo') === false)) continue;
+    const row = ACTION_ROWS[id];
+    if (row) {
+      if (available?.(row) === true) items.push(makeMenuActionItem(overlay, id, label(key), action, look, { item: row }));
+      continue;
+    }
     const item = CHOICE_ROWS[id];
     if (item) {
       // The list rows exist only in the overlay panel; the value is read each time the menu opens.

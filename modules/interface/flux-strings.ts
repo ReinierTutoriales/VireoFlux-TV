@@ -142,6 +142,9 @@ const EN = {
   'menu.audioFormat': 'Preferred audio',
   'menu.next': 'Next in queue',
   'menu.undoSkip': 'Undo skip',
+  'menu.share': 'Share this video',
+  'menu.pictureInPicture': 'Picture-in-picture',
+  'menu.screenOff': 'Screen off',
   'menu.highlight': 'Go to highlight',
   'menu.settings': 'VireoPlayTV',
   'menu.playNext': 'Play next',
@@ -330,6 +333,9 @@ const ES: Record<FluxMessageKey, string> = {
   'menu.audioFormat': 'Audio preferido',
   'menu.next': 'Siguiente en la cola',
   'menu.undoSkip': 'Deshacer salto',
+  'menu.share': 'Compartir este video',
+  'menu.pictureInPicture': 'Imagen en imagen',
+  'menu.screenOff': 'Apagar pantalla',
   'menu.highlight': 'Ir al momento destacado',
   'menu.settings': 'VireoPlayTV',
   'menu.playNext': 'Reproducir a continuación',
@@ -457,6 +463,10 @@ const ES_ITEMS: Readonly<Record<string, { readonly label: string; readonly descr
   'smartSkip.enabled': {
     label: 'Saltar partes marcadas',
     description: 'Las que marcó la comunidad SponsorBlock',
+  },
+  'smartSkip.showOnBar': {
+    label: 'Mostrar en la barra de progreso',
+    description: 'Marca en color las partes de las categorías en uso',
   },
   'smartSkip.highlight': {
     label: 'Ir al momento destacado',

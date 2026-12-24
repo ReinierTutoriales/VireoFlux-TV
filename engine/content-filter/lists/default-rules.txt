@@ -70,8 +70,10 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune browse element tvMastheadRenderer
 ! Ad entries in the Shorts sequence.
 !vf-prune reel/* element command.reelWatchEndpoint.adClientParams.isAd=true
-! Shopping cards over the video. Other timely actions (up next, skip intro, music) are kept.
+! Shopping cards and the league watermark over the video. Other timely actions (up next, skip
+! intro, music) are kept.
 !vf-prune next element timelyActionRenderer.type="TIMELY_ACTION_TYPE_SHOPPING"
+!vf-prune next element timelyActionRenderer.type="TIMELY_ACTION_TYPE_NFL_WATERMARK"
 ! Promotion bar over the video, delivered in player messages and in the watch overlay.
 !vf-prune player,next member mealbarPromoRenderer
 ! FluxClarity options.

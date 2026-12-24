@@ -75,6 +75,8 @@ export interface SmartSkipSettings {
   readonly categoryPolicies: Readonly<Record<SponsorCategory, SkipPolicy>>;
   /** Offers a jump to the moment the community marked as the point of the video. */
   readonly highlight: boolean;
+  /** Draws the parts of the active categories on the progress bar. */
+  readonly showOnBar: boolean;
   readonly channelAllowlist: readonly string[];
 }
 
@@ -340,6 +342,7 @@ const DEFAULT_SETTINGS: VireoPlaySettings = {
       filler: 'off',
     },
     highlight: false,
+    showOnBar: true,
     channelAllowlist: [],
   },
   clearView: {
@@ -613,6 +616,7 @@ function migrateSettings(raw: unknown): {
       ),
       categoryPolicies: sanitizeCategoryPolicies(smartSkipRaw['categoryPolicies']),
       highlight: readBoolean(smartSkipRaw['highlight'], DEFAULT_SETTINGS.smartSkip.highlight),
+      showOnBar: readBoolean(smartSkipRaw['showOnBar'], DEFAULT_SETTINGS.smartSkip.showOnBar),
       channelAllowlist: sanitizeIdList(smartSkipRaw['channelAllowlist']),
     },
     clearView: {

@@ -1,6 +1,6 @@
 import { discoveryCards, FluxDiscovery } from '../../modules/interface/flux-discovery.js';
 import { VIDEO_ID, isRecord } from '../validation/media-input.js';
-import { PLAYER_MENU_CHOICES, PLAYER_SETTING_CHOICES } from '../commands/tv-command-adapter.js';
+import { PLAYER_MENU_ACTIONS, PLAYER_MENU_CHOICES, PLAYER_SETTING_CHOICES, type PlayerMenuAction } from '../commands/tv-command-adapter.js';
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
@@ -14,6 +14,8 @@ import {
 import type { DisposeFn } from '../events/typed-event-bus.js';
 import { FluxPlaybackQueue, type QueuedVideoItem } from '../lifecycle/flux-queue.js';
 import { FluxDim } from '../../modules/display/flux-dim.js';
+import { SegmentBar } from '../../modules/playback/segment-bar.js';
+import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
 import { FluxShareOverlay, REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine, type PlaybackSessionSnapshot } from '../lifecycle/playback-state-machine.js';
@@ -163,6 +165,7 @@ export class VireoPlayRuntime {
   public readonly smartSkip: SmartSkipModule;
   public readonly clearView: ClearViewModule;
   public readonly display: FluxDisplayModule;
+  private readonly segmentBar: SegmentBar;
   public readonly pictureInPicture: FluxPictureInPicture;
   public readonly dim: FluxDim;
   public readonly share: FluxShareOverlay;
@@ -243,6 +246,7 @@ export class VireoPlayRuntime {
           this.smartSkip.goToHighlight(sessionId);
         });
       },
+      onMarks: (marks) => this.segmentBar.setMarks(marks),
       onAutoSkip: (category) => {
         this.ui.showActionToast(this.ui.text('toast.skipped', {
           category: localizeSkipCategory(this.ui.getLocale(), category),
@@ -284,6 +288,10 @@ export class VireoPlayRuntime {
       getDimAfterMinutes: () => this.config.get().display.dimAfterMinutes,
     });
     this.share = new FluxShareOverlay(doc);
+    this.segmentBar = new SegmentBar({
+      document: doc,
+      isAdShowing: () => findAdStateElement(this.player.getActiveVideo())?.classList?.contains('ad-showing') ?? false,
+    });
     this.ui = new FluxUIModule({
       getAudioLanguages: () => uniqueAudioLanguages(findPlayerApi(this.player.getActiveVideo())),
       getChoiceEnv: () => {
@@ -728,6 +736,14 @@ export class VireoPlayRuntime {
       execute: ({ item }) => this.ui.openChoiceList(item),
     });
 
+    this.commands.register<{ readonly item: PlayerMenuAction }, Promise<boolean>>({
+      id: 'ui.runAction',
+      description: "Run a VireoPlayTV action chosen in the player's own settings",
+      validateArgs: (args): args is { readonly item: PlayerMenuAction } =>
+        isRecord(args) && PLAYER_MENU_ACTIONS.some((id) => id === args['item']),
+      execute: ({ item }) => this.ui.runActionById(item),
+    });
+
     this.commands.register<{ readonly item: string; readonly value: string }, boolean>({
       id: 'ui.setChoice',
       description: "Store a quality or audio format chosen in the player's own settings",
@@ -919,6 +935,7 @@ export class VireoPlayRuntime {
 
     this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
       this.discovery.observe(previous, current);
+      this.segmentBar.onPlayback(current);
       if (previous.sessionId !== current.sessionId && current.videoId) this.freshenAutoplay(current.videoId);
       if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
           previous.playbackRate !== current.playbackRate) {
@@ -960,6 +977,7 @@ export class VireoPlayRuntime {
     try {
       await this.registry.disposeAll();
     } finally {
+      this.segmentBar.dispose();
       this.dim.dispose();
       this.share.dispose();
       this.queue.dispose();

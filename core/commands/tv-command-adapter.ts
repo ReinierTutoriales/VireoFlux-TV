@@ -1,6 +1,6 @@
 import { VIDEO_ID, isRecord } from '../validation/media-input.js';
 import { isAudioPanelReopen, playerSettingChoice, preparePopup, QUALITY_ITEM, type FluxMenuLabel, type FluxMenuState } from './player-menu.js';
-export { PLAYER_MENU_CHOICES, PLAYER_SETTING_CHOICES, type FluxMenuLabel, type FluxMenuState } from './player-menu.js';
+export { PLAYER_MENU_ACTIONS, PLAYER_MENU_CHOICES, PLAYER_SETTING_CHOICES, type FluxMenuLabel, type FluxMenuState, type PlayerMenuAction } from './player-menu.js';
 import type { CompatibilityAdapter, FluxCommandDispatcher } from './flux-command.js';
 import { formatMessage } from '../../modules/interface/flux-strings.js';
 
@@ -24,6 +24,7 @@ const MENU_COMMANDS = new Set([
   'ui.toggleSettings',
   'ui.openChoice',
   'ui.setChoice',
+  'ui.runAction',
   'queue.playNext',
   'queue.enqueue',
 ]);

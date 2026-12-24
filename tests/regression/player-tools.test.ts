@@ -287,6 +287,20 @@ describe('FluxDim', () => {
     dim.dispose();
   });
 
+  it('keeps the black screen while the key that chose it is still held', () => {
+    const { doc, view } = fakeDocument();
+    const dim = new FluxDim({ document: doc, playback: new PlaybackStateMachine(), getDimAfterMinutes: () => 0 });
+    // The client's menu acts on key-down, and the engine sends repeats as plain key-downs.
+    key(view, 'Enter');
+    expect(dim.showBlackScreen()).toBe(true);
+    expect(key(view, 'Enter').defaultPrevented).toBe(true);
+    expect(dim.getState()).toBe('black');
+    view.dispatchEvent(Object.assign(new Event('keyup'), { key: 'Enter' }));
+    key(view, 'Enter');
+    expect(dim.getState()).toBe('off');
+    dim.dispose();
+  });
+
   it('dims after idle playback, wakes on a consumed key, and follows the playback phase', () => {
     vi.useFakeTimers();
     try {

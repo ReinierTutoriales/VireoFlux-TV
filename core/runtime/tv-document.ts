@@ -1176,6 +1176,9 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           playerManaged: () => protectedTitle !== null || Boolean(runtime.player.getActiveVideo()?.mediaKeys),
           available: (command) => command === 'skip.undo' ? runtime.smartSkip.canUndoSkip()
             : command === 'skip.highlight' ? runtime.smartSkip.canGoToHighlight()
+            : command === 'playback.share' ? runtime.playback.getSnapshot().videoId !== null
+            : command === 'display.pictureInPicture' ? runtime.pictureInPicture.isSupported()
+            : command === 'display.blackScreen' ? true
             : runtime.queue.getPending().length > 0,
           onPlayerLevel: (level) => {
             const video = runtime.player.getActiveVideo();

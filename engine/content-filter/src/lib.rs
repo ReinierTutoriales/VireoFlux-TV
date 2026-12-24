@@ -1903,9 +1903,9 @@ mod tests {
             r#"{"messages":[{"other":1}],"v":1}"#
         );
 
-        // Shopping cards and promotion bars over the video go without any option; the other
-        // timely actions and messages stay.
-        let overlays = br#"{"playerOverlays":{"playerOverlayRenderer":{"timelyActionRenderers":[{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SHOPPING"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_UP_NEXT"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SKIP_INTRO"}}]}},"overlay":{"mealbarPromoRenderer":{"isVisible":true}}}"#;
+        // Shopping cards, the league watermark and promotion bars over the video go without any
+        // option; the other timely actions and messages stay.
+        let overlays = br#"{"playerOverlays":{"playerOverlayRenderer":{"timelyActionRenderers":[{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SHOPPING"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_NFL_WATERMARK"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_UP_NEXT"}},{"timelyActionRenderer":{"type":"TIMELY_ACTION_TYPE_SKIP_INTRO"}}]}},"overlay":{"mealbarPromoRenderer":{"isVisible":true}}}"#;
         let (status, out) = prune(handle, next, "", overlays);
         assert_eq!(status, VireoplayResponseStatus::Pruned);
         assert_eq!(

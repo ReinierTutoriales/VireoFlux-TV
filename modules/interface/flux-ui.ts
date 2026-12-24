@@ -679,6 +679,14 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     (s) => s.smartSkip.highlight,
     (s) => ({ ...s, smartSkip: { ...s.smartSkip, highlight: !s.smartSkip.highlight } }),
   ),
+  boolItem(
+    'smartSkip.showOnBar',
+    'SkipMore',
+    'Show on the progress bar',
+    'Colors the marked parts of the categories in use',
+    (s) => s.smartSkip.showOnBar,
+    (s) => ({ ...s, smartSkip: { ...s.smartSkip, showOnBar: !s.smartSkip.showOnBar } }),
+  ),
   ...ALL_SPONSOR_CATEGORIES.map((category) =>
     inRow(listItem(
       `smartSkip.policy.${category}`,
@@ -978,7 +986,7 @@ const SUBPAGES: readonly FluxUISubpageLayout[] = [
   {
     id: 'SkipMore', parent: 'Playback',
     sections: [
-      { title: null, rows: ['smartSkip.highlight', 'smartSkip.channelExemption'] },
+      { title: null, rows: ['smartSkip.showOnBar', 'smartSkip.highlight', 'smartSkip.channelExemption'] },
       {
         title: 'section.categories',
         rows: ALL_SPONSOR_CATEGORIES.filter((category) => !MAIN_SKIP_CATEGORIES.includes(category))
@@ -1646,6 +1654,13 @@ export class FluxUIModule implements FeatureModule {
       await this.config.update((current) => item.toggle(current));
     }
     return true;
+  }
+
+  /** Runs an action row from outside the panel, with the same feedback; false when it cannot run. */
+  public async runActionById(id: string): Promise<boolean> {
+    const item = this.items.find((candidate) => candidate.id === id);
+    if (!this.enabled || item?.kind !== 'action' || this.unavailable(item, this.config.get())) return false;
+    return this.runAction(item);
   }
 
   private async runAction(item: FluxUISettingItem): Promise<boolean> {

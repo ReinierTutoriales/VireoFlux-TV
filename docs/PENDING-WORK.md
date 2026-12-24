@@ -156,9 +156,9 @@ Ideas reviewed against the current TV client and player script (`tv-player-es6`,
 4. **Signed release provenance.**
    - Publish `SHA256SUMS.txt` and a build provenance attestation (`actions/attest-build-provenance`) for each APK release.
    - FluxUpdate already requires the SHA-256 digest; the attestation lets users verify which workflow run built the file.
-5. **Segment markers without skipping.**
-   - Add a FluxSkip per-category mode "mark only": show segments on the progress bar in their category colour and do not skip.
-   - Device gate: that drawing over the TV progress bar keeps D-pad focus and layout intact (**hypothesis**).
+5. **Segment markers.** Implemented 2026-12-24 for the categories in use, host-verified only ([evidence](VALIDATION.md#player-menu-actions-marked-parts-on-the-bar-and-the-nfl-watermark-2026-12-24)).
+   - Device gates: the marks sit on the real progress bar with and without chapters, hide with it, and D-pad focus is unchanged. The three new rows of the player's menu show their icons.
+   - Not included: a "mark only" mode that shows a category without skipping it.
 
 **Evaluate with device evidence**
 

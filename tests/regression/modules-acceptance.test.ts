@@ -1,3 +1,4 @@
+import type { BarMark } from '../../modules/playback/segment-bar.js';
 import crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
@@ -436,6 +437,7 @@ describe('SmartSkipModule acceptance', () => {
     const urls: string[] = [];
     const prompts: string[] = [];
     const seeks: number[] = [];
+    let marks: readonly BarMark[] = [];
     let now = 0;
     const videoId = 'highlight001';
     const skip = new SmartSkipModule({
@@ -449,12 +451,14 @@ describe('SmartSkipModule acceptance', () => {
           segments: [
             { UUID: 'intro-1', category: 'intro', actionType: 'skip', segment: [0, 8] },
             { UUID: 'poi-1', category: 'poi_highlight', actionType: 'poi', segment: [60, 60] },
+            { UUID: 'filler-1', category: 'filler', actionType: 'skip', segment: [70, 75] },
           ],
         }]), { status: 200 });
       },
       onSeekTo: (t) => seeks.push(t),
       onManualPrompt: () => prompts.push('intro'),
       onHighlightPrompt: () => prompts.push('highlight'),
+      onMarks: (next) => { marks = next; },
     });
     skip.enable();
     const play = (sessionId: number, currentTimeSec: number): void => {
@@ -474,6 +478,9 @@ describe('SmartSkipModule acceptance', () => {
     play(sessionId, 0.2);
     await vi.waitFor(() => expect(skip.canGoToHighlight()).toBe(true));
     expect(urls.at(-1)).toContain('actionTypes=["skip","poi"]');
+    // The progress bar gets the parts of the categories in use, and none once it is turned off.
+    expect(marks.map(({ category, startSec, endSec }) => [category, startSec, endSec]))
+      .toEqual([['intro', 0, 8], ['highlight', 60, null]]);
     // It waits until the intro prompt is gone, then appears once.
     play(sessionId, 1);
     expect(prompts).toEqual(['intro', 'intro']);
@@ -491,6 +498,11 @@ describe('SmartSkipModule acceptance', () => {
     play(sessionId, 55);
     expect(skip.canGoToHighlight()).toBe(false);
     expect(skip.goToHighlight()).toBe(false);
+    await config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, showOnBar: false } }));
+    expect(marks).toEqual([]);
+    play(sessionId, 20);
+    await vi.waitFor(() => expect(skip.canGoToHighlight()).toBe(true));
+    expect(marks).toEqual([]);
     skip.dispose();
   });
 });

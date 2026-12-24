@@ -70,7 +70,8 @@ export class FluxDim {
           return;
         }
         keys.consume(event);
-        this.wake();
+        // The key that turned the screen off may still be held; its repeats must not wake it.
+        if (!keys.isRepeat(event)) this.wake();
       },
       { capture: true, signal: this.controller.signal },
     );

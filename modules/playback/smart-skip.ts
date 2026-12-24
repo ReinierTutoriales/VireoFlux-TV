@@ -6,6 +6,7 @@ import {
   type SkipPolicy,
   type SponsorCategory,
 } from '../../core/configuration/configuration-store.js';
+import type { BarMark } from './segment-bar.js';
 import type { DisposeFn } from '../../core/events/typed-event-bus.js';
 import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type {
@@ -106,6 +107,7 @@ export class SmartSkipModule implements FeatureModule {
   private readonly onAutoSkip: ((category: SponsorCategory) => void) | undefined;
   private readonly deferForAd: (() => boolean) | undefined;
   private readonly onHighlightPrompt: ((sessionId: number) => void) | undefined;
+  private readonly onMarks: ((marks: readonly BarMark[]) => void) | undefined;
 
   private readonly cache = new Map<string, CacheEntry>();
   private readonly skippedUuidsInSession = new Set<string>();
@@ -136,6 +138,8 @@ export class SmartSkipModule implements FeatureModule {
     readonly deferForAd?: () => boolean;
     /** Called once per video when it has a highlight ahead. */
     readonly onHighlightPrompt?: (sessionId: number) => void;
+    /** The parts to draw on the progress bar: those of the open video, or none. */
+    readonly onMarks?: (marks: readonly BarMark[]) => void;
   }) {
     this.config = deps.config;
     this.playback = deps.playback;
@@ -147,6 +151,7 @@ export class SmartSkipModule implements FeatureModule {
     this.onAutoSkip = deps.onAutoSkip;
     this.deferForAd = deps.deferForAd;
     this.onHighlightPrompt = deps.onHighlightPrompt;
+    this.onMarks = deps.onMarks;
   }
 
   public initialize(): void {
@@ -296,9 +301,16 @@ export class SmartSkipModule implements FeatureModule {
       if (controller.signal.aborted || !this.enabled || current.sessionId !== snapshot.sessionId) {
         return;
       }
-      const { categoryPolicies: policies, highlight } = this.config.get().smartSkip;
+      const { categoryPolicies: policies, highlight, showOnBar } = this.config.get().smartSkip;
       this.activeSegments = normalizeSegmentsByPolicy(marks.segments, policies, current.durationSec);
       this.highlight = highlight ? marks.highlight : null;
+      if (showOnBar) {
+        // Each part keeps its own category here; the skip list above joins overlapping ones.
+        this.onMarks?.([
+          ...marks.segments.filter((segment) => policies[segment.category] !== 'off'),
+          ...(this.highlight ? [{ category: 'highlight' as const, startSec: this.highlight.timeSec, endSec: null }] : []),
+        ]);
+      }
       this.recomputeSchedule(current);
     } finally {
       sessionSignal.removeEventListener('abort', onAbort);
@@ -537,6 +549,7 @@ export class SmartSkipModule implements FeatureModule {
     this.activeSessionId = 0;
     this.skippedUuidsInSession.clear();
     this.lastSkipRecord = null;
+    this.onMarks?.([]);
   }
 }
 

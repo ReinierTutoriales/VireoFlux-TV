@@ -1347,7 +1347,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     adapter.dispose();
   });
 
-  it('leaves out player menu actions that have nothing to act on', () => {
+  it('leaves out player menu actions that have nothing to act on', async () => {
     const dispatcher = new FluxCommandDispatcher();
     const forwarded: unknown[] = [];
     const instance = { resolveCommand: (cmd: unknown) => { forwarded.push(cmd); return true; } };
@@ -1377,6 +1377,25 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     ready.add('skip.highlight');
     expect(shown()).toEqual([
       'vireoplay.playback.next', 'vireoplay.skip.highlight', 'vireoplay.skip.undo', 'vireoplay.settings.open',
+    ]);
+    // Share, picture-in-picture and screen off appear when the TV and the video allow them.
+    const run = vi.fn();
+    dispatcher.register({ id: 'ui.runAction', description: 'action', execute: run });
+    ready.clear();
+    ready.add('playback.share').add('display.pictureInPicture').add('display.blackScreen');
+    expect(shown()).toEqual([
+      'vireoplay.action.share', 'vireoplay.action.pictureInPicture', 'vireoplay.action.screenOff', 'vireoplay.settings.open',
+    ]);
+    const rows = (forwarded.at(-1) as typeof popup).openPopupAction.popup.overlayPanelRenderer
+      .content.overlayPanelItemListRenderer.items
+      .map((item) => item['compactLinkRenderer'] as { icon: { iconType: string }; serviceEndpoint: Record<string, unknown> });
+    expect(rows.slice(0, 3).map((row) => row.icon.iconType)).toEqual(['OPEN_IN_NEW', 'TV', 'EYE_OFF']);
+    for (const row of rows.slice(0, 3)) {
+      instance.resolveCommand(row.serviceEndpoint);
+      await Promise.resolve();
+    }
+    expect(run.mock.calls.map(([args]) => args)).toEqual([
+      { item: 'playback.share' }, { item: 'display.pictureInPicture' }, { item: 'display.blackScreen' },
     ]);
     adapter.dispose();
   });
