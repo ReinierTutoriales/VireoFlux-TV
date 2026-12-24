@@ -56,7 +56,12 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune player,get_watch,reel/* member adPlacements unless ads.fast-forward
 !vf-prune player,get_watch,reel/* member adSlots unless ads.fast-forward
 !vf-prune player,get_watch,reel/* member playerAds unless ads.fast-forward
-!vf-prune next,browse,search,guide,get_watch element adSlotRenderer
+! The TV client resolves links through navigation/resolve_url, whose response can carry the player
+! response of the video it opens (key and endpoint tracked in upstream/youtube-rules.lock.json).
+!vf-prune navigation/resolve_url member adPlacements unless ads.fast-forward
+!vf-prune navigation/resolve_url member adSlots unless ads.fast-forward
+!vf-prune navigation/resolve_url member playerAds unless ads.fast-forward
+!vf-prune next,browse,search,guide,get_watch,reel/* element adSlotRenderer
 ! Streaming wait cap. With ads removed, a streaming response can tell the player to wait seconds
 ! for an ad that no longer exists before it requests video; waits above 500 ms are lowered to
 ! 500 ms. The cap still spaces requests if the server keeps answering with a wait.

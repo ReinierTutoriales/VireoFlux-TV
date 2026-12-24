@@ -116,18 +116,19 @@ size_t vireoplay_request_max_bytes(void);
 // Most bytes vireoplay_content_filter_rewrite_request adds to a request body.
 size_t vireoplay_request_max_growth(void);
 
-// Returns true when the active snapshot marks player requests (`!vf-request no-ad-playback`,
-// optionally `unless <option>`) for these `options` and `url` is
-// https://www.youtube.com/youtubei/v1/player. NULL `filter` or `url` and non-UTF-8 input
-// return false.
+// Returns true when the active snapshot marks playback requests (`!vf-request no-ad-playback`,
+// optionally `unless <option>`) for these `options` and `url` is an endpoint that starts a
+// playback: player, get_watch or reel/reel_item_watch under https://www.youtube.com/youtubei/v1/.
+// NULL `filter` or `url` and non-UTF-8 input return false.
 bool vireoplay_content_filter_request_applies(const VireoplayContentFilter* filter,
                                               const char* url,
                                               const char* options);
 
-// Marks a player request body as playback without ads: inside
-// `playbackContext.contentPlaybackContext`, `isInlinePlaybackNoAd` is inserted as true or a
-// false value is replaced. On VIREOPLAY_RESPONSE_PRUNED, `out_buf` holds the new body and
-// `*out_len` its length, at most `length + vireoplay_request_max_growth()`. Any other status
+// Marks a playback request body as playback without ads: inside
+// `playbackContext.contentPlaybackContext`, which a combined request can nest in `playerRequest`,
+// `isInlinePlaybackNoAd` is inserted as true or a false value is replaced. On
+// VIREOPLAY_RESPONSE_PRUNED, `out_buf` holds the new body and `*out_len` its length, at most
+// `length + vireoplay_request_max_growth()`. Any other status
 // means the caller must send the original body unchanged. `out_buf` must not overlap `body`.
 VireoplayResponseStatus vireoplay_content_filter_rewrite_request(
     const VireoplayContentFilter* filter,

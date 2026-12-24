@@ -1105,10 +1105,10 @@ index 0000000..4174966
 +}
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.cc b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..a93cbf1
+index 0000000..f5e4838
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
-@@ -0,0 +1,686 @@
+@@ -0,0 +1,672 @@
 +#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
 +
 +#include <array>
@@ -1151,13 +1151,6 @@ index 0000000..a93cbf1
 +  constexpr std::string_view endpoint = "https://www.youtube.com/youtubei/v1/player";
 +  return url == endpoint ||
 +         (url.starts_with(endpoint) && url[endpoint.size()] == '?');
-+}
-+
-+// The other endpoints whose requests can start a playback.
-+bool IsOtherPlaybackRequest(std::string_view url) {
-+  const std::string_view endpoint = url.substr(0, url.find('?'));
-+  return endpoint == "https://www.youtube.com/youtubei/v1/get_watch" ||
-+         endpoint == "https://www.youtube.com/youtubei/v1/reel/reel_item_watch";
 +}
 +
 +// https://<host>.googlevideo.com/initplayback, with a query or path parameters.
@@ -1562,7 +1555,6 @@ index 0000000..a93cbf1
 +  const char* response_options = options ? options->data.c_str() : nullptr;
 +  if (!handle || !vireoplay_content_filter_request_applies(
 +                     handle->get(), spec.c_str(), response_options)) {
-+    RecordUnmarkedRequest(url, ContentEngineCounter::kUnmarkedRoute);
 +    return std::nullopt;
 +  }
 +  std::vector<uint8_t> marked(body.size() + vireoplay_request_max_growth());
@@ -1661,10 +1653,6 @@ index 0000000..a93cbf1
 +  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid()) {
 +    return;
 +  }
-+  const bool player = IsPlayerResponse(url.spec());
-+  if (!player && !IsOtherPlaybackRequest(url.spec())) {
-+    return;
-+  }
 +  scoped_refptr<RefCountedFilterHandle> handle;
 +  scoped_refptr<const base::RefCountedData<std::string>> options;
 +  {
@@ -1672,12 +1660,10 @@ index 0000000..a93cbf1
 +    handle = active_handle_;
 +    options = response_options_;
 +  }
-+  // Asked for the player endpoint: whether the rules mark requests at all.
 +  if (handle && vireoplay_content_filter_request_applies(
-+                    handle->get(),
-+                    "https://www.youtube.com/youtubei/v1/player",
++                    handle->get(), url.spec().c_str(),
 +                    options ? options->data.c_str() : nullptr)) {
-+    Count(player ? reason : ContentEngineCounter::kUnmarkedRoute);
++    Count(reason);
 +  }
 +}
 +
@@ -1695,8 +1681,8 @@ index 0000000..a93cbf1
 +                "responsesUnmatched", "keptByOption",
 +                "skippedStatus",      "skippedType",
 +                "skippedSize",        "skippedUnreadable",
-+                "streamStartsAllowed", "unmarkedRoute",
-+                "unmarkedForm",       "unmarkedContent",
++                "streamStartsAllowed", "unmarkedForm",
++                "unmarkedContent",
 +                "streamWaitsCapped",  "streamsWithoutLength"};
 +  base::Value::Dict dict;
 +  for (size_t i = 0; i < kNames.size(); ++i) {
@@ -1797,10 +1783,10 @@ index 0000000..a93cbf1
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.h b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..c5d316a
+index 0000000..dfd414c
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,211 @@
 +#ifndef COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1845,9 +1831,8 @@ index 0000000..c5d316a
 +  // Stream starts (`initplayback`) that no rule blocked. They can carry a player
 +  // response inside the stream, where the JSON rules do not reach.
 +  kStreamStartsAllowed,
-+  // Playback requests sent without the no-ads mark, by reason: another
-+  // endpoint, a body the engine does not read, or a body with nothing to mark.
-+  kUnmarkedRoute,
++  // Playback requests sent without the no-ads mark, by reason: a body the
++  // engine does not read, or a body with nothing to mark.
 +  kUnmarkedForm,
 +  kUnmarkedContent,
 +  // Streaming waits lowered to the cap, and responses that could not be checked
@@ -1957,9 +1942,8 @@ index 0000000..c5d316a
 +  // names its endpoint. Other responses, media included, are not counted.
 +  void RecordSkippedResponse(const GURL& url, ContentEngineCounter reason) const;
 +
-+  // Counts a playback request sent without the no-ads mark, while the active
-+  // rules mark player requests. Endpoints other than `player` count as
-+  // kUnmarkedRoute, and requests that start no playback are not counted.
++  // Counts a request sent without the no-ads mark, when the active rules mark
++  // requests to its endpoint. Other requests are not counted.
 +  void RecordUnmarkedRequest(const GURL& url,
 +                             ContentEngineCounter reason) const;
 +
@@ -2033,10 +2017,10 @@ index 0000000..641def6
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..77e1d33
+index 0000000..e0f01e4
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,1001 @@
+@@ -0,0 +1,1003 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -2500,6 +2484,8 @@ index 0000000..77e1d33
 +    return terminal.last_request_body();
 +  };
 +  EXPECT_EQ(send(kPlayerUrl), marked);
++  // The combined watch request nests the same context under playerRequest.
++  EXPECT_EQ(send("https://www.youtube.com/youtubei/v1/get_watch"), marked);
 +  // Other endpoints are sent unchanged.
 +  EXPECT_EQ(send("https://www.youtube.com/youtubei/v1/next"), original);
 +  // With "Fast-forward video ads" the player runs its ads: no mark.
@@ -2546,7 +2532,7 @@ index 0000000..77e1d33
 +      GURL("https://www.youtube.com/youtubei/v1/get_watch"), unreadable));
 +  EXPECT_FALSE(service->MarkPlayerRequest(
 +      GURL("https://www.youtube.com/youtubei/v1/next"), unreadable));
-+  EXPECT_EQ(count("unmarkedRoute"), 1);
++  EXPECT_EQ(count("unmarkedContent"), 2);
 +}
 +
 +TEST_F(ContentEngineEndToEndTest, CapsTheWaitOfASmallStreamingResponse) {

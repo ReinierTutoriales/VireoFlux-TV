@@ -1,5 +1,6 @@
 mod channel;
 mod codec;
+mod domains;
 mod request_policy;
 mod response;
 mod settings_entry;
@@ -173,6 +174,7 @@ unsafe fn compile_snapshot(
         let prune = PruneRules::parse(text)?;
         let stream_backoff_cap = stream_policy::parse_cap(text)?;
         let no_ad_playback = request_policy::parse_rule(text)?;
+        domains::install();
         let mut filters = FilterSet::new(false);
         filters.add_filter_list(
             text.to_owned(),
@@ -657,7 +659,7 @@ pub extern "C" fn vireoplay_request_max_growth() -> usize {
 }
 
 /// Reports whether the active snapshot marks player requests with these `options` and `url` is
-/// the player endpoint, so the engine reads only request bodies it may rewrite.
+/// an endpoint that starts a playback, so the engine reads only request bodies it may rewrite.
 ///
 /// # Safety
 /// A non-null `filter` must be a live handle. `url` and `options` must be NULL or
@@ -938,6 +940,7 @@ mod tests {
 
     #[test]
     fn empty_domain_entries_do_not_match_unrelated_sources() {
+        super::domains::install();
         let mut filters = super::FilterSet::new(false);
         filters.add_filter_list(
             "||include.test^$domain=|site.test\n||exclude.test^$domain=~|~site.test\n||empty.test^$domain=".to_owned(),
@@ -1812,7 +1815,12 @@ mod tests {
     #[test]
     fn ad_removal_is_the_same_for_protected_and_clear_titles() {
         let handle = default_handle();
-        for endpoint in ["player", "get_watch", "reel/reel_item_watch"] {
+        for endpoint in [
+            "player",
+            "get_watch",
+            "reel/reel_item_watch",
+            "navigation/resolve_url",
+        ] {
             let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}");
             for streams in [
                 r#""adaptiveFormats":[{"itag":137}]"#,
@@ -1828,6 +1836,82 @@ mod tests {
                 assert_eq!(String::from_utf8(out).unwrap(), format!("{{{kept}}}"));
             }
         }
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn packaged_rules_cover_every_reviewed_endpoint_and_key() {
+        // Names from upstream/youtube-rules.lock.json. A new one there must be placed here, and
+        // dropping coverage of any of them fails.
+        let lock: serde_json::Value =
+            serde_json::from_str(include_str!("../upstream/youtube-rules.lock.json")).unwrap();
+        let named: Vec<&str> = lock["scriptletEndpoints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|name| name.as_str())
+            // Browser pages in HTML, outside the TV API.
+            .filter(|name| !matches!(*name, "playlist" | "watch"))
+            .map(|name| match name {
+                "resolve_url" => "navigation/resolve_url",
+                "reel_watch_sequence" => "reel/reel_watch_sequence",
+                name => name,
+            })
+            .collect();
+        assert_eq!(named.len(), 4, "{named:?}");
+        let handle = default_handle();
+        for endpoint in
+            named
+                .into_iter()
+                .chain(["next", "browse", "search", "reel/reel_item_watch"])
+        {
+            let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false");
+            for key in ["adPlacements", "adSlots", "playerAds"] {
+                for (body, kept) in [
+                    (format!(r#"{{"{key}":[{{}}],"v":1}}"#), r#"{"v":1}"#),
+                    (
+                        format!(r#"[{{"playerResponse":{{"v":1,"{key}":[{{}}]}}}}]"#),
+                        r#"[{"playerResponse":{"v":1}}]"#,
+                    ),
+                ] {
+                    let (status, out) = prune(handle, &url, "", body.as_bytes());
+                    assert_eq!(status, VireoplayResponseStatus::Pruned, "{endpoint} {key}");
+                    assert_eq!(out, kept.as_bytes(), "{endpoint} {key}");
+                }
+            }
+        }
+        for endpoint in [
+            "next",
+            "browse",
+            "search",
+            "guide",
+            "get_watch",
+            "reel/reel_watch_sequence",
+        ] {
+            let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}");
+            let (_, out) = prune(
+                handle,
+                &url,
+                "",
+                br#"{"entries":[{"adSlotRenderer":{}},{"v":1}]}"#,
+            );
+            assert_eq!(out, br#"{"entries":[{"v":1}]}"#, "{endpoint}");
+        }
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn prefetched_playback_loses_its_ads_and_keeps_the_rest() {
+        let handle = default_handle();
+        let url = "https://www.youtube.com/youtubei/v1/navigation/resolve_url";
+        let body = br#"{"endpoint":{"watchEndpoint":{"videoId":"a","unserializedPrefetchData":{"playerResponse":{"adPlacements":[1],"streamingData":{"licenseInfos":[1]},"playerAds":[1],"adBreakHeartbeatParams":"Q0FB","adSlots":[1]}}}}}"#;
+        let (status, out) = prune(handle, url, "", body);
+        assert_eq!(status, VireoplayResponseStatus::Pruned);
+        assert_eq!(out, br#"{"endpoint":{"watchEndpoint":{"videoId":"a","unserializedPrefetchData":{"playerResponse":{"streamingData":{"licenseInfos":[1]},"adBreakHeartbeatParams":"Q0FB"}}}}}"#);
+        let plain = br#"{"endpoint":{"browseEndpoint":{"browseId":"UCa"}}}"#;
+        let (status, out) = prune(handle, url, "", plain);
+        assert_eq!(status, VireoplayResponseStatus::Unchanged);
+        assert!(out.is_empty());
         unsafe { vireoplay_content_filter_destroy(handle) };
     }
 

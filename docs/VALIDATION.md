@@ -2130,3 +2130,23 @@ Owner request: make the blocker lighter and more effective without losing covera
 - **Why counters before rules.** Run against the engine, these cases pass today: `initplayback` without `oad`, playback requests through `get_watch` or `reel/reel_item_watch` for the mark, streaming responses without a length for the cap, and `adSlotRenderer` nested in another renderer, outside an array or in `reel`. Whether the TV client uses them is not known. New rules or marks wait for a device reading or a captured response. A `member` rule for `adSlotRenderer` would leave an empty object in its list; use `element`.
 - **Checks.** `npm run check` (409 tests, Node 22, not the pinned 26.15.1), 81 Rust tests in debug and release, formatting, Clippy with warnings denied and the x86-64 module link with 22 exports passed. The same 81 tests passed as a 32-bit ARMv7 Linux build under emulation, which exercises the 4-byte word. Every `tooling/test-*` and the upstream rule check passed. The host service harness covers each new counter, its exclusions and the switch off. All 15 patches apply in order on the pinned Cobalt commit. The Android NDK was not reachable, so the Android module link is left to CI.
 - **Not verified.** The Cobalt build, the new GTest `CountsPlaybackThatTheRulesDoNotReach` and a TV. No independent review of the native patch was available. On ARMv7 compare Home and search with the previous APK, and read the activity row after a video with and without an ad.
+
+## FluxShield wider coverage and a smaller engine (2026-12-24)
+
+Owner request: block more with our own approach, simplify the engine without losing effect, and document the method. Baseline `6f9827e`. The method is in [FLUXSHIELD.md](FLUXSHIELD.md#método-de-la-fuente-a-la-tv).
+
+| Case, run against the engine | Before | After | Delivery |
+|---|---|---|---|
+| Ad schedules in a prefetched player response, `navigation/resolve_url` | kept | removed | rules |
+| Ad tile in a Shorts list, `reel/*` | kept | removed | rules |
+| No-ads mark on `get_watch` | not sent | sent | APK |
+| No-ads mark on `reel/reel_item_watch` | not sent | sent | APK |
+
+- **Sources.** The eight reference lists had no reviewable change. The first case comes from an endpoint and keys they already named, crossed with the endpoints the TV client was seen calling. Whether the TV client receives ads through these four paths today is not known.
+- **Rules.** Generation 1798121142, grammar 3. Installed 0.1.24 clients can read them.
+- **Domain resolver.** `src/domains.rs` replaces `addr`, `psl` and `psl-types` through the extension point of adblock-rust; the vendored source is untouched. The stripped x86-64 module goes from 3,573,288 to 2,770,496 bytes (22% smaller). 7,680 network decisions take 123 million instructions instead of 139 million (11% fewer, Callgrind, start-up included).
+- **Same decisions.** 218,880 network decisions gave the same result before and after: 1,710 hosts, mostly from the reference lists, four paths, eight page origins and four resource types, with the packaged rules plus five synthetic `third-party` and `domain=` rules. 4,150 were blocked in both. 60,000 mutated guide, browse, search and player bodies outside the changed endpoints gave the same status and bytes.
+- **Regression guard.** `packaged_rules_cover_every_reviewed_endpoint_and_key` reads the endpoint names from the rule inventory and fails if one loses its schedule rules or a new one appears.
+- **Counters.** The other-route counter is gone, because those routes are now marked. The unsupported-body and nothing-to-change counters cover them.
+- **Checks.** `npm run check` (409 tests, Node 22, not the pinned 26.15.1), 86 Rust tests in debug, release and as a 32-bit ARMv7 Linux build under emulation, formatting, Clippy with warnings denied, the x86-64 module link with 22 exports, every `tooling/test-*` and the upstream rule check passed. Only files that patch 0001 adds changed in the patch series.
+- **Not verified.** The Cobalt build, the updated GTest, the Android NDK link and a TV. No independent review of the native patch was available. On a TV, open a link that resolves to a video, play several Shorts, and check that playback starts and that the activity row counts changed requests.

@@ -66,7 +66,6 @@ const SKIP_REASONS = [
   'skippedSize',
   'skippedUnreadable',
   'streamStartsAllowed',
-  'unmarkedRoute',
   'unmarkedForm',
   'unmarkedContent',
   'streamsWithoutLength',
