@@ -1,0 +1,116 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+index 64efb50ed2b..53e2d85918f 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+@@ -736,6 +736,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+               if (webContents == mVireoPlayObservedWebContents && page != mVireoPlayPrimaryPage) {
+                 mVireoPlayPrimaryPage = page;
+                 mVireoPlayPendingActivation = null;
++                mVireoPlayFrameRate = 0f;
++                setPreferredDisplayMode(0);
+                 Shell activeShell = getActiveShell();
+                 if (activeShell != null && activeShell == mVireoPlayDocumentStartShell) {
+                   mVireoPlayLastInjectedPage = page;
+@@ -1013,6 +1015,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       if (!isVireoPlayBundleActive(contents)) return;
+       mVireoPlayFrameRate = fps;
+       mVireoPlayFrameRateSeamless = seamlessOnly;
++      if (fps == 0f) setPreferredDisplayMode(0);
+       if (mVireoPlayInPip) {
+         // Another app fills the screen: the hint is applied when this one does again.
+         deliverFrameRateResult(page, contents, token, "accepted");
+@@ -1139,7 +1142,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+     try {
+       Display display = fps == 0f ? null : DisplayUtil.getDefaultDisplay();
+       boolean matching = !seamlessOnly && display != null
+-          && Math.abs(display.getMode().getRefreshRate() - fps) < 0.01f;
++          && refreshFits(display.getMode().getRefreshRate(), fps);
+       int compatibility = fps == 0f
+           ? Surface.FRAME_RATE_COMPATIBILITY_DEFAULT : Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE;
+       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+@@ -1150,6 +1153,23 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+         surface.setFrameRate(fps, compatibility);
+       }
+       if (matching) return "accepted-matching-mode";
++      if (seamlessOnly || display == null) {
++        setPreferredDisplayMode(0);
++      } else {
++        int modeId = displayModeFor(display, fps);
++        if (modeId == 0) {
++          setPreferredDisplayMode(0);
++          return "accepted-no-mode";
++        }
++        // Android ignores a frame rate that needs a blank unless the TV setting is "Always", and
++        // TVs come with "Seamless only". The viewer asked for the switch, so ask for the mode.
++        String preference = matchContentFrameRatePreference();
++        if (!"always".equals(preference) && !"never".equals(preference)) {
++          setPreferredDisplayMode(modeId);
++          return "accepted-mode-switch";
++        }
++        setPreferredDisplayMode(0);
++      }
+       // A seamless-only hint changes nothing when no seamless rate of the current mode fits the
+       // content; report it so the viewer learns why the video still judders.
+       if (seamlessOnly && display != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+@@ -1165,6 +1185,53 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+     }
+   }
+ 
++  /** The mode of the current resolution that shows fps content evenly, or 0. */
++  private static int displayModeFor(Display display, float fps) {
++    Display.Mode current = display.getMode();
++    Display.Mode[] modes = display.getSupportedModes();
++    int[] ids = new int[modes.length];
++    float[] rates = new float[modes.length];
++    for (int i = 0; i < modes.length; i++) {
++      if (modes[i].getPhysicalWidth() != current.getPhysicalWidth()
++          || modes[i].getPhysicalHeight() != current.getPhysicalHeight()) continue;
++      ids[i] = modes[i].getModeId();
++      rates[i] = modes[i].getRefreshRate();
++    }
++    return evenModeId(ids, rates, fps);
++  }
++
++  /** The fastest even rate up to 60 Hz, else the slowest above it; equal rates go to the closest. */
++  static int evenModeId(int[] ids, float[] rates, float fps) {
++    int best = -1;
++    for (int i = 0; i < ids.length; i++) {
++      if (ids[i] == 0 || !refreshFits(rates[i], fps)) continue;
++      if (best < 0) {
++        best = i;
++        continue;
++      }
++      int rate = Math.round(rates[i]);
++      int bestRate = Math.round(rates[best]);
++      if (rate == bestRate) {
++        if (unevenness(rates[i], fps) < unevenness(rates[best], fps)) best = i;
++      } else if (bestRate > 60 ? rate < bestRate : rate <= 60 && rate > bestRate) {
++        best = i;
++      }
++    }
++    return best < 0 ? 0 : ids[best];
++  }
++
++  private static float unevenness(float rate, float fps) {
++    float repeats = rate / fps;
++    return Math.abs(repeats - Math.round(repeats));
++  }
++
++  private void setPreferredDisplayMode(int modeId) {
++    android.view.WindowManager.LayoutParams attributes = getWindow().getAttributes();
++    if (attributes.preferredDisplayModeId == modeId) return;
++    attributes.preferredDisplayModeId = modeId;
++    getWindow().setAttributes(attributes);
++  }
++
+   /** Whether the mode's rate or one of its seamless alternatives shows each frame of fps content evenly. */
+   static boolean fitsSeamlessly(float current, float[] alternatives, float fps) {
+     if (refreshFits(current, fps)) return true;
+@@ -2007,6 +2074,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+     super.onStop();
+     mVireoPlayStopping = false;
+     mVireoPlayFrameRate = 0f;
++    setPreferredDisplayMode(0);
+ 
+     if (useStarboardLifeCycle()) {
+       // Going to the background is Conceal in the Starboard lifecycle (see

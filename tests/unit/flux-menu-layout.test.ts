@@ -1,14 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore, InMemoryStorageAdapter } from '../../core/configuration/configuration-store.js';
 import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
 import { actionItem, FluxUIModule, MENU_ROW_IDS } from '../../modules/interface/flux-ui.js';
 
-/** Menu redesign 2026-12-20: TV Material 3 settings lists with switches, lists and sections only. */
+/** Menu redesign 2026-12-24: six categories always in view, selectors changed in place. */
 
-const PAGES = [
-  'Protection', 'Video', 'Audio', 'Playback', 'Skip', 'Captions', 'Display', 'Clarity',
-  'Interface', 'Updates', 'Support',
+const CATEGORIES = ['Ads', 'Home', 'Video', 'Audio', 'Playback', 'System'];
+const SUBPAGES = [
+  'Activity', 'Hidden', 'VideoMore', 'AudioMore', 'CaptionStyle', 'SkipMore', 'PlaybackMore',
+  'Accessibility', 'Updates', 'Backup', 'Support',
 ];
+const PAGES = [...CATEGORIES, ...SUBPAGES];
 
 type FakeEl = {
   id: string;
@@ -17,6 +19,7 @@ type FakeEl = {
   textContent: string;
   tabIndex: number;
   dataset: Record<string, string>;
+  style: Record<string, string>;
   attrs: Record<string, string>;
   children: FakeEl[];
   removed: boolean;
@@ -34,7 +37,7 @@ function fakeDocument(): { doc: Document; body: FakeEl } {
   let active: FakeEl | null = null;
   const makeEl = (): FakeEl => {
     const el: FakeEl = {
-      id: '', className: '', type: '', textContent: '', tabIndex: 0, dataset: {}, attrs: {}, children: [], removed: false,
+      id: '', className: '', type: '', textContent: '', tabIndex: 0, dataset: {}, style: {}, attrs: {}, children: [], removed: false,
       get isConnected() { return !el.removed; },
       setAttribute(k, v) { el.attrs[k] = v; },
       getAttribute(k) { return el.attrs[k] ?? null; },
@@ -57,16 +60,26 @@ function fakeDocument(): { doc: Document; body: FakeEl } {
 }
 
 const walk = (node: FakeEl | undefined): FakeEl[] =>
-  node ? [node, ...node.children.flatMap((child) => walk(child))] : [];
+  node && !node.removed ? [node, ...node.children.flatMap((child) => walk(child))] : [];
+
+const press = async (ui: FluxUIModule, ...keys: string[]): Promise<void> => {
+  for (const key of keys) ui.routeKey(key);
+  await ui.settled();
+};
+
+/** Moves focus inside the open page to the row with this id. */
+function focusRow(ui: FluxUIModule, id: string): void {
+  const position = ui.pageRows(ui.getView()).indexOf(id);
+  expect(position, id).toBeGreaterThanOrEqual(0);
+  while (ui.getFocusedIndex() !== position) ui.routeKey(ui.getFocusedIndex() < position ? 'ArrowDown' : 'ArrowUp');
+}
 
 function panelRows(body: FakeEl): FakeEl[] {
-  const overlay = body.children.find((c) => c.id === 'vireoplay-tv-settings-overlay');
-  const panel = overlay?.children.filter((c) => !c.removed).at(-1);
-  return walk(panel).filter((c) => c.className.split(' ').includes('vireoplay-setting-row'));
+  return walk(body).filter((c) => c.className.split(' ').includes('vireoplay-setting-row'));
 }
 
 describe('FluxUI menu layout', () => {
-  it('places every row once, on its page, with no left and right steppers', async () => {
+  it('places every row once, on its page, with one kind of control', async () => {
     const { doc, body } = fakeDocument();
     const runtime = new VireoPlayRuntime({ document: doc, hardwareVideoCodecs: ['vp9'] });
     const ui = runtime.ui;
@@ -81,18 +94,20 @@ describe('FluxUI menu layout', () => {
       expect(ui.openPage(page)).toBe(true);
       const rendered = panelRows(body);
       expect(rendered.map((row) => row.dataset['id'])).toEqual(rows);
-      // Only TV settings list controls: switches, lists, actions and information.
       for (const row of rendered) {
-        expect(['switch', 'choice', 'action', 'info']).toContain(row.dataset['kind']);
-        expect(row.getAttribute('role')).not.toBe('spinbutton');
-        expect(walk(row).some((c) => c.className.includes('vf-flip'))).toBe(false);
+        expect(['switch', 'choice', 'action', 'info', 'page']).toContain(row.dataset['kind']);
+        const segments = walk(row).filter((c) => c.className === 'vf-segment');
+        expect(row.getAttribute('role') === 'slider', row.dataset['id']).toBe(segments.length > 0);
+        // A selector never has more options than fit in its row.
+        expect(segments.length).toBeLessThanOrEqual(7);
       }
     }
     // Every row the runtime defines has its place in the layout, and the layout names no
     // row that does not exist.
     expect([...shown].sort()).toEqual([...MENU_ROW_IDS].sort());
-    // Update and support pages close the menu.
-    expect(PAGES.slice(-2)).toEqual(['Updates', 'Support']);
+    // Each subpage is reached from one row, and every category fits in at most seven rows.
+    for (const page of SUBPAGES) expect(shown.filter((id) => id === `page.${page}`), page).toHaveLength(1);
+    for (const page of CATEGORIES) expect(ui.pageRows(page).length, page).toBeLessThanOrEqual(7);
     ui.dispose();
     await runtime.dispose();
   });
@@ -104,15 +119,15 @@ describe('FluxUI menu layout', () => {
     const ui = new FluxUIModule({
       config: store,
       document: null,
-      extraItems: [actionItem('ui.resetSettings', 'Interface', 'Reset settings', 'Returns to the initial values', async () => {
+      extraItems: [actionItem('ui.resetSettings', 'Backup', 'Reset settings', 'Returns to the initial values', async () => {
         runs += 1;
         return null;
       }, { keepOpen: true, confirm: true })],
     });
     ui.enable();
     ui.open();
-    expect(ui.openPage('Interface')).toBe(true);
-    const position = ui.pageRows('Interface').indexOf('ui.resetSettings');
+    expect(ui.openPage('Backup')).toBe(true);
+    const position = ui.pageRows('Backup').indexOf('ui.resetSettings');
     for (let i = 0; i < position; i += 1) await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('Enter');
     expect(ui.getOpenChoice()).toBe('ui.resetSettings');
@@ -127,11 +142,11 @@ describe('FluxUI menu layout', () => {
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('Enter');
     expect(runs).toBe(1);
-    expect(ui.getView()).toBe('Interface');
+    expect(ui.getView()).toBe('Backup');
     ui.dispose();
   });
 
-  it('draws a per-channel action as a switch with its state, and summarizes pages by their own switch', async () => {
+  it('draws a per-channel action as a switch with its state', async () => {
     const store = new ConfigurationStore(new InMemoryStorageAdapter());
     await store.load();
     let saved = false;
@@ -139,18 +154,14 @@ describe('FluxUI menu layout', () => {
     const ui = new FluxUIModule({
       config: store,
       document: doc,
-      extraItems: [actionItem('display.test', 'Display', 'For this channel', 'Test', async () => {
+      extraItems: [actionItem('display.test', 'Video', 'For this channel', 'Test', async () => {
         saved = !saved;
         return null;
       }, { keepOpen: true, getSwitch: () => saved })],
     });
     ui.enable();
-    // Regression: FluxDisplay read On whenever Dim while watching was set, with frame rate matching off.
-    await store.update((s) => ({ ...s, display: { ...s.display, enabled: false, autoFrameRate: false, dimAfterMinutes: 10 } }));
     ui.open();
-    const display = panelRows(body).find((row) => row.dataset['page'] === 'Display');
-    expect(walk(display).find((c) => c.className.includes('vf-state'))?.textContent).toBe('Off');
-    expect(ui.openPage('Display')).toBe(true);
+    expect(ui.openPage('Video')).toBe(true);
     const row = () => panelRows(body).find((r) => r.dataset['id'] === 'display.test');
     expect(row()?.getAttribute('role')).toBe('switch');
     expect(row()?.getAttribute('aria-checked')).toBe('false');
@@ -158,5 +169,195 @@ describe('FluxUI menu layout', () => {
     expect(row()?.getAttribute('aria-checked')).toBe('true');
     expect(row()?.getAttribute('data-state')).toBe('on');
     ui.dispose();
+  });
+
+  async function openUi(options: Partial<ConstructorParameters<typeof FluxUIModule>[0]> = {}) {
+    const store = new ConfigurationStore(new InMemoryStorageAdapter());
+    await store.load();
+    const { doc, body } = fakeDocument();
+    const ui = new FluxUIModule({ config: store, document: doc, ...options });
+    ui.enable();
+    ui.open();
+    return { ui, store, body };
+  }
+
+  it('keeps the categories in view and moves between them, their page and its subpages with the D-pad', async () => {
+    const { ui, body } = await openUi();
+    const tabs = () => walk(body).filter((c) => c.className === 'vf-nav-row');
+    const seen: string[] = [];
+    for (let i = 0; i < CATEGORIES.length; i += 1) {
+      expect(ui.getView()).toBe('menu');
+      expect(tabs().map((tab) => tab.dataset['page'])).toEqual(CATEGORIES);
+      const selected = tabs().filter((tab) => tab.getAttribute('aria-selected') === 'true');
+      expect(selected).toHaveLength(1);
+      seen.push(selected[0]?.dataset['page'] ?? '');
+      // The page on the right already shows its rows before it is entered.
+      expect(panelRows(body).map((row) => row.dataset['id'])).toEqual(ui.pageRows(seen[i] ?? ''));
+      ui.routeKey('ArrowDown');
+    }
+    expect(seen).toEqual(CATEGORIES);
+    ui.routeKey('ArrowUp');
+    ui.routeKey('ArrowRight');
+    expect(ui.getView()).toBe('Playback');
+    focusRow(ui, 'page.SkipMore');
+    ui.routeKey('Enter');
+    expect(ui.getView()).toBe('SkipMore');
+    // Back returns to the row that opened the subpage, then to its category, then closes.
+    ui.routeKey('Escape');
+    expect(ui.getView()).toBe('Playback');
+    expect(ui.getFocusedIndex()).toBe(ui.pageRows('Playback').indexOf('page.SkipMore'));
+    ui.routeKey('Escape');
+    expect(ui.getView()).toBe('menu');
+    expect(ui.getFocusedIndex()).toBe(CATEGORIES.indexOf('Playback'));
+    ui.routeKey('Escape');
+    expect(ui.isOpen()).toBe(false);
+    ui.dispose();
+  });
+
+  it('changes a selector in place and stores the option it rests on once', async () => {
+    vi.useFakeTimers();
+    try {
+      const { ui, store, body } = await openUi();
+      let writes = 0;
+      store.onChange(() => { writes += 1; });
+      ui.openPage('Audio');
+      focusRow(ui, 'captions.fontSizePercent');
+      const chosen = () => walk(panelRows(body).find((row) => row.dataset['id'] === 'captions.fontSizePercent'))
+        .filter((c) => c.className === 'vf-segment' && c.getAttribute('data-on') === 'true').map((c) => c.textContent);
+      const sample = () => walk(body).find((c) => c.className === 'vf-sample-text')?.style['fontSize'];
+      expect(chosen()).toEqual(['100%']);
+      ui.routeKey('ArrowRight');
+      ui.routeKey('ArrowRight');
+      // The row and the caption sample show the new option at once; nothing is stored in between.
+      expect(chosen()).toEqual(['150%']);
+      expect(sample()).toBe('150%');
+      expect(store.get().captions.fontSizePercent).toBe(100);
+      await vi.advanceTimersByTimeAsync(399);
+      expect(writes).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(writes).toBe(1);
+      expect(store.get().captions.fontSizePercent).toBe(150);
+      expect(chosen()).toEqual(['150%']);
+      // Leaving the row stores it without the wait.
+      ui.routeKey('ArrowRight');
+      ui.routeKey('ArrowDown');
+      await ui.settled();
+      expect(store.get().captions.fontSizePercent).toBe(175);
+      expect(writes).toBe(2);
+      ui.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves a selector with Left only from its first option, and never changes it with Back or a held key', async () => {
+    const { ui, store } = await openUi();
+    ui.openPage('Audio');
+    focusRow(ui, 'captions.fontSizePercent');
+    await press(ui, 'ArrowLeft');
+    expect(store.get().captions.fontSizePercent).toBe(75);
+    expect(ui.getView()).toBe('Audio');
+    await press(ui, 'ArrowLeft');
+    expect(ui.getView()).toBe('menu');
+    ui.routeKey('ArrowRight');
+    focusRow(ui, 'captions.fontSizePercent');
+    // The last option stays put, and Back leaves with the value as it is.
+    await press(ui, 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight');
+    expect(store.get().captions.fontSizePercent).toBe(200);
+    for (const key of ['ArrowLeft', 'ArrowRight', 'Enter', 'Escape']) expect(ui.routeKey(key, { repeat: true })).toBe(true);
+    await ui.settled();
+    expect(ui.getView()).toBe('Audio');
+    await press(ui, 'Escape');
+    expect(ui.getView()).toBe('menu');
+    expect(store.get().captions.fontSizePercent).toBe(200);
+    // OK on a selector that shows every option goes to the next one, and around the end.
+    ui.routeKey('ArrowRight');
+    focusRow(ui, 'captions.fontSizePercent');
+    await press(ui, 'Enter');
+    expect(ui.getOpenChoice()).toBeNull();
+    expect(store.get().captions.fontSizePercent).toBe(75);
+    ui.dispose();
+  });
+
+  it('keeps HDR as its own switch, and both in the entries of the player\'s own quality list', async () => {
+    let supportsHdr = true;
+    const { ui, store } = await openUi({ getChoiceEnv: () => ({ outputLines: 2160, supportsHdr }) });
+    ui.openPage('Video');
+    focusRow(ui, 'smartSpeed.preferredQuality');
+    await store.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferHdr: true } }));
+    await press(ui, 'ArrowLeft');
+    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '1440p', preferHdr: true });
+    // OK opens every level, without HDR forms and without an automatic entry.
+    ui.routeKey('Enter');
+    expect(ui.getOpenChoice()).toBe('smartSpeed.preferredQuality');
+    const levels = ui.choiceOptions('smartSpeed.preferredQuality');
+    expect(levels).toHaveLength(10);
+    expect(levels.filter((level) => !/^\d+p$/.test(level))).toEqual([]);
+    ui.routeKey('Escape');
+    focusRow(ui, 'smartSpeed.preferHdr');
+    await press(ui, 'Enter');
+    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '1440p', preferHdr: false });
+    expect(await ui.applyChoice('smartSpeed.preferredQuality', '2160p-hdr')).toBe(true);
+    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '2160p', preferHdr: true });
+    // A TV without HDR cannot turn it on, and the player's list has no HDR entry.
+    supportsHdr = false;
+    expect(await ui.activateRow(ui.getItemIndex('smartSpeed.preferHdr'))).toBe(false);
+    expect(await ui.applyChoice('smartSpeed.preferredQuality', '2160p-hdr')).toBe(false);
+    ui.dispose();
+  });
+
+  it('shows the clock, the title options and the side menu entries as one control each, over the stored settings', async () => {
+    const { ui, store } = await openUi();
+    ui.openPage('System');
+    focusRow(ui, 'ui.clock');
+    expect(ui.choiceOptions('ui.clock')).toEqual(['off', 'clock-12', 'clock-24']);
+    expect(await ui.applyChoice('ui.clock', 'clock-12')).toBe(true);
+    expect(store.get().ui).toMatchObject({ showClock: true, clock24Hour: false });
+    expect(await ui.applyChoice('ui.clock', 'clock-24')).toBe(true);
+    expect(store.get().ui).toMatchObject({ showClock: true, clock24Hour: true });
+    expect(await ui.applyChoice('ui.clock', 'off')).toBe(true);
+    expect(store.get().ui.showClock).toBe(false);
+
+    // Titles and thumbnails work without a master switch: the last one off turns ClearView off.
+    await store.update((s) => ({ ...s, clearView: { ...s.clearView, enabled: false, replaceTitles: true, replaceThumbnails: true } }));
+    await ui.activateRow(ui.getItemIndex('clearView.replaceTitles'));
+    expect(store.get().clearView).toMatchObject({ enabled: true, replaceTitles: true, replaceThumbnails: false });
+    await ui.activateRow(ui.getItemIndex('clearView.replaceThumbnails'));
+    expect(store.get().clearView).toMatchObject({ enabled: true, replaceTitles: true, replaceThumbnails: true });
+    await ui.activateRow(ui.getItemIndex('clearView.replaceThumbnails'));
+    await ui.activateRow(ui.getItemIndex('clearView.replaceTitles'));
+    expect(store.get().clearView.enabled).toBe(false);
+
+    await store.update((s) => ({ ...s, contentFilter: { ...s.contentFilter, enabled: true } }));
+    const guide = ui.pageRows('Hidden').filter((id) => id.startsWith('contentFilter.guide.'));
+    expect(guide).toHaveLength(5);
+    for (const id of guide) expect(await ui.activateRow(ui.getItemIndex(id))).toBe(true);
+    expect([...store.get().contentFilter.hiddenGuideEntries].sort()).toEqual(guide.map((id) => id.slice(20)).sort());
+    ui.dispose();
+  });
+
+  it('adds the bundled font from bytes with the first surface, and removes it on disable', async () => {
+    const store = new ConfigurationStore(new InMemoryStorageAdapter());
+    await store.load();
+    const { doc } = fakeDocument();
+    const fonts = new Set<unknown>();
+    class Face {
+      constructor(readonly family: string, readonly source: Uint8Array, readonly descriptors: { weight: string }) {}
+    }
+    Object.assign(doc, { fonts, defaultView: { FontFace: Face, addEventListener: () => undefined } });
+    const ui = new FluxUIModule({ config: store, document: doc });
+    ui.enable();
+    expect(fonts.size).toBe(0);
+    ui.open();
+    ui.close();
+    ui.open();
+    expect(fonts.size).toBe(1);
+    const [face] = [...fonts] as [Face];
+    expect(face.family).toBe('VireoPlay Sans');
+    expect(face.descriptors.weight).toBe('400 600');
+    // WOFF2 signature: the page's font-src refuses data: URLs, so the bytes go in directly.
+    expect(String.fromCharCode(...face.source.slice(0, 4))).toBe('wOF2');
+    ui.disable();
+    expect(fonts.size).toBe(0);
   });
 });

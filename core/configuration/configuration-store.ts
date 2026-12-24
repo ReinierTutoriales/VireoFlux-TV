@@ -54,7 +54,6 @@ export type VideoCodecPreference = (typeof VIDEO_CODEC_PREFERENCES)[number];
 
 export interface SmartSpeedSettings {
   readonly defaultRate: number;
-  readonly preservesPitch: boolean;
   readonly presets: readonly number[];
   readonly channelRates: Readonly<Record<string, number>>;
   readonly videoFpsLimit?: (typeof VIDEO_FPS_LIMITS)[number];
@@ -75,6 +74,8 @@ export interface SmartSkipSettings {
   readonly categoryPolicies: Readonly<Record<SponsorCategory, SkipPolicy>>;
   /** Offers a jump to the moment the community marked as the point of the video. */
   readonly highlight: boolean;
+  /** Draws the parts of the active categories on the progress bar. */
+  readonly showOnBar: boolean;
   readonly channelAllowlist: readonly string[];
 }
 
@@ -152,6 +153,9 @@ export interface FluxCaptionsSettings {
 
 export type FluxUITheme = 'amoled' | 'standard';
 
+export const MENU_SIZES = ['normal', 'large', 'larger'] as const;
+export type MenuSize = (typeof MENU_SIZES)[number];
+
 export interface FluxUISettings {
   readonly enabled: boolean;
   /** `amoled`: pure black VireoPlayTV surfaces; TV client surfaces are never painted (they would hide the video). */
@@ -163,6 +167,9 @@ export interface FluxUISettings {
   readonly showAudio: boolean;
   readonly clock24Hour: boolean;
   readonly reduceMotion: boolean;
+  /** Scale of every VireoPlayTV surface. */
+  readonly menuSize: MenuSize;
+  readonly highContrast: boolean;
   readonly locale: string;
   /** FluxSeek: number keys 0-9 jump to 0-90% of the playing video. */
   readonly numberKeySeek: boolean;
@@ -311,7 +318,6 @@ const DEFAULT_SETTINGS: VireoPlaySettings = {
   schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
   smartSpeed: {
     defaultRate: 1,
-    preservesPitch: true,
     presets: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
     channelRates: {},
     videoFpsLimit: 'auto',
@@ -340,6 +346,7 @@ const DEFAULT_SETTINGS: VireoPlaySettings = {
       filler: 'off',
     },
     highlight: false,
+    showOnBar: true,
     channelAllowlist: [],
   },
   clearView: {
@@ -384,6 +391,8 @@ const DEFAULT_SETTINGS: VireoPlaySettings = {
     showAudio: false,
     clock24Hour: false,
     reduceMotion: false,
+    menuSize: 'normal',
+    highContrast: false,
     locale: 'auto',
     numberKeySeek: false,
   },
@@ -586,10 +595,6 @@ function migrateSettings(raw: unknown): {
     schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
     smartSpeed: {
       defaultRate: clampRate(smartSpeedRaw['defaultRate'], DEFAULT_SETTINGS.smartSpeed.defaultRate),
-      preservesPitch: readBoolean(
-        smartSpeedRaw['preservesPitch'],
-        DEFAULT_SETTINGS.smartSpeed.preservesPitch,
-      ),
       presets: sanitizePresets(smartSpeedRaw['presets'], DEFAULT_SETTINGS.smartSpeed.presets),
       channelRates: sanitizeChannelRates(smartSpeedRaw['channelRates']),
       videoFpsLimit: VIDEO_FPS_LIMITS.find((v) => v === smartSpeedRaw['videoFpsLimit']) ?? 'auto',
@@ -613,6 +618,7 @@ function migrateSettings(raw: unknown): {
       ),
       categoryPolicies: sanitizeCategoryPolicies(smartSkipRaw['categoryPolicies']),
       highlight: readBoolean(smartSkipRaw['highlight'], DEFAULT_SETTINGS.smartSkip.highlight),
+      showOnBar: readBoolean(smartSkipRaw['showOnBar'], DEFAULT_SETTINGS.smartSkip.showOnBar),
       channelAllowlist: sanitizeIdList(smartSkipRaw['channelAllowlist']),
     },
     clearView: {
@@ -727,6 +733,8 @@ function migrateSettings(raw: unknown): {
       showAudio: readBoolean(uiRaw['showAudio'], DEFAULT_SETTINGS.ui.showAudio),
       clock24Hour: readBoolean(uiRaw['clock24Hour'], DEFAULT_SETTINGS.ui.clock24Hour),
       reduceMotion: readBoolean(uiRaw['reduceMotion'], DEFAULT_SETTINGS.ui.reduceMotion),
+      menuSize: MENU_SIZES.find((size) => size === uiRaw['menuSize']) ?? DEFAULT_SETTINGS.ui.menuSize,
+      highContrast: readBoolean(uiRaw['highContrast'], DEFAULT_SETTINGS.ui.highContrast),
       locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
       numberKeySeek: readBoolean(uiRaw['numberKeySeek'], DEFAULT_SETTINGS.ui.numberKeySeek),
     },

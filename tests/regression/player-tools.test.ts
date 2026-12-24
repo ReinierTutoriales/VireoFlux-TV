@@ -14,6 +14,7 @@ import { encodeQr, QR_MAX_BYTES } from '../../modules/interface/flux-qr.js';
 import {
   FluxShareOverlay,
   REPOSITORY_URL,
+  reportUrlFor,
   shareUrlFor,
   SUPPORT_URL,
 } from '../../modules/interface/flux-share.js';
@@ -194,10 +195,12 @@ describe('FluxShare QR', () => {
     expect(rows).toEqual(GOLDEN);
   });
 
-  it('uses version 3-M up to 42 bytes and version 4-L up to 78', () => {
+  it('uses version 3-M up to 42 bytes, 4-L up to 78 and 5-L up to 106', () => {
     expect(encodeQr('x'.repeat(42))).toHaveLength(29);
     expect(encodeQr('x'.repeat(43))).toHaveLength(33);
-    expect(QR_MAX_BYTES).toBe(78);
+    expect(encodeQr('x'.repeat(78))).toHaveLength(33);
+    expect(encodeQr('x'.repeat(79))).toHaveLength(37);
+    expect(QR_MAX_BYTES).toBe(106);
     expect(encodeQr(SUPPORT_URL)).toHaveLength(33);
     const rows = encodeQr(REPOSITORY_URL)?.map((row) => row.map((d) => (d ? '1' : '0')).join(''));
     expect(rows).toEqual(GOLDEN_V4);
@@ -225,6 +228,17 @@ describe('FluxShare QR', () => {
     expect(share.showLink(SUPPORT_URL, 'Donate')).toBe(true);
     expect(share.showLink(REPOSITORY_URL, 'Source')).toBe(true);
     share.dispose();
+  });
+
+  it('fills the report page with plain facts that fit in the code, and nothing else', () => {
+    const base = `${REPOSITORY_URL}/issues/new`;
+    const full = reportUrlFor({ version: '12.34.56', android: 'Android 8.1', abi: 'armeabi-v7a' });
+    expect(full).toBe(`${base}?title=12.34.56,+Android+8.1,+armeabi-v7a:+`);
+    expect(new URL(full).searchParams.get('title')).toBe('12.34.56, Android 8.1, armeabi-v7a: ');
+    expect(encodeQr(full)).toHaveLength(37);
+    expect(reportUrlFor({ version: '0.1.25' })).toBe(`${base}?title=0.1.25:+`);
+    expect(reportUrlFor({})).toBe(base);
+    expect(reportUrlFor({ version: '1&labels=x', android: '\u00f1' })).toBe(base);
   });
 
   it('rejects text over capacity and invalid video ids', () => {
@@ -284,6 +298,65 @@ describe('FluxDim', () => {
     getDimAfterMinutes.mockClear();
     for (let i = 0; i < 100; i++) key(view, 'ArrowDown');
     expect(getDimAfterMinutes).not.toHaveBeenCalled();
+    dim.dispose();
+  });
+
+  it('counts the idle time through buffering and from one video to the next', () => {
+    // Before 2026-12-24 every stall and every new video started the count again, so a list of
+    // videos shorter than the chosen time never dimmed.
+    vi.useFakeTimers();
+    try {
+      const { doc } = fakeDocument();
+      const playback = new PlaybackStateMachine();
+      const dim = new FluxDim({ document: doc, playback, getDimAfterMinutes: () => 5 });
+      const start = (videoId: string): number => {
+        const { sessionId } = playback.startSession({ videoId, durationSec: 180 }).snapshot;
+        playback.updateSession({ sessionId, phase: 'playing' });
+        return sessionId;
+      };
+      const first = start('abcDEF12345');
+      vi.advanceTimersByTime(2 * 60_000);
+      playback.updateSession({ sessionId: first, phase: 'buffering' });
+      vi.advanceTimersByTime(5000);
+      playback.updateSession({ sessionId: first, phase: 'playing' });
+      vi.advanceTimersByTime(55_000);
+      playback.updateSession({ sessionId: first, phase: 'ended' });
+      const second = start('zyxWVU98765');
+      vi.advanceTimersByTime(2 * 60_000 - 1);
+      expect(dim.getState()).toBe('off');
+      vi.advanceTimersByTime(1);
+      expect(dim.getState()).toBe('dimmed');
+
+      // The next video keeps the dimmed picture; with nothing left to play it returns.
+      playback.updateSession({ sessionId: second, phase: 'ended' });
+      const third = start('abcDEF12345');
+      vi.advanceTimersByTime(BLACK_SCREEN_WAIT_MS);
+      expect(dim.getState()).toBe('dimmed');
+      playback.updateSession({ sessionId: third, phase: 'paused' });
+      vi.advanceTimersByTime(BLACK_SCREEN_WAIT_MS);
+      expect(dim.getState()).toBe('off');
+
+      // Resumed from a phone after a long pause: the idle time starts again.
+      playback.updateSession({ sessionId: third, phase: 'playing' });
+      vi.advanceTimersByTime(5 * 60_000 - 1);
+      expect(dim.getState()).toBe('off');
+      dim.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the black screen while the key that chose it is still held', () => {
+    const { doc, view } = fakeDocument();
+    const dim = new FluxDim({ document: doc, playback: new PlaybackStateMachine(), getDimAfterMinutes: () => 0 });
+    // The client's menu acts on key-down, and the engine sends repeats as plain key-downs.
+    key(view, 'Enter');
+    expect(dim.showBlackScreen()).toBe(true);
+    expect(key(view, 'Enter').defaultPrevented).toBe(true);
+    expect(dim.getState()).toBe('black');
+    view.dispatchEvent(Object.assign(new Event('keyup'), { key: 'Enter' }));
+    key(view, 'Enter');
+    expect(dim.getState()).toBe('off');
     dim.dispose();
   });
 

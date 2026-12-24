@@ -23,6 +23,8 @@ TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.ja
 RULES_TARGET = "cobalt/android/apk/app/src/app/java/dev/cobalt/app/VireoPlayRulesUpdater.java"
 RULES_PATCH = ROOT / "engine/cobalt/patches/0001-vireoplay-content-engine.patch"
 APK_PATCH = ROOT / "engine/cobalt/patches/0008-native-apk-updater.patch"
+PIP_PATCH = ROOT / "engine/cobalt/patches/0021-tv-picture-in-picture.patch"
+MODE_PATCH = ROOT / "engine/cobalt/patches/0022-tv-display-mode-switch.patch"
 APK_TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoPlayUpdater.java"
 METHODS = ("sanitizeResponseOptions", "classifyCommunityUrl", "isValidCommunityToken", "isValidEtag", "acceptedImageMime")
 CONSTANTS = (
@@ -253,7 +255,7 @@ def added_source(patches: tuple[pathlib.Path, ...], target: str) -> str:
 
 
 def extract_method(source: str, name: str) -> str:
-    match = re.search(rf"^(?:  @VisibleForTesting\n)?(?:  @Nullable\n)?  (?:static|private) [^\n]*\b{name}\(", source, re.M)
+    match = re.search(rf"^(?:  @VisibleForTesting\n)?(?:  @Nullable\n)?  (?:static|private|public|boolean) [^\n]*\b{name}\(", source, re.M)
     if not match:
         sys.exit(f"method {name} not found")
     start = match.start()
@@ -375,6 +377,8 @@ RULES_MAIN = r"""
 
 APK_MAIN = r'''
   private boolean closed;
+  private static final List<Integer> PERCENTS = new ArrayList<>();
+  private void showProgress(int percent, long size) { PERCENTS.add(percent); }
   private static final class SystemClock {
     static long elapsedRealtime() { return System.nanoTime() / 1_000_000L; }
   }
@@ -450,11 +454,16 @@ APK_MAIN = r'''
       }
 
       RANGES.clear();
+      PERCENTS.clear();
       RESPONSES.add(298);
       new ApkDownloadTest().downloadForInstall(url, apk, PAYLOAD.length, digest, cancelled);
       if (!RANGES.equals(List.of("bytes=3-"))
           || !Arrays.equals(PAYLOAD, Files.readAllBytes(apk.toPath()))) {
         throw new AssertionError("A later attempt did not resume and verify the APK");
+      }
+      if (!PERCENTS.equals(List.of(100)) || progressPercent(3, 6) != 50 || progressPercent(5, 0) != 0
+          || progressPercent(250_000_000L, 256_000_000L) != 97) {
+        throw new AssertionError("Download progress does not count the part already on the TV: " + PERCENTS);
       }
 
       Files.write(apk.toPath(), Arrays.copyOf(PAYLOAD, 3));
@@ -503,11 +512,15 @@ APK_MAIN = r'''
   }
 '''
 
-def run_java_class(name: str, java: str) -> None:
+def run_java_class(name: str, java: str, doubles: dict[str, str] | None = None) -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        path = pathlib.Path(tmp) / f"{name}.java"
-        path.write_text(java)
-        subprocess.run(["javac", "-Xlint:all", "-Werror", "-d", tmp, str(path)], check=True)
+        paths = []
+        for relative, text in {f"{name}.java": java, **(doubles or {})}.items():
+            path = pathlib.Path(tmp) / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+            paths.append(str(path))
+        subprocess.run(["javac", "-Xlint:all", "-Werror", "-d", tmp, *paths], check=True)
         subprocess.run(["java", "-cp", tmp, name], check=True, timeout=120)
 
 
@@ -791,7 +804,7 @@ def main() -> None:
 ''',
     )
     methods = ("updateArchive", "downloadForInstall", "download", "downloadAttempt",
-               "transfer", "hex", "localize")
+               "transfer", "withProgress", "progressPercent", "hex", "localize")
     failure = source.split("  private static final class UpdateFailure", 1)[1].split("\n  }", 1)[0]
     body = "\n".join(extract_method(source, method) for method in methods)
     run_java_class(
@@ -806,6 +819,8 @@ def main() -> None:
 
     run_community_cancel_test()
     run_seamless_fit_test()
+    run_display_mode_test()
+    run_picture_in_picture_test()
 
 
 def extract_block(source: str, header: str) -> str:
@@ -946,6 +961,133 @@ def run_seamless_fit_test() -> None:
     source = added_source((PATCHES[0],), TARGET)
     body = extract_method(source, "fitsSeamlessly") + "\n" + extract_method(source, "refreshFits")
     run_java_class("SeamlessFitTest", "public class SeamlessFitTest {\n" + body + SEAMLESS_FIT_MAIN + "}\n")
+
+
+MODE_MAIN = r"""
+  static void pick(float fps, int expected, float... rates) {
+    int[] ids = new int[rates.length];
+    for (int i = 0; i < rates.length; i++) ids[i] = rates[i] == 0f ? 0 : i + 1;
+    int id = evenModeId(ids, rates, fps);
+    if (id != expected) throw new AssertionError(fps + " fps: mode " + id + ", expected " + expected);
+  }
+  public static void main(String[] args) {
+    float[] tv = {60f, 59.94f, 50f, 30f, 25f, 24f, 23.976f};
+    pick(24f, 6, tv);
+    pick(23.976f, 7, tv);
+    pick(25f, 3, tv);
+    pick(30f, 1, tv);
+    pick(29.97f, 2, tv);
+    pick(24f, 1, 120f, 60f, 144f);
+    pick(24f, 3, 120f, 60f, 24f);
+    // A TV with one rate, or whose film rates belong to another resolution, has nothing to offer.
+    pick(24f, 0, 60f);
+    pick(24f, 0, 60f, 0f);
+    System.out.println("display mode choice: all checks passed");
+  }
+"""
+
+
+def run_display_mode_test() -> None:
+    fit = extract_method(added_source((PATCHES[0],), TARGET), "refreshFits")
+    source = added_source((MODE_PATCH,), TARGET)
+    body = "\n".join([fit, extract_method(source, "evenModeId"), extract_method(source, "unevenness")])
+    run_java_class("DisplayModeTest", "public class DisplayModeTest {\n" + body + MODE_MAIN + "}\n")
+
+
+PIP_MAIN = r"""
+  static class Build {
+    static class VERSION { static int SDK_INT = 34; }
+    static class VERSION_CODES { static final int O = 26; }
+  }
+  static class PackageManager {
+    static final String FEATURE_PICTURE_IN_PICTURE = "pip";
+    static boolean feature = true;
+    boolean hasSystemFeature(String name) { return feature && name.equals("pip"); }
+  }
+  PackageManager getPackageManager() { return new PackageManager(); }
+  static class LayoutParams { static final int MATCH_PARENT = -1; }
+  static class Surface { boolean valid = true; boolean isValid() { return valid; } }
+  record Holder(Surface getSurface) {}
+  static class View {
+    final Holder holder = new Holder(new Surface());
+    Holder getHolder() { return holder; }
+    void setLayoutParams(android.widget.FrameLayout.LayoutParams p) { bounds = "fill"; }
+  }
+  static String bounds = "";
+  final View mVideoSurfaceView = new View();
+  final java.util.List<String> hints = new java.util.ArrayList<>();
+  boolean mVireoPlayInPip, mVireoPlayStopping, mVireoPlayFrameRateSeamless;
+  float mVireoPlayFrameRate;
+  android.graphics.Rect mVireoPlayVideoBounds;
+  void runOnUiThread(Runnable work) { work.run(); }
+  String applySurfaceFrameRate(Surface s, float fps, boolean seamless, long deadline) {
+    hints.add(fps + ":" + seamless);
+    return "accepted";
+  }
+  static void check(boolean ok, String name) { if (!ok) throw new AssertionError(name + ": " + bounds); }
+  static void ratio(int w, int h, int n, int d) {
+    int[] r = pictureInPictureRatio(w, h);
+    check(r[0] == n && r[1] == d, w + "x" + h);
+  }
+  public static void main(String[] args) {
+    ratio(1920, 1080, 1920, 1080);
+    ratio(1080, 1920, 1080, 1920);
+    ratio(0, 0, 16, 9);
+    ratio(3840, 1080, 239, 100);
+    ratio(1000, 4000, 100, 239);
+
+    PictureInPictureTest app = new PictureInPictureTest();
+    check(app.supportsPictureInPicture(), "supported");
+    PackageManager.feature = false;
+    check(!app.supportsPictureInPicture(), "feature missing");
+    PackageManager.feature = true;
+    Build.VERSION.SDK_INT = 25;
+    check(!app.supportsPictureInPicture(), "before Android 8");
+
+    app.setVideoSurfaceBounds(0, 0, 1920, 1080);
+    check(bounds.equals("0,0,1920,1080"), "full screen");
+    app.mVireoPlayFrameRate = 24f;
+    app.onPictureInPictureModeChanged(true, null);
+    check(bounds.equals("fill"), "video fills the small window");
+    check(app.hints.equals(java.util.List.of("0.0:true")), "no refresh rate request over another app");
+    // The page lays out for the small window: the video keeps filling it.
+    app.setVideoSurfaceBounds(0, 0, 480, 270);
+    app.setVideoSurfaceBounds(0, 0, 0, 0);
+    check(bounds.equals("fill"), "page layout ignored in the small window");
+    app.setVideoSurfaceBounds(0, 10, 1920, 1060);
+    // Closing the window stops the activity, which asks for the small window's size.
+    app.mVireoPlayStopping = true;
+    app.setVideoSurfaceBounds(0, 0, 480, 270);
+    app.mVireoPlayStopping = false;
+    app.onPictureInPictureModeChanged(false, null);
+    check(bounds.equals("0,10,1920,1060"), "player bounds restored");
+    check(app.hints.equals(java.util.List.of("0.0:true", "24.0:false")), "refresh rate request restored");
+    System.out.println("picture-in-picture: all checks passed");
+  }
+"""
+PIP_DOUBLES = {
+    "android/widget/FrameLayout.java": "package android.widget; public class FrameLayout {"
+    " public static class LayoutParams { public LayoutParams(int w, int h) {} } }",
+    "android/content/res/Configuration.java": "package android.content.res; public class Configuration {}",
+    "android/graphics/Rect.java": "package android.graphics; public class Rect { public final int left, top; final int r, b;"
+    " public Rect(int l, int t, int right, int bottom) { left = l; top = t; r = right; b = bottom; }"
+    " public int width() { return r - left; } public int height() { return b - top; } }",
+}
+
+
+def run_picture_in_picture_test() -> None:
+    source = added_source((PIP_PATCH,), TARGET)
+    names = ("supportsPictureInPicture", "pictureInPictureRatio", "onPictureInPictureModeChanged", "setVideoSurfaceBounds")
+    body = extract_constant(source, "VIREOPLAY_MAX_PIP_RATIO") + "\n"
+    body += "\n".join(extract_method(source, name) for name in names)
+    java = (
+        "class BaseActivity {\n"
+        "  public void onPictureInPictureModeChanged(boolean on, android.content.res.Configuration c) {}\n"
+        "  public void setVideoSurfaceBounds(int x, int y, int w, int h) {\n"
+        '    PictureInPictureTest.bounds = x + "," + y + "," + w + "," + h;\n  }\n}\n'
+        "public class PictureInPictureTest extends BaseActivity {\n" + body + PIP_MAIN + "}\n"
+    )
+    run_java_class("PictureInPictureTest", java, PIP_DOUBLES)
 
 
 if __name__ == "__main__":

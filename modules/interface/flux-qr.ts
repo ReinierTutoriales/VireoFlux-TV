@@ -1,7 +1,7 @@
 /**
- * Minimal QR Code encoder for FluxUI: byte mode, one Reed-Solomon block, in the smallest of two
+ * Minimal QR Code encoder for FluxUI: byte mode, one Reed-Solomon block, in the smallest of three
  * symbols that fits. Version 3-M (29x29) holds 42 bytes, enough for a short video link; version
- * 4-L (33x33) holds 78 bytes, for longer fixed links shown on a lit screen. Runs locally with no
+ * 4-L (33x33) holds 78 bytes and version 5-L (37x37) 106, for longer links on a lit screen. Runs locally with no
  * network or third-party code. Returns rows of dark (true) modules.
  */
 interface QrSpec {
@@ -16,7 +16,8 @@ interface QrSpec {
 
 const V3_M: QrSpec = { size: 29, dataCodewords: 44, ecCodewords: 26, alignmentCenter: 22, levelBits: 0b00, maxBytes: 42 };
 const V4_L: QrSpec = { size: 33, dataCodewords: 80, ecCodewords: 20, alignmentCenter: 26, levelBits: 0b01, maxBytes: 78 };
-export const QR_MAX_BYTES = V4_L.maxBytes;
+const V5_L: QrSpec = { size: 37, dataCodewords: 108, ecCodewords: 26, alignmentCenter: 30, levelBits: 0b01, maxBytes: 106 };
+export const QR_MAX_BYTES = V5_L.maxBytes;
 
 const GF_EXP = new Uint8Array(512);
 const GF_LOG = new Uint8Array(256);
@@ -252,7 +253,7 @@ function penalty(grid: Grid): number {
 /** Encodes `text` as UTF-8 in version 3-M, or 4-L when longer; null when it fits neither. */
 export function encodeQr(text: string): boolean[][] | null {
   const bytes = new TextEncoder().encode(text);
-  const spec = bytes.length <= V3_M.maxBytes ? V3_M : bytes.length <= V4_L.maxBytes ? V4_L : null;
+  const spec = [V3_M, V4_L, V5_L].find(({ maxBytes }) => bytes.length <= maxBytes);
   if (!spec) return null;
   const SIZE = spec.size;
   const data = dataCodewords(bytes, spec.dataCodewords);

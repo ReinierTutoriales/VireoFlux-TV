@@ -301,15 +301,7 @@ impl PruneRules {
         if members.is_empty() && elements.is_empty() {
             return unchanged;
         }
-        let mut scanner = Scanner {
-            input: body,
-            pos: 0,
-            removals: Vec::new(),
-            members,
-            elements,
-            path: Vec::new(),
-            open: Vec::new(),
-        };
+        let mut scanner = Scanner::new(body, members, elements);
         if scanner.document().is_none() {
             return Plan::Unreadable;
         }
@@ -567,6 +559,15 @@ struct Scanner<'a, 'r> {
     elements: Vec<ElementTest<'r>>,
     path: Vec<Seg<'a>>,
     open: Vec<Open>,
+    /// Key lengths of `members` and of the last path key of `elements`, one bit each. Most keys
+    /// of a response have another length, so they need no comparison.
+    member_lengths: u64,
+    leaf_lengths: u64,
+}
+
+/// Bit of a key length. Lengths 64 apart share one, so a set bit still needs the comparison.
+fn length_bit(key: &[u8]) -> u64 {
+    1 << (key.len() % 64)
 }
 
 /// Only a run at the end needs the preceding comma. Keep its bounds until
@@ -608,7 +609,28 @@ fn path_matches(rule: &[Step], actual: &[Seg]) -> bool {
             })
 }
 
-impl<'a> Scanner<'a, '_> {
+impl<'a, 'r> Scanner<'a, 'r> {
+    fn new(input: &'a [u8], members: Vec<&'r [u8]>, elements: Vec<ElementTest<'r>>) -> Self {
+        let member_lengths = members.iter().fold(0, |bits, key| bits | length_bit(key));
+        let leaf_lengths = elements
+            .iter()
+            .fold(0, |bits, element| match element.path.last() {
+                Some(Step::Key(key)) => bits | length_bit(key),
+                _ => bits,
+            });
+        Self {
+            input,
+            pos: 0,
+            removals: Vec::new(),
+            members,
+            elements,
+            path: Vec::new(),
+            open: Vec::new(),
+            member_lengths,
+            leaf_lengths,
+        }
+    }
+
     fn document(&mut self) -> Option<()> {
         self.skip_ws();
         self.value(0, true)?;
@@ -634,7 +656,7 @@ impl<'a> Scanner<'a, '_> {
     /// `value` is the raw token of a scalar, or `None` before scanning any value.
     fn check_elements(&mut self, value: Option<&[u8]>) {
         let leaf = match self.path.last() {
-            Some(Seg::Key(key)) => *key,
+            Some(Seg::Key(key)) if self.leaf_lengths & length_bit(key) != 0 => *key,
             _ => return,
         };
         for test in &self.elements {
@@ -700,7 +722,8 @@ impl<'a> Scanner<'a, '_> {
         loop {
             let key_start = self.pos;
             let key = self.string()?;
-            let pruned = record && self.members.contains(&key);
+            let pruned =
+                record && self.member_lengths & length_bit(key) != 0 && self.members.contains(&key);
             self.skip_ws();
             self.expect(b':')?;
             self.skip_ws();
@@ -789,6 +812,7 @@ impl<'a> Scanner<'a, '_> {
         self.expect(b'"')?;
         let start = self.pos;
         loop {
+            self.skip_plain();
             match self.peek()? {
                 b'"' => {
                     let raw: &'a [u8] = &self.input[start..self.pos];
@@ -812,6 +836,29 @@ impl<'a> Scanner<'a, '_> {
                 0x00..=0x1f => return None,
                 _ => self.pos += 1,
             }
+        }
+    }
+
+    /// Moves to the next quote, backslash or control byte, one machine word at a time. Stops
+    /// early only when less than a word is left, where `string` goes on byte by byte.
+    #[inline(always)]
+    fn skip_plain(&mut self) {
+        const WORD: usize = size_of::<usize>();
+        const ONES: usize = usize::MAX / 255;
+        const HIGH_BITS: usize = ONES << 7;
+        while let Some((word, _)) = self.input[self.pos..].split_first_chunk::<WORD>() {
+            let word = usize::from_le_bytes(*word);
+            // The lowest high bit set by `x - n & !x` marks the first byte of `x` below `n`.
+            let below = |x: usize, n: usize| x.wrapping_sub(ONES * n) & !x;
+            let stops = (below(word ^ (ONES * 0x22), 1)
+                | below(word ^ (ONES * 0x5c), 1)
+                | below(word, 0x20))
+                & HIGH_BITS;
+            if stops != 0 {
+                self.pos += stops.trailing_zeros() as usize / 8;
+                return;
+            }
+            self.pos += WORD;
         }
     }
 
@@ -883,6 +930,53 @@ mod tests {
         }
     }
 
+    #[test]
+    fn word_scan_stops_where_a_byte_scan_does() {
+        // Every byte value at every offset of three words, alone and before a second stop.
+        const LEN: usize = 3 * size_of::<usize>();
+        for start in 0..size_of::<usize>() {
+            for at in start..LEN {
+                for byte in 0..=u8::MAX {
+                    for filler in [b' ', b'a', 0x7f, 0x80, 0xff] {
+                        let mut input = [filler; LEN];
+                        input[at] = byte;
+                        input[LEN - 1] = b'"';
+                        let mut scanner = Scanner::new(&input, Vec::new(), Vec::new());
+                        scanner.pos = start;
+                        scanner.skip_plain();
+                        let stop = input[start..]
+                            .iter()
+                            .position(|b| matches!(b, b'"' | b'\\' | 0..=0x1f))
+                            .map(|offset| start + offset)
+                            .unwrap();
+                        let words_end = LEN - (LEN - start) % size_of::<usize>();
+                        assert_eq!(scanner.pos, stop.min(words_end), "{input:?} from {start}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn keys_whose_length_shares_a_bit_are_still_compared() {
+        let alias = "x".repeat("adPlacements".len() + 64);
+        let body = format!(r#"{{"{alias}":1,"adPlacementz":2,"adPlacements":3}}"#);
+        let PruneOutcome::Pruned(out) = run(PLAYER, body.as_bytes()) else {
+            panic!("the schedule stays");
+        };
+        assert_eq!(
+            out,
+            format!(r#"{{"{alias}":1,"adPlacementz":2}}"#).as_bytes()
+        );
+
+        let alias = "x".repeat("adSlotRenderer".len() + 64);
+        let body = format!(r#"{{"c":[{{"{alias}":1}},{{"adSlotRenderer":2}}]}}"#);
+        let PruneOutcome::Pruned(out) = run(PLAYER, body.as_bytes()) else {
+            panic!("the ad tile stays");
+        };
+        assert_eq!(out, format!(r#"{{"c":[{{"{alias}":1}}]}}"#).as_bytes());
+    }
+
     const PLAYER: &str = "https://www.youtube.com/youtubei/v1/player?key=abc";
     const BASE_RULES: &str = "\
 !vf-prune player,next,browse member adPlacements
@@ -925,15 +1019,7 @@ mod tests {
     }
 
     fn assert_valid(json: &str) {
-        let mut scanner = Scanner {
-            input: json.as_bytes(),
-            pos: 0,
-            removals: Vec::new(),
-            members: Vec::new(),
-            elements: Vec::new(),
-            path: Vec::new(),
-            open: Vec::new(),
-        };
+        let mut scanner = Scanner::new(json.as_bytes(), Vec::new(), Vec::new());
         assert!(
             scanner.document().is_some(),
             "invalid JSON produced: {json}"

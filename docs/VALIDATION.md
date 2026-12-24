@@ -225,11 +225,7 @@ Device gates: listed in [PENDING-WORK](PENDING-WORK.md).
 
 ## FluxDisplay picture-in-picture
 
-Status: host-verified; not validated on Android TV hardware.
-
-The pinned engine implements the standard HTMLVideoElement Picture-in-Picture API on Android TV through its native `CobaltPictureInPictureActivity` (`cobalt/shell/browser/picture_in_picture/README.md` at the pinned revision). `FluxPictureInPicture` (`modules/display/flux-picture-in-picture.ts`) calls only that API, so no native bridge method is added. It is offered as the FluxUI **Display → Picture-in-picture** action started by a remote key press as the API requires. It checks `document.pictureInPictureEnabled`, the video's `disablePictureInPicture` flag and metadata readiness, shares one request across repeated presses, and reports unsupported devices instead of failing.
-
-Host evidence: `tests/regression/picture-in-picture.test.ts` covers enter and exit, unsupported engines and videos, missing or unloaded videos, contained rejections, deduplicated presses, the overlay closing before the action runs, contiguous menu grouping and the runtime command. Device gates: PiP entry from the menu during playback, return to full screen, Home while in PiP, and behavior on devices without PiP support.
+Replaced on 2026-12-24: the standard web API used until then opened a window without video. See [picture-in-picture and settings that did not act](#picture-in-picture-and-settings-that-did-not-act-2026-12-24).
 
 ## Unified Vireo logo (2026-12-22)
 
@@ -417,20 +413,18 @@ Host-verified 2026-12-06; engine build verified 2026-12-07 (below); no device ru
 
 ## Cobalt 27 runtime feature candidates (not enabled)
 
-Reviewed 2026-12-08 against 27.lts.22 (`5b112bd`); none is enabled in the APK. Each one is measured alone, so a regression can be traced to one feature.
+Reviewed 2026-12-08 against 27.lts.22 (`5b112bd`); none of the features in this table is enabled in the APK. Each one is measured alone, so a regression can be traced to one feature. Features turned on later by owner decision, without that run, are in [tile lookahead and hidden GPU channel](#engine-fixes-and-features-2026-12-24) and [startup, network and graphics memory](#engine-startup-network-and-graphics-memory-2026-12-24).
 - **Source.** `cobalt/browser/features.cc` and `cobalt/media/audio/cobalt_audio_device_factory.cc` define 30 features. `HangWatchRendererThreadDump`, `CobaltVirtualAddressSpaceMetrics`, `PictureInPicture` and `CobaltProcessStateSummary` are on upstream. A feature can be turned on for a build with the activity meta-data `cobalt.ENABLE_FEATURES`, which `CobaltActivity.appendMetaDataArgs` reads in every build type, or for one launch with the intent argument `commandLineArgs`, which non-gold builds accept.
 - **Candidates and what to measure for each.**
 
 | Feature | What it does (27.lts.22 source) | Measure |
 |---|---|---|
-| `CobaltStartupPreconnect` | Opens a socket to the launch URL origin while WebContents creation is deferred | Cold start, 3 runs |
-| `CobaltFlushHttpServerPropertiesOnPause` | Writes Alt-Svc and broken-QUIC data on pause instead of on a 60 s timer | Cold start after a background kill |
 | `CobaltFreezeOnBackground` | Sends page freeze and resume when the activity stops and starts | Home and return, playback resume, voice search |
 | `EnableCobaltMemoryPressureEvaluator` | Registers the Cobalt and Android OS memory pressure evaluators; RAM-tier budget, 10 s poll | `dumpsys meminfo` over a session; recovery after memory pressure |
 | `CobaltAsyncAudioSinkCreate` | Creates and destroys Starboard audio sinks on a background sequence | Time to first sound; audio after seek and resume |
 | `CobaltSkipTrustedHeaderClient` | Hands client hint headers to the network service once instead of per request | FluxShield blocking, redirects and community fetches still work; request headers unchanged |
 
-  Upstream main made `CobaltStartupPreconnect` the default on Android in [PR #14372](https://github.com/youtube/cobalt/pull/14372) (`d3e1b1a6ff`, 2026-12-02); 27.lts.30 still gates it behind the feature, which is off. This is upstream's own result, not a measurement on this product, so the feature stays a candidate under the protocol below. When enabled after its run, it goes through `cobalt.ENABLE_FEATURES` and needs no patch.
+  Upstream main made `CobaltStartupPreconnect` the default on Android in [PR #14372](https://github.com/youtube/cobalt/pull/14372) (`d3e1b1a6ff`, 2026-12-02); 27.lts.30 still gates it behind the feature, and patch 0002 turns it on since 2026-12-24. This is upstream's own result, not a measurement on this product.
   Patch 0001 installs the content filter before the `CobaltSkipTrustedHeaderClient` early return in `WillCreateURLLoaderFactory`; the request and redirect paths still need a device check.
 - **Left off for good.**
   - `CobaltNativeMemoryAblation` and `CobaltGpuMemoryAblation` hold extra memory on purpose.
@@ -545,7 +539,7 @@ When a row fails or a rule path is unverified, capture the response on the devic
 ## FluxUI system typeface and FluxVideo page (2026-12-09)
 
 - **Request (owner).** Use the native font instead of a bundled one, and give screen size (video quality) and preferred codec their own page. Settings changed by hand must persist.
-- **System typeface.** FluxUI no longer bundles a Google Sans Flex subset. Text uses `Roboto, "Noto Sans", sans-serif`, the Android system typeface that Material 3 names as its default; the engine resolves it from the system fonts. `modules/interface/flux-font.ts`, the FontFace loader and the font part of `tooling/build-ui-assets.py` are removed; the tool now only generates the icon module, and it reproduces `flux-icons.ts` byte for byte from google/material-design-icons `10ecc147`. The module bundle went from 206,989 to 166,247 bytes (this includes the FluxVideo change below). Startup and memory on the device are not measured. The banner wordmark keeps Google Sans Flex as vector outlines, so it does not depend on the TV's fonts.
+- **System typeface (superseded [2026-12-24](#fluxui-menu-redesign-2026-12-24)).** FluxUI no longer bundles a Google Sans Flex subset. Text uses `Roboto, "Noto Sans", sans-serif`, the Android system typeface that Material 3 names as its default; the engine resolves it from the system fonts. `modules/interface/flux-font.ts`, the FontFace loader and the font part of `tooling/build-ui-assets.py` are removed; the tool now only generates the icon module, and it reproduces `flux-icons.ts` byte for byte from google/material-design-icons `10ecc147`. The module bundle went from 206,989 to 166,247 bytes (this includes the FluxVideo change below). Startup and memory on the device are not measured. The banner wordmark keeps Google Sans Flex as vector outlines, so it does not depend on the TV's fonts.
 - **FluxVideo page ("Quality and codec").** Preferred quality, preferred codec and playback info move from FluxPlayback to a new FluxVideo page after it; FluxPlayback keeps speed and pitch. The codec row is always shown: Auto plus the hardware decoders `capabilities.query` reports, so the setting is visible even before native answers. The quality description states the rule already in place: Auto is bounded by the resolution the TV's display mode shows, and a fixed quality is applied to every session until the user changes it.
 - **Persistence (unchanged, re-checked).** Both values are stored with every other setting in local storage and in the native snapshot mirror included in Android backup. `effectiveVideoCodec` falls back to Auto at run time when this TV has no hardware decoder for the stored codec, without rewriting the stored choice.
 - **Checks (host).** `tests/unit/flux-architecture.test.ts` (menu order, quality on FluxVideo and not on FluxPlayback, a fixed quality kept after leaving the page), `tests/regression/native-services.test.ts` (codec row without hardware codecs keeps Auto), `tests/unit/flux-ui-css.test.ts` (system typeface, no `@font-face`).
@@ -590,9 +584,9 @@ When a row fails or a rule path is unverified, capture the response on the devic
 - **Evidence the removed entries are unused.** In Cobalt 27.lts.22 (`5b112bd`) Java, only `RECORD_AUDIO` is requested at runtime (`AudioPermissionRequester`), and `AdvertisingId.java` is the only user of the advertising ID. No Java or native path uses `ACCESS_COARSE_LOCATION`, `CAMERA`, `VIBRATE`, `WRITE_EXTERNAL_STORAGE` or `GET_ACCOUNTS`. Chromium `ChildProcessLauncherHelperImpl` reads only `NUM_SANDBOXED_SERVICES` and `NUM_PRIVILEGED_SERVICES`, so the test helper service, `NUM_TEST_SERVICES` and `TestChildProcessService*` serve only instrumentation tests.
 - **Changes (patch 0002).**
   - Manifest template: removes those five permissions, the duplicate `ACCESS_NETWORK_STATE` and the three test-service entries.
-  - Perfetto system tracing: upstream Cobalt forces `EnablePerfettoSystemTracing` through `cobalt.ENABLE_FEATURES`, which `CobaltActivity` passes as `--enable-features`, so it was on in gold too. Chromium 138 `services/tracing/public/cpp/tracing_features.cc` disables it by default on Android. It is now set only when `debuggable` is `true` (qa and debug builds keep Perfetto for measurement).
+  - Perfetto system tracing: upstream Cobalt forces `EnablePerfettoSystemTracing` through `cobalt.ENABLE_FEATURES`, which `CobaltActivity` passes as `--enable-features`, so it was on in gold too. Chromium 138 `services/tracing/public/cpp/tracing_features.cc` disables it by default on Android. It is now included only when `debuggable` is `true` (qa and debug builds keep Perfetto for measurement).
   - `cobalt/android/BUILD.gn`: `enable_ad_id_permission=` (empty). Template variables are strings and only an empty one is falsy, so `false` would keep the permission. Without it, Android 13+ returns a zeroed advertising ID.
-- **Rendered result.** The template rendered with the build variables contains `ACCESS_NETWORK_STATE`, `INTERNET`, `MODIFY_AUDIO_SETTINGS`, `RECORD_AUDIO`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, and 45 child services (40 sandboxed, 5 privileged), with no test references; with `debuggable=false` it has no `cobalt.ENABLE_FEATURES` entry. The series 0001–0007 applies to a clean `5b112bd` tree. Test: `tests/unit/engine-manifest.test.ts`.
+- **Rendered result.** The template rendered with the build variables contains `ACCESS_NETWORK_STATE`, `INTERNET`, `MODIFY_AUDIO_SETTINGS`, `RECORD_AUDIO`, `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, and 45 child services (40 sandboxed, 5 privileged), with no test references; with `debuggable=false` the `cobalt.ENABLE_FEATURES` value has no Perfetto entry. The series 0001–0007 applies to a clean `5b112bd` tree. Test: `tests/unit/engine-manifest.test.ts`.
 - **Pending.** The next engine build compiles the manifest. Device check: voice search, playback in the background service, sign-in and guest mode on the onn 4K.
 
 ## Baseline Profiles evaluation (2026-12-09)
@@ -1969,15 +1963,15 @@ Baseline 76d33ea. Owner request: audit the client again while it runs, then fix 
 
 Owner request: read the development branches of every source this product takes code, rules or data from, and apply what solves a problem here.
 
-- **Coverage.** The [freshness run](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/51090940783) of 2026-12-22 compares each pinned engine, provider and locked package in `tooling/development-sources.txt` with its development head. The filter list check ran again on 2026-12-23. The deltas of Cobalt, the lists and the ad rules of other YouTube TV clients were read. The deltas of the Rust and npm packages were compared by commit count and use, not read line by line.
+- **Coverage.** The [freshness run](https://github.com/ReinierTutoriales/VireoPlayTV/actions/runs/51090940783) of 2026-12-22 compares each pinned engine, provider and locked package in `tooling/development-sources.txt` with its development head. The filter list check ran again on 2026-12-23. The deltas of Cobalt and the lists were read, with public work on the same TV client. The deltas of the Rust and npm packages were compared by commit count and use, not read line by line.
 - **Added: promotion bar.** The live client script shows `mealbarPromoRenderer` over the video, from the player response `messages` or the watch overlay. No list or rule here covered it. With a bar inserted in a live player response, the client drew it under the old list and did not under the new one. No live response carried one during the review.
-- **Added: shopping cards.** The client draws a `timelyActionRenderer` of type `TIMELY_ACTION_TYPE_SHOPPING` over the video. [TizenTube](https://github.com/reisxd/TizenTube/blob/main/mods/features/adblock.js) removes the same type; no code was copied. Up next, skip intro and the other types stay. Checked in the Rust tests only.
+- **Added: shopping cards.** The client draws a `timelyActionRenderer` of type `TIMELY_ACTION_TYPE_SHOPPING` over the video. No code was copied. Up next, skip intro and the other types stay. Checked in the Rust tests only.
 - **Added: audience measurement.** After its `eligibility_check` probe fails, the client asks `userpaneltv-pa.googleapis.com` for a device token, and uses that host to register the device and log playback. The host is now blocked, and the live client opened and moved between pages without it. The probe is not blocked, because its failure is what starts those requests.
 - **Rule list.** Generation `1798020780`, 7993 bytes, grammar 3, with the three rules above and `get_midroll_info`. It needs the owner's signature to reach installed versions.
 - **Cobalt 27.lts.** 15 commits follow `27.lts.30`, among them [DRM session provisioning](https://github.com/youtube/cobalt/commit/cffbec935552c07e7d78b9a55c0e8b0ab3ddaedd), [audio focus on Android 7](https://github.com/youtube/cobalt/commit/e6eae6db1a6272e094bfc74f35f542326be53238) and [time zones](https://github.com/youtube/cobalt/commit/c738a27d92c6ef5b3fa56cb224e678a464615126). All eleven patches apply on that head. Not adopted from the branch: none matches a defect reproduced here, and each needs an engine build and a TV check. They arrive with the next `27.lts` release.
 - **Cobalt main.** Eight of the eleven patches do not apply. [#14152](https://github.com/youtube/cobalt/pull/14152), [#14554](https://github.com/youtube/cobalt/pull/14554) and [#13848](https://github.com/youtube/cobalt/pull/13848) stay off by default there. [#14636](https://github.com/youtube/cobalt/pull/14636) and [#14637](https://github.com/youtube/cobalt/pull/14637) concern AAudio, which this APK does not enable. The frame-rate changes are already in patch 0010.
 - **Other sources.** adblock-rust master equals 0.14.0. SponsorBlock, SponsorBlockServer, DeArrow and DeArrowThumbnailCache have no commit after the reviewed heads. Development commits of build tools do not reach the APK. Library deltas have no linked symptom here, so the stable pins stay.
-- **Not solved upstream.** No source has a fix for ads that return in other clients ([TizenTube #755](https://github.com/reisxd/TizenTube/issues/755), [#793](https://github.com/reisxd/TizenTube/issues/793)). DRM titles staying with the player is this product's contract, not an open problem.
+- **Not solved upstream.** No source reviewed has a fix for ads that return after a while. DRM titles staying with the player is this product's contract, not an open problem.
 - **Limits.** GitHub limited page reads: the open adblock-rust pull requests were not read in full, nor were Cobalt #14152, #14554 and #14637 beyond title, area and earlier notes. Real ads and TV playback were not tested.
 
 ## Protected titles and menu tools (2026-12-23)
@@ -2064,3 +2058,165 @@ Pending on the new APK: upgrade with acceleration on, check preserved settings a
 - Host checks: npm run check (398 tests), cargo test --locked in debug and release (79 each), cargo fmt --check, Clippy with warnings denied, and the Java logic, content engine service, APK verifier and upstream watcher harnesses. All 13 patches applied in sequence to the affected files at bfcce9d. The Java harness tests scheduling and cancellation with a substitute handler.
 - Pending: independent native review, Blink tests in Chromium, full android-arm build and physical TV validation. On the same ARMv7 device compare repeated D-pad focus, text entry, Back, and scrolling with focus optimization enabled and disabled. Check media keys across a short interruption, a gap longer than three seconds and Home. Repeat the residual ad matrix above, including a segment ending during an ad. No ARM performance result yet.
 - Keep [HDR initialization](https://github.com/youtube/cobalt/pull/14152) and [media timing](https://github.com/youtube/cobalt/pull/14555) out of this build. The upstream changes depend on different decoder reset and renderer bypass paths. Reassess against a compatible LTS with protected and clear playback evidence.
+
+### Engine fixes and features (2026-12-24)
+
+- **V8 (patch 0014).** `TryFastAddDataProperty` continued on a fast path after `PrepareForDataProperty` had returned a dictionary map ([CVE-2026-11645](https://github.com/youtube/cobalt/pull/14404)). It now returns to the regular path. 27.lts.30 and the head of `27.lts` lack the fix. The upstream mjsunit case is included.
+- **Decoded statistics (patch 0015).** The renderer sent running byte totals where the media pipeline adds up deltas, and its frame counts stopped advancing after a player counter reset until they passed the old total. Cobalt [#13807](https://github.com/youtube/cobalt/pull/13807) sends deltas and keeps the total across a reset. The fixed quality check in `core/runtime/tv-document.ts` reads these frame counts through `getVideoPlaybackQuality()`; its thresholds are unchanged. The previous cached counters and output-pointer struct are gone.
+- **Features (patch 0002).** `CobaltAnimationTileLookahead` and `CobaltSkipSyncGpuChannelWhenHidden` are on in every build. Both are compiled in 27.lts.30 and off there. The compositor files of the first are identical at the pin and at the upstream commit that turned it on.
+- **Upstream results for lookahead**, from [#14762](https://github.com/youtube/cobalt/pull/14762), `android-arm` qa on main, not measured on this product: row-to-row hitch rate 6.59% to 1.58% on sabrina and 8.16% to 3.00% on kirkwood; peak memory in the Shorts scroll test 16.4 and 18.2 MB higher on sabrina.
+- **Owner decision.** Both features were enabled together without the one-at-a-time TV run of the [feature protocol](#cobalt-27-runtime-feature-candidates-not-enabled). On a qa build, `--disable-features=<name>` in `commandLineArgs` turns off one of them for comparison.
+- **Host checks.** All 15 patches apply in order on `bfcce9d`. The manifest template renders one `cobalt.ENABLE_FEATURES` entry with the expected value for both `debuggable` values. The four changed Starboard sources and tests pass a Clang 20 syntax check with `-Wall -Wshadow` against the pinned headers, on a Linux x64 configuration with generated headers and tracing replaced by stand-ins. This does not link or run them.
+- **Pending.** Independent native review was not available. The full `android-arm` build, the V8 and `media_unittests` cases and a TV run have not been done. On a TV compare fast scrolling and Shorts memory, Home and return during playback, and fixed quality after a seek.
+
+## FluxUI menu redesign (2026-12-24)
+
+Owner request: the menu had options without a clear purpose, a confusing order and a dated look. The owner approved an interactive mock with every change, Google Sans Flex included. This replaces the system typeface decision of 2026-12-09 and the "no left and right steppers" rule of 2026-12-20. The quality list still has no Automatic entry.
+
+- **Before, at 1920 × 1080.** The first screen showed 5 of 11 pages and FluxShield 4 of its 14 rows. The menu had 69 rows.
+- **Structure.** Six categories by purpose stay in view: Ads, Home and lists, Video, Audio and captions, Playback, System. No category has more than seven rows and none scrolls at 1280 × 720, 1920 × 1080 or 3840 × 2160. Rarely used settings are one level down. The module names stay as a small reference in each header.
+- **Selectors.** Options are drawn in the row. Left and Right move over them and the choice is stored 400 ms after the last press, or at once on leaving the row, so passing over options writes nothing. OK goes to the next option, or opens the full list for quality, sound and language.
+- **HDR** is a switch, off limits on a display without HDR. The player's own quality list keeps one entry per level and dynamic range, and stores both.
+- **Merged rows, same stored settings.** The clock and its format are one selector; titles and thumbnails need no master switch; each side menu entry is a switch. Every previous setting and action is still reachable. No settings migration.
+- **Sound.** Surround and stereo no longer force a codec in the short selector. The full list still names each codec.
+- **Help and sample.** One line under the page explains the focused row or why it is unavailable, so rows no longer grow with their descriptions. The caption settings are drawn on a sample next to the panel before they are stored.
+- **Font.** The page's `font-src` refuses `data:` URLs, so the 26,712 byte WOFF2 subset is added as bytes with `FontFace`. Until it loads, or without it, text uses the system typeface. Disabling FluxUI removes it.
+- **Not moved.** Share, picture-in-picture and screen off stay under Playback, More options. The mock put them in the player's own menu, but the icon names the client accepts for them are not confirmed. Since the same day they are also in the player's menu, see [below](#player-menu-actions-marked-parts-on-the-bar-and-the-nfl-watermark-2026-12-24).
+- **Performance, desktop Chromium, 6× CPU throttling, 1920 × 1080, median.** Opening a page took 15.7 ms before and 8 to 14 ms after; a held key 5.9 ms before and 2 ms after. The script bundle grew from 239 KB to 276 KB.
+- **Checks.** `npm run check` (404 tests). Twenty views rendered in Spanish and English without clipped text or console errors. New cases cover category and page navigation, one write per selector change, leaving from the first option, held keys, HDR against the player's list, the merged rows, the font and text contrast of at least 4.5:1.
+- **Not verified.** No APK was built and nothing ran on a TV: remote feel, reading distance, font loading in the engine and speed on ARMv7 remain in [pending work](PENDING-WORK.md).
+
+### Panel on screen when entering the app (2026-12-24)
+
+Owner report on 0.1.24: the panel is sometimes on the right when the app opens, without going to Settings.
+
+- **Every way it opens.** The remote's Menu or Settings key, the VireoPlayTV entry in Settings, and the entries in the player's menu. No timer, startup step or update check opens it.
+- **Defect.** The panel stayed open when the app went to the background. After Home, Android keeps the page in memory, so the panel was there on return. It now closes when the page is hidden, and the option a selector rests on is stored. The regression case failed before the change.
+- **Other possible cause.** Android turns the HDMI-CEC Setup Menu command into `KEYCODE_SETTINGS` ([HdmiCecKeycode](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/services/core/java/com/android/server/hdmi/HdmiCecKeycode.java)), one of the two keys that open the panel. A TV remote with CEC could therefore open it. Not observed on the owner's device, and the key behavior is unchanged.
+
+## Player menu actions, marked parts on the bar and the NFL watermark (2026-12-24)
+
+Owner decision: offer three existing actions from the player's own menu, show FluxSkip's parts on the progress bar and remove one more overlay. Original code.
+
+- **Player menu.** FluxShare, picture-in-picture (FluxDisplay) and Screen off (FluxDim) existed before this change under Playback, More options. They now have a shortcut in the player's own settings menu. Nothing is implemented twice: each shortcut runs the same row through `ui.runAction`, which accepts only those three, takes its name from that row and shows its module as the second line. Share needs an open video and picture-in-picture needs a TV that offers it; otherwise the row is left out. The icon names `OPEN_IN_NEW`, `TV` and `EYE_OFF` were not read from the client's icon table and need a check on the TV.
+- **Screen off with a held key.** The repeats of the key that chose Screen off woke the screen again. They are now ignored until the key is released.
+- **FluxSkip on the progress bar.** New: until now FluxSkip only skipped or asked. `modules/playback/flux-skip-bar.ts` draws the parts of the categories in use, and the highlight when it is on, in SponsorBlock's default colors. A row in Playback, More parts turns it off. It is on by default, and does nothing while Skip marked parts is off, which is its default. No extra request is made: it uses the answer the skipper already has.
+  - The layer is a sibling of the client's bar, takes no focus and changes none of the client's elements. It hides with the bar, during ads and in live streams.
+  - The bar's structure comes from public descriptions of the TV page, not from a capture of the current client. Without a recognized line at least half the screen wide, nothing is drawn.
+  - One page observer runs only while a video has marks. It watches for the bar, then only the bar.
+- **NFL watermark.** A rule removes `TIMELY_ACTION_TYPE_NFL_WATERMARK` from `next`, beside the shopping cards. No captured response carried one here. Other timely actions stay. Rule generation `1798089776`, 8528 bytes, grammar 3. It needs the owner's signature to reach installed versions. Network rules, SABR, the player request and DRM are unchanged.
+- **Checks.** `npm run check` (408 tests; script bundle 281849 bytes), 79 Rust tests, `cargo fmt`, clippy with warnings denied, the rule source check and the native Java logic tests passed. In Chromium the full path ran: SponsorBlock answer, marks, switch, next video, and the three menu rows. The held key case fails on the previous code.
+- **Not verified.** YouTube was not reachable from the build environment, so the bar was checked on a page that reproduces the documented structure, with and without chapters, at 1280 × 720, 1920 × 1080 and 3840 × 2160. The real client's bar, the three icons and Picture-in-picture from this menu need a TV. No APK was built.
+
+## FluxShield scanner cost and blind-spot counters (2026-12-24)
+
+Owner request: make the blocker lighter and more effective without losing coverage. Baseline `caebe47`. Rules, size and depth limits, the 500 ms wait cap, the DRM separation and the delivery of the original body on any doubt are unchanged.
+
+- **Scanner.** `response.rs` skips string contents one machine word at a time, and compares a key only when its length matches a rule. Synthetic TV-shaped bodies, packaged rules, x86-64 instructions counted by Callgrind over ten prunes (five with default options, five with the feed filters and 200 hidden channels):
+
+| Body | Before | After |
+|---|---|---|
+| Player, 40 KB | 6.4 million | 3.6 million (43% fewer) |
+| Search, 1.1 MB | 286 million | 171 million (40% fewer) |
+
+- **Same result.** 180,000 mutated guide, browse, search and player bodies, over seven endpoints and three option sets, gave the same status and bytes before and after. 21,660 of them had content removed. Both new Rust tests cover the word scan at every offset and byte value, and key lengths that share a filter bit.
+- **Counters.** The activity row adds `initplayback` requests that no rule blocked, playback requests sent without the no-ads mark by reason, streaming waits lowered, and streaming responses without a declared length. The bundle counts ad breaks shown by the player from the time updates it already receives, with no new observer, whatever the acceleration setting. No URL, title or identifier is kept.
+- **Why counters before rules.** Run against the engine, these cases pass today: `initplayback` without `oad`, playback requests through `get_watch` or `reel/reel_item_watch` for the mark, streaming responses without a length for the cap, and `adSlotRenderer` nested in another renderer, outside an array or in `reel`. Whether the TV client uses them is not known. New rules or marks wait for a device reading or a captured response. A `member` rule for `adSlotRenderer` would leave an empty object in its list; use `element`.
+- **Checks.** `npm run check` (409 tests, Node 22, not the pinned 26.15.1), 81 Rust tests in debug and release, formatting, Clippy with warnings denied and the x86-64 module link with 22 exports passed. The same 81 tests passed as a 32-bit ARMv7 Linux build under emulation, which exercises the 4-byte word. Every `tooling/test-*` and the upstream rule check passed. The host service harness covers each new counter, its exclusions and the switch off. All 15 patches apply in order on the pinned Cobalt commit. The Android NDK was not reachable, so the Android module link is left to CI.
+- **Not verified.** The Cobalt build, the new GTest `CountsPlaybackThatTheRulesDoNotReach` and a TV. No independent review of the native patch was available. On ARMv7 compare Home and search with the previous APK, and read the activity row after a video with and without an ad.
+
+## FluxShield wider coverage and a smaller engine (2026-12-24)
+
+Owner request: block more with our own approach, simplify the engine without losing effect, and document the method. Baseline `6f9827e`. The method is in [FLUXSHIELD.md](FLUXSHIELD.md#método-de-la-fuente-a-la-tv).
+
+| Case, run against the engine | Before | After | Delivery |
+|---|---|---|---|
+| Ad schedules in a prefetched player response, `navigation/resolve_url` | kept | removed | rules |
+| Ad tile in a Shorts list, `reel/*` | kept | removed | rules |
+| No-ads mark on `get_watch` | not sent | sent | APK |
+| No-ads mark on `reel/reel_item_watch` | not sent | sent | APK |
+
+- **Sources.** The eight reference lists had no reviewable change. The first case comes from an endpoint and keys they already named, crossed with the endpoints the TV client was seen calling. Whether the TV client receives ads through these four paths today is not known.
+- **Rules.** Generation 1798121142, grammar 3. Installed 0.1.24 clients can read them.
+- **Domain resolver.** `src/domains.rs` replaces `addr`, `psl` and `psl-types` through the extension point of adblock-rust; the vendored source is untouched. The stripped x86-64 module goes from 3,573,288 to 2,770,496 bytes (22% smaller). 7,680 network decisions take 123 million instructions instead of 139 million (11% fewer, Callgrind, start-up included).
+- **Same decisions.** 218,880 network decisions gave the same result before and after: 1,710 hosts, mostly from the reference lists, four paths, eight page origins and four resource types, with the packaged rules plus five synthetic `third-party` and `domain=` rules. 4,150 were blocked in both. 60,000 mutated guide, browse, search and player bodies outside the changed endpoints gave the same status and bytes.
+- **Regression guard.** `packaged_rules_cover_every_reviewed_endpoint_and_key` reads the endpoint names from the rule inventory and fails if one loses its schedule rules or a new one appears.
+- **Counters.** The other-route counter is gone, because those routes are now marked. The unsupported-body and nothing-to-change counters cover them.
+- **Checks.** `npm run check` (409 tests, Node 22, not the pinned 26.15.1), 86 Rust tests in debug, release and as a 32-bit ARMv7 Linux build under emulation, formatting, Clippy with warnings denied, the x86-64 module link with 22 exports, every `tooling/test-*` and the upstream rule check passed. Only files that patch 0001 adds changed in the patch series.
+- **Not verified.** The Cobalt build, the updated GTest, the Android NDK link and a TV. No independent review of the native patch was available. On a TV, open a link that resolves to a video, play several Shorts, and check that playback starts and that the activity row counts changed requests.
+
+## FluxShield: missed ad hosts, crash reports and source list (2026-12-24)
+
+Owner request: find what still escapes for ads and telemetry, and what is superfluous in the reference sources. Baseline `dce0662`.
+
+- **Gap in the sources.** The watch read only lists that name YouTube. General ad-server lists were not among them, so it could not see a new Google ad host. With five such lists added and the two allowlists removed, 34 more rules came into review and 3 left it. The inventory has 79 rules: 10 adopted, 32 covered, 37 rejected.
+- **Rules.** Generation 1798122434, grammar 3, 9,105 bytes. `2mdn.net` and `adservice.google.` widen the previous exact hosts. `adtrafficquality.google`, `google.*/pagead/`, `fcmatch.google.com`, `fcmatch.youtube.com` and `csi.gstatic.com` are new. None was seen in the guest captures, where no ad played; they are preventive.
+- **Before and after.** 13 of the 31 new samples passed with the previous rules and are blocked now; the other 18 were already blocked. Over the same 218,880 decisions as the previous section, nothing that was blocked is allowed. The 1,232 new blocks are on `2mdn.net`, `adservice.google.*` and `/pagead/` under Google hosts. Seven allowed cases were added, among them sign-in, fonts, thumbnails, the cast script and `watchtime`.
+- **Crash reports (patch 0016).** At the pin, `cobalt_main_delegate.cc` starts Crashpad on Android TV with upload consent on, and `cobalt_crash_reporter_client.cc` sends to `https://clients2.google.com/cr/report` as `Cobalt_ATV`. That request is native, so FluxShield never reviews it. Consent is now off. `SetUploadConsent` writes the value to the Crashpad settings on each start, so an updated installation changes too. Dumps are still written locally. Read in source, not observed on a network.
+- **Checked and already closed.** Chromium's Reporting and Network Error Logging uploads need a permission that Cobalt's `ShellBrowserContext` cannot grant (`GetPermissionControllerDelegate` returns null, so the result is denied).
+- **Checks.** Rust tests, `npm run check`, the upstream check against the lists downloaded today and every `tooling/test-*` passed. Patch 0016 applies to the pinned file, which no other patch changes.
+- **Not verified.** The Cobalt build and a TV. On a TV, check playback, sign-in and casting with the new generation, and that a forced crash leaves its dump on the device without a request to `clients2.google.com`.
+
+## Engine: startup, network and graphics memory (2026-12-24)
+
+Owner request: apply the improvements found in the latest Cobalt work. Pinned base unchanged: 27.lts.30, `bfcce9d`.
+
+| Change | Where | Upstream result, not measured on this product |
+|---|---|---|
+| GPU tile memory 64 to 96 MB on 32-bit builds | Patch 0017 | From [#14357](https://github.com/youtube/cobalt/pull/14357), measured on a 32-bit set-top box, not on Android TV |
+| Skia GPU resource cache 2 to 16 MB | Patch 0018 ([#14430](https://github.com/youtube/cobalt/pull/14430)), on through patch 0002 | Chromecast 4K: drawing p95 3.4% lower between shelves and 6.0% between rows; no clear change on another device |
+| APK directory listings kept in memory | Patch 0019 ([#14701](https://github.com/youtube/cobalt/pull/14701)) | 64 ms less to the home screen |
+| `CobaltStartupPreconnect` | Patch 0002 | On by default upstream since [#14372](https://github.com/youtube/cobalt/pull/14372) |
+| `CobaltFlushHttpServerPropertiesOnPause` | Patch 0002 | Keeps connection data when the app is closed in the background |
+| Eight compromised eMudhra intermediates refused | Patch 0020 ([#13797](https://github.com/youtube/cobalt/pull/13797)) | Security, no speed change |
+
+- **Memory limit.** 27.lts.30 writes the 64 MB default as a command-line switch, and that switch wins over the upstream feature, so the default itself changes. A value the server sends still wins. The upstream test now expects 96. More tile memory can raise peak memory together with the lookahead of patch 0002.
+- **Adaptation.** Patches 0018 and 0020 are the upstream changes without edits. Patch 0019 differs only in the neighboring line of the test list in `starboard/android/shared/BUILD.gn`.
+- **Not included.** R8 ([#14613](https://github.com/youtube/cobalt/pull/14613)), which can strip methods the page calls by name; [#14441](https://github.com/youtube/cobalt/pull/14441), which conflicts with the pinned line; the native splash ([#14413](https://github.com/youtube/cobalt/pull/14413)); and [#14332](https://github.com/youtube/cobalt/pull/14332), already the behavior on Android TV.
+- **Owner decision.** Turned on together, without the one-at-a-time TV run of the [feature protocol](#cobalt-27-runtime-feature-candidates-not-enabled). On a qa build `--disable-features=<name>` turns one off for comparison.
+- **Checks.** The 20 patches apply in order on `bfcce9d`. A test pins the five names of the manifest entry. FluxShield, its rules and patch 0001 are unchanged; its 86 Rust tests and every `tooling/test-*` pass.
+- **Not verified.** Nothing was compiled: the `android-arm` build, `gpu_unittests`, `net_unittests`, `starboard_platform_tests` and the flag map test have not run, and no independent native review was available. On a TV compare cold start, fast scrolling and memory while scrolling Shorts.
+
+## FluxUI pointer, text size and contrast; sleep timer (2026-12-24)
+
+Owner request: apply the interface proposals without damaging the menu, the blocker or the tools.
+
+- **Pointer.** For mice and remotes that send pointer events. A row under the pointer takes focus, the wheel scrolls the list and never the page underneath, and the title of a page or list goes back one level. Categories only light up, so crossing them does not change the page. A panel that opens under a still pointer keeps focus where it was.
+- **Not declared.** The manifest does not set the [`android.software.leanback.supports_touch`](https://developer.android.com/training/tv/get-started/hardware) property. It would replace the platform's D-pad emulation in the whole app, the TV client included, and how that client behaves without it is not known.
+- **Text size.** Normal, 12% and 25% larger, for the panel, messages, HUD, clock and QR dialog, all through the shared base unit. At the larger sizes the categories still fit and long pages scroll. There the caption sample moves under the list, because no room is left beside the panel.
+- **High contrast.** White text and outlines on surfaces and options. Outlines take no space, so nothing moves.
+- **Place.** System, Accessibility: size, contrast and Reduce motion, which was in System. Categories keep seven rows at most.
+- **Sleep timer.** `modules/display/flux-sleep.ts`, in Playback, More options: 30, 60 or 90 minutes, or the end of the video. It pauses and leaves the screen black until a key is pressed. It warns one minute before a timed pause. The choice is not stored.
+  - The end of the video stops one second early, before the queue, a channel row or autoplay can open another. If a skip lands on the end, the video that follows is paused. A resume without a key, by voice for example, brings the picture back.
+  - An ad's end does not count. A live stream has no end, so that choice waits for the next video.
+- **Unchanged by default.** At 1920 × 1080 with the initial settings, 14 of the 16 earlier pages render pixel by pixel as before in Spanish and English. The other two are System, for the moved row, and Playback, More options, for the timer.
+- **Checks.** `npm run check` (420 tests, Node 22, not the pinned 26.15.1). All 17 pages rendered in Chromium at 720p, 1080p and 4K, both languages and three sizes, and with high contrast at 1080p, without clipped text or overlaps; at Normal no category scrolls. A real pointer was driven over the panel in Chromium.
+- **Not verified.** The APK and a TV: a pointer remote, reading distance, the pause at the end with the real player, and whether the YouTube client already offers a timer of its own.
+
+## Picture-in-picture and settings that did not act (2026-12-24)
+
+Owner report: picture-in-picture does not work when activated, and many settings are there but hardly act. Every row of the menu was traced again to the code that applies it, this time down to the engine and Android.
+
+- **Picture-in-picture, cause (read in source at the pin).** The engine's window (`CobaltPictureInPictureActivity`) receives compositor output, so it only shows video in decode-to-texture mode, as its own demo says. `sbplayer_bridge.cc` picks that mode only when the page asks for it, and the TV player does not: its video goes to the hardware surface. The window had no picture, the menu still said it was on, and Cobalt closed it when the app left the screen.
+- **Picture-in-picture, fix (patch 0021).** Android shrinks the main activity, so the video keeps its surface and fills the window. The refresh rate request is dropped while another app fills the screen and restored after. The menu reports the native answer.
+- **Picture-in-picture, limits.** On a TV, Android offers the mode [from Android 14](https://developer.android.com/training/tv/get-started/multitasking) and only on models that report `FEATURE_PICTURE_IN_PICTURE`; elsewhere the row says so. Google's TV policy reserves the mode for calls, smart home, health and live tickers. No such category is declared, because it would be false. A TV that enforces the policy may refuse the window.
+- **Match the TV refresh rate.** Android ignores a rate change that blanks the screen unless "Match content frame rate" is Always, and TVs come with Seamless only. Both of the owner's TVs report no seamless rates, so the option only showed a notice. Patch 0022 asks for the display mode instead, as the [Android guide](https://developer.android.com/media/optimize/performance/frame-rate) recommends for TV switches that blank. Never in the TV settings is respected. A TV without a fitting rate now says so. A rate that is already an even multiple, such as 30 fps at 60 Hz, no longer shows the notice or pauses the video.
+- **Dim the screen.** Every stall and every new video started the count again, so videos shorter than the chosen time never dimmed. The count now lasts through them, and so does the dimmed picture. After 60 s without playback the picture returns.
+- **Starting speed.** A rate set back to 1x by the player while a video starts was taken as the viewer's choice. It is now corrected, at most three times and only until 3 s after playback begins. That the TV player does this was not observed; the path existed.
+- **Keep audio pitch, removed.** `starboard_renderer.h` does not support `preservesPitch=false`: the engine always keeps the pitch, so the switch did nothing in either position.
+- **Act, with a condition that the row or its notice states.** Hidden Shorts, watched videos, end screens, reminders, menu entries and channels need Block ads. HDR needs an HDR display. Codec, sound format and HDR start with the next video, and do not apply to protected titles.
+- **Checks.** `tests/regression/picture-in-picture.test.ts`, `frame-rate-strategy.test.ts`, `player-tools.test.ts` and `modules-acceptance.test.ts` cover each fix; `tooling/test-native-java-logic.py` compiles the window and mode logic of both patches. The 22 patches apply in order on `bfcce9d`.
+- **Not verified.** The `android-arm` build and a TV; no independent native review was available. On a TV: enter picture-in-picture during playback, open another app, return to full screen and close the window; play 24, 25, 30 and 60 fps videos with the TV setting unchanged and check that the menu returns to its usual rate after the video.
+
+## Updates, support and creator pages (2026-12-24)
+
+Owner report: the redesign left updates, support and contributing to the creator without real work.
+
+- **Found.** Updates had two rows and did not show the installed version or what a check found: the answer was a message that vanished. The startup notice did not say where to install. The native download showed no progress. Support had no way to report a problem, and closing a QR code left the viewer outside the menu.
+- **Updates.** The page keeps the installed version, the result and the time of the last check. With a newer version the action reads "Install" with its number, System shows it beside Updates, and the startup notice names the path and stays 8 s. A failed check says so without hiding a version already found.
+- **Download (patch 0008).** The dialog shows the version, a progress bar, the percentage and the size, then the verification. A resumed download counts the part already on the TV. Origin, digest, signer, ABI and consent checks are unchanged.
+- **Support.** "Report a problem" opens a new GitHub issue with version, Android and ABI in the title, through the [documented `title` parameter](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue). The page says that it is public and needs a GitHub account. "This TV" shows the technical data. Nothing is sent from the TV.
+- **Creator.** PayPal, recommending the app (latest release) and the source code. Each code has a title, what it is for, an address short enough to type and how to go back; closing it returns to its row. `.github/FUNDING.yml` adds the donation link to the repository page once it is in main.
+- **QR.** Version 5-L (106 bytes) holds the report link. An independent decoder (jsQR) read the four codes from screenshots at 720p and 1080p in both languages, with the exact address.
+- **Checks.** `npm run check` and `tooling/test-native-java-logic.py`, which covers progress on a resumed download. The pages were rendered in Chromium at 720p and 1080p in Spanish and English; Support does not scroll. The 22 patches apply in order on `bfcce9d`.
+- **Not verified.** The `android-arm` build, the native progress dialog and a TV; no independent native review was available. The PayPal page could not be opened from the build environment, so only the address is checked.

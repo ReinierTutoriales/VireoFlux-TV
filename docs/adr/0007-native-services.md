@@ -47,3 +47,19 @@ The transfer describes the decoder before possible tone mapping. AudioTrack desc
 For focus requests with preventScroll, use the Blink guard from Cobalt [#14610](https://github.com/youtube/cobalt/pull/14610) and [#14763](https://github.com/youtube/cobalt/pull/14763). Keep selection layout for editable targets and scrolling when required. The upstream feature switch permits comparison on a test build.
 
 For a temporary loss of web player control, retain the existing Android MediaSession for up to three seconds, the default in Cobalt [#14711](https://github.com/youtube/cobalt/pull/14711). The LTS adaptation uses the existing main handler without a new JNI parameter. Repeated updates cannot extend the deadline. Regaining control cancels release. Activity stop releases immediately and changing web contents clears a pending release. This does not start playback or change audio focus policy. Remove each patch when its equivalent ships on the pinned line.
+
+### Engine fixes and Cobalt features (patches 0002, 0014 and 0015)
+
+Patch 0014 takes the V8 fix from Cobalt [#14404](https://github.com/youtube/cobalt/pull/14404) without changes. Patch 0015 takes the statistics change from Cobalt [#13807](https://github.com/youtube/cobalt/pull/13807) without changes. It replaces the previous counters in the Starboard player bridge and does not touch decoding, DRM or audio.
+
+Patch 0002 turns on two features through the existing `cobalt.ENABLE_FEATURES` entry, the values upstream main now uses. `CobaltAnimationTileLookahead` ([#14762](https://github.com/youtube/cobalt/pull/14762)) rasterizes tiles ahead of a moving shelf. `CobaltSkipSyncGpuChannelWhenHidden` ([#14518](https://github.com/youtube/cobalt/pull/14518)) stops the hidden renderer from waiting for a GPU channel. No compositor or GPU source is patched. Remove each name when the pinned release enables it by default, and each patch when its fix ships on the pinned line. Evidence and pending checks are in [VALIDATION](../VALIDATION.md#engine-fixes-and-features-2026-12-24).
+
+### Startup, network and graphics memory (patches 0002 and 0017 to 0020)
+
+Patch 0017 raises one default, the GPU tile memory of 32-bit builds. Patches 0018 to 0020 take Cobalt [#14430](https://github.com/youtube/cobalt/pull/14430), [#14701](https://github.com/youtube/cobalt/pull/14701) and [#13797](https://github.com/youtube/cobalt/pull/13797). Patch 0002 also turns on `CobaltStartupPreconnect`, `CobaltFlushHttpServerPropertiesOnPause` and the cache feature of patch 0018. None touches the request filter, DRM, decoding or the bridge. Remove each when the pinned release includes it. The results are upstream's; see [VALIDATION](../VALIDATION.md#engine-startup-network-and-graphics-memory-2026-12-24).
+
+### Picture-in-picture and display mode (patches 0021 and 0022)
+
+Patch 0021 puts the main activity in Android's picture-in-picture mode. The engine's own window was rejected because it only shows video drawn as a texture; forcing that mode for every video would give up the hardware surface, and with it HDR, protected titles and refresh rate matching. The bridge gains one method, `enterPictureInPicture(width, height, token)`, behind the same origin check as the rest. No TV picture-in-picture category is declared.
+
+Patch 0022 sets `preferredDisplayModeId` when the viewer turned on refresh rate matching, allowed switches that blank the screen, and the TV setting is not Never or Always. The mode keeps the current resolution. It is cleared at the end of playback, on a page change, in picture-in-picture and when the app stops. Removal conditions are in `SERIES`.

@@ -7,10 +7,12 @@ import {
   DIM_AFTER_MINUTES_STEPS,
   SWITCH_HOLD_MS_STEPS,
   WATCHED_PERCENT_STEPS,
+  MENU_SIZES,
   GUIDE_ENTRIES,
   type AudioChannels,
   type CaptionEdgeStyle,
   type ConfigurationStore,
+  type MenuSize,
   type SkipPolicy,
   type SponsorCategory,
   type VireoPlaySettings,
@@ -22,7 +24,9 @@ import { createDocumentStylesheet, type DocumentStylesheet } from '../../core/ru
 import { keyRepeatTracker, type KeyRepeatTracker } from '../../core/runtime/key-repeat.js';
 import type { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { FLUX_EMBLEM_RING, FLUX_EMBLEM_V } from './flux-brand.js';
+import { FLUX_FONT_WOFF2 } from './flux-font.js';
 import { FLUX_ICONS, type FluxIcon } from './flux-icons.js';
+import { edgeStyleToCss } from '../playback/flux-captions.js';
 import {
   formatMessage,
   hasMessage,
@@ -32,37 +36,53 @@ import {
   type FluxMessageKey,
 } from './flux-strings.js';
 
-export type FluxUISettingCategory =
-  | 'Protection'
-  | 'Playback'
+/** A page of the menu: one of the six categories, or a page a category opens. */
+export type FluxUIPageId =
+  | 'Ads'
+  | 'Home'
   | 'Video'
   | 'Audio'
-  | 'Skip'
-  | 'Clarity'
-  | 'Display'
-  | 'Captions'
-  | 'Interface'
+  | 'Playback'
+  | 'System'
+  | 'Activity'
+  | 'Hidden'
+  | 'VideoMore'
+  | 'AudioMore'
+  | 'CaptionStyle'
+  | 'SkipMore'
+  | 'PlaybackMore'
+  | 'Accessibility'
   | 'Updates'
+  | 'Backup'
   | 'Support';
 
 /**
- * One row of a settings page. Rows use only the controls of TV Material 3 settings lists: a
- * switch for on or off, a list of options (radio buttons, or checkboxes for `multi`) for every
- * other value, a one-shot action and a read-only line of information. There are no left and
- * right value steppers.
+ * One row of a settings page: a switch, a selector with its options in view (`segments`), a list
+ * of options that OK opens, a one-shot action, a read-only line of information, or a link to
+ * another page.
  */
 export interface FluxUISettingItem {
   readonly id: string;
-  readonly category?: FluxUISettingCategory | string;
+  readonly page: FluxUIPageId;
   readonly label: string;
   readonly description: string;
-  readonly kind?: 'switch' | 'action' | 'choice' | 'info';
+  readonly kind?: 'switch' | 'action' | 'choice' | 'info' | 'page';
   readonly getValue: (settings: VireoPlaySettings) => boolean;
   readonly getDisplayValue?: (settings: VireoPlaySettings, env: FluxChoiceEnv) => string;
-  /** For `choice` rows: the options of the list that OK opens, in display order. */
+  /** For `choice` rows: every option, in display order. */
   readonly getChoices?: (settings: VireoPlaySettings, env: FluxChoiceEnv) => readonly FluxChoice[];
-  /** For `choice` rows: several options can be on; choosing one toggles it and keeps the list open. */
-  readonly multi?: boolean;
+  /**
+   * For `choice` rows: the options drawn in the row, which Left and Right change in place. `all`
+   * draws every option and OK moves to the next one; a function draws the usual ones and OK opens
+   * the full list. Without it the row shows its value and OK opens the list.
+   */
+  readonly segments?: 'all' | ((settings: VireoPlaySettings, env: FluxChoiceEnv) => readonly FluxChoice[]);
+  /** For rows with `segments`: the options take their own line under the label. */
+  readonly wide?: boolean;
+  /** For `choice` rows: the values the player's own menu may store, when they differ from the list. */
+  readonly getPlayerChoices?: (settings: VireoPlaySettings, env: FluxChoiceEnv) => readonly FluxChoice[];
+  /** For `page` rows: the page OK opens. */
+  readonly target?: FluxUIPageId;
   readonly toggle: (current: VireoPlaySettings) => VireoPlaySettings;
   /**
    * For `action` rows: runs once per activation and returns optional feedback. The overlay
@@ -75,17 +95,21 @@ export interface FluxUISettingItem {
   readonly confirm?: boolean;
   /** For `action` rows that switch something for the current video or channel: its state now. */
   readonly getSwitch?: (settings: VireoPlaySettings) => boolean;
+  /** For `action` rows whose next step depends on what is known now: replaces the row's text. */
+  readonly getCopy?: () => { readonly label: string; readonly description: string } | null;
   /** For `info` rows: the text shown under the label, read each time the page is shown. */
   readonly getInfo?: () => string | null | Promise<string | null>;
-  /** Why the row cannot be used now, shown under its description; null when it can. */
-  readonly unavailable?: (settings: VireoPlaySettings) => FluxMessageKey | null;
+  /** Why the row cannot be used now, shown instead of its description; null when it can. */
+  readonly unavailable?: (settings: VireoPlaySettings, env: FluxChoiceEnv) => FluxMessageKey | null;
 }
 
-/** One option of a `choice` row's list; its label is the message `value.<value>`. */
+/** One option of a `choice` row; its label is the message `value.<value>`, or `short.<value>` in the row. */
 export interface FluxChoice {
   readonly value: string;
   readonly selected: boolean;
   readonly apply: (settings: VireoPlaySettings) => VireoPlaySettings;
+  /** For a choice that lasts until the app closes: runs in place of a stored setting. */
+  readonly run?: () => void;
 }
 
 /** What this TV can show, for lists and values that depend on it. */
@@ -98,14 +122,14 @@ export interface FluxChoiceEnv {
 /** Builds a row that opens a list of options and shows the chosen one. */
 export function choiceItem(
   id: string,
-  category: FluxUISettingCategory,
+  page: FluxUIPageId,
   label: string,
   description: string,
   getValue: (s: VireoPlaySettings) => boolean,
   getDisplayValue: (s: VireoPlaySettings, env: FluxChoiceEnv) => string,
   getChoices: (s: VireoPlaySettings, env: FluxChoiceEnv) => readonly FluxChoice[],
 ): FluxUISettingItem {
-  return { id, category, kind: 'choice', label, description, getValue, getDisplayValue, getChoices, toggle: (s) => s };
+  return { id, page, kind: 'choice', label, description, getValue, getDisplayValue, getChoices, toggle: (s) => s };
 }
 
 /**
@@ -114,7 +138,7 @@ export function choiceItem(
  */
 export function listItem<T extends string | number>(
   id: string,
-  category: FluxUISettingCategory,
+  page: FluxUIPageId,
   label: string,
   description: string,
   getValue: (s: VireoPlaySettings) => boolean,
@@ -123,24 +147,29 @@ export function listItem<T extends string | number>(
   show: (value: T) => string,
   set: (s: VireoPlaySettings, value: T) => VireoPlaySettings,
 ): FluxUISettingItem {
-  return choiceItem(id, category, label, description, getValue, (s) => show(current(s)), (s) => {
+  return choiceItem(id, page, label, description, getValue, (s) => show(current(s)), (s) => {
     const now = current(s);
     return values(s).map((value): FluxChoice => ({ value: show(value), selected: value === now, apply: (c) => set(c, value) }));
   });
 }
 
+/** The row's text now, in the menu's language. */
+function itemCopy(locale: FluxLocale, item: FluxUISettingItem): { readonly label: string; readonly description: string } {
+  return item.getCopy?.() ?? localizeItemText(locale, item.id, item);
+}
+
 /** Builds a one-shot action row that never changes settings by itself. */
 export function actionItem(
   id: string,
-  category: FluxUISettingCategory,
+  page: FluxUIPageId,
   label: string,
   description: string,
   run: (signal?: AbortSignal) => Promise<string | null>,
-  behavior?: Pick<FluxUISettingItem, 'keepOpen' | 'exclusive' | 'confirm' | 'getSwitch' | 'unavailable'>,
+  behavior?: Pick<FluxUISettingItem, 'keepOpen' | 'exclusive' | 'confirm' | 'getSwitch' | 'getCopy' | 'unavailable'>,
 ): FluxUISettingItem {
   return {
     id,
-    category,
+    page,
     kind: 'action',
     label,
     description,
@@ -154,12 +183,12 @@ export function actionItem(
 /** Builds a read-only row: its text under the label is what `getInfo` reports now. */
 export function infoItem(
   id: string,
-  category: FluxUISettingCategory,
+  page: FluxUIPageId,
   label: string,
   description: string,
   getInfo: () => string | null | Promise<string | null>,
 ): FluxUISettingItem {
-  return { id, category, kind: 'info', label, description, getValue: () => false, toggle: (s) => s, getInfo };
+  return { id, page, kind: 'info', label, description, getValue: () => false, toggle: (s) => s, getInfo };
 }
 
 export interface FluxPlayerHudState {
@@ -172,13 +201,36 @@ export interface FluxPlayerHudState {
   readonly audioLabel?: string | null;
 }
 
+/** The saved quality as the player names it: with none saved, the level the output mode shows. */
 export function shownQuality(s: VireoPlaySettings, env: FluxChoiceEnv): string {
-  const stored = s.smartSpeed.preferredQuality ?? 'auto';
-  const level = stored === 'auto' ? outputLevel(env.outputLines)?.[1] ?? 'auto' : stored;
+  const level = shownLevel(s, env);
   return level !== 'auto' && s.smartSpeed.preferHdr && env.supportsHdr ? `${level}-hdr` : level;
 }
 
+function shownLevel(s: VireoPlaySettings, env: FluxChoiceEnv): string {
+  const stored = s.smartSpeed.preferredQuality ?? 'auto';
+  return stored === 'auto' ? outputLevel(env.outputLines)?.[1] ?? 'auto' : stored;
+}
+
+/** The numbered levels, highest first. HDR is its own switch and keeps its value. */
 function qualityChoices(s: VireoPlaySettings, env: FluxChoiceEnv): readonly FluxChoice[] {
+  const current = shownLevel(s, env);
+  return VIDEO_LEVELS.map(([, level]): FluxChoice => ({
+    value: level,
+    selected: level === current,
+    apply: (c) => ({ ...c, smartSpeed: { ...c.smartSpeed, preferredQuality: level } }),
+  }));
+}
+
+const USUAL_LEVELS: ReadonlySet<string> = new Set(['720p', '1080p', '1440p', '2160p', '4320p']);
+
+/** The usual levels from low to high, with the chosen one when it is another. */
+function qualitySegments(s: VireoPlaySettings, env: FluxChoiceEnv): readonly FluxChoice[] {
+  return qualityChoices(s, env).filter((choice) => choice.selected || USUAL_LEVELS.has(choice.value)).reverse();
+}
+
+/** The player's own quality list names HDR in each level, so its choice stores both. */
+function playerQualityChoices(s: VireoPlaySettings, env: FluxChoiceEnv): readonly FluxChoice[] {
   const current = shownQuality(s, env);
   return VIDEO_LEVELS.flatMap(([, level]) =>
     (env.supportsHdr ? [true, false] : [false]).map((hdr): FluxChoice => {
@@ -197,6 +249,8 @@ function qualityChoices(s: VireoPlaySettings, env: FluxChoiceEnv): readonly Flux
  */
 const AUDIO_FORMATS: readonly (readonly [string, AudioChannels, string, string])[] = [
   ['audio-original', 'auto', 'auto', 'auto'],
+  ['audio-surround', '5.1', 'auto', 'highest'],
+  ['audio-stereo', 'stereo', 'auto', 'highest'],
   ['audio-eac3', '5.1', 'eac3', 'highest'],
   ['audio-ac3', '5.1', 'ac3', 'highest'],
   ['audio-opus-high', 'stereo', 'opus', 'highest'],
@@ -230,7 +284,24 @@ function audioFormatChoices(s: VireoPlaySettings): readonly FluxChoice[] {
   }));
 }
 
+/**
+ * The usual audio choices, by what is heard. Surround and stereo leave the format to the video;
+ * the full list names each one.
+ */
+function audioSegments(s: VireoPlaySettings): readonly FluxChoice[] {
+  const { audioChannels } = s.smartSpeed;
+  const plain = (channels: AudioChannels, value: string, bitrate: 'auto' | 'highest'): FluxChoice => ({
+    value,
+    selected: channels === audioChannels,
+    apply: (c) => c.smartSpeed.audioChannels === channels
+      ? c : { ...c, smartSpeed: { ...c.smartSpeed, audioChannels: channels, audioCodec: 'auto', audioBitrate: bitrate } },
+  });
+  return [plain('auto', 'audio-original', 'auto'), plain('5.1', 'audio-surround', 'highest'), plain('stereo', 'audio-stereo', 'highest')];
+}
+
 const CAPTION_SIZES: readonly number[] = [75, 100, 125, 150, 175, 200];
+/** The categories in the main page; the others are one page further. */
+const MAIN_SKIP_CATEGORIES: readonly SponsorCategory[] = ['sponsor', 'intro'];
 const SKIP_POLICIES: readonly SkipPolicy[] = ['auto', 'manual', 'off'];
 const MENU_LOCALES: readonly string[] = ['auto', 'es', 'en'];
 
@@ -303,7 +374,7 @@ export function listScrollIndicator(
   return { visible: true, thumbHeight, thumbOffset };
 }
 
-/** Rows that apply only through FluxShield's native engine. */
+/** Rows that apply only through FluxShield's native engine; so do the side menu entries. */
 const SHIELD_ROWS: ReadonlySet<string> = new Set([
   'contentFilter.cosmeticFiltering',
   'contentFilter.hideShorts',
@@ -313,19 +384,16 @@ const SHIELD_ROWS: ReadonlySet<string> = new Set([
   'contentFilter.fastForwardPlayerAds',
   'contentFilter.suppressStillWatching',
   'contentFilter.hideWatchedAtPercent',
-  'contentFilter.hiddenGuideEntries',
   'contentFilter.hideChannel',
+  ...GUIDE_ENTRIES.map((entry) => `contentFilter.guide.${entry}`),
 ]);
 
 /** The switch a row depends on when that switch is off; such a row is shown disabled. */
 export function disabledDependency(id: string, settings: VireoPlaySettings): FluxMessageKey | null {
   if (SHIELD_ROWS.has(id) && !settings.contentFilter.enabled) return 'dependency.shield';
-  if (id.startsWith('smartSkip.policy.') && !settings.smartSkip.enabled) return 'dependency.skip';
-  if ((id === 'smartSkip.channelExemption' || id === 'smartSkip.highlight') && !settings.smartSkip.enabled) return 'dependency.skip';
-  if (id.startsWith('clearView.replace') && !settings.clearView.enabled) return 'dependency.clarity';
+  if (id.startsWith('smartSkip.') && id !== 'smartSkip.enabled' && !settings.smartSkip.enabled) return 'dependency.skip';
   if ((id === 'display.seamlessOnly' || id === 'display.switchHoldMs') &&
       !(settings.display.enabled && settings.display.autoFrameRate)) return 'dependency.display';
-  if (id === 'ui.clock24Hour' && !settings.ui.showClock) return 'dependency.clock';
   return null;
 }
 
@@ -348,23 +416,46 @@ function applyIfChanged(current: VireoPlaySettings, choice: FluxChoice): VireoPl
   return sameValue(next, current) ? current : next;
 }
 
+/** Draws a `choice` row's options in the row. */
+export function inRow(
+  item: FluxUISettingItem,
+  segments: NonNullable<FluxUISettingItem['segments']> = 'all',
+  wide = false,
+): FluxUISettingItem {
+  return { ...item, segments, wide };
+}
+
+/** A row that opens another page; `show` names what the page holds now. */
+function pageItem(
+  target: FluxUIPageId,
+  page: FluxUIPageId,
+  label: string,
+  description: string,
+  show?: (s: VireoPlaySettings) => string,
+): FluxUISettingItem {
+  return {
+    id: `page.${target}`, page, kind: 'page', target, label, description, getValue: () => false, toggle: (s) => s,
+    ...(show ? { getDisplayValue: show } : {}),
+  };
+}
+
 function boolItem(
   id: string,
-  category: FluxUISettingCategory,
+  page: FluxUIPageId,
   label: string,
   description: string,
   getValue: (s: VireoPlaySettings) => boolean,
   toggle: (s: VireoPlaySettings) => VireoPlaySettings,
 ): FluxUISettingItem {
-  return { id, category, label, description, getValue, toggle };
+  return { id, page, label, description, getValue, toggle };
 }
 
 function languageItem(choices: () => readonly string[]): FluxUISettingItem {
   return listItem(
     'smartSpeed.audioLanguage',
     'Audio',
-    'Preferred language',
-    'On the next title, when a single matching track exists',
+    'Language',
+    'From the next video, when it has a single track in it',
     (s) => s.smartSpeed.audioLanguage !== 'auto',
     () => choices(),
     (s) => s.smartSpeed.audioLanguage,
@@ -375,20 +466,36 @@ function languageItem(choices: () => readonly string[]): FluxUISettingItem {
 
 const offOr = (value: number, text: string): string => (value > 0 ? text : 'off');
 
+/** English side menu entry names; Spanish lives in flux-strings. */
+const GUIDE_ENTRY_TEXT: Readonly<Record<(typeof GUIDE_ENTRIES)[number], string>> = {
+  music: 'Music', live: 'Live', gaming: 'Gaming', news: 'News', sports: 'Sports',
+};
+
+/** The clock as one choice over its two stored fields. */
+const CLOCK_MODES = ['off', 'clock-12', 'clock-24'] as const;
+
+/** DeArrow runs while titles or thumbnails use it, so neither needs a switch of its own first. */
+function toggleClearView(s: VireoPlaySettings, part: 'replaceTitles' | 'replaceThumbnails'): VireoPlaySettings {
+  const { enabled, replaceTitles, replaceThumbnails } = s.clearView;
+  const next = { replaceTitles: enabled && replaceTitles, replaceThumbnails: enabled && replaceThumbnails };
+  next[part] = !next[part];
+  return { ...s, clearView: { ...s.clearView, ...next, enabled: next.replaceTitles || next.replaceThumbnails } };
+}
+
 const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   boolItem(
     'contentFilter.enabled',
-    'Protection',
-    'FluxShield',
-    'Blocks ads in videos and on the home screen',
+    'Ads',
+    'Block ads',
+    'In videos, on the home screen and in lists',
     (s) => s.contentFilter.enabled,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, enabled: !s.contentFilter.enabled } }),
   ),
   boolItem(
     'contentFilter.cosmeticFiltering',
-    'Protection',
-    'Hide promoted content',
-    'Removes sponsored cards and shelves',
+    'Ads',
+    'Promoted content',
+    'Sponsored cards and shelves',
     (s) => s.contentFilter.cosmeticFiltering,
     (s) => ({
       ...s,
@@ -397,157 +504,152 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   ),
   boolItem(
     'contentFilter.hideShorts',
-    'Protection',
-    'Hide Shorts',
-    'Removes Shorts shelves, tiles and the side menu entry',
+    'Home',
+    'Shorts',
+    'Their shelves, cards and side menu entry',
     (s) => s.contentFilter.hideShorts,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, hideShorts: !s.contentFilter.hideShorts } }),
   ),
   boolItem(
     'contentFilter.hidePaidPromotionOverlay',
-    'Protection',
-    'Hide paid promotion notice',
-    'Removes the paid promotion label shown over videos',
+    'Ads',
+    'Paid promotion notice',
+    'The label shown over the video',
     (s) => s.contentFilter.hidePaidPromotionOverlay,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, hidePaidPromotionOverlay: !s.contentFilter.hidePaidPromotionOverlay } }),
   ),
   boolItem(
     'contentFilter.hideEndScreens',
-    'Protection',
-    'Hide end screens',
-    'Removes the cards shown over the last seconds of a video',
+    'Home',
+    'End screens',
+    'Cards over the last seconds of a video',
     (s) => s.contentFilter.hideEndScreens,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, hideEndScreens: !s.contentFilter.hideEndScreens } }),
   ),
   boolItem(
     'contentFilter.hideSignInReminders',
-    'Protection',
-    'Hide sign-in reminders',
-    'Removes prompts that ask you to sign in, including the signed-out Home prompt',
+    'Home',
+    'Sign-in reminders',
+    'Prompts that ask you to sign in',
     (s) => s.contentFilter.hideSignInReminders,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, hideSignInReminders: !s.contentFilter.hideSignInReminders } }),
   ),
   boolItem(
     'contentFilter.fastForwardPlayerAds',
-    'Protection',
+    'Ads',
     'Speed up remaining ads',
-    'Mute ads that get through and speed them up when playback allows',
+    'Mutes ads that get through and speeds them up when possible',
     (s) => s.contentFilter.fastForwardPlayerAds,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, fastForwardPlayerAds: !s.contentFilter.fastForwardPlayerAds } }),
   ),
   boolItem(
     'contentFilter.suppressStillWatching',
-    'Protection',
-    'Skip idle prompt',
-    'Keeps playback going without asking if you are still watching',
+    'PlaybackMore',
+    'Keep playing without asking',
+    'Skips the prompt that asks if you are still watching',
     (s) => s.contentFilter.suppressStillWatching,
     (s) => ({ ...s, contentFilter: { ...s.contentFilter, suppressStillWatching: !s.contentFilter.suppressStillWatching } }),
   ),
-  listItem(
+  inRow(listItem(
     'contentFilter.hideWatchedAtPercent',
-    'Protection',
-    'Hide watched videos',
-    'Removes feed videos watched at least this much',
+    'Home',
+    'Watched videos',
+    'Those watched at least this much',
     (s) => s.contentFilter.hideWatchedAtPercent > 0,
     () => WATCHED_PERCENT_STEPS,
     (s) => s.contentFilter.hideWatchedAtPercent,
     (value) => offOr(value, `${value}%`),
     (s, hideWatchedAtPercent) => ({ ...s, contentFilter: { ...s.contentFilter, hideWatchedAtPercent } }),
-  ),
-  {
-    ...choiceItem(
-      'contentFilter.hiddenGuideEntries',
-      'Protection',
-      'Hide in side menu',
-      'Entries removed from the side menu',
-      (s) => s.contentFilter.hiddenGuideEntries.length > 0,
-      (s) => s.contentFilter.hiddenGuideEntries.length > 0
-        ? `${s.contentFilter.hiddenGuideEntries.length}/${GUIDE_ENTRIES.length}` : 'none',
-      (s) => GUIDE_ENTRIES.map((entry): FluxChoice => ({
-        value: `guide-${entry}`,
-        selected: s.contentFilter.hiddenGuideEntries.includes(entry),
-        // Rebuilt in GUIDE_ENTRIES order so the stored list stays canonical.
-        apply: (c) => ({
-          ...c,
-          contentFilter: {
-            ...c.contentFilter,
-            hiddenGuideEntries: GUIDE_ENTRIES.filter((e) => (e === entry) !== c.contentFilter.hiddenGuideEntries.includes(e)),
-          },
-        }),
-      })),
-    ),
-    multi: true,
-  },
-  listItem(
+  )),
+  ...GUIDE_ENTRIES.map((entry) =>
+    boolItem(
+      `contentFilter.guide.${entry}`,
+      'Hidden',
+      GUIDE_ENTRY_TEXT[entry],
+      'Removes this entry from the side menu',
+      (s) => s.contentFilter.hiddenGuideEntries.includes(entry),
+      // Rebuilt in GUIDE_ENTRIES order so the stored list stays canonical.
+      (s) => ({
+        ...s,
+        contentFilter: {
+          ...s.contentFilter,
+          hiddenGuideEntries: GUIDE_ENTRIES.filter((e) => (e === entry) !== s.contentFilter.hiddenGuideEntries.includes(e)),
+        },
+      }),
+    )),
+  inRow(listItem(
     'smartSpeed.defaultRate',
     'Playback',
-    'Default speed',
-    'Applied when each video starts',
+    'Starting speed',
+    'Applied to each new video',
     (s) => s.smartSpeed.defaultRate !== 1,
     (s) => s.smartSpeed.presets,
     (s) => s.smartSpeed.defaultRate,
     (value) => `${value}x`,
     (s, defaultRate) => ({ ...s, smartSpeed: { ...s.smartSpeed, defaultRate } }),
-  ),
-  choiceItem(
-    'smartSpeed.preferredQuality',
-    'Video',
-    'Preferred quality',
-    'Highest quality to play; it lowers if playback stalls. HDR from the next video',
-    (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto' || s.smartSpeed.preferHdr,
-    shownQuality,
-    qualityChoices,
-  ),
-  listItem(
-    'smartSpeed.videoFpsLimit', 'Video', 'Preferred frame rate limit',
-    'Prefer levels within this frame rate when the video lists them',
+  ), 'all', true),
+  {
+    ...inRow(choiceItem(
+      'smartSpeed.preferredQuality',
+      'Video',
+      'Highest quality',
+      'It lowers by itself if playback stalls',
+      (s) => (s.smartSpeed.preferredQuality ?? 'auto') !== 'auto',
+      shownQuality,
+      qualityChoices,
+    ), qualitySegments, true),
+    getPlayerChoices: playerQualityChoices,
+  },
+  {
+    ...boolItem(
+      'smartSpeed.preferHdr',
+      'Video',
+      'HDR',
+      'From the next video, when the video has it',
+      (s) => s.smartSpeed.preferHdr,
+      (s) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferHdr: !s.smartSpeed.preferHdr } }),
+    ),
+    unavailable: (_, env) => (env.supportsHdr ? null : 'hdr.unsupported'),
+  },
+  inRow(listItem(
+    'smartSpeed.videoFpsLimit', 'Video', 'Frames per second',
+    'Prefers levels within this limit when the video has them',
     (s) => (s.smartSpeed.videoFpsLimit ?? 'auto') !== 'auto',
     () => VIDEO_FPS_LIMITS,
     (s) => s.smartSpeed.videoFpsLimit ?? 'auto',
     (value) => value,
     (s, videoFpsLimit) => ({ ...s, smartSpeed: { ...s.smartSpeed, videoFpsLimit } }),
-  ),
+  )),
   boolItem(
     'ui.showResolution',
-    'Video',
+    'VideoMore',
     'Show resolution on screen',
     "Shows the playing video's resolution while it plays",
     (s) => s.ui.showResolution,
     (s) => ({ ...s, ui: { ...s.ui, showResolution: !s.ui.showResolution } }),
   ),
   boolItem(
-    'smartSpeed.preservesPitch',
-    'Playback',
-    'Keep audio pitch',
-    'Natural voices at other speeds',
-    (s) => s.smartSpeed.preservesPitch,
-    (s) => ({
-      ...s,
-      smartSpeed: { ...s.smartSpeed, preservesPitch: !s.smartSpeed.preservesPitch },
-    }),
-  ),
-  boolItem(
     'ui.numberKeySeek',
-    'Playback',
+    'PlaybackMore',
     'Number keys jump',
     'Keys 0 to 9 jump to 0% to 90% of the video',
     (s) => s.ui.numberKeySeek,
     (s) => ({ ...s, ui: { ...s.ui, numberKeySeek: !s.ui.numberKeySeek } }),
   ),
-  choiceItem(
+  inRow(choiceItem(
     'smartSpeed.audioFormat',
     'Audio',
-    'Preferred audio',
-    'From the next video, when the video offers it and the TV plays it',
+    'Sound',
+    'From the next video, if it has it and the TV plays it',
     (s) => audioFormatValue(s) !== 'audio-original',
     audioFormatValue,
     audioFormatChoices,
-  ),
+  ), audioSegments),
   boolItem(
     'smartSpeed.preferOriginalAudio',
     'Audio',
-    'Original audio',
-    'Avoid automatic dubbing when no preferred language matches',
+    'Avoid automatic dubbing',
+    'Uses the original audio when your language is missing',
     (s) => s.smartSpeed.preferOriginalAudio,
     (s) => ({
       ...s,
@@ -556,7 +658,7 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   ),
   boolItem(
     'ui.showAudio',
-    'Audio',
+    'AudioMore',
     'Show audio on screen',
     'Shows the playing audio format while a video plays',
     (s) => s.ui.showAudio,
@@ -564,65 +666,64 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   ),
   boolItem(
     'smartSkip.enabled',
-    'Skip',
-    'Skip segments',
-    'Sponsors and intros marked by the SponsorBlock community',
+    'Playback',
+    'Skip marked parts',
+    'Parts marked by the SponsorBlock community',
     (s) => s.smartSkip.enabled,
     (s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: !s.smartSkip.enabled } }),
   ),
   boolItem(
     'smartSkip.highlight',
-    'Skip',
+    'SkipMore',
     'Jump to the highlight',
     'Offers a button to the main moment when the community marked it',
     (s) => s.smartSkip.highlight,
     (s) => ({ ...s, smartSkip: { ...s.smartSkip, highlight: !s.smartSkip.highlight } }),
   ),
+  boolItem(
+    'smartSkip.showOnBar',
+    'SkipMore',
+    'Show on the progress bar',
+    'Colors the marked parts of the categories in use',
+    (s) => s.smartSkip.showOnBar,
+    (s) => ({ ...s, smartSkip: { ...s.smartSkip, showOnBar: !s.smartSkip.showOnBar } }),
+  ),
   ...ALL_SPONSOR_CATEGORIES.map((category) =>
-    listItem(
+    inRow(listItem(
       `smartSkip.policy.${category}`,
-      'Skip',
+      MAIN_SKIP_CATEGORIES.includes(category) ? 'Playback' : 'SkipMore',
       SKIP_CATEGORY_TEXT[category].label,
       SKIP_CATEGORY_TEXT[category].description,
       (s) => s.smartSkip.categoryPolicies[category] !== 'off',
       () => SKIP_POLICIES,
       (s) => s.smartSkip.categoryPolicies[category],
-      (value) => value,
+      (value) => (value === 'off' ? value : `skip-${value}`),
       (s, policy) => ({
         ...s,
         smartSkip: { ...s.smartSkip, categoryPolicies: { ...s.smartSkip.categoryPolicies, [category]: policy } },
       }),
-    ),
-  ),
-  boolItem(
-    'clearView.enabled',
-    'Clarity',
-    'Clear titles',
-    'Titles and thumbnails from the DeArrow community',
-    (s) => s.clearView.enabled,
-    (s) => ({ ...s, clearView: { ...s.clearView, enabled: !s.clearView.enabled } }),
-  ),
+    ))),
   boolItem(
     'clearView.replaceTitles',
-    'Clarity',
-    'Replace titles',
-    'Descriptive titles instead of exaggerated ones',
-    (s) => s.clearView.replaceTitles,
-    (s) => ({ ...s, clearView: { ...s.clearView, replaceTitles: !s.clearView.replaceTitles } }),
+    'Home',
+    'Descriptive titles',
+    'Written by the DeArrow community instead of exaggerated ones',
+    (s) => s.clearView.enabled && s.clearView.replaceTitles,
+    (s) => toggleClearView(s, 'replaceTitles'),
   ),
   boolItem(
     'clearView.replaceThumbnails',
-    'Clarity',
-    'Replace thumbnails',
-    'A real frame from the video, chosen by the community',
-    (s) => s.clearView.replaceThumbnails,
-    (s) => ({ ...s, clearView: { ...s.clearView, replaceThumbnails: !s.clearView.replaceThumbnails } }),
+    'Home',
+    'Real thumbnails',
+    'A frame from the video, chosen by the DeArrow community',
+    (s) => s.clearView.enabled && s.clearView.replaceThumbnails,
+    (s) => toggleClearView(s, 'replaceThumbnails'),
   ),
   boolItem(
     'display.autoFrameRate',
-    'Display',
-    'Match frame rate',
-    "The display follows the video's frame rate",
+    'Video',
+    'Match the TV refresh rate',
+    'Avoids judder in films and series. The TV may blink when it switches',
     (s) => s.display.enabled && s.display.autoFrameRate,
     (s) => {
       const next = !(s.display.enabled && s.display.autoFrameRate);
@@ -631,15 +732,15 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
   ),
   boolItem(
     'display.seamlessOnly',
-    'Display',
+    'VideoMore',
     'Seamless switches only',
-    'Avoids switches that blank the screen. When off, the TV may blank briefly to switch for any video',
+    'Does not switch when the TV would blank the screen',
     (s) => s.display.seamlessOnly,
     (s) => ({ ...s, display: { ...s.display, seamlessOnly: !s.display.seamlessOnly } }),
   ),
-  listItem(
+  inRow(listItem(
     'display.switchHoldMs',
-    'Display',
+    'VideoMore',
     'Pause while switching',
     'Holds the video while the TV changes refresh rate',
     (s) => s.display.switchHoldMs > 0,
@@ -647,45 +748,45 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     (s) => s.display.switchHoldMs,
     (value) => offOr(value, `${value / 1000} s`),
     (s, switchHoldMs) => ({ ...s, display: { ...s.display, switchHoldMs } }),
-  ),
-  listItem(
+  ), 'all', true),
+  inRow(listItem(
     'display.dimAfterMinutes',
-    'Display',
-    'Dim while watching',
-    'Darkens the screen after this long without using the remote',
+    'Video',
+    'Dim the screen',
+    'After this long without using the remote',
     (s) => s.display.dimAfterMinutes > 0,
     () => DIM_AFTER_MINUTES_STEPS,
     (s) => s.display.dimAfterMinutes,
     (value) => offOr(value, `${value} min`),
     (s, dimAfterMinutes) => ({ ...s, display: { ...s.display, dimAfterMinutes } }),
-  ),
-  listItem(
+  ), 'all', true),
+  inRow(listItem(
     'captions.fontSizePercent',
-    'Captions',
-    'Caption size',
-    'Easier to read from a distance',
+    'Audio',
+    'Size',
+    'The sample shows how captions will look',
     (s) => s.captions.fontSizePercent !== 100,
     () => CAPTION_SIZES,
     (s) => s.captions.fontSizePercent,
     (value) => `${value}%`,
     (s, fontSizePercent) => ({ ...s, captions: { ...s.captions, fontSizePercent } }),
-  ),
-  listItem(
+  ), 'all', true),
+  inRow(listItem(
     'captions.textColor',
-    'Captions',
-    'Text color',
-    'Color of caption text',
+    'CaptionStyle',
+    'Color',
+    'Color of the letters',
     (s) => namedChoice(CAPTION_TEXT_COLORS, s.captions.textColor) !== 'white',
     () => CAPTION_TEXT_COLORS.map(([name]) => name),
     (s) => namedChoice(CAPTION_TEXT_COLORS, s.captions.textColor),
     (value) => value,
     (s, name) => ({ ...s, captions: { ...s.captions, textColor: namedValue(CAPTION_TEXT_COLORS, name, s.captions.textColor) } }),
-  ),
-  listItem(
+  )),
+  inRow(listItem(
     'captions.backgroundColor',
-    'Captions',
+    'Audio',
     'Background',
-    'Black box behind captions',
+    'Box behind the text',
     (s) => namedChoice(CAPTION_BACKGROUNDS, s.captions.backgroundColor) !== 'bg75',
     () => CAPTION_BACKGROUNDS.map(([name]) => name),
     (s) => namedChoice(CAPTION_BACKGROUNDS, s.captions.backgroundColor),
@@ -694,10 +795,10 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
       ...s,
       captions: { ...s.captions, backgroundColor: namedValue(CAPTION_BACKGROUNDS, name, s.captions.backgroundColor) },
     }),
-  ),
-  listItem(
+  )),
+  inRow(listItem(
     'captions.edgeStyle',
-    'Captions',
+    'CaptionStyle',
     'Text edge',
     'Outline or shadow around the letters',
     (s) => s.captions.edgeStyle !== 'drop-shadow',
@@ -705,55 +806,90 @@ const DEFAULT_SETTINGS_ITEMS: readonly FluxUISettingItem[] = [
     (s) => s.captions.edgeStyle,
     (value) => `edge-${value}`,
     (s, edgeStyle) => ({ ...s, captions: { ...s.captions, edgeStyle } }),
-  ),
-  boolItem(
+  ), 'all', true),
+  inRow(listItem(
     'ui.theme',
-    'Interface',
-    'AMOLED black',
-    'Pure black VireoPlayTV panels; saves power on OLED screens',
+    'System',
+    'Menu background',
+    'Pure black saves power on OLED screens',
     (s) => s.ui.theme === 'amoled',
-    (s) => ({ ...s, ui: { ...s.ui, theme: s.ui.theme === 'amoled' ? 'standard' : 'amoled' } }),
-  ),
-  boolItem(
-    'ui.showClock',
-    'Interface',
-    'Clock',
+    () => ['standard', 'amoled'] as const,
+    (s) => (s.ui.theme === 'amoled' ? 'amoled' : 'standard'),
+    (value) => `theme-${value}`,
+    (s, theme) => ({ ...s, ui: { ...s.ui, theme } }),
+  )),
+  inRow(listItem(
+    'ui.clock',
+    'System',
+    'Clock on screen',
     'Shows the time in a corner',
     (s) => s.ui.showClock,
-    (s) => ({ ...s, ui: { ...s.ui, showClock: !s.ui.showClock } }),
-  ),
+    () => CLOCK_MODES,
+    (s) => (!s.ui.showClock ? 'off' : s.ui.clock24Hour ? 'clock-24' : 'clock-12'),
+    (value) => value,
+    (s, mode) => ({
+      ...s,
+      ui: { ...s.ui, showClock: mode !== 'off', clock24Hour: mode === 'off' ? s.ui.clock24Hour : mode === 'clock-24' },
+    }),
+  )),
+  inRow(listItem(
+    'ui.menuSize',
+    'Accessibility',
+    'Text size',
+    'Of this menu, its messages and the clock',
+    (s) => s.ui.menuSize !== 'normal',
+    () => MENU_SIZES,
+    (s) => s.ui.menuSize,
+    (value) => `size-${value}`,
+    (s, menuSize) => ({ ...s, ui: { ...s.ui, menuSize } }),
+  )),
   boolItem(
-    'ui.clock24Hour',
-    'Interface',
-    '24-hour format',
-    '13:00 instead of 1:00 PM',
-    (s) => s.ui.clock24Hour,
-    (s) => ({ ...s, ui: { ...s.ui, clock24Hour: !s.ui.clock24Hour } }),
+    'ui.highContrast',
+    'Accessibility',
+    'High contrast',
+    'White text and an outline around each option',
+    (s) => s.ui.highContrast,
+    (s) => ({ ...s, ui: { ...s.ui, highContrast: !s.ui.highContrast } }),
   ),
   boolItem(
     'ui.reduceMotion',
-    'Interface',
+    'Accessibility',
     'Reduce motion',
     'Turns off animations',
     (s) => s.ui.reduceMotion,
     (s) => ({ ...s, ui: { ...s.ui, reduceMotion: !s.ui.reduceMotion } }),
   ),
-  listItem(
+  inRow(listItem(
     'ui.locale',
-    'Interface',
-    'Menu language',
+    'System',
+    'Language',
     'Auto follows the TV language',
     (s) => s.ui.locale !== 'auto',
     () => MENU_LOCALES,
     (s) => (MENU_LOCALES.includes(s.ui.locale) ? s.ui.locale : 'auto'),
     (value) => value,
     (s, locale) => ({ ...s, ui: { ...s.ui, locale } }),
-  ),
+  )),
+  pageItem('Activity', 'Ads', 'Activity and rules', 'What was blocked since the app opened, and the rule version'),
+  pageItem('Hidden', 'Home', 'Side menu and channels', 'Choose the entries and channels you do not want to see', (s) => {
+    const { hiddenGuideEntries, hiddenChannels } = s.contentFilter;
+    const total = hiddenGuideEntries.length + hiddenChannels.length;
+    return total > 0 ? String(total) : '';
+  }),
+  pageItem('VideoMore', 'Video', 'Advanced', 'Codec, refresh rate switches and what plays now'),
+  pageItem('AudioMore', 'Audio', 'Audio in this video', 'The format that plays and the ones the video has'),
+  pageItem('CaptionStyle', 'Audio', 'Letters', 'Color and edge of the text'),
+  pageItem('SkipMore', 'Playback', 'More parts', 'Reminders, previews, filler, and this channel'),
+  pageItem('PlaybackMore', 'Playback', 'More options', 'This video, the queue, picture-in-picture and the remote'),
+  pageItem('Accessibility', 'System', 'Accessibility', 'Text size, contrast and animations'),
+  pageItem('Updates', 'System', 'Updates', 'The installed version, new versions and their notices'),
+  pageItem('Backup', 'System', 'Restore and reset', 'Bring back your settings or return to the initial ones'),
+  pageItem('Support', 'System', 'Support and creator', 'Report a problem, donate or recommend the app'),
   boolItem(
     'update.autoCheck',
     'Updates',
     'Update notices',
-    'Checks official releases',
+    'Tells you when the app opens if there is a new version',
     (s) => s.update.enabled && s.update.autoCheck,
     (s) => ({
       ...s,
@@ -767,124 +903,153 @@ const HUD_ID = 'vireoplay-player-hud';
 const ACTION_TOAST_ID = 'vireoplay-action-toast';
 const SKIP_TOAST_ID = 'vireoplay-skip-toast';
 const STYLE_ID = 'vireoplay-tv-ui-styles';
+const FONT_FAMILY = 'VireoPlay Sans';
 
 const CLOSE_KEYS = new Set(['Escape', 'Backspace', 'GoBack', 'BrowserBack']);
 const ACTIVATE_KEYS = new Set(['Enter', ' ', 'Select']);
+/** A selector stores its option once the remote rests, so passing over levels never loads them. */
+const SELECT_REST_MS = 400;
 
-/** A titled group of rows in a page, as TV Material 3 settings lists group them. */
+/** A group of rows in a page. */
 interface FluxUISectionLayout {
-  /** Section header message; null for the rows at the top of the page. */
+  /** Section header message; null for a group without one. */
   readonly title: FluxMessageKey | null;
   readonly rows: readonly string[];
 }
 
-/**
- * One technology page: brand name, icon, the row the main menu summarizes it with (a switch reads
- * On or Off, a list its chosen value) and its sections in display order.
- */
-interface FluxUIPageLayout {
-  readonly category: FluxUISettingCategory;
-  readonly title: string;
+/** A category, always in view on the left. */
+interface FluxUICategoryLayout {
+  readonly id: FluxUIPageId;
   readonly icon: FluxIcon;
-  readonly summaryId?: string;
+  /** The Flux modules behind the page, shown small beside its title. */
+  readonly brand: string;
+  readonly parent?: undefined;
+  readonly sections: readonly FluxUISectionLayout[];
+}
+
+/** A page a `page` row of `parent` opens; that row names it. */
+interface FluxUISubpageLayout {
+  readonly id: FluxUIPageId;
+  readonly parent: FluxUIPageId;
   readonly sections: readonly FluxUISectionLayout[];
 }
 
 /**
  * The whole menu in display order: the only place that orders pages, sections and rows. Rows
- * defined elsewhere (runtime actions) are placed here by id; a row a page does not list is
- * appended to the end of its page.
+ * defined elsewhere (runtime actions) are placed here by id; a row its page does not list is
+ * appended to the end of it.
  */
-const MENU_LAYOUT: readonly FluxUIPageLayout[] = [
+const CATEGORIES: readonly FluxUICategoryLayout[] = [
   {
-    category: 'Protection', title: 'FluxShield', icon: 'shield', summaryId: 'contentFilter.enabled',
+    id: 'Ads', icon: 'shield', brand: 'FluxShield',
     sections: [
       { title: null, rows: ['contentFilter.enabled'] },
-      { title: 'section.ads', rows: ['contentFilter.cosmeticFiltering', 'contentFilter.fastForwardPlayerAds', 'contentFilter.hidePaidPromotionOverlay'] },
-      { title: 'section.home', rows: ['contentFilter.hideShorts', 'contentFilter.hideWatchedAtPercent', 'contentFilter.hideEndScreens', 'contentFilter.hiddenGuideEntries'] },
-      { title: 'section.prompts', rows: ['contentFilter.hideSignInReminders', 'contentFilter.suppressStillWatching'] },
-      { title: 'section.channels', rows: ['contentFilter.hideChannel', 'contentFilter.showHiddenChannels'] },
-      { title: 'section.about', rows: ['contentFilter.ruleVersion', 'contentFilter.activity'] },
+      { title: 'section.removed', rows: ['contentFilter.cosmeticFiltering', 'contentFilter.hidePaidPromotionOverlay', 'contentFilter.fastForwardPlayerAds'] },
+      { title: null, rows: ['page.Activity'] },
     ],
   },
   {
-    category: 'Video', title: 'FluxVideo', icon: 'quality', summaryId: 'smartSpeed.preferredQuality',
+    id: 'Home', icon: 'home', brand: 'FluxClarity',
     sections: [
-      { title: null, rows: ['smartSpeed.preferredQuality', 'smartSpeed.preferredCodec', 'smartSpeed.videoFpsLimit'] },
-      { title: 'section.onScreen', rows: ['ui.showResolution'] },
-      { title: 'section.nowPlaying', rows: ['playback.videoState'] },
+      { title: 'section.hide', rows: ['contentFilter.hideShorts', 'contentFilter.hideWatchedAtPercent', 'contentFilter.hideEndScreens', 'contentFilter.hideSignInReminders', 'page.Hidden'] },
+      { title: 'section.clarity', rows: ['clearView.replaceTitles', 'clearView.replaceThumbnails'] },
     ],
   },
   {
-    category: 'Audio', title: 'FluxAudio', icon: 'audio', summaryId: 'smartSpeed.audioFormat',
+    id: 'Video', icon: 'quality', brand: 'FluxVideo  ·  FluxDisplay',
     sections: [
-      { title: null, rows: ['smartSpeed.audioFormat', 'smartSpeed.audioLanguage', 'smartSpeed.preferOriginalAudio'] },
-      { title: 'section.onScreen', rows: ['ui.showAudio'] },
-      { title: 'section.nowPlaying', rows: ['playback.audioInfo'] },
+      { title: 'section.quality', rows: ['smartSpeed.preferredQuality', 'smartSpeed.preferHdr', 'smartSpeed.videoFpsLimit'] },
+      { title: 'section.screen', rows: ['display.autoFrameRate', 'display.dimAfterMinutes', 'page.VideoMore'] },
     ],
   },
   {
-    category: 'Playback', title: 'FluxPlayback', icon: 'speed', summaryId: 'smartSpeed.defaultRate',
+    id: 'Audio', icon: 'audio', brand: 'FluxAudio  ·  FluxCaptions',
     sections: [
-      { title: null, rows: ['smartSpeed.defaultRate', 'smartSpeed.channelRate', 'smartSpeed.preservesPitch'] },
-      { title: 'section.controls', rows: ['ui.numberKeySeek', 'playback.share'] },
-      { title: 'section.queue', rows: ['playback.queue', 'playback.playQueue', 'playback.clearQueue'] },
+      { title: 'section.audio', rows: ['smartSpeed.audioFormat', 'smartSpeed.audioLanguage', 'smartSpeed.preferOriginalAudio', 'page.AudioMore'] },
+      { title: 'section.captions', rows: ['captions.fontSizePercent', 'captions.backgroundColor', 'page.CaptionStyle'] },
     ],
   },
   {
-    category: 'Skip', title: 'FluxSkip', icon: 'skip', summaryId: 'smartSkip.enabled',
+    id: 'Playback', icon: 'speed', brand: 'FluxPlayback  ·  FluxSkip',
     sections: [
-      { title: null, rows: ['smartSkip.enabled', 'smartSkip.highlight', 'smartSkip.channelExemption'] },
-      { title: 'section.categories', rows: ALL_SPONSOR_CATEGORIES.map((category) => `smartSkip.policy.${category}`) },
+      { title: 'section.speed', rows: ['smartSpeed.defaultRate'] },
+      { title: 'section.skip', rows: ['smartSkip.enabled', ...MAIN_SKIP_CATEGORIES.map((category) => `smartSkip.policy.${category}`), 'page.SkipMore'] },
+      { title: null, rows: ['page.PlaybackMore'] },
     ],
   },
   {
-    category: 'Captions', title: 'FluxCaptions', icon: 'captions', summaryId: 'captions.fontSizePercent',
+    id: 'System', icon: 'system', brand: 'FluxUI  ·  FluxUpdate',
     sections: [
-      { title: null, rows: ['captions.fontSizePercent', 'captions.textColor', 'captions.backgroundColor', 'captions.edgeStyle'] },
+      { title: 'section.look', rows: ['ui.theme', 'ui.locale', 'ui.clock', 'page.Accessibility'] },
+      { title: 'section.app', rows: ['page.Updates', 'page.Backup', 'page.Support'] },
     ],
-  },
-  {
-    category: 'Display', title: 'FluxDisplay', icon: 'display', summaryId: 'display.autoFrameRate',
-    sections: [
-      { title: null, rows: ['display.autoFrameRate', 'display.seamlessOnly', 'display.switchHoldMs'] },
-      { title: 'section.screen', rows: ['display.dimAfterMinutes', 'display.pictureInPicture', 'display.blackScreen'] },
-    ],
-  },
-  {
-    category: 'Clarity', title: 'FluxClarity', icon: 'clarity', summaryId: 'clearView.enabled',
-    sections: [{ title: null, rows: ['clearView.enabled', 'clearView.replaceTitles', 'clearView.replaceThumbnails'] }],
-  },
-  {
-    category: 'Interface', title: 'FluxUI', icon: 'interface', summaryId: 'ui.locale',
-    sections: [
-      { title: null, rows: ['ui.locale', 'ui.theme', 'ui.reduceMotion'] },
-      { title: 'section.clock', rows: ['ui.showClock', 'ui.clock24Hour'] },
-      { title: 'section.backup', rows: ['ui.restoreSettings', 'ui.resetSettings', 'discover.clear'] },
-    ],
-  },
-  {
-    category: 'Updates', title: 'FluxUpdate', icon: 'update', summaryId: 'update.autoCheck',
-    sections: [{ title: null, rows: ['update.autoCheck', 'update.checkNow'] }],
-  },
-  {
-    category: 'Support', title: 'FluxSupport', icon: 'support',
-    sections: [{ title: null, rows: ['support.donate', 'support.repository'] }],
   },
 ];
 
-/** Every row id the menu layout places, for checks that each defined row has a place. */
-export const MENU_ROW_IDS: readonly string[] = MENU_LAYOUT.flatMap((page) => page.sections.flatMap((section) => section.rows));
+const SUBPAGES: readonly FluxUISubpageLayout[] = [
+  { id: 'Activity', parent: 'Ads', sections: [{ title: null, rows: ['contentFilter.activity', 'contentFilter.ruleVersion'] }] },
+  {
+    id: 'Hidden', parent: 'Home',
+    sections: [
+      { title: 'section.sideMenu', rows: GUIDE_ENTRIES.map((entry) => `contentFilter.guide.${entry}`) },
+      { title: 'section.channels', rows: ['contentFilter.hideChannel', 'contentFilter.showHiddenChannels'] },
+    ],
+  },
+  {
+    id: 'VideoMore', parent: 'Video',
+    sections: [
+      { title: null, rows: ['smartSpeed.preferredCodec', 'display.seamlessOnly', 'display.switchHoldMs'] },
+      { title: 'section.nowPlaying', rows: ['ui.showResolution', 'playback.videoState'] },
+    ],
+  },
+  { id: 'AudioMore', parent: 'Audio', sections: [{ title: null, rows: ['ui.showAudio', 'playback.audioInfo'] }] },
+  { id: 'CaptionStyle', parent: 'Audio', sections: [{ title: null, rows: ['captions.textColor', 'captions.edgeStyle'] }] },
+  {
+    id: 'SkipMore', parent: 'Playback',
+    sections: [
+      { title: null, rows: ['smartSkip.showOnBar', 'smartSkip.highlight', 'smartSkip.channelExemption'] },
+      {
+        title: 'section.categories',
+        rows: ALL_SPONSOR_CATEGORIES.filter((category) => !MAIN_SKIP_CATEGORIES.includes(category))
+          .map((category) => `smartSkip.policy.${category}`),
+      },
+    ],
+  },
+  {
+    id: 'PlaybackMore', parent: 'Playback',
+    sections: [
+      { title: 'section.thisVideo', rows: ['playback.share', 'display.pictureInPicture', 'display.blackScreen', 'smartSpeed.channelRate'] },
+      { title: 'section.sleep', rows: ['playback.sleep'] },
+      { title: 'section.queue', rows: ['playback.queue', 'playback.playQueue', 'playback.clearQueue'] },
+      { title: 'section.controls', rows: ['contentFilter.suppressStillWatching', 'ui.numberKeySeek'] },
+    ],
+  },
+  { id: 'Accessibility', parent: 'System', sections: [{ title: null, rows: ['ui.menuSize', 'ui.highContrast', 'ui.reduceMotion'] }] },
+  { id: 'Updates', parent: 'System', sections: [{ title: null, rows: ['update.status', 'update.checkNow', 'update.autoCheck'] }] },
+  { id: 'Backup', parent: 'System', sections: [{ title: null, rows: ['ui.restoreSettings', 'ui.resetSettings', 'discover.clear'] }] },
+  {
+    id: 'Support', parent: 'System',
+    sections: [
+      { title: 'section.help', rows: ['support.report', 'support.device'] },
+      { title: 'section.creator', rows: ['support.donate', 'support.recommend', 'support.repository'] },
+    ],
+  },
+];
 
+const LAYOUTS = [...CATEGORIES, ...SUBPAGES];
+
+/** Every row id the menu layout places, for checks that each defined row has a place. */
+export const MENU_ROW_IDS: readonly string[] = LAYOUTS.flatMap((page) => page.sections.flatMap((section) => section.rows));
+
+/** A page with its rows resolved. Categories come first, so their position is their index. */
 interface FluxUIPage {
-  readonly category: string;
-  readonly title: string;
-  readonly icon: FluxIcon;
-  readonly summaryIndex: number;
+  readonly layout: FluxUICategoryLayout | FluxUISubpageLayout;
+  /** The category the page belongs to: its own position, or its parent's. */
+  readonly categoryIndex: number;
   /** Rows in display order. */
   readonly itemIndexes: readonly number[];
-  /** Header to draw before the row at each position, when a section starts there. */
-  readonly headers: ReadonlyMap<number, FluxMessageKey>;
+  /** Positions where a group starts, with its header if it has one. */
+  readonly groups: ReadonlyMap<number, FluxMessageKey | null>;
 }
 
 /** Cobalt's `window.h5vcc.accessibility` (27.lts `h_5_vcc_accessibility.idl`) and Web Speech. */
@@ -894,18 +1059,25 @@ type SpeechWindow = Window & {
   readonly SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance;
 };
 
-/** A rendered menu page or setting row. */
+/** A rendered setting row, or a row of an open list. */
 interface RowView {
+  /** The label of an item's row, which can change with `getCopy`. */
+  readonly label?: HTMLElement;
   readonly row: HTMLButtonElement;
-  readonly pageIndex: number | null;
   readonly itemIndex: number | null;
   readonly value: HTMLElement | null;
+  /** The text under the label: only information rows have one. */
+  readonly detail: HTMLElement | null;
+  /** The options drawn in the row, by value. */
+  segments: readonly { readonly value: string; readonly el: HTMLElement }[];
+  readonly segmentBox: HTMLElement | null;
+  /** The value of a selector, for speech. */
+  spoken?: string;
   /** For a row of an open list: the option's value. */
   readonly choice?: string;
   /** For an `info` row: the text read for it, once it has arrived. */
   info?: string | undefined;
 }
-
 
 /**
  * Writes only when the value differs. Rewriting equal text replaces the text node, which wakes
@@ -923,14 +1095,15 @@ function setAttr(el: Element, name: string, value: string): void {
 
 /**
  * FluxUI: the VireoPlayTV settings surface, drawn over the TV client.
- * - A right-side panel. The main menu lists each page with its icon and summary (its switch, or
- *   its main list's value). OK opens the page: TV Material 3 list items under section headers, with
- *   switches, lists of options (radio buttons or checkboxes), actions and information rows. Rows
- *   whose switch is off are drawn disabled. The focused card is inverted for 10-foot legibility.
- * - D-pad: Up/Down move, OK or Right opens a page or a list, OK toggles or chooses, Left and Back
- *   return one level (list, page, menu); Back then closes, restoring the previous focus.
+ * - A right-side panel with two panes: the six categories stay in view on the left, and the page of
+ *   the focused one is shown on the right. Each category has its color. The focused row is
+ *   inverted for 10-foot legibility, and one line at the bottom explains it.
+ * - D-pad: Up/Down move. OK or Right enters a category, a page or a list. Left and Right change a
+ *   selector in place; Left on its first option, or on any other row, returns one level, as Back
+ *   does without changing anything (list, page, categories). Back on the categories closes and
+ *   restores the previous focus.
  * - Opened from the remote Menu key (native hand-off) or the in-player VireoPlayTV entry; there is
- *   no permanently visible button.
+ *   no permanently visible button. A list opened by the player shows only that list.
  * - Text follows the TV language (English or Spanish) unless `ui.locale` pins one. The AMOLED
  *   setting turns VireoPlayTV surfaces pure black and never paints TV client surfaces.
  * - Player HUD, action toasts, skip prompt and the optional clock hold no timers while hidden.
@@ -954,27 +1127,38 @@ export class FluxUIModule implements FeatureModule {
 
   private enabled = false;
   private isOpenState = false;
-  /** null: main menu; otherwise the index of the open technology page. */
-  private pageIndex: number | null = null;
+  /** The page on the right: a category (its position) or a page one of its rows opened. */
+  private pageIndex = 0;
+  /** Whether focus is on the categories rather than on the page. */
+  private onCategories = true;
   private choices: readonly FluxChoice[] = [];
   /** The open list came from the player's own menu: choosing or Back closes the panel. */
   private choiceDirect = false;
   private choiceIndex: number | null = null;
   private cursor = 0;
   private previousFocus: Element | null = null;
+  /** A selector option chosen but not stored yet. */
+  private pending: { readonly item: FluxUISettingItem; readonly choice: FluxChoice } | null = null;
+  private pendingTimer: ReturnType<typeof setTimeout> | null = null;
   private overlayEl: HTMLElement | null = null;
   private panelEl: HTMLElement | null = null;
+  private paneEl: HTMLElement | null = null;
+  private helpEl: HTMLElement | null = null;
+  private sampleEl: HTMLElement | null = null;
+  private categoryRows: HTMLButtonElement[] = [];
   private listEl: HTMLElement | null = null;
   private trackEl: HTMLElement | null = null;
   private scrollEl: HTMLElement | null = null;
   private scrollThumbEl: HTMLElement | null = null;
   private scrollOffset = 0;
-  private enteredWithRight = false;
   private listObserver: ResizeObserver | null = null;
+  /** Where the pointer was last seen over the panel. */
+  private pointer: readonly [number, number] | null = null;
   private clockEl: HTMLElement | null = null;
   private hudEl: HTMLElement | null = null;
   private actionToastEl: HTMLElement | null = null;
   private sheet: DocumentStylesheet | null = null;
+  private font: FontFace | null = null;
   private toastEl: HTMLButtonElement | null = null;
   private keyController: AbortController | null = null;
   private keyRepeat: KeyRepeatTracker | null = null;
@@ -994,11 +1178,12 @@ export class FluxUIModule implements FeatureModule {
     readonly bridge?: FluxBridgeClient;
     readonly getContext?: () => BridgeCallContext;
     readonly document?: Document | null;
-    readonly items?: readonly FluxUISettingItem[];
     readonly isInputBlocked?: () => boolean;
     readonly getAudioLanguages?: () => readonly string[];
     readonly getChoiceEnv?: () => FluxChoiceEnv;
     readonly extraItems?: readonly FluxUISettingItem[];
+    /** Shown beside the Updates page's row: the installed version, or the one available. */
+    readonly getVersionLabel?: () => string;
   }) {
     this.isInputBlocked = deps.isInputBlocked;
     this.getChoiceEnv = deps.getChoiceEnv;
@@ -1012,9 +1197,9 @@ export class FluxUIModule implements FeatureModule {
           ? document
           : null;
     this.getAudioLanguages = deps.getAudioLanguages;
-    const extra = deps.extraItems ?? [];
-    this.items = deps.items ? [...deps.items, ...extra]
-      : [...DEFAULT_SETTINGS_ITEMS, languageItem(() => this.audioLanguages), ...extra];
+    const { getVersionLabel } = deps;
+    this.items = [...DEFAULT_SETTINGS_ITEMS, languageItem(() => this.audioLanguages), ...(deps.extraItems ?? [])]
+      .map((item) => (item.id === 'page.Updates' && getVersionLabel ? { ...item, getDisplayValue: getVersionLabel } : item));
     this.pages = buildPages(this.items);
   }
 
@@ -1041,7 +1226,8 @@ export class FluxUIModule implements FeatureModule {
       this.surfaceConfigSub = this.config.onChange(({ previous, current }) => {
         const before = previous.ui;
         const after = current.ui;
-        if (before.theme !== after.theme || before.reduceMotion !== after.reduceMotion) {
+        if (before.theme !== after.theme || before.reduceMotion !== after.reduceMotion ||
+            before.menuSize !== after.menuSize || before.highContrast !== after.highContrast) {
           this.syncSurfaceAttributes();
         }
         if (before.showClock !== after.showClock || before.clock24Hour !== after.clock24Hour || before.locale !== after.locale) {
@@ -1075,14 +1261,14 @@ export class FluxUIModule implements FeatureModule {
     return this.isOpenState;
   }
 
-  /** Position of the focused row in the current view. */
+  /** Position of the focused category, or of the focused row in the page or list. */
   public getFocusedIndex(): number {
-    return this.cursor;
+    return this.onCategories ? this.pageIndex : this.cursor;
   }
 
-  /** `menu`, or the category of the open technology page. */
+  /** `menu` while focus is on the categories, or the id of the page it is in. */
   public getView(): string {
-    return this.pageIndex === null ? 'menu' : (this.pages[this.pageIndex]?.category ?? 'menu');
+    return this.onCategories ? 'menu' : (this.pages[this.pageIndex]?.layout.id ?? 'menu');
   }
 
   /** The id of the row whose list of options is open, or null. */
@@ -1105,33 +1291,25 @@ export class FluxUIModule implements FeatureModule {
 
   /** Why a row cannot be used now: its own condition, then the switch it depends on. */
   private unavailable(item: FluxUISettingItem, settings: VireoPlaySettings): FluxMessageKey | null {
-    return item.unavailable?.(settings) ?? disabledDependency(item.id, settings);
+    return item.unavailable?.(settings, this.choiceEnv()) ?? disabledDependency(item.id, settings);
   }
 
   /** Opens the list of a `choice` row (or a confirmation), focused on the chosen option. */
   private openChoice(itemIndex: number): void {
     const item = this.items[itemIndex];
-    if (this.pageIndex === null || !item || !(item.getChoices || item.confirm)) return;
+    const pageIndex = this.pages.findIndex((page) => page.itemIndexes.includes(itemIndex));
+    if (pageIndex < 0 || !item || !(item.getChoices || item.confirm)) return;
+    this.commitPending();
+    this.pageIndex = pageIndex;
+    this.onCategories = false;
     this.choiceIndex = itemIndex;
     this.choices = this.currentChoices();
-    this.cursor = item.multi ? 0 : Math.max(0, this.choices.findIndex((choice) => choice.selected));
-    if (this.doc && this.overlayEl) this.renderPanel(this.doc, this.overlayEl, false);
+    this.cursor = Math.max(0, this.choices.findIndex((choice) => choice.selected));
+    this.renderPane(true);
   }
 
   public refreshDisplayChoices(): void {
-    if (!this.isOpenState) return;
-    if (this.getOpenChoice() === 'smartSpeed.preferredQuality') {
-      const focused = this.choices[this.cursor]?.value;
-      this.choices = this.currentChoices();
-      const match = this.choices.findIndex((choice) => choice.value === focused);
-      this.cursor = match >= 0 ? match : Math.max(0, this.choices.findIndex(
-        (choice) => choice.value === focused?.replace(/-hdr$/, ''),
-      ));
-      if (this.doc && this.overlayEl) this.renderPanel(this.doc, this.overlayEl, false);
-    } else if (this.refreshRows()) {
-      const row = this.rows[this.cursor]?.row;
-      if (row) this.keepRowVisible(row);
-    }
+    if (this.isOpenState && this.refreshRows()) this.keepRowVisible();
   }
 
   /** Back to the page, focused on the row that opened the list. */
@@ -1141,26 +1319,66 @@ export class FluxUIModule implements FeatureModule {
       return;
     }
     const itemIndex = this.choiceIndex;
-    const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
+    const page = this.pages[this.pageIndex];
     if (itemIndex === null || !page) return;
-    this.showView(this.pageIndex, Math.max(0, page.itemIndexes.indexOf(itemIndex)));
+    this.showPage(this.pageIndex, page.itemIndexes.indexOf(itemIndex));
   }
 
   private async selectChoice(position: number): Promise<void> {
     const visible = this.choices[position];
-    const itemIndex = this.choiceIndex;
-    const item = itemIndex === null ? undefined : this.items[itemIndex];
-    if (!visible || !item || itemIndex === null) return;
+    const item = this.choiceIndex === null ? undefined : this.items[this.choiceIndex];
+    if (!visible || !item) return;
+    this.closeChoice();
     if (item.confirm) {
-      this.closeChoice();
       if (visible.value === 'confirm') await this.runAction(item);
       return;
     }
-    const choice = this.currentChoices().find((entry) => entry.value === visible.value);
-    if (!choice) return this.refreshDisplayChoices();
-    // A list of several options stays open; each choice toggles one of them.
-    if (!item.multi) this.closeChoice();
-    await this.config.update((current) => applyIfChanged(current, choice));
+    await this.storeChoice(visible);
+  }
+
+  /** The options drawn in a row, with the one just chosen marked even before it is stored. */
+  private segmentsOf(item: FluxUISettingItem): readonly FluxChoice[] {
+    if (!item.segments || !item.getChoices) return [];
+    const source = item.segments === 'all' ? item.getChoices : item.segments;
+    const options = source(this.config.get(), this.choiceEnv());
+    const chosen = this.pending?.item === item ? this.pending.choice.value : null;
+    return chosen === null ? options : options.map((option) => ({ ...option, selected: option.value === chosen }));
+  }
+
+  /** Moves a selector by `delta`, or to the next option around the end; false at an end. */
+  private stepSegment(item: FluxUISettingItem, delta: 1 | -1, around = false): boolean {
+    const options = this.segmentsOf(item);
+    const at = options.findIndex((option) => option.selected);
+    const next = options[around ? (at + 1) % options.length : at + delta];
+    if (!next) return false;
+    this.pickSegment(item, next);
+    return true;
+  }
+
+  private pickSegment(item: FluxUISettingItem, choice: FluxChoice): void {
+    if (this.pending && this.pending.item !== item) this.commitPending();
+    if (this.pendingTimer !== null) clearTimeout(this.pendingTimer);
+    this.pending = { item, choice };
+    this.pendingTimer = setTimeout(() => this.commitPending(), SELECT_REST_MS);
+    this.refreshRows();
+  }
+
+  private async storeChoice(choice: FluxChoice): Promise<void> {
+    if (choice.run) choice.run();
+    else await this.config.update((current) => applyIfChanged(current, choice));
+  }
+
+  /** Stores the option a selector is on. */
+  private commitPending(): void {
+    if (this.pendingTimer !== null) clearTimeout(this.pendingTimer);
+    this.pendingTimer = null;
+    const { pending } = this;
+    if (!pending) return;
+    this.trackWork(this.storeChoice(pending.choice).finally(() => {
+      // Kept until the store answers, so the row never shows the earlier option in between.
+      if (this.pending === pending) this.pending = null;
+      if (this.isOpenState) this.refreshRows();
+    }));
   }
 
   public getItemIndex(id: string): number {
@@ -1170,17 +1388,14 @@ export class FluxUIModule implements FeatureModule {
   /** Opens the panel on the list of a `choice` row, for the player's own settings menu. */
   public openChoiceList(id: string): boolean {
     const itemIndex = this.getItemIndex(id);
-    const pageIndex = this.pages.findIndex((page) => page.itemIndexes.includes(itemIndex));
-    const page = this.pages[pageIndex];
-    if (!this.enabled || !page || !this.items[itemIndex]?.getChoices) return false;
-    if (this.isOpenState) return false;
-    this.beginOpen(pageIndex, itemIndex);
+    if (!this.items[itemIndex]?.getChoices || this.isOpenState) return false;
+    this.beginOpen(itemIndex);
     return this.isOpenState;
   }
 
   /** The row ids of a page in display order, or an empty list for an unknown page. */
-  public pageRows(category: string): readonly string[] {
-    const page = this.pages.find((entry) => entry.category === category);
+  public pageRows(id: string): readonly string[] {
+    const page = this.pages.find((entry) => entry.layout.id === id);
     return page?.itemIndexes.map((index) => this.items[index]?.id ?? '') ?? [];
   }
 
@@ -1214,9 +1429,10 @@ export class FluxUIModule implements FeatureModule {
       return true;
     }
     const item = this.items[this.getItemIndex(id)];
-    const choice = item?.getChoices?.(this.config.get(), this.choiceEnv()).find((entry) => entry.value === value);
+    const choice = (item?.getPlayerChoices ?? item?.getChoices)?.(this.config.get(), this.choiceEnv())
+      .find((entry) => entry.value === value);
     if (!choice) return false;
-    await this.config.update((current) => applyIfChanged(current, choice));
+    await this.storeChoice(choice);
     if (this.isOpenState) this.refreshDisplayChoices();
     return true;
   }
@@ -1233,6 +1449,12 @@ export class FluxUIModule implements FeatureModule {
     return hasMessage(key) ? formatMessage(locale, key) : raw;
   }
 
+  /** An option's text inside a row, where a shorter form can stand in for its full name. */
+  private segmentText(value: string, locale: FluxLocale): string {
+    const key = `short.${value}`;
+    return hasMessage(key) ? formatMessage(locale, key) : this.valueText(value, locale);
+  }
+
   /** Active text language: an explicit `ui.locale` of en/es, otherwise the TV system language. */
   public getLocale(): FluxLocale {
     const view = this.doc?.defaultView as (Window & { navigator?: Navigator }) | null | undefined;
@@ -1246,27 +1468,33 @@ export class FluxUIModule implements FeatureModule {
     return formatMessage(this.getLocale(), key, params);
   }
 
-  public open(): void {
-    this.beginOpen(null, null);
+  /** The name of a menu row in the active language, for the same action offered elsewhere. */
+  public itemLabel(id: string): string {
+    const item = this.items.find((candidate) => candidate.id === id);
+    return item ? itemCopy(this.getLocale(), item).label : '';
   }
 
-  private beginOpen(pageIndex: number | null, itemIndex: number | null): void {
+  public open(): void {
+    this.beginOpen(null);
+  }
+
+  private beginOpen(itemIndex: number | null): void {
     if (!this.enabled || this.isOpenState || this.isInputBlocked?.()) {
       return;
     }
     this.clearSkipPrompt();
     this.isOpenState = true;
-    this.pageIndex = pageIndex;
     this.choiceDirect = itemIndex !== null;
+    this.pageIndex = 0;
+    this.onCategories = true;
     this.cursor = 0;
     if (itemIndex !== null) this.openChoice(itemIndex);
     this.overlayConfigSub = this.config.onChange(({ previous, current }) => {
-      if (previous.ui.locale !== current.ui.locale && this.doc && this.overlayEl) {
-        this.showView(this.pageIndex, this.cursor);
-      } else {
-        // A longer description can move the focused row without a window resize.
-        const row = this.rows[this.cursor]?.row;
-        if (this.refreshRows() && row) this.keepRowVisible(row);
+      if (previous.ui.locale !== current.ui.locale && this.overlayEl) {
+        this.renderPanel(false);
+      } else if (this.refreshRows()) {
+        // Longer text can move the focused row without a window resize.
+        this.keepRowVisible();
       }
     });
     if (this.doc) {
@@ -1279,9 +1507,9 @@ export class FluxUIModule implements FeatureModule {
     if (!this.isOpenState) {
       return;
     }
+    this.commitPending();
     this.cancelPageActions();
     this.isOpenState = false;
-    this.pageIndex = null;
     this.choiceIndex = null;
     this.choices = [];
     this.choiceDirect = false;
@@ -1294,10 +1522,14 @@ export class FluxUIModule implements FeatureModule {
     this.overlayEl?.remove();
     this.overlayEl = null;
     this.panelEl = null;
+    this.paneEl = null;
+    this.helpEl = null;
+    this.sampleEl = null;
     this.listEl = null;
     this.trackEl = null;
     this.scrollEl = null;
     this.scrollThumbEl = null;
+    this.categoryRows = [];
     this.rows = [];
     this.lastSpoken = '';
     this.speech()?.cancel();
@@ -1328,12 +1560,20 @@ export class FluxUIModule implements FeatureModule {
     }
   }
 
-  /** Opens a technology page by category (for example `Protection`). */
-  public openPage(category: string): boolean {
-    const index = this.pages.findIndex((page) => page.category === category);
+  /** Moves focus into a page by id (for example `Ads`). */
+  public openPage(id: string): boolean {
+    const index = this.pages.findIndex((page) => page.layout.id === id);
     if (!this.isOpenState || index < 0) return false;
-    this.showView(index, 0);
+    this.showPage(index, 0);
     return true;
+  }
+
+  /** Opens the panel on this row, as if the viewer had walked to it. */
+  public openAtRow(id: string): void {
+    const itemIndex = this.getItemIndex(id);
+    const page = this.pages.findIndex((candidate) => candidate.itemIndexes.includes(itemIndex));
+    this.open();
+    if (this.isOpenState && page >= 0) this.showPage(page, this.pages[page]?.itemIndexes.indexOf(itemIndex) ?? 0);
   }
 
   /** Awaits the key's side effects; the handled decision itself is synchronous (see routeKey). */
@@ -1356,67 +1596,47 @@ export class FluxUIModule implements FeatureModule {
       return false;
     }
     if (/^[0-9]$/.test(key)) return true;
-    // Right opens a page. Its repeats must not open that page's first list.
-    if (key === 'ArrowRight') {
-      if (options?.repeat && this.enteredWithRight) return true;
-      this.enteredWithRight = this.pageIndex === null;
-    }
-    // A held OK key must not toggle the same row repeatedly.
-    if (options?.repeat && (ACTIVATE_KEYS.has(key) || CLOSE_KEYS.has(key))) {
-      return true;
-    }
-    if (this.choiceIndex !== null) {
-      if (CLOSE_KEYS.has(key) || key === 'ArrowLeft') {
-        this.closeChoice();
-        return true;
-      }
-      if (key === 'Tab' || key === 'ArrowDown' || key === 'ArrowUp') {
-        this.moveCursor(key === 'ArrowUp' || (key === 'Tab' && options?.shiftKey) ? -1 : 1, key === 'Tab', !options?.repeat);
-        return true;
-      }
-      if (ACTIVATE_KEYS.has(key)) {
-        this.trackWork(this.selectChoice(this.cursor));
-        return true;
-      }
-      return key === 'ArrowRight';
-    }
-    const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
-    if (CLOSE_KEYS.has(key)) {
-      if (page && this.pageIndex !== null) this.showView(null, this.pageIndex);
-      else this.close();
+    // Only moving up and down repeats while a key is held: a held Right must not enter a page and
+    // change its first selector, nor a held OK toggle the same row again and again.
+    if (options?.repeat && (ACTIVATE_KEYS.has(key) || CLOSE_KEYS.has(key) || key === 'ArrowLeft' || key === 'ArrowRight')) {
       return true;
     }
     if (key === 'Tab' || key === 'ArrowDown' || key === 'ArrowUp') {
       this.moveCursor(key === 'ArrowUp' || (key === 'Tab' && options?.shiftKey) ? -1 : 1, key === 'Tab', !options?.repeat);
       return true;
     }
-    if (!page) {
-      if (ACTIVATE_KEYS.has(key) || key === 'ArrowRight') {
-        if (this.pages[this.cursor]) this.showView(this.cursor, 0);
-        return true;
-      }
-      return key === 'ArrowLeft';
+    if (this.onCategories) {
+      if (CLOSE_KEYS.has(key)) this.close();
+      else if (ACTIVATE_KEYS.has(key) || key === 'ArrowRight') this.enterPage();
+      else return key === 'ArrowLeft';
+      return true;
     }
-    const itemIndex = page.itemIndexes[this.cursor];
+    if (this.choiceIndex !== null) {
+      if (CLOSE_KEYS.has(key) || key === 'ArrowLeft') this.closeChoice();
+      else if (ACTIVATE_KEYS.has(key)) this.trackWork(this.selectChoice(this.cursor));
+      else return key === 'ArrowRight';
+      return true;
+    }
+    if (CLOSE_KEYS.has(key)) {
+      this.leavePage();
+      return true;
+    }
+    const itemIndex = this.pages[this.pageIndex]?.itemIndexes[this.cursor];
     const item = itemIndex === undefined ? undefined : this.items[itemIndex];
-    if (itemIndex === undefined || !item) {
-      if (key === 'ArrowLeft' && this.pageIndex !== null) this.showView(null, this.pageIndex);
-      return ACTIVATE_KEYS.has(key) || key === 'ArrowLeft' || key === 'ArrowRight';
-    }
-    if (ACTIVATE_KEYS.has(key)) {
-      this.trackWork(this.activateRow(itemIndex));
-      return true;
-    }
-    // Right opens a list, as OK does; Left returns to the main menu, as in TV settings.
-    if (key === 'ArrowRight') {
-      if (item.kind === 'choice') this.trackWork(this.activateRow(itemIndex));
-      return true;
-    }
+    const usable = item !== undefined && !this.unavailable(item, this.config.get());
     if (key === 'ArrowLeft') {
-      if (this.pageIndex !== null) this.showView(null, this.pageIndex);
+      if (!usable || !item.segments || !this.stepSegment(item, -1)) this.leavePage();
       return true;
     }
-    return false;
+    if (key === 'ArrowRight') {
+      if (usable && item.segments) this.stepSegment(item, 1);
+      else if (usable && (item.kind === 'choice' || item.kind === 'page')) this.trackWork(this.activateRow(itemIndex ?? -1));
+      return true;
+    }
+    if (!ACTIVATE_KEYS.has(key)) return false;
+    if (usable && item.segments === 'all') this.stepSegment(item, 1, true);
+    else if (itemIndex !== undefined) this.trackWork(this.activateRow(itemIndex));
+    return true;
   }
 
   private trackWork(work: Promise<unknown>): void {
@@ -1434,6 +1654,7 @@ export class FluxUIModule implements FeatureModule {
   }
 
   private async settleTrackedWork(): Promise<void> {
+    this.commitPending();
     while (this.inflightWork.size > 0) {
       await Promise.all([...this.inflightWork]);
     }
@@ -1443,6 +1664,14 @@ export class FluxUIModule implements FeatureModule {
     const item = this.items[index];
     if (!this.enabled || !item || item.kind === 'info' || this.unavailable(item, this.config.get())) {
       return false;
+    }
+    if (item.kind === 'page') {
+      return item.target !== undefined && this.openPage(item.target);
+    }
+    if (item.segments === 'all') {
+      this.stepSegment(item, 1, true);
+      await this.settleTrackedWork();
+      return true;
     }
     if (item.kind === 'choice' || (item.kind === 'action' && item.confirm && this.isOpenState)) {
       this.openChoice(index);
@@ -1478,6 +1707,13 @@ export class FluxUIModule implements FeatureModule {
       await this.config.update((current) => item.toggle(current));
     }
     return true;
+  }
+
+  /** Runs an action row from outside the panel, with the same feedback; false when it cannot run. */
+  public async runActionById(id: string): Promise<boolean> {
+    const item = this.items.find((candidate) => candidate.id === id);
+    if (!this.enabled || item?.kind !== 'action' || this.unavailable(item, this.config.get())) return false;
+    return this.runAction(item);
   }
 
   private async runAction(item: FluxUISettingItem): Promise<boolean> {
@@ -1537,6 +1773,7 @@ export class FluxUIModule implements FeatureModule {
       return;
     }
     this.ensureStyles(this.doc);
+    this.ensureFont(this.doc);
     if (!this.hudEl) {
       const hud = this.doc.createElement('div');
       hud.id = HUD_ID;
@@ -1558,6 +1795,7 @@ export class FluxUIModule implements FeatureModule {
     }
     this.clearActionToast();
     this.ensureStyles(this.doc);
+    this.ensureFont(this.doc);
     const toast = this.doc.createElement('div');
     toast.id = ACTION_TOAST_ID;
     toast.setAttribute('role', 'status');
@@ -1577,33 +1815,61 @@ export class FluxUIModule implements FeatureModule {
     this.actionToastEl = null;
   }
 
-  private viewLength(): number {
-    if (this.choiceIndex !== null) return this.choices.length;
-    if (this.pageIndex === null) return this.pages.length;
-    return this.pages[this.pageIndex]?.itemIndexes.length ?? 0;
-  }
-
   private moveCursor(delta: 1 | -1, wrap: boolean, glide = false): void {
-    const length = this.viewLength();
+    const length = this.onCategories ? CATEGORIES.length : this.rows.length || this.viewLength();
     if (length === 0) return;
-    const next = wrap
-      ? (this.cursor + delta + length) % length
-      : Math.max(0, Math.min(length - 1, this.cursor + delta));
-    if (next === this.cursor) {
-      const row = this.rows[next]?.row;
+    const from = this.getFocusedIndex();
+    const next = wrap ? (from + delta + length) % length : Math.max(0, Math.min(length - 1, from + delta));
+    if (next === from) {
+      const row = this.focusedRow();
       if (row && this.doc?.activeElement !== row) row.focus({ preventScroll: true });
       return;
     }
+    if (this.onCategories) {
+      this.showCategory(next);
+      return;
+    }
+    this.commitPending();
     this.cursor = next;
     this.focusCursor(glide);
   }
 
+  /** Rows in the page or list, also without a document. */
+  private viewLength(): number {
+    return this.choiceIndex !== null ? this.choices.length : this.pages[this.pageIndex]?.itemIndexes.length ?? 0;
+  }
+
+  private focusedRow(): HTMLButtonElement | undefined {
+    return this.onCategories ? this.categoryRows[this.pageIndex] : this.rows[this.cursor]?.row;
+  }
+
   private focusCursor(glide = false): void {
-    const row = this.rows[this.cursor]?.row;
+    const row = this.focusedRow();
     if (!row) return;
     row.focus({ preventScroll: true });
-    this.keepRowVisible(row, glide);
+    this.keepRowVisible(glide);
+    this.syncHelp();
     this.announceFocused();
+  }
+
+  /** The line under the page: what the focused row does, or why it cannot be used now. */
+  private syncHelp(): void {
+    if (!this.helpEl) return;
+    const locale = this.getLocale();
+    const page = this.pages[this.pageIndex];
+    const view = this.rows[this.cursor];
+    const open = this.choiceIndex === null ? undefined : this.items[this.choiceIndex];
+    const item = open ?? (view?.itemIndex == null ? undefined : this.items[view.itemIndex]);
+    let text = '';
+    if (this.onCategories) {
+      const key = `help.${page?.layout.id}`;
+      if (hasMessage(key)) text = formatMessage(locale, key);
+    } else if (item) {
+      const reason = open ? null : this.unavailable(item, this.config.get());
+      text = reason ? formatMessage(locale, reason) : itemCopy(locale, item).description;
+      if (!open && !reason && typeof item.segments === 'function') text += `. ${formatMessage(locale, 'help.fullList')}`;
+    }
+    setText(this.helpEl, text);
   }
 
   /**
@@ -1613,16 +1879,16 @@ export class FluxUIModule implements FeatureModule {
    * Nothing is spoken when the screen reader is off or the engine has no speech synthesis.
    */
   private announceFocused(): void {
-    const view = this.rows[this.cursor];
+    const view = this.onCategories ? undefined : this.rows[this.cursor];
+    const row = this.focusedRow();
     const synth = this.speech();
     const Utterance = (this.doc?.defaultView as SpeechWindow | null | undefined)?.SpeechSynthesisUtterance;
-    if (!view || !synth || typeof Utterance !== 'function') return;
+    if (!row || !synth || typeof Utterance !== 'function') return;
     const locale = this.getLocale();
-    const checked = view.row.getAttribute(view.choice === undefined ? 'aria-checked' : 'aria-selected');
-    const state =
-      view.value?.textContent ||
+    const checked = view ? row.getAttribute(view.choice === undefined ? 'aria-checked' : 'aria-selected') : null;
+    const state = view?.spoken ||
       (checked === null ? '' : formatMessage(locale, checked === 'true' ? 'status.on' : 'status.off'));
-    const text = [view.row.getAttribute('aria-label'), state].filter(Boolean).join('. ');
+    const text = [row.getAttribute('aria-label'), state].filter(Boolean).join('. ');
     if (!text || text === this.lastSpoken) return;
     this.lastSpoken = text;
     const utterance = new Utterance(text);
@@ -1645,10 +1911,11 @@ export class FluxUIModule implements FeatureModule {
    * scrolls the list itself with a transform; layout is read once per key press. A single press
    * glides the list; a held key (repeat) and every other move snap, so the list never trails input.
    */
-  private keepRowVisible(row: HTMLElement, glide = false): void {
+  private keepRowVisible(glide = false): void {
+    const row = this.rows[this.cursor]?.row;
     const list = this.listEl;
     const track = this.trackEl;
-    if (!list || !track) return;
+    if (!row || !list || !track) return;
     const view = list.clientHeight;
     const content = track.offsetHeight;
     if (!Number.isFinite(view) || !Number.isFinite(content) || view <= 0) return;
@@ -1661,6 +1928,23 @@ export class FluxUIModule implements FeatureModule {
       if (!Number.isFinite(top) || !Number.isFinite(height)) return;
       next = listScrollOffset(this.scrollOffset, top, height, view, content, Math.round(row.offsetHeight / 4));
     }
+    this.scrollList(list, track, next, view, content, glide);
+  }
+
+  /** A pointer's wheel moves the list and leaves focus where it is. */
+  private scrollBy(delta: number): void {
+    const { listEl: list, trackEl: track } = this;
+    if (!list || !track) return;
+    const view = list.clientHeight;
+    const content = track.offsetHeight;
+    if (!(content > view)) return;
+    const next = Math.round(Math.max(0, Math.min(content - view, this.scrollOffset + delta)));
+    this.scrollList(list, track, next, view, content, false);
+  }
+
+  private scrollList(
+    list: HTMLElement, track: HTMLElement, next: number, view: number, content: number, glide: boolean,
+  ): void {
     // Focus may still scroll a clipped container on some engines; the track transform is the only scroll.
     if (list.scrollTop !== 0) list.scrollTop = 0;
     if (next !== this.scrollOffset) {
@@ -1694,21 +1978,59 @@ export class FluxUIModule implements FeatureModule {
     this.clearActionToast();
   }
 
-  /** Switches between the main menu (null) and a technology page, then focuses `cursor`. */
-  private showView(pageIndex: number | null, cursor: number): void {
-    if (this.pageIndex !== pageIndex) this.cancelPageActions();
+  /** Shows a category's page while focus stays on the categories. */
+  private showCategory(index: number): void {
+    this.showView(index, 0, true);
+  }
+
+  /** Shows a page with focus on its row at `cursor`. */
+  private showPage(index: number, cursor: number): void {
+    this.showView(index, cursor, false);
+  }
+
+  private showView(index: number, cursor: number, onCategories: boolean): void {
+    const animate = !onCategories && this.pages[index]?.layout !== this.pages[this.pageIndex]?.layout;
+    if (this.pageIndex !== index) this.cancelPageActions();
+    this.commitPending();
     this.choiceIndex = null;
     this.choices = [];
     this.choiceDirect = false;
-    if (pageIndex !== null && this.pages[pageIndex]?.category === 'Audio') {
+    if (this.pages[index]?.layout.id === 'Audio') {
       this.audioLanguages = [...new Set([...AUDIO_LANGUAGES, ...(this.getAudioLanguages?.() ?? []),
         this.config.get().smartSpeed.audioLanguage])];
     }
-    this.pageIndex = pageIndex;
-    this.cursor = cursor;
-    if (this.doc && this.overlayEl) {
-      this.renderPanel(this.doc, this.overlayEl, false);
+    this.pageIndex = index;
+    this.cursor = Math.max(0, cursor);
+    this.onCategories = onCategories;
+    this.renderPane(animate);
+  }
+
+  /** From the categories into the page already on screen: only focus moves. */
+  private enterPage(): void {
+    this.onCategories = false;
+    this.cursor = 0;
+    this.syncCategories();
+    this.focusCursor();
+  }
+
+  /** One level back: to the row that opened the page, or to the categories. */
+  private leavePage(): void {
+    const page = this.pages[this.pageIndex];
+    if (page && page.categoryIndex !== this.pageIndex) {
+      const link = this.getItemIndex(`page.${page.layout.id}`);
+      this.showPage(page.categoryIndex, this.pages[page.categoryIndex]?.itemIndexes.indexOf(link) ?? 0);
+      return;
     }
+    this.commitPending();
+    this.cancelPageActions();
+    this.onCategories = true;
+    this.syncCategories();
+    this.focusCursor();
+  }
+
+  private syncCategories(): void {
+    const current = this.pages[this.pageIndex]?.categoryIndex;
+    this.categoryRows.forEach((row, index) => setAttr(row, 'aria-selected', String(index === current)));
   }
 
   private syncSurfaceAttributes(): void {
@@ -1719,6 +2041,15 @@ export class FluxUIModule implements FeatureModule {
     const uiSettings = this.config.get().ui;
     setAttr(root, 'data-vireoplay-theme', uiSettings.theme);
     setAttr(root, 'data-vireoplay-reduce-motion', String(uiSettings.reduceMotion));
+    // The initial look carries neither attribute.
+    for (const [name, value] of [
+      ['data-vireoplay-size', uiSettings.menuSize === 'normal' ? null : uiSettings.menuSize],
+      ['data-vireoplay-contrast', uiSettings.highContrast ? 'high' : null],
+    ] as const) {
+      if (value !== null) setAttr(root, name, value);
+      else if (root.getAttribute(name) !== null) root.removeAttribute(name);
+    }
+    this.keepRowVisible();
   }
 
   private clearSurfaceAttributes(): void {
@@ -1726,6 +2057,8 @@ export class FluxUIModule implements FeatureModule {
     if (!root || typeof root.removeAttribute !== 'function') return;
     root.removeAttribute('data-vireoplay-theme');
     root.removeAttribute('data-vireoplay-reduce-motion');
+    root.removeAttribute('data-vireoplay-size');
+    root.removeAttribute('data-vireoplay-contrast');
   }
 
   private span(doc: Document, className: string, text = ''): HTMLElement {
@@ -1735,8 +2068,8 @@ export class FluxUIModule implements FeatureModule {
     return el;
   }
 
-  private icon(doc: Document, icon: FluxIcon, extraClass = ''): HTMLElement {
-    const el = this.span(doc, extraClass ? `vf-icon ${extraClass}` : 'vf-icon');
+  private icon(doc: Document, icon: FluxIcon, extraClass: string): HTMLElement {
+    const el = this.span(doc, `vf-icon ${extraClass}`);
     el.dataset['icon'] = icon;
     el.setAttribute('aria-hidden', 'true');
     return el;
@@ -1747,22 +2080,17 @@ export class FluxUIModule implements FeatureModule {
       return;
     }
     this.ensureStyles(doc);
-    const locale = this.getLocale();
+    this.ensureFont(doc);
     const overlay = doc.createElement('div');
     overlay.id = OVERLAY_ID;
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', formatMessage(locale, 'panel.label'));
     // Both supported locales read left to right even when the host page uses RTL.
     overlay.dir = 'ltr';
-    overlay.setAttribute('lang', locale);
 
     this.panelController = new AbortController();
     const keyTarget: EventTarget = doc.defaultView ?? overlay;
-    const align = (): void => {
-      const row = this.rows[this.cursor]?.row;
-      if (row) this.keepRowVisible(row);
-    };
+    const align = (): void => this.keepRowVisible();
     // Font loading can change the track height without resizing the window.
     const Observer = doc.defaultView?.ResizeObserver;
     if (Observer) this.listObserver = new Observer(align);
@@ -1772,43 +2100,120 @@ export class FluxUIModule implements FeatureModule {
     overlay.addEventListener('mousedown', (event) => {
       if (event.target === overlay) event.preventDefault();
     }, { signal });
+    overlay.addEventListener('mousemove', (event) => this.followPointer(event), { signal });
+    overlay.addEventListener('wheel', (event) => {
+      // The TV client underneath must not scroll.
+      event.preventDefault();
+      event.stopPropagation();
+      const line = Number.parseFloat(doc.defaultView?.getComputedStyle(overlay).fontSize ?? '') || 16;
+      this.scrollBy(event.deltaY * (event.deltaMode === 1 ? line : event.deltaMode === 2 ? line * 10 : 1));
+    }, { passive: false, signal });
     keyTarget.addEventListener('focusin', (event) => {
       if (!overlay.contains(event.target as Node)) this.focusCursor();
     }, { capture: true, signal });
     doc.body.appendChild(overlay);
     this.overlayEl = overlay;
-    this.renderPanel(doc, overlay, true);
+    this.renderPanel(true);
   }
 
-  /** Builds the panel for the current view; the previous panel node is replaced. */
-  private renderPanel(doc: Document, overlay: HTMLElement, entering: boolean): void {
+  /** Builds the panel: the categories, unless a list opened by the player stands alone, and the page. */
+  private renderPanel(entering: boolean): void {
+    const { doc, overlayEl: overlay } = this;
+    if (!doc || !overlay) return;
     this.listObserver?.disconnect();
     this.panelEl?.remove();
+    this.sampleEl?.remove();
+    this.sampleEl = null;
+    this.paneEl = null;
+    this.categoryRows = [];
     const locale = this.getLocale();
     setAttr(overlay, 'lang', locale);
     setAttr(overlay, 'aria-label', formatMessage(locale, 'panel.label'));
-    const page = this.pageIndex === null ? null : this.pages[this.pageIndex];
     const panel = doc.createElement('div');
-    panel.className = entering ? 'vf-panel vf-enter' : 'vf-panel';
+    panel.className = `vf-panel${this.choiceDirect ? ' vf-alone' : ''}${entering ? ' vf-enter' : ''}`;
+    if (!this.choiceDirect) panel.appendChild(this.buildCategories(doc, locale));
+    overlay.appendChild(panel);
+    this.panelEl = panel;
+    this.renderPane(false);
+  }
+
+  /**
+   * A pointer over a row of the page focuses it, as the remote does. The categories only light up,
+   * so crossing them on the way to a row does not change the page. The engine also reports a move
+   * when the list slides under a still pointer; that one is ignored.
+   */
+  private followPointer(event: MouseEvent): void {
+    const { clientX: x, clientY: y } = event;
+    const last = this.pointer;
+    this.pointer = [x, y];
+    if (!last || (x === last[0] && y === last[1])) return;
+    const row = (event.target as Element | null)?.closest?.<HTMLElement>('.vireoplay-setting-row');
+    if (row && row !== this.focusedRow()) row.focus({ preventScroll: true });
+  }
+
+  private buildCategories(doc: Document, locale: FluxLocale): HTMLElement {
+    const nav = doc.createElement('div');
+    nav.className = 'vf-nav';
+    nav.setAttribute('role', 'tablist');
+    nav.setAttribute('aria-orientation', 'vertical');
+    const brand = this.span(doc, 'vf-brand');
+    const mark = this.span(doc, 'vf-mark');
+    mark.setAttribute('aria-hidden', 'true');
+    brand.appendChild(mark);
+    brand.appendChild(this.span(doc, 'vf-brand-name', formatMessage(locale, 'panel.title')));
+    nav.appendChild(brand);
+    this.categoryRows = CATEGORIES.map(({ id, icon }, index) => {
+      const row = this.createRow(doc, 'vf-nav-row', () => {
+        if (!this.onCategories || this.pageIndex !== index) this.showCategory(index);
+      });
+      row.dataset['page'] = id;
+      row.setAttribute('role', 'tab');
+      const label = formatMessage(locale, `page.${id}` as FluxMessageKey);
+      row.setAttribute('aria-label', `${label}. ${formatMessage(locale, `help.${id}` as FluxMessageKey)}`);
+      const chip = this.span(doc, 'vf-icon-chip');
+      chip.appendChild(this.icon(doc, icon, 'vf-nav-icon'));
+      row.appendChild(chip);
+      row.appendChild(this.span(doc, 'vf-nav-label', label));
+      row.addEventListener('click', () => {
+        // A synthesized click need not be preceded by focus.
+        if (this.pageIndex !== index) this.showCategory(index);
+        this.enterPage();
+      });
+      nav.appendChild(row);
+      return row;
+    });
+    return nav;
+  }
+
+  /** Builds the page or the open list; the previous one is replaced and the categories stay. */
+  private renderPane(animate: boolean): void {
+    const { doc, panelEl: panel } = this;
+    const page = this.pages[this.pageIndex];
+    if (!doc || !panel || !page) return;
+    this.listObserver?.disconnect();
+    this.paneEl?.remove();
+    const locale = this.getLocale();
     const choiceItem = this.choiceIndex === null ? undefined : this.items[this.choiceIndex];
-    panel.dataset['view'] = choiceItem ? 'choice' : page ? page.category : 'menu';
+    const { layout } = page;
+    const pane = doc.createElement('div');
+    pane.className = animate ? 'vf-pane vf-enter' : 'vf-pane';
+    pane.dataset['page'] = CATEGORIES[page.categoryIndex]?.id;
+    pane.dataset['view'] = choiceItem ? 'choice' : layout.id;
 
     const header = doc.createElement('div');
     header.className = 'vf-header';
-    const brand = this.span(doc, 'vf-brand');
-    if (page) {
-      brand.appendChild(this.icon(doc, 'back', 'vf-back'));
-      brand.appendChild(this.icon(doc, page.icon));
-      brand.appendChild(this.span(doc, 'vf-title',
-        choiceItem ? localizeItemText(locale, choiceItem.id, choiceItem).label : page.title));
-    } else {
-      const mark = this.span(doc, 'vf-mark');
-      mark.setAttribute('aria-hidden', 'true');
-      brand.appendChild(mark);
-      brand.appendChild(this.span(doc, 'vf-title', formatMessage(locale, 'panel.title')));
+    const link = this.items[this.getItemIndex(`page.${layout.id}`)];
+    const titled = choiceItem ?? (layout.parent ? link : undefined);
+    if (titled) {
+      header.appendChild(this.icon(doc, 'back', 'vf-back'));
+      // For a pointer: the title goes back one level, like Back.
+      header.className += ' vf-return';
+      header.addEventListener('click', () => this.routeKey('Escape'));
     }
-    header.appendChild(brand);
-    panel.appendChild(header);
+    header.appendChild(this.span(doc, 'vf-title', titled
+      ? localizeItemText(locale, titled.id, titled).label : formatMessage(locale, `page.${layout.id}` as FluxMessageKey)));
+    if (!titled && !layout.parent) header.appendChild(this.span(doc, 'vf-module', layout.brand));
+    pane.appendChild(header);
 
     const list = doc.createElement('div');
     list.className = 'vf-list';
@@ -1824,7 +2229,7 @@ export class FluxUIModule implements FeatureModule {
     thumb.className = 'vf-scroll-thumb';
     scroll.appendChild(thumb);
     list.appendChild(scroll);
-    panel.appendChild(list);
+    pane.appendChild(list);
     this.listEl = list;
     this.trackEl = track;
     this.scrollEl = scroll;
@@ -1832,80 +2237,90 @@ export class FluxUIModule implements FeatureModule {
     this.scrollOffset = 0;
 
     this.rows = choiceItem
-      ? this.choices.map((choice) => this.buildChoiceRow(doc, track, locale, choice, choiceItem))
-      : page
-      ? page.itemIndexes.map((itemIndex, position) => {
-        const header = page.headers.get(position);
-        if (header) {
-          const title = this.span(doc, 'vf-section', formatMessage(locale, header));
-          title.setAttribute('role', 'heading');
-          title.setAttribute('aria-level', '2');
-          track.appendChild(title);
+      ? this.choices.map((choice, position) =>
+        this.buildChoiceRow(doc, track, locale, choice, choiceItem, groupPosition(position, this.choices.length)))
+      : page.itemIndexes.map((itemIndex, position) => {
+        const title = page.groups.get(position);
+        if (title) {
+          const heading = this.span(doc, 'vf-section', formatMessage(locale, title));
+          heading.setAttribute('role', 'heading');
+          heading.setAttribute('aria-level', '2');
+          track.appendChild(heading);
         }
-        return this.buildItemRow(doc, track, locale, itemIndex);
-      })
-      : this.pages.map((entry, pageIndex) => this.buildPageRow(doc, track, locale, entry, pageIndex));
+        const starts = page.groups.has(position);
+        const ends = position + 1 === page.itemIndexes.length || page.groups.has(position + 1);
+        const place = starts ? (ends ? 'only' : 'first') : ends ? 'last' : 'middle';
+        return this.buildItemRow(doc, track, locale, itemIndex, place, title === null && position > 0);
+      });
 
-    const hint = doc.createElement('div');
-    hint.className = 'vf-hint';
-    hint.textContent = formatMessage(
-      locale,
-      choiceItem ? (choiceItem.multi ? 'panel.hintMulti' : 'panel.hintChoice') : page ? 'panel.hintPage' : 'panel.hintMenu',
-    );
-    panel.appendChild(hint);
+    const help = doc.createElement('div');
+    help.className = 'vf-help';
+    pane.appendChild(help);
+    this.helpEl = help;
 
-    overlay.appendChild(panel);
-    this.panelEl = panel;
+    panel.appendChild(pane);
+    this.paneEl = pane;
+    this.syncSample(doc);
     this.listObserver?.observe(list);
     this.listObserver?.observe(track);
+    this.syncCategories();
     this.refreshRows(false);
     this.focusCursor();
   }
 
-  private createRow(doc: Document): HTMLButtonElement {
+  /** The caption sample beside the panel, while a page with caption settings is shown. */
+  private syncSample(doc: Document): void {
+    const shows = !this.choiceDirect && ['Audio', 'CaptionStyle'].includes(this.pages[this.pageIndex]?.layout.id ?? '');
+    if (!shows) {
+      this.sampleEl?.remove();
+      this.sampleEl = null;
+    } else if (!this.sampleEl) {
+      const sample = doc.createElement('div');
+      sample.className = 'vf-sample';
+      sample.setAttribute('aria-hidden', 'true');
+      sample.appendChild(this.span(doc, 'vf-sample-text', this.text('captions.sample')));
+      this.overlayEl?.appendChild(sample);
+      this.sampleEl = sample;
+    }
+  }
+
+  /** Draws the sample with the caption settings, the option not stored yet included. */
+  private refreshSample(settings: VireoPlaySettings): void {
+    const text = this.sampleEl?.children[0] as HTMLElement | undefined;
+    if (!text) return;
+    const { captions } = this.pending ? this.pending.choice.apply(settings) : settings;
+    text.style.color = captions.textColor;
+    text.style.backgroundColor = captions.backgroundColor;
+    text.style.textShadow = edgeStyleToCss(captions.edgeStyle);
+    text.style.fontSize = `${captions.fontSizePercent}%`;
+  }
+
+  /** A focusable row; `onFocus` runs when focus arrives by itself (a pointer, the page). */
+  private createRow(doc: Document, className: string, onFocus: () => void): HTMLButtonElement {
     const row = doc.createElement('button');
     row.type = 'button';
     row.tabIndex = -1;
+    row.className = className;
     row.addEventListener('focus', () => {
-      if (this.rows[this.cursor]?.row === row) return;
-      const position = this.rows.findIndex((view) => view.row === row);
-      if (position < 0) return;
-      this.cursor = position;
-      this.keepRowVisible(row);
-      this.announceFocused();
+      if (this.focusedRow() !== row) onFocus();
     });
     return row;
   }
 
-  private buildPageRow(
-    doc: Document,
-    list: HTMLElement,
-    locale: FluxLocale,
-    page: FluxUIPage,
-    pageIndex: number,
-  ): RowView {
-    const row = this.createRow(doc);
-    row.className = 'vireoplay-setting-row vf-page-row';
-    row.dataset['page'] = page.category;
-    const chip = this.span(doc, 'vf-icon-chip');
-    chip.appendChild(this.icon(doc, page.icon));
-    row.appendChild(chip);
-    const tagKey = `page.${page.category}`;
-    const tagline = hasMessage(tagKey) ? formatMessage(locale, tagKey) : '';
-    const textBox = this.span(doc, 'vf-row-text');
-    textBox.appendChild(this.span(doc, 'vf-row-label', page.title));
-    if (tagline) textBox.appendChild(this.span(doc, 'vf-row-desc', tagline));
-    row.appendChild(textBox);
-    row.setAttribute('aria-label', tagline ? `${page.title}. ${tagline}` : page.title);
-    const control = this.span(doc, 'vf-control');
-    control.setAttribute('aria-hidden', 'true');
-    const value = page.summaryIndex >= 0 ? this.span(doc, 'vf-value vf-state') : null;
-    if (value) control.appendChild(value);
-    control.appendChild(this.icon(doc, 'chevron', 'vf-chevron'));
-    row.appendChild(control);
-    row.addEventListener('click', () => this.showView(pageIndex, 0));
-    list.appendChild(row);
-    return { row, pageIndex, itemIndex: null, value };
+  private createListRow(doc: Document, place: RowPlace): HTMLButtonElement {
+    const row = this.createRow(doc, 'vireoplay-setting-row', () => {
+      const position = this.rows.findIndex((view) => view.row === row);
+      if (position < 0) return;
+      this.commitPending();
+      this.onCategories = false;
+      this.cursor = position;
+      this.syncCategories();
+      this.keepRowVisible();
+      this.syncHelp();
+      this.announceFocused();
+    });
+    row.dataset['place'] = place;
+    return row;
   }
 
   private buildItemRow(
@@ -1913,49 +2328,60 @@ export class FluxUIModule implements FeatureModule {
     list: HTMLElement,
     locale: FluxLocale,
     itemIndex: number,
+    place: RowPlace,
+    spaced: boolean,
   ): RowView {
     const item = this.items[itemIndex] as FluxUISettingItem;
     // An action that switches something for the current channel is drawn and announced as a switch.
     const kind = item.kind === 'action' && item.getSwitch ? 'switch' : (item.kind ?? 'switch');
-    const row = this.createRow(doc);
-    row.className = 'vireoplay-setting-row';
-    row.dataset['index'] = String(itemIndex);
+    const row = this.createListRow(doc, place);
+    if (spaced) row.className += ' vf-spaced';
+    if (item.wide) row.className += ' vf-wide';
     row.dataset['id'] = item.id;
     row.dataset['kind'] = kind;
-    row.setAttribute('role', kind === 'switch' ? 'switch' : kind === 'info' ? 'note' : 'button');
-    if (kind === 'choice' || item.confirm) row.setAttribute('aria-haspopup', 'listbox');
-    const copy = localizeItemText(locale, item.id, item);
+    row.setAttribute('role', kind === 'switch' ? 'switch' : kind === 'info' ? 'note' : item.segments ? 'slider' : 'button');
+    if ((kind === 'choice' && item.segments !== 'all') || item.confirm) row.setAttribute('aria-haspopup', 'listbox');
     const textBox = this.span(doc, 'vf-row-text');
-    textBox.appendChild(this.span(doc, 'vf-row-label', copy.label));
-    textBox.appendChild(this.span(doc, 'vf-row-desc', copy.description));
+    const label = this.span(doc, 'vf-row-label', itemCopy(locale, item).label);
+    textBox.appendChild(label);
+    const detail = kind === 'info' ? this.span(doc, 'vf-row-desc') : null;
+    if (detail) textBox.appendChild(detail);
     row.appendChild(textBox);
-    row.setAttribute('aria-label', `${copy.label}. ${copy.description}`);
 
-    const control = this.span(doc, `vf-control vf-control-${kind}`);
-    control.setAttribute('aria-hidden', 'true');
     let value: HTMLElement | null = null;
-    if (kind === 'choice') {
-      value = this.span(doc, 'vf-value');
-      control.appendChild(value);
-      control.appendChild(this.icon(doc, 'chevron', 'vf-chevron'));
-    } else if (kind === 'action') {
-      control.appendChild(this.icon(doc, 'chevron', 'vf-chevron'));
-    } else if (kind === 'switch') {
-      // TV Material 3 switch: the selected handle carries a check icon.
-      const track = this.span(doc, 'vf-switch');
-      const knob = this.span(doc, 'vf-knob');
-      knob.appendChild(this.icon(doc, 'check', 'vf-knob-icon'));
-      track.appendChild(knob);
-      control.appendChild(track);
+    let segmentBox: HTMLElement | null = null;
+    if (kind !== 'info') {
+      const control = this.span(doc, item.segments ? 'vf-control vf-segments' : 'vf-control');
+      control.setAttribute('aria-hidden', 'true');
+      if (item.segments) {
+        segmentBox = control;
+      } else if (kind === 'switch') {
+        // TV Material 3 switch: the selected handle carries a check icon.
+        const track = this.span(doc, 'vf-switch');
+        const knob = this.span(doc, 'vf-knob');
+        knob.appendChild(this.icon(doc, 'check', 'vf-knob-icon'));
+        track.appendChild(knob);
+        control.appendChild(track);
+      } else {
+        if (item.getDisplayValue) {
+          value = this.span(doc, 'vf-value');
+          control.appendChild(value);
+        }
+        control.appendChild(this.icon(doc, 'chevron', 'vf-chevron'));
+      }
+      row.appendChild(control);
     }
-    row.appendChild(control);
-    row.addEventListener('click', () => {
+    const view: RowView = { row, label, itemIndex, value, detail, segments: [], segmentBox };
+    row.addEventListener('click', (event) => {
       if (row.isConnected === false) return;
       if (this.doc?.activeElement !== row) row.focus({ preventScroll: true });
-      this.trackWork(this.activateRow(itemIndex));
+      const touched = view.segments.find(({ el }) => el === event?.target);
+      const option = touched && !this.unavailable(item, this.config.get())
+        ? this.segmentsOf(item).find((choice) => choice.value === touched.value) : undefined;
+      if (option) this.pickSegment(item, option);
+      else this.trackWork(this.activateRow(itemIndex));
     });
     list.appendChild(row);
-    const view: RowView = { row, pageIndex: null, itemIndex, value };
     if (kind === 'info') this.loadInfo(view, item);
     return view;
   }
@@ -1969,7 +2395,7 @@ export class FluxUIModule implements FeatureModule {
       if (!text || !this.rows.includes(view)) return;
       view.info = text;
       this.refreshRows(false);
-      if (this.rows[this.cursor] === view) this.keepRowVisible(view.row);
+      if (this.rows[this.cursor] === view) this.keepRowVisible();
     };
     let result: string | null | Promise<string | null>;
     try {
@@ -1984,26 +2410,23 @@ export class FluxUIModule implements FeatureModule {
     this.trackWork(result.then(show, () => undefined));
   }
 
-  /**
-   * One option of an open list, as a TV Material 3 list item: a radio button leading the name, or
-   * a checkbox when several options can be on. A confirmation lists Cancel and Confirm only.
-   */
+  /** One option of an open list, led by a radio button. A confirmation lists Cancel and Confirm only. */
   private buildChoiceRow(
     doc: Document,
     list: HTMLElement,
     locale: FluxLocale,
     choice: FluxChoice,
     item: FluxUISettingItem,
+    place: RowPlace,
   ): RowView {
-    const row = this.createRow(doc);
-    row.className = 'vireoplay-setting-row vf-choice-row';
+    const row = this.createListRow(doc, place);
+    row.className += ' vf-choice-row';
     row.dataset['value'] = choice.value;
     row.setAttribute('role', 'option');
     const label = this.valueText(choice.value, locale);
     if (!item.confirm) {
-      const mark = this.span(doc, item.multi ? 'vf-checkbox' : 'vf-radio');
+      const mark = this.span(doc, 'vf-radio');
       mark.setAttribute('aria-hidden', 'true');
-      if (item.multi) mark.appendChild(this.icon(doc, 'check', 'vf-checkbox-icon'));
       row.appendChild(mark);
     }
     const textBox = this.span(doc, 'vf-row-text');
@@ -2015,66 +2438,75 @@ export class FluxUIModule implements FeatureModule {
       if (position >= 0) this.trackWork(this.selectChoice(position));
     });
     list.appendChild(row);
-    return { row, pageIndex: null, itemIndex: null, value: null, choice: choice.value };
+    return { row, itemIndex: null, value: null, detail: null, segments: [], segmentBox: null, choice: choice.value };
   }
 
-  /** Updates rows in place and reports whether the visible text changed. */
+  /** Draws a selector's options, rebuilding them only when the set changes. */
+  private refreshSegments(doc: Document, view: RowView, item: FluxUISettingItem, locale: FluxLocale): boolean {
+    const options = this.segmentsOf(item);
+    const box = view.segmentBox;
+    if (!box) return false;
+    const changed = options.length !== view.segments.length ||
+      options.some((option, index) => option.value !== view.segments[index]?.value);
+    if (changed) {
+      for (const { el } of view.segments) el.remove();
+      view.segments = options.map(({ value }) => {
+        const el = this.span(doc, 'vf-segment', this.segmentText(value, locale));
+        box.appendChild(el);
+        return { value, el };
+      });
+    }
+    const at = options.findIndex((option) => option.selected);
+    view.segments.forEach(({ el }, index) => setAttr(el, 'data-on', String(index === at)));
+    const chosen = options[at];
+    view.spoken = chosen ? this.valueText(chosen.value, locale) : '';
+    setAttr(view.row, 'aria-valuemin', '0');
+    setAttr(view.row, 'aria-valuemax', String(options.length - 1));
+    setAttr(view.row, 'aria-valuenow', String(Math.max(0, at)));
+    setAttr(view.row, 'aria-valuetext', view.spoken);
+    return changed;
+  }
+
+  /** Updates rows in place and reports whether their height may have changed. */
   private refreshRows(announce = true): boolean {
-    if (!this.panelEl) return false;
-    let textChanged = false;
+    const { doc } = this;
+    if (!doc || !this.paneEl) return false;
+    let resized = false;
     const settings = this.config.get();
     const locale = this.getLocale();
     const env = this.choiceEnv();
-    const chosen = new Set(this.choiceIndex === null ? [] :
-      this.currentChoices().filter((choice) => choice.selected).map((choice) => choice.value));
+    const chosen = this.choiceIndex === null ? undefined : this.currentChoices().find((choice) => choice.selected)?.value;
     for (const view of this.rows) {
       if (view.choice !== undefined) {
-        const on = chosen.has(view.choice);
+        const on = view.choice === chosen;
         setAttr(view.row, 'data-state', on ? 'on' : 'off');
         setAttr(view.row, 'aria-selected', String(on));
         continue;
       }
-      if (view.pageIndex !== null) {
-        const page = this.pages[view.pageIndex];
-        const summary = page ? this.items[page.summaryIndex] : undefined;
-        if (summary && view.value) {
-          // A switch reads On or Off; a list its chosen value.
-          const on = summary.getValue(settings);
-          const shown = summary.kind === 'choice' && summary.getDisplayValue
-            ? this.valueText(summary.getDisplayValue(settings, env), locale)
-            : formatMessage(locale, on ? 'status.on' : 'status.off');
-          setAttr(view.row, 'data-state', on ? 'on' : 'off');
-          if (setText(view.value, shown)) textChanged = true;
-        }
-        continue;
-      }
       const item = view.itemIndex === null ? undefined : this.items[view.itemIndex];
       if (!item) continue;
-      const copy = localizeItemText(locale, item.id, item);
+      const copy = itemCopy(locale, item);
+      if (view.label) setText(view.label, copy.label);
       const reason = this.unavailable(item, settings);
+      const text = reason ? formatMessage(locale, reason) : (view.info ?? copy.description);
       setAttr(view.row, 'aria-disabled', String(reason !== null));
-      // Show the shared prerequisite once, but keep it in each category's spoken label.
-      const summary = item.id === 'smartSkip.enabled' && !settings.smartSkip.enabled
-        ? formatMessage(locale, 'skip.inactive') : (view.info ?? copy.description);
-      const description = reason ? `${summary} · ${formatMessage(locale, reason)}` : summary;
-      const textBox = view.row.children[0];
-      const desc = textBox?.children[1] as HTMLElement | undefined;
-      if (desc && setText(desc, reason === 'dependency.skip' ? summary : description)) {
-        textChanged = true;
-      }
-      setAttr(view.row, 'aria-label', `${copy.label}. ${description}`);
-      const checked = item.getValue(settings);
-      setAttr(view.row, 'data-state', checked ? 'on' : 'off');
-      if (item.kind === 'choice' && item.getDisplayValue && view.value) {
-        const shown = this.valueText(item.getDisplayValue(settings, env), locale);
-        if (setText(view.value, shown)) textChanged = true;
-        setAttr(view.row, 'aria-label', `${copy.label}: ${shown}. ${description}`);
-      } else if (item.kind !== 'info' && (item.kind !== 'action' || item.getSwitch)) {
-        setAttr(view.row, 'aria-checked', String(checked));
+      setAttr(view.row, 'aria-label', `${copy.label}. ${text}`);
+      if (view.detail && setText(view.detail, view.info ?? '')) resized = true;
+      const on = item.getValue(settings);
+      setAttr(view.row, 'data-state', on ? 'on' : 'off');
+      if (item.segments) {
+        if (this.refreshSegments(doc, view, item, locale)) resized = true;
+      } else if (view.value && item.getDisplayValue) {
+        view.spoken = this.valueText(item.getDisplayValue(settings, env), locale);
+        setText(view.value, view.spoken);
+      } else if (view.row.dataset['kind'] === 'switch') {
+        setAttr(view.row, 'aria-checked', String(on));
       }
     }
+    this.refreshSample(settings);
+    this.syncHelp();
     if (announce) this.announceFocused();
-    return textChanged;
+    return resized;
   }
 
   public showSkipPrompt(label: string, onSelect: () => void, durationMs = 6000): void {
@@ -2083,6 +2515,7 @@ export class FluxUIModule implements FeatureModule {
     }
     this.clearSkipPrompt();
     this.ensureStyles(this.doc);
+    this.ensureFont(this.doc);
     const toast = this.doc.createElement('button');
     toast.type = 'button';
     toast.id = SKIP_TOAST_ID;
@@ -2142,6 +2575,7 @@ export class FluxUIModule implements FeatureModule {
     }
     if (this.doc.visibilityState === 'hidden') return;
     this.ensureStyles(this.doc);
+    this.ensureFont(this.doc);
     if (!this.clockEl) {
       const clock = this.doc.createElement('div');
       clock.id = CLOCK_ID;
@@ -2169,7 +2603,21 @@ export class FluxUIModule implements FeatureModule {
     this.sheet?.replace(FLUX_UI_CSS);
   }
 
+  /**
+   * Adds the bundled font the first time a surface shows text. The page's `font-src` refuses `data:`
+   * URLs, so it goes in as bytes; until it is ready, and without it, text uses the system font.
+   */
+  private ensureFont(doc: Document): void {
+    const Face = (doc.defaultView as (Window & { FontFace?: typeof FontFace }) | null | undefined)?.FontFace;
+    if (this.font || !Face || !doc.fonts) return;
+    const bytes = Uint8Array.from(atob(FLUX_FONT_WOFF2), (char) => char.charCodeAt(0));
+    this.font = new Face(FONT_FAMILY, bytes, { weight: '400 600' });
+    doc.fonts.add(this.font);
+  }
+
   private unmountDom(): void {
+    if (this.font) this.doc?.fonts?.delete(this.font);
+    this.font = null;
     this.clearSkipPrompt();
     this.clearActionToast();
     this.clearClockTimer();
@@ -2182,45 +2630,30 @@ export class FluxUIModule implements FeatureModule {
   }
 }
 
-/**
- * Places items on the pages of MENU_LAYOUT. Rows a page does not list follow its listed rows;
- * a category without a layout becomes its own page after the others, in item order.
- */
+/** Where a row sits in its group, for its corners. */
+type RowPlace = 'first' | 'middle' | 'last' | 'only';
+
+function groupPosition(position: number, length: number): RowPlace {
+  if (length === 1) return 'only';
+  return position === 0 ? 'first' : position === length - 1 ? 'last' : 'middle';
+}
+
+/** Resolves the layout's row ids. Rows a page does not list follow its listed rows. */
 function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
   const indexById = new Map(items.map((item, index) => [item.id, index] as const));
-  const placed = new Set<number>();
-  const pages: FluxUIPage[] = [];
-  const extraFor = (category: string): number[] => items.flatMap((item, index) =>
-    (item.category ?? 'General') === category && !placed.has(index) ? [index] : []);
-  for (const layout of MENU_LAYOUT) {
+  const listed = new Set(MENU_ROW_IDS);
+  return LAYOUTS.map((layout, position): FluxUIPage => {
     const itemIndexes: number[] = [];
-    const headers = new Map<number, FluxMessageKey>();
+    const groups = new Map<number, FluxMessageKey | null>();
     for (const section of layout.sections) {
-      const rows = section.rows.flatMap((id) => {
-        const index = indexById.get(id);
-        return index === undefined || placed.has(index) || (items[index]?.category ?? 'General') !== layout.category
-          ? [] : [index];
-      });
-      if (rows.length === 0) continue;
-      if (section.title && itemIndexes.length > 0) headers.set(itemIndexes.length, section.title);
-      for (const index of rows) placed.add(index);
+      const rows = section.rows.flatMap((id) => indexById.get(id) ?? []);
+      if (rows.length > 0) groups.set(itemIndexes.length, section.title);
       itemIndexes.push(...rows);
     }
-    const extra = extraFor(layout.category);
-    for (const index of extra) placed.add(index);
-    itemIndexes.push(...extra);
-    if (itemIndexes.length === 0) continue;
-    const summaryIndex = layout.summaryId === undefined ? -1 : (indexById.get(layout.summaryId) ?? -1);
-    pages.push({ category: layout.category, title: layout.title, icon: layout.icon, summaryIndex, itemIndexes, headers });
-  }
-  for (const item of items) {
-    const category = item.category ?? 'General';
-    if (pages.some((page) => page.category === category)) continue;
-    const itemIndexes = extraFor(category);
-    for (const index of itemIndexes) placed.add(index);
-    pages.push({ category, title: category, icon: 'generic', summaryIndex: -1, itemIndexes, headers: new Map() });
-  }
-  return pages;
+    itemIndexes.push(...items.flatMap((item, index) => (item.page === layout.id && !listed.has(item.id) ? [index] : [])));
+    const categoryIndex = layout.parent ? CATEGORIES.findIndex(({ id }) => id === layout.parent) : position;
+    return { layout, categoryIndex, itemIndexes, groups };
+  });
 }
 
 /**
@@ -2244,103 +2677,122 @@ function brandMask(): string {
 }
 
 const O = `#${OVERLAY_ID}`;
+const HIGH = 'html[data-vireoplay-contrast="high"]';
+const BASE = 'max(14px,min(calc(100vw / 60),calc(100vh / 33.75)))';
+/** Text sizes over the base; at the largest the six categories still fit the panel. */
+const SIZE_SCALE: Readonly<Record<Exclude<MenuSize, 'normal'>, number>> = { large: 1.12, larger: 1.25 };
+const LARGE = 'html[data-vireoplay-size]';
+
+/** Each category's color: its icon, headers and chosen options; then the ink drawn on it. */
+const CATEGORY_COLORS: Readonly<Record<string, readonly [string, string]>> = {
+  Ads: ['#7fd8e6', '#04363d'],
+  Home: ['#ffc48a', '#4a2800'],
+  Video: ['#a9c7ff', '#0c305f'],
+  Audio: ['#d9b8ff', '#42196b'],
+  Playback: ['#9fe0a8', '#0c3a18'],
+  System: ['#ffb3b8', '#5a1620'],
+};
 
 /**
  * Only VireoPlayTV elements are styled; AMOLED only changes VireoPlayTV surface colors. Sizes derive
  * from one viewport-relative base: 1em is 16dp of the 960 x 540 dp Android TV layout (32px at
  * 1920 x 1080, 64px at 3840 x 2160), so 720p, 1080p and 4K keep the same proportions. Surfaces sit
  * inside the 5% overscan margins of the Android TV layout guide (48dp sides, 27dp top and bottom).
- * Material 3 for TV: the system typeface (Roboto on Android TV, nothing bundled or downloaded),
- * Material Symbols Rounded icons (filled when focused),
- * tonal surfaces, TV Material 3 list items (1.05 focus scale) and switches. Colors are the Material 3 dark
- * Fidelity scheme of the logo cyan #15C3D3 (material-color-utilities 0.4.0); on the light focused
- * row, accents use its inverse primary. Text sizes follow the Material 3 type scale with 1em as
- * 16sp: title large, title medium labels, body small descriptions, label large values, label
- * medium chips and label small hints, with the weights (400 and 500, which every Android Roboto
- * has) and tracking of androidx tv-material TypeScaleTokens; chips keep no tracking so row text wraps
- * as before. The 24sp label line and the 16sp description line fill a 64dp two-line list item
- * with its 12dp padding. Entry and focus animate separately.
+ * Text is Google Sans Flex (weights 400 to 600, bundled) over the system typeface, icons are filled
+ * Material Symbols Rounded, and switches and radio buttons keep the androidx tv-material token
+ * sizes. Groups of rows and selectors share their outer corners, and the focused row and chosen
+ * option become full pills, after the connected groups of Material 3 Expressive.
  */
 export const FLUX_UI_CSS = [
-  `:root{--vf-base:max(14px,min(calc(100vw / 60),calc(100vh / 33.75)));--vf-font:Roboto,"Noto Sans",sans-serif;--vf-panel:#1a2122;--vf-line:#3c494b;--vf-track:#2f3637;--vf-outline:#859395;--vf-text:#dde4e4;--vf-muted:#bbc9cb;--vf-faint:#859395;--vf-focus-bg:#dde4e4;--vf-focus-text:#2b3232;--vf-focus-muted:#3c494b;--vf-accent:#4bdfef;--vf-on-accent:#00363c;--vf-accent-soft:rgba(75,223,239,.16);--vf-focus-accent:#006972;--vf-on-focus-accent:#fff;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
+  `:root{--vf-base:${BASE};--vf-font:"${FONT_FAMILY}",Roboto,"Noto Sans",sans-serif;--vf-panel:#0f1617;--vf-nav:#162022;--vf-row:#1d292b;--vf-raised:#2c3b3e;--vf-track:#2f3637;--vf-outline:#8da0a3;--vf-text:#e6eeef;--vf-muted:#b4c4c7;--vf-focus-bg:#e6eeef;--vf-focus-text:#152022;--vf-focus-muted:#4a5a5d;--vf-focus-raised:#cbd7d9;--vf-accent:#7fd8e6;--vf-on-accent:#04363d;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
   // AMOLED: pure black VireoPlayTV surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
-  `html[data-vireoplay-theme="amoled"]{--vf-panel:#000;--vf-line:#252b2c;--vf-track:#252b2c}`,
+  `html[data-vireoplay-theme="amoled"]{--vf-panel:#000;--vf-nav:#0b1011;--vf-row:#151d1e;--vf-raised:#263335;--vf-track:#252b2c}`,
+  ...Object.entries(SIZE_SCALE).map(([size, scale]) => `html[data-vireoplay-size="${size}"]{--vf-base:calc(${BASE}*${scale})}`),
+  `${HIGH}{--vf-text:#fff;--vf-muted:#f0f5f6;--vf-outline:#fff;--vf-focus-bg:#fff;--vf-focus-muted:#152022}`,
   // CSS containment keeps layout and paint of VireoPlayTV surfaces from invalidating the TV page.
-  // Panel: Material 3 large shape and tonal surfaces. Per Cobalt's clients performance guide
-  // (cobalt/doc/clients_performance_guide.md, 27.lts.22): no overflow clipping under rounded
-  // corners, no opacity animation of the panel subtree (it needs an offscreen surface), no shadows.
+  // Per Cobalt's clients performance guide (cobalt/doc/clients_performance_guide.md, 27.lts.22): no
+  // overflow clipping under rounded corners (the categories round their own), no opacity animation
+  // of a subtree (it needs an offscreen surface), no shadows.
   `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:auto;contain:strict}`,
-  `${O} .vf-panel{position:absolute;inset-block-start:var(--vf-safe-y);max-height:calc(100vh - 2 * var(--vf-safe-y));inset-inline-end:var(--vf-safe-x);width:min(24em,40vw);display:flex;flex-direction:column;background:var(--vf-panel);border-radius:1.4em;pointer-events:auto}`,
-  `${O} .vf-panel.vf-enter{animation:vf-panel-in .24s var(--vf-ease)}`,
+  ...Object.entries(CATEGORY_COLORS).map(([page, [accent, ink]]) =>
+    `${O} [data-page="${page}"]{--vf-accent:${accent};--vf-on-accent:${ink}}`),
+  `${O} .vf-panel{position:absolute;inset-block:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);width:min(38.4em,90vw);display:flex;background:var(--vf-panel);border-radius:1.5em}`,
+  `${O} .vf-panel.vf-alone{width:min(25.9em,90vw)}`,
+  `${O} .vf-enter{animation:vf-panel-in .24s var(--vf-ease)}`,
   `@keyframes vf-panel-in{from{transform:translateX(1.5em)}to{transform:none}}`,
-  `${O} .vf-header{display:flex;align-items:center;padding:1.2em 1.3em .9em}`,
-  `${O} .vf-brand{display:flex;align-items:center;gap:.6em;min-width:0}`,
-  `${O} .vf-back{width:1.2em;height:1.2em;color:var(--vf-muted)}`,
+  // Categories: always in view, one tap of Up or Down from each other.
+  `${O} .vf-nav{display:flex;flex-direction:column;flex-shrink:0;gap:.25em;box-sizing:border-box;width:12.5em;padding:1.25em .625em;background:var(--vf-nav);border-start-start-radius:1.5em;border-end-start-radius:1.5em}`,
+  `${O} .vf-brand{display:flex;align-items:center;gap:.5em;padding:0 .625em .875em}`,
   // The VireoPlayTV emblem (tooling/build-brand-assets.py) in the logo's cyan.
-  `${O} .vf-mark{display:inline-block;flex-shrink:0;width:1.75em;height:1.75em;background:#05f1f5;mask:${brandMask()} center/contain no-repeat}`,
-  `${O} .vf-title{font-size:1.375em;line-height:1.27;white-space:nowrap}`,
+  `${O} .vf-mark{flex-shrink:0;width:1.5em;height:1.5em;background:#05f1f5;mask:${brandMask()} center/contain no-repeat}`,
+  `${O} .vf-brand-name{font-size:1.0625em;font-weight:600;line-height:1.2;white-space:nowrap}`,
+  `${O} .vf-nav-row,${O} .vireoplay-setting-row{display:flex;align-items:center;flex-shrink:0;width:100%;margin:0;border:0;color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer}`,
+  `${O} .vf-nav-row{gap:.625em;min-height:2.875em;padding:0 .625em;border-radius:1.4375em;background:transparent}`,
+  `${O} .vf-nav-label{min-width:0;font-size:.9375em;font-weight:500;line-height:1.1}`,
+  `${O} .vf-nav-row[aria-selected="true"],${O} .vf-nav-row:hover:not(:focus){background:var(--vf-raised)}`,
+  `${O} .vf-nav-row[aria-selected="true"] .vf-nav-label{font-weight:600}`,
+  `${O} .vf-nav-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text)}`,
+  `${O} .vf-icon-chip{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:1.75em;height:1.75em;border-radius:50%;background:var(--vf-accent);color:var(--vf-on-accent)}`,
+  `${O} .vf-nav-row:focus .vf-icon-chip{background:var(--vf-on-accent);color:#fff}`,
+  `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.0625em;height:1.0625em;background:currentColor;mask:var(--vf-icon) center/contain no-repeat}`,
+  ...Object.entries(FLUX_ICONS).map(([name, path]) => `.vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(path)}}`),
+  `${O} .vf-pane{display:flex;flex-direction:column;flex:1;min-width:0;padding-block:1.25em .75em}`,
+  `${O} .vf-header{display:flex;align-items:center;gap:.5em;padding:0 1.5em .5em}`,
+  `${O} .vf-back{color:var(--vf-muted)}`,
+  `${O} .vf-return{cursor:pointer}`,
+  `${O} .vf-title{flex:1;min-width:0;font-size:1.4375em;font-weight:600;line-height:1.15}`,
+  `${O} .vf-module{font-size:.75em;line-height:1.33;color:var(--vf-muted);white-space:nowrap}`,
   // Track and thumb move together. A single press glides; a held key snaps so the list never trails input.
   `${O} .vf-list{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}`,
-  // Fade only the edge with more rows. Keep the scrollbar clear and the fade inside the focus margin.
-  `${O} .vf-list[data-more-above="true"]::before,${O} .vf-list[data-more-below="true"]::after{content:"";position:absolute;inset-inline:0 .65em;height:.65em;z-index:1;pointer-events:none;background:linear-gradient(var(--vf-panel),transparent)}`,
+  // Fade only the edge with more rows.
+  `${O} .vf-list[data-more-above="true"]::before,${O} .vf-list[data-more-below="true"]::after{content:"";position:absolute;inset-inline:0;height:.75em;z-index:1;pointer-events:none;background:linear-gradient(var(--vf-panel),transparent)}`,
   `${O} .vf-list::before{top:0}`,
   `${O} .vf-list::after{bottom:0;transform:rotate(180deg)}`,
-  `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.35em;padding:.35em 1em .5em}`,
+  `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.125em;padding:0 1.125em}`,
   `${O} .vf-list[data-glide="true"] .vf-track,${O} .vf-list[data-glide="true"] .vf-scroll-thumb{transition:transform .15s var(--vf-ease)}`,
-  `${O} .vf-scroll{position:absolute;inset-block:0;inset-inline-end:.2em;width:.22em;border-radius:.11em;background:var(--vf-line);pointer-events:none;opacity:0;transition:opacity .15s var(--vf-ease)}`,
+  `${O} .vf-scroll{position:absolute;inset-block:0;inset-inline-end:.4em;width:.2em;border-radius:.1em;background:var(--vf-row);pointer-events:none;opacity:0}`,
   `${O} .vf-scroll[data-visible="true"]{opacity:1}`,
-  `${O} .vf-scroll-thumb{width:100%;border-radius:.11em;background:var(--vf-accent)}`,
-  // Rows are TV Material 3 list items (androidx tv-material ListItemDefaults): transparent at rest,
-  // inverse surface and a 1.05 scale on focus, 8dp corners, 16dp x 12dp padding, 8dp between leading,
-  // text and trailing content, 48dp one-line and 64dp two-line minimum heights. Only transform and
-  // colors change.
-  `${O} .vireoplay-setting-row{display:flex;align-items:center;gap:.5em;width:100%;min-height:3em;flex-shrink:0;margin:0;padding:.75em 1em;border:0;border-radius:.5em;background:transparent;color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer;transition:transform .15s var(--vf-ease),background-color .15s var(--vf-ease)}`,
-  `${O} .vireoplay-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.05)}`,
-  `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.2em;height:1.2em;background:currentColor;mask:var(--vf-icon) center/contain no-repeat}`,
-  // Outline at rest, filled on focus and in the header (Material 3); one rule when both are equal.
-  ...(Object.keys(FLUX_ICONS) as FluxIcon[]).map((name) => {
-    const icon: { readonly outline: string; readonly filled?: string } = FLUX_ICONS[name];
-    const rest = `.vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(icon.outline)}}`;
-    return icon.filled === undefined
-      ? rest
-      : `${rest}${O} .vireoplay-setting-row:focus .vf-icon[data-icon="${name}"],${O} .vf-header .vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(icon.filled)}}`;
-  }),
-  `${O} .vf-icon-chip{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:2.1em;height:2.1em;border-radius:50%;background:var(--vf-accent-soft);color:var(--vf-accent)}`,
-  `${O} .vireoplay-setting-row:focus .vf-icon-chip{background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
-  `${O} .vf-header .vf-icon{width:1.35em;height:1.35em;color:var(--vf-accent)}`,
-  `${O} .vf-header .vf-back{color:var(--vf-muted)}`,
+  `${O} .vf-scroll-thumb{width:100%;border-radius:.1em;background:var(--vf-accent)}`,
+  `${O} .vf-section{flex-shrink:0;padding:.7em .5em .3em;font-size:.78125em;font-weight:500;line-height:1.3;color:var(--vf-accent)}`,
+  `${O} .vf-section:first-child{padding-block-start:0}`,
+  // Rows: one line, in groups that share their outer corners. Focus inverts the row into a pill.
+  `${O} .vireoplay-setting-row{gap:.5em;min-height:2.5em;padding:.3125em .5em .3125em .75em;border-radius:.3125em;background:var(--vf-row);transition:background-color .1s var(--vf-ease)}`,
+  `${O} .vireoplay-setting-row[data-place="first"]{border-start-start-radius:.9375em;border-start-end-radius:.9375em}`,
+  `${O} .vireoplay-setting-row[data-place="last"]{border-end-start-radius:.9375em;border-end-end-radius:.9375em}`,
+  `${O} .vireoplay-setting-row[data-place="only"]{border-radius:.9375em}`,
+  `${O} .vireoplay-setting-row.vf-spaced{margin-block-start:.3em}`,
+  `${O} .vireoplay-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);border-radius:1.25em}`,
   `${O} .vf-row-text{display:flex;flex-direction:column;flex:1;min-width:0}`,
-  `${O} .vf-row-label{font-size:1em;font-weight:500;line-height:1.5;letter-spacing:.0125em}`,
-  `${O} .vf-row-desc{font-size:.75em;line-height:1.33;letter-spacing:.0167em;color:var(--vf-muted)}`,
+  `${O} .vf-row-label{font-size:.9375em;font-weight:500;line-height:1.2}`,
+  `${O} .vf-row-desc{padding-block:.2em;font-size:.78125em;line-height:1.35;color:var(--vf-muted)}`,
   `${O} .vireoplay-setting-row:focus .vf-row-desc{color:var(--vf-focus-muted)}`,
-  `${O} .vf-control{display:inline-flex;align-items:center;gap:.3em;flex-shrink:0;color:var(--vf-muted)}`,
-  `${O} .vireoplay-setting-row:focus .vf-control{color:var(--vf-focus-text)}`,
-  `${O} .vf-value{font-size:.875em;font-weight:500;line-height:1.429;letter-spacing:.007em;min-width:2.6em;text-align:center;font-variant-numeric:tabular-nums}`,
-  `${O} .vf-state{font-size:.75em;font-weight:500;line-height:1.333;min-width:0;padding:.3em .6em;border-radius:1em;background:var(--vf-track)}`,
-  `${O} .vireoplay-setting-row:focus .vf-state{background:rgba(43,50,50,.1)}`,
-  `${O} .vf-page-row[data-state="on"] .vf-state{background:var(--vf-accent-soft);color:var(--vf-accent)}`,
-  `${O} .vf-page-row:focus[data-state="on"] .vf-state{background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
-  `${O} .vf-chevron{width:1.1em;height:1.1em;opacity:.65}`,
-  // Section headers: TV Material 3 list headers, title small in the accent tone, not focusable.
-  `${O} .vf-section{display:block;flex-shrink:0;padding:.9em .8em .15em;font-size:.875em;font-weight:500;line-height:1.43;letter-spacing:.007em;color:var(--vf-accent)}`,
+  `${O} .vf-control{display:flex;align-items:center;gap:.25em;flex-shrink:0;color:var(--vf-muted)}`,
+  `${O} .vireoplay-setting-row:focus .vf-control{color:var(--vf-focus-muted)}`,
+  `${O} .vf-value{font-size:.8125em;line-height:1.3;font-variant-numeric:tabular-nums}`,
   // Disabled rows (their switch is off): content at the Material 3 disabled opacity, still focusable
-  // so the reason under the label can be read.
+  // so the reason can be read below.
   `${O} .vireoplay-setting-row[aria-disabled="true"] .vf-row-label,${O} .vireoplay-setting-row[aria-disabled="true"] .vf-control{opacity:.38}`,
-  // Lists of options: one-line rows (48dp, TV one-line list item) led by a radio button, or a
-  // checkbox where several options can be on (androidx tv-material RadioButtonTokens: 20dp icon,
-  // 2dp ring; CheckboxTokens: 18dp box, 2dp outline, 2dp corners).
+  // Selectors: connected options that Left and Right change in place.
+  `${O} .vf-segments{gap:.125em}`,
+  `${O} .vf-segment{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:2.8em;height:2.1875em;padding:0 .7em;border-radius:.4em;background:var(--vf-raised);color:var(--vf-text);font-size:.8em;font-weight:500;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}`,
+  `${O} .vf-segment:first-child{border-start-start-radius:1.1em;border-end-start-radius:1.1em}`,
+  `${O} .vf-segment:last-child{border-start-end-radius:1.1em;border-end-end-radius:1.1em}`,
+  `${O} .vf-segment[data-on="true"]{border-radius:1.1em;background:var(--vf-accent);color:var(--vf-on-accent);font-weight:600}`,
+  `${O} .vireoplay-setting-row:focus .vf-segment{background:var(--vf-focus-raised);color:var(--vf-focus-text)}`,
+  `${O} .vireoplay-setting-row:focus .vf-segment[data-on="true"]{background:var(--vf-on-accent);color:#fff}`,
+  `${O} .vf-wide{flex-wrap:wrap;padding-block:.5em}`,
+  `${O} .vf-wide .vf-row-text,${O} .vf-wide .vf-segments{flex:1 0 100%}`,
+  `${O} .vf-wide .vf-segments{box-sizing:border-box;padding-inline-end:.25em}`,
+  `${O} .vf-wide .vf-segment{flex:1 1 0;min-width:0;padding:0 .2em}`,
+  // Lists: one-line rows led by a radio button (androidx tv-material RadioButtonTokens: 20dp icon,
+  // 2dp ring).
   `${O} .vf-radio{position:relative;flex-shrink:0;box-sizing:border-box;width:1.25em;height:1.25em;border-radius:50%;border:.125em solid var(--vf-outline)}`,
   `${O} .vf-radio::after{content:"";position:absolute;inset:.1875em;border-radius:50%;background:currentColor;transform:scale(0);transition:transform .15s var(--vf-ease)}`,
   `${O} .vf-choice-row[data-state="on"] .vf-radio{border-color:var(--vf-accent);color:var(--vf-accent)}`,
   `${O} .vf-choice-row[data-state="on"] .vf-radio::after{transform:none}`,
-  `${O} .vf-checkbox{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;box-sizing:border-box;width:1.125em;height:1.125em;border-radius:.125em;border:.125em solid var(--vf-outline);color:var(--vf-on-accent)}`,
-  `${O} .vf-checkbox-icon{width:.875em;height:.875em;visibility:hidden}`,
-  `${O} .vf-choice-row[data-state="on"] .vf-checkbox{border-color:var(--vf-accent);background:var(--vf-accent)}`,
-  `${O} .vf-choice-row[data-state="on"] .vf-checkbox-icon{visibility:visible}`,
-  `${O} .vf-choice-row:focus .vf-radio,${O} .vf-choice-row:focus .vf-checkbox{border-color:var(--vf-focus-muted)}`,
-  `${O} .vf-choice-row:focus[data-state="on"] .vf-radio{border-color:var(--vf-focus-accent);color:var(--vf-focus-accent)}`,
-  `${O} .vf-choice-row:focus[data-state="on"] .vf-checkbox{border-color:var(--vf-focus-accent);background:var(--vf-focus-accent);color:var(--vf-on-focus-accent)}`,
+  `${O} .vf-choice-row:focus .vf-radio{border-color:var(--vf-focus-muted)}`,
+  `${O} .vf-choice-row:focus[data-state="on"] .vf-radio{border-color:var(--vf-on-accent);color:var(--vf-on-accent)}`,
   // TV Material 3 switch (androidx tv-material SwitchTokens): 40 x 24dp track with a 1.5dp outline,
   // 12dp handle off, 18dp handle with a 12dp check icon on.
   `${O} .vf-switch{position:relative;display:inline-block;box-sizing:border-box;width:2.5em;height:1.5em;border-radius:.75em;border:.094em solid var(--vf-outline);background:var(--vf-track);transition:background-color .15s var(--vf-ease),border-color .15s var(--vf-ease)}`,
@@ -2349,25 +2801,38 @@ export const FLUX_UI_CSS = [
   `${O} .vireoplay-setting-row[data-state="on"] .vf-switch{background:var(--vf-accent);border-color:var(--vf-accent)}`,
   `${O} .vireoplay-setting-row[data-state="on"] .vf-knob{background:var(--vf-on-accent);transform:translateX(1em) scale(1.5)}`,
   `${O} .vireoplay-setting-row[data-state="on"] .vf-knob-icon{visibility:visible}`,
-  `${O} .vireoplay-setting-row:focus[data-state="on"] .vf-switch{background:var(--vf-focus-accent);border-color:var(--vf-focus-accent)}`,
-  `${O} .vireoplay-setting-row:focus[data-state="on"] .vf-knob{background:var(--vf-on-focus-accent);color:var(--vf-focus-accent)}`,
+  `${O} .vireoplay-setting-row:focus[data-state="on"] .vf-switch{background:var(--vf-on-accent);border-color:var(--vf-on-accent)}`,
+  `${O} .vireoplay-setting-row:focus[data-state="on"] .vf-knob{background:#fff;color:var(--vf-on-accent)}`,
   `${O} .vireoplay-setting-row:focus[data-state="off"] .vf-switch{border-color:var(--vf-focus-muted);background:transparent}`,
   `${O} .vireoplay-setting-row:focus[data-state="off"] .vf-knob{background:var(--vf-focus-muted)}`,
-  `${O} .vf-hint{font-size:.6875em;font-weight:500;line-height:1.455;letter-spacing:.045em;color:var(--vf-faint);padding:.85em 1.9em 1.1em;border-top:1px solid var(--vf-line)}`,
+  // Two lines are kept for the help text, so the list never moves when it changes.
+  `${O} .vf-help{display:flex;align-items:center;flex-shrink:0;box-sizing:border-box;height:3em;padding:.4em 1.85em 0;font-size:.8125em;line-height:1.3;color:var(--vf-muted)}`,
+  `${O} .vf-sample{position:absolute;inset-block-end:calc(var(--vf-safe-y) + 1.5em);inset-inline-start:var(--vf-safe-x);width:calc(100vw - 2 * var(--vf-safe-x) - 39.9em);font-size:1.125em;line-height:1.3;text-align:center}`,
+  `${O} .vf-sample-text{padding:.1em .35em;box-decoration-break:clone}`,
+  // A larger menu leaves no room beside the panel: the sample goes under the list, in space kept for it.
+  `${LARGE} ${O} .vf-pane[data-view="Audio"] .vf-list,${LARGE} ${O} .vf-pane[data-view="CaptionStyle"] .vf-list{margin-block-end:3.25em}`,
+  `${LARGE} ${O} .vf-sample{display:flex;align-items:center;justify-content:center;inset-block-end:calc(var(--vf-safe-y) + 3.5em);inset-inline:auto calc(var(--vf-safe-x) + 1.25em);width:26.5em;height:3.4em;border-radius:1em;background:var(--vf-raised);font-size:.9em;white-space:nowrap}`,
   // Ambient surfaces
   `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.85);letter-spacing:.02em;pointer-events:none}`,
   `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;contain:layout paint style;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border-radius:2em;padding:.65em 1.3em}`,
   `#${HUD_ID}{inset-block-end:var(--vf-safe-y);inset-inline-start:var(--vf-safe-x);color:var(--vf-muted);pointer-events:none}`,
   // Action messages are Material 3 snackbars: inverse surface, centered. Over the page they sit at
-  // the top, clear of the clock and the player controls; with the panel open they sit at the bottom
-  // and are centered in the free area left of it: the panel is at most 40vw wide from the 5vw right
-  // safe margin, so its left edge is at 55vw or more.
+  // the top, clear of the clock and the player controls; with the panel open they cover the help
+  // line at the bottom of the page, next to the row that caused them.
   `#${ACTION_TOAST_ID}{inset:calc(var(--vf-safe-y) + 2.2em) auto auto 50%;box-sizing:border-box;transform:translateX(-50%);max-width:45vw;font-size:var(--vf-base);text-align:center;background:var(--vf-focus-bg);color:var(--vf-focus-text);pointer-events:none}`,
-  `${O} #${ACTION_TOAST_ID}{inset:auto auto var(--vf-safe-y) 30vw;max-width:46vw}`,
+  `${O} #${ACTION_TOAST_ID}{inset:auto calc(var(--vf-safe-x) + 1em) calc(var(--vf-safe-y) + .75em) auto;width:min(23.9em,85vw);max-width:none;transform:none;font-size:var(--vf-base);border-radius:1.3125em}`,
   // The skip prompt is a TV Material 3 button (androidx tv-material ButtonDefaults): surface variant
   // at 80% at rest, on surface with a 1.1 scale on focus.
-  `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;border:0;outline:none;background:rgba(60,73,75,.8);color:rgba(221,228,228,.8);transition:transform .15s var(--vf-ease)}`,
+  `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;border:0;outline:none;background:rgba(44,59,62,.85);color:rgba(230,238,239,.9);transition:transform .15s var(--vf-ease)}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.1)}`,
+  // High contrast: white text and an outline on every surface and option. An outline takes no space.
+  `${HIGH} ${O} .vf-panel,${HIGH} #${HUD_ID},${HIGH} #${ACTION_TOAST_ID},${HIGH} #${SKIP_TOAST_ID}{outline:.125em solid var(--vf-outline)}`,
+  `${HIGH} ${O} .vireoplay-setting-row,${HIGH} ${O} .vf-segment,${HIGH} ${O} .vf-nav-row[aria-selected="true"]{outline:.0625em solid var(--vf-outline);outline-offset:-.0625em}`,
+  `${HIGH} ${O} .vireoplay-setting-row:focus,${HIGH} ${O} .vf-nav-row:focus{outline:.125em solid var(--vf-focus-text);outline-offset:-.25em}`,
+  `${HIGH} ${O} .vireoplay-setting-row:focus .vf-segment{outline-color:var(--vf-focus-text)}`,
+  `${HIGH} ${O} .vireoplay-setting-row[aria-disabled="true"] .vf-row-label,${HIGH} ${O} .vireoplay-setting-row[aria-disabled="true"] .vf-control{opacity:.65}`,
+  `${HIGH} #${CLOCK_ID}{color:#fff}`,
+  `${HIGH} #${SKIP_TOAST_ID}:not(:focus){background:#000;color:#fff}`,
   // Reduce motion: the user setting also quiets the TV client; the system preference covers VireoPlayTV surfaces.
   `html[data-vireoplay-reduce-motion="true"] *{transition:none!important;animation:none!important}`,
   `@media (prefers-reduced-motion:reduce){${O} *,#${SKIP_TOAST_ID}{transition:none!important;animation:none!important}}`,

@@ -1,0 +1,165 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+index 3268b1935b7..64efb50ed2b 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+@@ -199,6 +199,14 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+     mVireoPlayPendingHolder = null;
+     mVireoPlayPendingCallback = null;
+   }
++  // The whole app shrinks into the picture-in-picture window, so the video keeps its own surface.
++  // The fields below are used on the UI thread only.
++  private static final double VIREOPLAY_MAX_PIP_RATIO = 2.39;
++  private boolean mVireoPlayInPip;
++  private boolean mVireoPlayStopping;
++  @Nullable private android.graphics.Rect mVireoPlayVideoBounds;
++  private float mVireoPlayFrameRate;
++  private boolean mVireoPlayFrameRateSeamless;
+   @Nullable private WebContentsObserver mVireoPlayObserver;
+   @Nullable private WebContents mVireoPlayObservedWebContents;
+   @Nullable private Page mVireoPlayLastInjectedPage;
+@@ -1003,6 +1011,13 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       clearVireoPlayPendingFrameRate();
+       WebContents contents = getActiveWebContents();
+       if (!isVireoPlayBundleActive(contents)) return;
++      mVireoPlayFrameRate = fps;
++      mVireoPlayFrameRateSeamless = seamlessOnly;
++      if (mVireoPlayInPip) {
++        // Another app fills the screen: the hint is applied when this one does again.
++        deliverFrameRateResult(page, contents, token, "accepted");
++        return;
++      }
+       if (mVideoSurfaceView == null) {
+         deliverFrameRateResult(page, contents, token, fps == 0f ? "accepted" : "rejected");
+         return;
+@@ -1040,6 +1055,85 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+     return true;
+   }
+ 
++  boolean supportsPictureInPicture() {
++    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
++        && getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
++  }
++
++  /** Shrinks the app into Android's picture-in-picture window and reports whether it did. */
++  boolean requestPictureInPicture(int width, int height, int token) {
++    if (!supportsPictureInPicture() || isFinishing() || isDestroyed()) return false;
++    Page page = mVireoPlayPrimaryPage;
++    if (page == null) return false;
++    runOnUiThread(() -> {
++      WebContents contents = getActiveWebContents();
++      if (page != mVireoPlayPrimaryPage || isFinishing() || isDestroyed()
++          || !isVireoPlayBundleActive(contents)) return;
++      boolean entered = false;
++      try {
++        int[] ratio = pictureInPictureRatio(width, height);
++        entered = enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder()
++            .setAspectRatio(new android.util.Rational(ratio[0], ratio[1]))
++            .build());
++      } catch (RuntimeException error) {
++        // Android throws when the activity is not in a state that allows the mode.
++        Log.w(TAG, "VireoPlay picture-in-picture request failed", error);
++      }
++      logVireoPlay("picture-in-picture entered=" + entered);
++      contents.evaluateJavaScript(
++          "window.dispatchEvent(new CustomEvent('vireoplay:picture-in-picture-result',{detail:{token:"
++              + token + ",entered:" + entered + "}}));", null);
++    });
++    return true;
++  }
++
++  /** The video's shape, held inside the range Android accepts (1:2.39 to 2.39:1). */
++  static int[] pictureInPictureRatio(int width, int height) {
++    if (width <= 0 || height <= 0) return new int[] {16, 9};
++    if (width > height * VIREOPLAY_MAX_PIP_RATIO) return new int[] {239, 100};
++    if (height > width * VIREOPLAY_MAX_PIP_RATIO) return new int[] {100, 239};
++    return new int[] {width, height};
++  }
++
++  @Override
++  public void onPictureInPictureModeChanged(
++      boolean inPictureInPicture, android.content.res.Configuration configuration) {
++    super.onPictureInPictureModeChanged(inPictureInPicture, configuration);
++    mVireoPlayInPip = inPictureInPicture;
++    Surface surface = mVideoSurfaceView != null ? mVideoSurfaceView.getHolder().getSurface() : null;
++    boolean hinted = mVireoPlayFrameRate != 0f && surface != null && surface.isValid();
++    if (inPictureInPicture) {
++      // The page can lay out for the small window late or not at all, so the video fills it here.
++      if (mVideoSurfaceView != null) {
++        mVideoSurfaceView.setLayoutParams(
++            new android.widget.FrameLayout.LayoutParams(
++                LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
++      }
++      if (hinted) applySurfaceFrameRate(surface, 0f, true, Long.MAX_VALUE);
++      return;
++    }
++    if (mVireoPlayVideoBounds != null) {
++      super.setVideoSurfaceBounds(mVireoPlayVideoBounds.left, mVireoPlayVideoBounds.top,
++          mVireoPlayVideoBounds.width(), mVireoPlayVideoBounds.height());
++    }
++    if (hinted) {
++      applySurfaceFrameRate(
++          surface, mVireoPlayFrameRate, mVireoPlayFrameRateSeamless, Long.MAX_VALUE);
++    }
++  }
++
++  /** Keeps the bounds the player asks for while the video fills the picture-in-picture window. */
++  @Override
++  public void setVideoSurfaceBounds(int x, int y, int width, int height) {
++    if (width == 0 || height == 0) return;
++    runOnUiThread(() -> {
++      // onStop() asks for the size of the window, which is the small one here.
++      if (mVireoPlayInPip && mVireoPlayStopping) return;
++      mVireoPlayVideoBounds = new android.graphics.Rect(x, y, x + width, y + height);
++      if (!mVireoPlayInPip) super.setVideoSurfaceBounds(x, y, width, height);
++    });
++  }
++
+   private String applySurfaceFrameRate(Surface surface, float fps, boolean seamlessOnly, long deadline) {
+     if (SystemClock.elapsedRealtime() >= deadline) return "rejected";
+     try {
+@@ -1153,6 +1247,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+ 
+       caps.put("supportsFrameRateHint", supportsFrameRateHint);
+       caps.put("supportsHdr", supportsHdr);
++      caps.put("pictureInPicture", supportsPictureInPicture());
+       caps.put("supportedRefreshRates", rates);
+       // VireoPlayTV: the mode the TV outputs now, for example 1920x1080 on a 4K-capable device set
+       // to 1080p. The bundle bounds Auto quality by it; codec support is left unchanged.
+@@ -1703,6 +1798,12 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       return isCallerAuthorized() && token > 0 && mActivity.requestFrameRate(0f, true, token);
+     }
+ 
++    @CobaltJavaScriptInterface
++    public boolean enterPictureInPicture(int width, int height, int token) {
++      return isCallerAuthorized() && token > 0
++          && mActivity.requestPictureInPicture(width, height, token);
++    }
++
+     @CobaltJavaScriptInterface
+     public long getContentEngineGeneration() {
+       if (!isCallerAuthorized()) {
+@@ -1902,7 +2003,10 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+     mCachedCapabilitiesJson = null;
+     DisplayUtil.removeDisplayListener(this);
+     AudioOutputManager.removeAudioDeviceListener(this);
++    mVireoPlayStopping = true;
+     super.onStop();
++    mVireoPlayStopping = false;
++    mVireoPlayFrameRate = 0f;
+ 
+     if (useStarboardLifeCycle()) {
+       // Going to the background is Conceal in the Starboard lifecycle (see
+diff --git a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2 b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
+index c1c2ab21bfc..4c2b6cf5ce9 100644
+--- a/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
++++ b/cobalt/shell/android/shell_apk/AndroidManifest.xml.jinja2
+@@ -69,7 +69,8 @@
+         <activity android:name="dev.cobalt.app.MainActivity"
+                   android:launchMode="singleTask"
+                   android:theme="@style/CobaltTheme"
+-                  android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|uiMode"
++                  android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
++                  android:supportsPictureInPicture="true"
+                   android:windowSoftInputMode="adjustResize"
+                   android:exported="true">
+             <meta-data android:name="cobalt.APP_URL" android:value="https://www.youtube.com/tv"/>

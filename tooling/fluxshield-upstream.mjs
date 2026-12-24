@@ -20,20 +20,30 @@ export const MAX_SOURCE_BYTES = 4 * 1024 * 1024;
 
 const UASSETS = 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/';
 const EASYLIST = 'https://raw.githubusercontent.com/easylist/easylist/master/';
-/** Reference lists: uBlock Origin's own filters plus the EasyList files it enables by default. */
+/**
+ * Reference lists: uBlock Origin's own filters plus the EasyList files it enables by default. The
+ * files that only hold exceptions for websites are left out: none applied to the TV client.
+ */
 export const SOURCES = [
   ['ubo/filters.txt', `${UASSETS}filters.txt`],
   ['ubo/quick-fixes.txt', `${UASSETS}quick-fixes.txt`],
   ['ubo/privacy.txt', `${UASSETS}privacy.txt`],
   ['ubo/unbreak.txt', `${UASSETS}unbreak.txt`],
   ['easylist/easylist_specific_block.txt', `${EASYLIST}easylist/easylist_specific_block.txt`],
-  ['easylist/easylist_allowlist.txt', `${EASYLIST}easylist/easylist_allowlist.txt`],
+  ['easylist/easylist_adservers.txt', `${EASYLIST}easylist/easylist_adservers.txt`],
+  ['easylist/easylist_thirdparty.txt', `${EASYLIST}easylist/easylist_thirdparty.txt`],
   ['easyprivacy/easyprivacy_specific.txt', `${EASYLIST}easyprivacy/easyprivacy_specific.txt`],
-  ['easyprivacy/easyprivacy_allowlist.txt', `${EASYLIST}easyprivacy/easyprivacy_allowlist.txt`],
+  ['easyprivacy/easyprivacy_general.txt', `${EASYLIST}easyprivacy/easyprivacy_general.txt`],
+  ['easyprivacy/easyprivacy_thirdparty.txt', `${EASYLIST}easyprivacy/easyprivacy_thirdparty.txt`],
+  ['easyprivacy/easyprivacy_trackingservers_thirdparty.txt', `${EASYLIST}easyprivacy/easyprivacy_trackingservers_thirdparty.txt`],
 ].map(([id, url]) => ({ id, url }));
 
 const YT_HOST = /^(?:[a-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)$/;
 const YT_RESOURCE = /(?:^|[|./:*])(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtubei|googlevideo\.com|ytimg\.com)/;
+/** Hosts of the ad and measurement systems that serve YouTube. Rules for them often name no site. */
+const AD_RESOURCE = new RegExp(String.raw`^\|\|(?:(?:[a-z0-9-]+\.)*(?:doubleclick\.net|googlesyndication\.com|`
+  + String.raw`googleadservices\.com|googletagservices\.com|2mdn\.net|gvt2\.com|adtrafficquality\.google|`
+  + String.raw`(?:imasdk|ogads-pa)\.googleapis\.com|csi\.gstatic\.com)|(?:adservice|fcmatch)\.google\.|google\.(?:com|\*)/pagead)`);
 const DECISIONS = new Set(['adopted', 'covered', 'rejected']);
 const PRUNE_SCRIPTLETS = new Set(['json-prune', 'json-prune-fetch-response', 'json-prune-xhr-response']);
 const SET_SCRIPTLETS = new Set(['set', 'set-constant']);
@@ -108,7 +118,7 @@ export function classify(line) {
   const domains = /(?:^|,)domain=([^,]+)/.exec(options)?.[1]?.split('|').filter((d) => !d.startsWith('~')) ?? [];
   const onYoutube = domains.some((d) => YT_HOST.test(d));
   if (domains.length > 0 && !onYoutube) return null;
-  if (!onYoutube && !YT_RESOURCE.test(pattern.replace(/\\/g, ''))) return null;
+  if (!onYoutube && !YT_RESOURCE.test(pattern.replace(/\\/g, '')) && !AD_RESOURCE.test(pattern)) return null;
   const replaced = /(?:^|,)replace=\/"?([A-Za-z][A-Za-z0-9_]*)/.exec(options)?.[1];
   return { kind: 'network', rule, keys: replaced ? [replaced] : [], endpoints: [] };
 }

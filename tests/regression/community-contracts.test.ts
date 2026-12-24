@@ -163,10 +163,11 @@ describe('segment categories follow the official server list', () => {
   it('lists one row per category in FluxSkip with Spanish text and prompt names', () => {
     const config = new ConfigurationStore();
     const ui = new FluxUIModule({ config, document: null });
-    // The item list is private; the page structure is what this contract checks.
-    const { items } = ui as unknown as { items: readonly FluxUISettingItem[] };
-    const ids = items.filter((item) => item.category === 'Skip').map((item) => item.id);
-    expect(ids).toEqual(['smartSkip.enabled', 'smartSkip.highlight', ...ALL_SPONSOR_CATEGORIES.map((c) => `smartSkip.policy.${c}`)]);
+    // Every category has one row, the usual ones on Playback and the rest one level down.
+    const ids = [...ui.pageRows('Playback'), ...ui.pageRows('SkipMore')].filter((id) => id.startsWith('smartSkip.policy.'));
+    expect(ids).toHaveLength(ALL_SPONSOR_CATEGORIES.length);
+    expect([...ids].sort()).toEqual(ALL_SPONSOR_CATEGORIES.map((c) => `smartSkip.policy.${c}`).sort());
+    expect(ui.pageRows('Playback')).toContain('smartSkip.policy.sponsor');
     for (const category of ALL_SPONSOR_CATEGORIES) {
       const fallback = { label: 'x', description: 'x' };
       expect(localizeItemText('es', `smartSkip.policy.${category}`, fallback)).not.toBe(fallback);
@@ -516,9 +517,9 @@ describe('FluxClarity exposes every stored choice', () => {
     const config = new ConfigurationStore();
     const ui = new FluxUIModule({ config, document: null });
     const { items } = ui as unknown as { items: readonly FluxUISettingItem[] };
-    const clarity = items.filter((item) => item.category === 'Clarity');
+    const clarity = items.filter((item) => item.id.startsWith('clearView.'));
     expect(clarity.map((item) => item.id)).toEqual([
-      'clearView.enabled', 'clearView.replaceTitles', 'clearView.replaceThumbnails',
+      'clearView.replaceTitles', 'clearView.replaceThumbnails',
     ]);
     const thumbnails = clarity.find((item) => item.id === 'clearView.replaceThumbnails');
     if (!thumbnails) throw new Error('missing thumbnail row');
@@ -526,7 +527,11 @@ describe('FluxClarity exposes every stored choice', () => {
     expect(thumbnails.getValue(before)).toBe(false);
     const after = thumbnails.toggle(before);
     expect(after.clearView.replaceThumbnails).toBe(true);
-    expect(after.clearView.replaceTitles).toBe(before.clearView.replaceTitles);
+    expect(after.clearView.enabled).toBe(true);
+    // The other row keeps the state it shows: titles were off with the whole feature off.
+    const titles = clarity.find((item) => item.id === 'clearView.replaceTitles');
+    expect(titles?.getValue(before)).toBe(false);
+    expect(titles?.getValue(after)).toBe(false);
     for (const item of clarity) {
       const fallback = { label: 'x', description: 'x' };
       expect(localizeItemText('es', item.id, fallback)).not.toBe(fallback);

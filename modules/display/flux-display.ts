@@ -47,7 +47,9 @@ export class FluxDisplayModule implements FeatureModule {
   private readonly onSwitchBlocked: ((fps: number) => void) | undefined;
   /** Whether the viewer was told that a seamless-only switch cannot happen, once while enabled. */
   private toldNotSeamless = false;
+  private toldNoMode = false;
   private readonly onSeamlessUnavailable: ((fps: number) => void) | undefined;
+  private readonly onRateUnavailable: ((fps: number) => void) | undefined;
   /** The pending pause around a refresh rate switch; null when none is pending. */
   private hold: SwitchHold | null = null;
 
@@ -60,9 +62,11 @@ export class FluxDisplayModule implements FeatureModule {
     readonly onSwitchBlocked?: (fps: number) => void;
     /** Called once when the display has no seamless mode for the rate and the viewer allows only seamless switches. */
     readonly onSeamlessUnavailable?: (fps: number) => void;
+    readonly onRateUnavailable?: (fps: number) => void;
   }) {
     this.onSwitchBlocked = deps.onSwitchBlocked;
     this.onSeamlessUnavailable = deps.onSeamlessUnavailable;
+    this.onRateUnavailable = deps.onRateUnavailable;
     this.config = deps.config;
     this.playback = deps.playback;
     this.bridge = deps.bridge;
@@ -115,6 +119,7 @@ export class FluxDisplayModule implements FeatureModule {
     this.capabilities = null;
     this.toldBlocked = false;
     this.toldNotSeamless = false;
+    this.toldNoMode = false;
   }
 
   public dispose(): void {
@@ -217,12 +222,18 @@ export class FluxDisplayModule implements FeatureModule {
       this.onSeamlessUnavailable?.(normalizedFps);
     }
     if (!seamlessOnly && result.data !== 'already-matched') {
-      const pref = caps.matchContentFrameRate;
-      if ((pref === 'seamless' || pref === 'never') && !this.toldBlocked) {
-        // The TV keeps the request until its setting allows the switch; say where to change it.
-        this.toldBlocked = true;
-        this.onSwitchBlocked?.(normalizedFps);
-      } else if (pref !== 'seamless' && pref !== 'never' && media) {
+      if (result.data === 'no-mode') {
+        if (!this.toldNoMode) {
+          this.toldNoMode = true;
+          this.onRateUnavailable?.(normalizedFps);
+        }
+      } else if (caps.matchContentFrameRate === 'never') {
+        if (!this.toldBlocked) {
+          // The TV keeps the request until its setting allows the switch; say where to change it.
+          this.toldBlocked = true;
+          this.onSwitchBlocked?.(normalizedFps);
+        }
+      } else if (media) {
         this.holdForSwitch(media, caps, sessionId);
       }
     }

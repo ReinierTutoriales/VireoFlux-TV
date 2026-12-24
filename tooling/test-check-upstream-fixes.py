@@ -56,7 +56,7 @@ assert "Unavailable" in versions.compare_source(sea)
 assert "Unavailable" in versions.compare_source(entry)
 
 sources, missing = versions.source_inventory()
-assert not any(pin.startswith(("libc@", "smallvec@", "psl@")) for pin in missing), missing
+assert not any(pin.startswith(("libc@", "smallvec@")) for pin in missing), missing
 for repo, branch in (("rust-lang/libc", "libc-0.2"), ("smallvec/smallvec", "v1")):
     tracked = {ref: sha for name, ref, sha, _ in sources if name == repo}
     assert tracked.get(branch) and tracked[branch] == tracked[None], tracked

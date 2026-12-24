@@ -93,7 +93,8 @@ export class FluxCaptionsModule implements FeatureModule {
   }
 }
 
-function edgeStyleToCss(edge: FluxCaptionsSettings['edgeStyle']): string {
+/** The CSS shadow of a caption edge style. */
+export function edgeStyleToCss(edge: FluxCaptionsSettings['edgeStyle']): string {
   switch (edge) {
     case 'drop-shadow':
       return '2px 2px 3px #000';

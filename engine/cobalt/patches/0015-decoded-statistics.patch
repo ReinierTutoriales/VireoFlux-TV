@@ -1,0 +1,790 @@
+diff --git a/media/starboard/sbplayer_bridge.cc b/media/starboard/sbplayer_bridge.cc
+index 883795841..b3ec9a7af 100644
+--- a/media/starboard/sbplayer_bridge.cc
++++ b/media/starboard/sbplayer_bridge.cc
+@@ -16,6 +16,7 @@
+ 
+ #include <algorithm>
+ #include <iomanip>
++#include <optional>
+ #include <string>
+ #include <vector>
+ 
+@@ -81,38 +82,40 @@ class ScopedVectorClearer {
+   std::vector<T>& vec_;
+ };
+ 
+-bool TryRemoveBufferAt(SbPlayerBridge::DecodingBufferQueue* buffer_queue,
+-                       uint64_t* cached_bytes_decoded,
+-                       DecoderBuffer::Allocator::Handle handle,
+-                       size_t index) {
++// Removes the buffer at |index| of |buffer_queue| if it has |handle|. Returns
++// the size of the removed buffer, or std::nullopt if it doesn't match.
++std::optional<uint64_t> TryRemoveBufferAt(
++    SbPlayerBridge::DecodingBufferQueue* buffer_queue,
++    DecoderBuffer::Allocator::Handle handle,
++    size_t index) {
+   if (buffer_queue->size() <= index ||
+       (*buffer_queue)[index].handle != handle) {
+-    return false;
++    return std::nullopt;
+   }
+-  *cached_bytes_decoded += (*buffer_queue)[index].buffer->size();
++  const uint64_t size = (*buffer_queue)[index].buffer->size();
+   if (index == 0) {
+     buffer_queue->pop_front();
+   } else {
+     buffer_queue->erase(buffer_queue->begin() + index);
+   }
+-  return true;
++  return size;
+ }
+ 
+-bool TryRemoveBufferScan(SbPlayerBridge::DecodingBufferQueue* buffer_queue,
+-                         uint64_t* cached_bytes_decoded,
+-                         DecoderBuffer::Allocator::Handle handle,
+-                         size_t start_index) {
+-  if (buffer_queue->size() <= start_index) {
+-    return false;
+-  }
++// Removes the first buffer with |handle| at or after |start_index| of
++// |buffer_queue|. Returns the size of the removed buffer, or std::nullopt if
++// none matches.
++std::optional<uint64_t> TryRemoveBufferScan(
++    SbPlayerBridge::DecodingBufferQueue* buffer_queue,
++    DecoderBuffer::Allocator::Handle handle,
++    size_t start_index) {
+   for (size_t i = start_index; i < buffer_queue->size(); ++i) {
+     if ((*buffer_queue)[i].handle == handle) {
+-      *cached_bytes_decoded += (*buffer_queue)[i].buffer->size();
++      const uint64_t size = (*buffer_queue)[i].buffer->size();
+       buffer_queue->erase(buffer_queue->begin() + i);
+-      return true;
++      return size;
+     }
+   }
+-  return false;
++  return std::nullopt;
+ }
+ 
+ #if BUILDFLAG(COBALT_MEDIA_ENABLE_STARTUP_LATENCY_TRACKING)
+@@ -603,9 +606,11 @@ void SbPlayerBridge::Suspend() {
+ 
+   sbplayer_interface_->SetPlaybackRate(player_, 0.0);
+ 
+-  PlayerInfo info{&cached_video_frames_decoded_, &cached_video_frames_dropped_,
+-                  nullptr, nullptr, &preroll_timestamp_};
+-  GetInfo(&info);
++  // Also updates the frame counters with the final values from |player_|.
++  preroll_timestamp_ = GetInfo().media_time;
++  // The SbPlayer created on Resume() restarts its counters at 0.
++  video_frames_decoded_.OnPlayerDestroyed();
++  video_frames_dropped_.OnPlayerDestroyed();
+ 
+   state_ = kSuspended;
+ 
+@@ -1029,55 +1034,47 @@ SbPlayerOutputMode SbPlayerBridge::GetSbPlayerOutputMode() {
+   return output_mode_;
+ }
+ 
+-void SbPlayerBridge::GetInfo(PlayerInfo* out_info) {
++uint32_t SbPlayerBridge::MonotonicCounter::Update(uint32_t sb_value) {
++  if (sb_value < last_) {
++    offset_ += last_;
++  }
++  last_ = sb_value;
++  return total();
++}
++
++void SbPlayerBridge::MonotonicCounter::OnPlayerDestroyed() {
++  offset_ += last_;
++  last_ = 0;
++}
++
++SbPlayerBridge::PlayerInfo SbPlayerBridge::GetInfo() {
+   DCHECK(task_runner_->RunsTasksInCurrentSequence());
+-  DCHECK(out_info);
+-  DCHECK(out_info->video_frames_decoded || out_info->video_frames_dropped ||
+-         out_info->media_time || out_info->duration);
++
++  PlayerInfo info;
++  info.statistics.total_audio_bytes_decoded = total_audio_bytes_decoded_;
++  info.statistics.total_video_bytes_decoded = total_video_bytes_decoded_;
+ 
+   if (state_ == kSuspended) {
+-    if (out_info->video_frames_decoded) {
+-      *out_info->video_frames_decoded = cached_video_frames_decoded_;
+-    }
+-    if (out_info->video_frames_dropped) {
+-      *out_info->video_frames_dropped = cached_video_frames_dropped_;
+-    }
+-    if (out_info->media_time) {
+-      *out_info->media_time = preroll_timestamp_;
+-    }
+-    if (out_info->duration) {
+-      *out_info->duration = kNoTimestamp;
+-    }
+-  } else {
+-    DCHECK(SbPlayerIsValid(player_));
++    info.statistics.total_video_frames_decoded = video_frames_decoded_.total();
++    info.statistics.total_video_frames_dropped = video_frames_dropped_.total();
++    info.media_time = preroll_timestamp_;
++    return info;
++  }
+ 
+-    SbPlayerInfo info;
+-    sbplayer_interface_->GetInfo(player_, &info);
++  CHECK(SbPlayerIsValid(player_));
+ 
+-    if (out_info->media_time) {
+-      *out_info->media_time = base::Microseconds(info.current_media_timestamp);
+-    }
+-    if (out_info->video_frames_decoded) {
+-      *out_info->video_frames_decoded = info.total_video_frames;
+-    }
+-    if (out_info->video_frames_dropped) {
+-      *out_info->video_frames_dropped = info.dropped_video_frames;
+-    }
+-    if (out_info->duration) {
+-      if (info.duration == SB_PLAYER_NO_DURATION) {
+-        *out_info->duration = kNoTimestamp;
+-      } else {
+-        *out_info->duration = base::Microseconds(info.duration);
+-      }
+-    }
+-  }
++  SbPlayerInfo sb_player_info = {};
++  sbplayer_interface_->GetInfo(player_, &sb_player_info);
+ 
+-  if (out_info->audio_bytes_decoded) {
+-    *out_info->audio_bytes_decoded = cached_audio_bytes_decoded_;
+-  }
+-  if (out_info->video_bytes_decoded) {
+-    *out_info->video_bytes_decoded = cached_video_bytes_decoded_;
++  info.statistics.total_video_frames_decoded = video_frames_decoded_.Update(
++      static_cast<uint32_t>(sb_player_info.total_video_frames));
++  info.statistics.total_video_frames_dropped = video_frames_dropped_.Update(
++      static_cast<uint32_t>(sb_player_info.dropped_video_frames));
++  info.media_time = base::Microseconds(sb_player_info.current_media_timestamp);
++  if (sb_player_info.duration != SB_PLAYER_NO_DURATION) {
++    info.duration = base::Microseconds(sb_player_info.duration);
+   }
++  return info;
+ }
+ 
+ void SbPlayerBridge::UpdateBounds() {
+@@ -1098,10 +1095,7 @@ void SbPlayerBridge::ClearDecoderBufferCache() {
+ 
+ #if BUILDFLAG(COBALT_MEDIA_ENABLE_SUSPEND_RESUME)
+   if (state_ != kResuming) {
+-    TimeDelta media_time;
+-    PlayerInfo info{NULL, NULL, NULL, NULL, &media_time};
+-    GetInfo(&info);
+-    decoder_buffer_cache_.ClearSegmentsBeforeMediaTime(media_time);
++    decoder_buffer_cache_.ClearSegmentsBeforeMediaTime(GetInfo().media_time);
+   }
+ 
+   task_runner_->PostDelayedTask(
+@@ -1246,22 +1240,26 @@ void SbPlayerBridge::OnDeallocateSample(const void* sample_buffer) {
+     // Check index 0 and 1 of audio and video queues first (empirical profile
+     // confirms index 0 covers ~96% and index 1 covers ~4%, so both cover ~100%
+     // of the cases).
+-    if (TryRemoveBufferAt(&audio_decoding_buffers_,
+-                          &cached_audio_bytes_decoded_, handle, 0) ||
+-        TryRemoveBufferAt(&video_decoding_buffers_,
+-                          &cached_video_bytes_decoded_, handle, 0) ||
+-        TryRemoveBufferAt(&audio_decoding_buffers_,
+-                          &cached_audio_bytes_decoded_, handle, 1) ||
+-        TryRemoveBufferAt(&video_decoding_buffers_,
+-                          &cached_video_bytes_decoded_, handle, 1)) {
+-      return;
++    for (size_t index : {0u, 1u}) {
++      if (auto size =
++              TryRemoveBufferAt(&audio_decoding_buffers_, handle, index)) {
++        total_audio_bytes_decoded_ += *size;
++        return;
++      }
++      if (auto size =
++              TryRemoveBufferAt(&video_decoding_buffers_, handle, index)) {
++        total_video_bytes_decoded_ += *size;
++        return;
++      }
+     }
+ 
+     // Fallback scan for extreme exceptions (index >= 2)
+-    if (TryRemoveBufferScan(&audio_decoding_buffers_,
+-                            &cached_audio_bytes_decoded_, handle, 2) ||
+-        TryRemoveBufferScan(&video_decoding_buffers_,
+-                            &cached_video_bytes_decoded_, handle, 2)) {
++    if (auto size = TryRemoveBufferScan(&audio_decoding_buffers_, handle, 2)) {
++      total_audio_bytes_decoded_ += *size;
++      return;
++    }
++    if (auto size = TryRemoveBufferScan(&video_decoding_buffers_, handle, 2)) {
++      total_video_bytes_decoded_ += *size;
+       return;
+     }
+ 
+@@ -1282,9 +1280,9 @@ void SbPlayerBridge::OnDeallocateSample(const void* sample_buffer) {
+ 
+   DecodingBuffer& decoding_buffer = iter->second;
+   if (decoding_buffer.type == kSbMediaTypeAudio) {
+-    cached_audio_bytes_decoded_ += decoding_buffer.buffer->size();
++    total_audio_bytes_decoded_ += decoding_buffer.buffer->size();
+   } else {
+-    cached_video_bytes_decoded_ += decoding_buffer.buffer->size();
++    total_video_bytes_decoded_ += decoding_buffer.buffer->size();
+   }
+   --decoding_buffer.usage_count;
+   DCHECK_GE(decoding_buffer.usage_count, 0);
+diff --git a/media/starboard/sbplayer_bridge.h b/media/starboard/sbplayer_bridge.h
+index eb0551261..aef65e228 100644
+--- a/media/starboard/sbplayer_bridge.h
++++ b/media/starboard/sbplayer_bridge.h
+@@ -34,6 +34,7 @@
+ #include "media/base/decoder_buffer.h"
+ #include "media/base/demuxer_stream.h"
+ #include "media/base/starboard/starboard_renderer_config.h"
++#include "media/base/timestamp_constants.h"
+ #include "media/base/video_decoder_config.h"
+ #include "media/starboard/buildflags.h"
+ #include "media/starboard/sbplayer_interface.h"
+@@ -65,14 +66,19 @@ class SbPlayerBridge {
+     ~Host() {}
+   };
+ 
++  // Playback statistics since the creation of the player.
++  struct PlayerStatistics {
++    uint32_t total_video_frames_decoded = 0;
++    uint32_t total_video_frames_dropped = 0;
++    uint64_t total_audio_bytes_decoded = 0;
++    uint64_t total_video_bytes_decoded = 0;
++  };
++
+   // Stores playback information to be queried through GetInfo().
+   struct PlayerInfo {
+-    uint32_t* video_frames_decoded;
+-    uint32_t* video_frames_dropped;
+-    uint64_t* audio_bytes_decoded;
+-    uint64_t* video_bytes_decoded;
+-    base::TimeDelta* media_time;
+-    base::TimeDelta* duration;
++    PlayerStatistics statistics;
++    base::TimeDelta media_time;
++    base::TimeDelta duration = kNoTimestamp;
+   };
+ 
+   // Call to get the SbDecodeTargetGraphicsContextProvider for SbPlayerCreate().
+@@ -145,7 +151,7 @@ class SbPlayerBridge {
+ 
+   void SetVolume(float volume);
+   void SetPlaybackRate(double playback_rate);
+-  void GetInfo(PlayerInfo* out_info);
++  PlayerInfo GetInfo();
+   std::vector<SbMediaAudioConfiguration> GetAudioConfigurations();
+ 
+ #if BUILDFLAG(IS_IOS_TVOS)
+@@ -189,6 +195,28 @@ class SbPlayerBridge {
+   using DecodingBufferQueue = base::circular_deque<OptimizedDecodingBuffer>;
+ 
+  private:
++  // Turns an SbPlayerInfo frame counter, which may reset (e.g. on seek on some
++  // platforms, or when SbPlayer is recreated on resume), into a total that
++  // never decreases.
++  //
++  // Instances are members of SbPlayerBridge and share its lifetime. They are
++  // only accessed on SbPlayerBridge's |task_runner_| sequence, so they are not
++  // thread-safe.
++  class MonotonicCounter {
++   public:
++    // Updates the counter with the latest value from SbPlayerInfo. A decrease
++    // is treated as a reset to 0. Returns the updated total.
++    uint32_t Update(uint32_t sb_value);
++    // Call when the underlying SbPlayer is destroyed, as the counters of a
++    // newly created SbPlayer restart at 0.
++    void OnPlayerDestroyed();
++    uint32_t total() const { return offset_ + last_; }
++
++   private:
++    uint32_t last_ = 0;
++    uint32_t offset_ = 0;
++  };
++
+   enum State {
+     kPlaying,
+     kSuspended,
+@@ -346,11 +374,13 @@ class SbPlayerBridge {
+ 
+   State state_ = kPlaying;
+   SbPlayer player_;
+-  uint32_t cached_video_frames_decoded_;
+-  uint32_t cached_video_frames_dropped_;
++  // Video frame totals since the creation of this bridge. They also serve as
++  // the cached values while suspended. See GetInfo().
++  MonotonicCounter video_frames_decoded_;
++  MonotonicCounter video_frames_dropped_;
+   base::TimeDelta preroll_timestamp_;
+-  uint64_t cached_audio_bytes_decoded_ = 0;
+-  uint64_t cached_video_bytes_decoded_ = 0;
++  uint64_t total_audio_bytes_decoded_ = 0;
++  uint64_t total_video_bytes_decoded_ = 0;
+ 
+   // Keep track of the output mode we are supposed to output to.
+   SbPlayerOutputMode output_mode_;
+diff --git a/media/starboard/sbplayer_bridge_test.cc b/media/starboard/sbplayer_bridge_test.cc
+index b98ff5e48..51378af68 100644
+--- a/media/starboard/sbplayer_bridge_test.cc
++++ b/media/starboard/sbplayer_bridge_test.cc
+@@ -275,6 +275,70 @@ TEST_F(SbPlayerBridgeSideDataTest, AttributesSideDataToCorrectSampleInBatch) {
+   EXPECT_EQ(captured_samples_[2].side_data, expected_third);
+ }
+ 
++// Exercises the playback statistics reported by SbPlayerBridge::GetInfo().
++// Instantiated per test by GoogleTest and runs on the main test thread.
++class SbPlayerBridgeStatisticsTest : public testing::Test {
++ protected:
++  SbPlayer CreateBridge() {
++    SbPlayer player = reinterpret_cast<SbPlayer>(new MockSbPlayer());
++    // SbPlayerBridge's constructor calls CreatePlayer() synchronously.
++    EXPECT_CALL(mock_sbplayer_interface_, Create(_, _, _, _, _, _, _, _))
++        .WillOnce(Return(player));
++    const StarboardRendererConfig::ExperimentalFeatures experimental_features{};
++    bridge_ = std::make_unique<SbPlayerBridge>(
++        &mock_sbplayer_interface_, task_environment_.GetMainThreadTaskRunner(),
++        base::BindRepeating(
++            []() -> SbDecodeTargetGraphicsContextProvider* { return nullptr; }),
++        AudioDecoderConfig(), TestVideoConfig::Normal(), kSbWindowInvalid,
++        kSbDrmSystemInvalid, &host_,
++        /*allow_resume_after_suspend=*/false, kSbPlayerOutputModePunchOut,
++        /*max_video_capabilities=*/"",
++        /*max_video_resolution=*/"",
++        /*max_video_input_size=*/0, experimental_features
++#if BUILDFLAG(IS_ANDROID)
++        ,
++        /*surface_view=*/nullptr
++#endif  // BUILDFLAG(IS_ANDROID)
++    );
++    EXPECT_TRUE(bridge_->IsValid());
++    return player;
++  }
++
++  // Makes SbPlayerGetInfo() report |video_frames_decoded| for |player|.
++  void SetVideoFramesDecoded(SbPlayer player, int video_frames_decoded) {
++    EXPECT_CALL(mock_sbplayer_interface_, GetInfo(player, _))
++        .WillRepeatedly(Invoke([=](SbPlayer /*player*/, SbPlayerInfo* info) {
++          *info = SbPlayerInfo{};
++          info->total_video_frames = video_frames_decoded;
++          info->duration = SB_PLAYER_NO_DURATION;
++        }));
++  }
++
++  base::test::TaskEnvironment task_environment_;
++  NiceMock<MockSbPlayerInterface> mock_sbplayer_interface_;
++  FakeSbPlayerBridgeHost host_;
++  std::unique_ptr<SbPlayerBridge> bridge_;
++};
++
++// The SbPlayer created on Resume() restarts its counters at 0. The frames
++// counted by the SbPlayer destroyed on Suspend() must be kept, even when the
++// new SbPlayer's first reported value isn't lower than the old one's.
++TEST_F(SbPlayerBridgeStatisticsTest, FrameTotalsContinueAcrossSuspendResume) {
++  SbPlayer first_player = CreateBridge();
++  SetVideoFramesDecoded(first_player, 5);
++  EXPECT_EQ(bridge_->GetInfo().statistics.total_video_frames_decoded, 5u);
++
++  bridge_->Suspend();
++  EXPECT_EQ(bridge_->GetInfo().statistics.total_video_frames_decoded, 5u);
++
++  SbPlayer second_player = reinterpret_cast<SbPlayer>(new MockSbPlayer());
++  EXPECT_CALL(mock_sbplayer_interface_, Create(_, _, _, _, _, _, _, _))
++      .WillOnce(Return(second_player));
++  bridge_->Resume(kSbWindowInvalid);
++  SetVideoFramesDecoded(second_player, 12);
++  EXPECT_EQ(bridge_->GetInfo().statistics.total_video_frames_decoded, 17u);
++}
++
+ }  // namespace
+ 
+ }  // namespace media
+diff --git a/media/starboard/starboard_renderer.cc b/media/starboard/starboard_renderer.cc
+index e4090b0c1..0ba6c44df 100644
+--- a/media/starboard/starboard_renderer.cc
++++ b/media/starboard/starboard_renderer.cc
+@@ -536,50 +536,19 @@ TimeDelta StarboardRenderer::GetMediaTime() {
+     return base::Microseconds(0);
+   }
+ 
+-  uint32_t video_frames_decoded, video_frames_dropped;
+-  uint64_t audio_bytes_decoded, video_bytes_decoded;
+-  TimeDelta media_time, duration;
+-  SbPlayerBridge::PlayerInfo info{&video_frames_decoded, &video_frames_dropped,
+-                                  &audio_bytes_decoded,  &video_bytes_decoded,
+-                                  &media_time,           &duration};
++  const SbPlayerBridge::PlayerInfo info = player_bridge_->GetInfo();
++  TimeDelta media_time = info.media_time;
+ 
+-  player_bridge_->GetInfo(&info);
+-
+-  // Report dropped frames since we have the info anyway.
+-  PipelineStatistics statistics;
+-
+-  statistics.audio_bytes_decoded = audio_bytes_decoded;
+-  statistics.video_bytes_decoded = video_bytes_decoded;
+-
+-  if (video_frames_decoded > last_video_frames_decoded_) {
+-    statistics.video_frames_decoded =
+-        video_frames_decoded - last_video_frames_decoded_;
+-    last_video_frames_decoded_ = video_frames_decoded;
+-  }
+-
+-  if (video_frames_dropped > last_video_frames_dropped_) {
+-    statistics.video_frames_dropped =
+-        video_frames_dropped - last_video_frames_dropped_;
+-    last_video_frames_dropped_ = video_frames_dropped;
+-  }
+-
+-  if (statistics.video_frames_decoded > 0 ||
+-      statistics.video_frames_dropped > 0) {
+-    // TODO(b/375273093): Refine frame drops reporting, and double check
+-    //                    whether we should report more statistics, and/or
+-    //                    reduce the frequency of reporting.
+-    task_runner_->PostTask(
+-        FROM_HERE, base::BindOnce(&StarboardRenderer::OnStatisticsUpdate,
+-                                  weak_factory_.GetWeakPtr(), statistics));
+-  }
++  // Report statistics since we have the info anyway.
++  UpdateStatistics(info.statistics);
+ #if BUILDFLAG(IS_IOS_TVOS)
+   if (IsUrlPlayer()) {
+     UpdateUrlPlayerVideoResolution();
+ 
+-    if (duration_change_cb_ && duration != kNoTimestamp &&
+-        duration != last_duration_) {
+-      last_duration_ = duration;
+-      duration_change_cb_.Run(duration);
++    if (duration_change_cb_ && info.duration != kNoTimestamp &&
++        info.duration != last_duration_) {
++      last_duration_ = info.duration;
++      duration_change_cb_.Run(info.duration);
+     }
+ 
+     // Polling buffered ranges on every media-time update may affect
+@@ -851,6 +820,10 @@ void StarboardRenderer::CreatePlayerBridge() {
+   // number of active players.
+   player_bridge_.reset();
+ 
++  // Statistics are computed as deltas against the counters of the current
++  // SbPlayerBridge, so reset the baseline whenever a new bridge is created.
++  last_reported_statistics_ = {};
++
+ #if BUILDFLAG(IS_IOS_TVOS)
+   if (IsUrlPlayer()) {
+     player_bridge_.reset(new SbPlayerBridge(
+@@ -1094,6 +1067,51 @@ void StarboardRenderer::OnDemuxerStreamRead(
+   }
+ }
+ 
++void StarboardRenderer::UpdateStatistics(
++    const SbPlayerBridge::PlayerStatistics& totals) {
++  DCHECK(task_runner_->RunsTasksInCurrentSequence());
++
++  PipelineStatistics statistics;
++
++  // RendererClient::OnStatisticsUpdate() expects deltas since the last call,
++  // while SbPlayerBridge::GetInfo() returns running totals.
++  auto& last = last_reported_statistics_;
++  if (totals.total_audio_bytes_decoded > last.total_audio_bytes_decoded) {
++    statistics.audio_bytes_decoded =
++        totals.total_audio_bytes_decoded - last.total_audio_bytes_decoded;
++    last.total_audio_bytes_decoded = totals.total_audio_bytes_decoded;
++  }
++
++  if (totals.total_video_bytes_decoded > last.total_video_bytes_decoded) {
++    statistics.video_bytes_decoded =
++        totals.total_video_bytes_decoded - last.total_video_bytes_decoded;
++    last.total_video_bytes_decoded = totals.total_video_bytes_decoded;
++  }
++
++  if (totals.total_video_frames_decoded > last.total_video_frames_decoded) {
++    statistics.video_frames_decoded =
++        totals.total_video_frames_decoded - last.total_video_frames_decoded;
++    last.total_video_frames_decoded = totals.total_video_frames_decoded;
++  }
++
++  if (totals.total_video_frames_dropped > last.total_video_frames_dropped) {
++    statistics.video_frames_dropped =
++        totals.total_video_frames_dropped - last.total_video_frames_dropped;
++    last.total_video_frames_dropped = totals.total_video_frames_dropped;
++  }
++
++  if (statistics.audio_bytes_decoded > 0 ||
++      statistics.video_bytes_decoded > 0 ||
++      statistics.video_frames_decoded > 0 ||
++      statistics.video_frames_dropped > 0) {
++    // TODO(b/375273093): Report final statistics at end of stream, and double
++    // check whether we should change the reporting frequency.
++    task_runner_->PostTask(
++        FROM_HERE, base::BindOnce(&StarboardRenderer::OnStatisticsUpdate,
++                                  weak_factory_.GetWeakPtr(), statistics));
++  }
++}
++
+ void StarboardRenderer::OnStatisticsUpdate(const PipelineStatistics& stats) {
+   DCHECK(task_runner_->RunsTasksInCurrentSequence());
+   client_->OnStatisticsUpdate(stats);
+diff --git a/media/starboard/starboard_renderer.h b/media/starboard/starboard_renderer.h
+index 1fa869210..90639c637 100644
+--- a/media/starboard/starboard_renderer.h
++++ b/media/starboard/starboard_renderer.h
+@@ -202,6 +202,10 @@ class MEDIA_EXPORT StarboardRenderer : public Renderer,
+                            int max_buffers,
+                            DemuxerStream::Status status,
+                            DemuxerStream::DecoderBufferVector buffers);
++  // Computes PipelineStatistics deltas since the last call from the running
++  // totals reported by SbPlayerBridge::GetInfo(), and posts them to |client_|
++  // if anything changed.
++  void UpdateStatistics(const SbPlayerBridge::PlayerStatistics& totals);
+   void OnStatisticsUpdate(const PipelineStatistics& stats);
+ 
+   // SbPlayerBridge::Host implementation.
+@@ -333,8 +337,8 @@ class MEDIA_EXPORT StarboardRenderer : public Renderer,
+   double playback_rate_ = 0.;
+   float volume_ = 1.0f;
+ 
+-  uint32_t last_video_frames_decoded_ = 0;
+-  uint32_t last_video_frames_dropped_ = 0;
++  // The totals from SbPlayerBridge as of the last call to UpdateStatistics().
++  SbPlayerBridge::PlayerStatistics last_reported_statistics_;
+ 
+   SbWindow sb_window_ = kSbWindowInvalid;
+ 
+diff --git a/media/starboard/starboard_renderer_unittest.cc b/media/starboard/starboard_renderer_unittest.cc
+index 9d1509bd6..67a976dd7 100644
+--- a/media/starboard/starboard_renderer_unittest.cc
++++ b/media/starboard/starboard_renderer_unittest.cc
+@@ -112,10 +112,10 @@ class StarboardRendererTest : public testing::Test {
+ 
+     SbPlayer player = reinterpret_cast<SbPlayer>(new MockSbPlayer());
+     EXPECT_CALL(mock_sbplayer_interface_, Create(_, _, _, _, _, _, _, _))
+-        .WillOnce(DoAll(SaveArg<3>(&decoder_status_cb_),
+-                        SaveArg<4>(&player_status_cb_),
+-                        SaveArg<5>(&player_error_cb_), SaveArg<6>(&context_),
+-                        Return(player)));
++        .WillOnce(DoAll(
++            SaveArg<2>(&deallocate_sample_cb_), SaveArg<3>(&decoder_status_cb_),
++            SaveArg<4>(&player_status_cb_), SaveArg<5>(&player_error_cb_),
++            SaveArg<6>(&context_), Return(player)));
+ 
+     if (encrypted) {
+       EXPECT_CALL(set_cdm_cb_, Run(true));
+@@ -133,6 +133,96 @@ class StarboardRendererTest : public testing::Test {
+     return &decode_target_graphics_context_provider_;
+   }
+ 
++  // Moves `player` to the playing state: reports kSbPlayerStateInitialized,
++  // then calls StartPlayingFrom(), and records the seek ticket so later
++  // decoder status callbacks are accepted.
++  void StartPlayback(SbPlayer player) {
++    ASSERT_TRUE(player_status_cb_);
++    player_status_cb_(player, context_, kSbPlayerStateInitialized,
++                      /*ticket=*/SB_PLAYER_INITIAL_TICKET);
++    task_environment_.RunUntilIdle();
++
++    EXPECT_CALL(mock_sbplayer_interface_, Seek(player, base::TimeDelta(), _))
++        .WillOnce(SaveArg<2>(&seek_ticket_));
++    renderer_->StartPlayingFrom(base::TimeDelta());
++    task_environment_.RunUntilIdle();
++  }
++
++  // Has the renderer write one sample of `size` bytes of `type` to `player`,
++  // then has `player` deallocate it so SbPlayerBridge counts it as decoded.
++  // Requires InitializeWithAudioAndVideo(), which adds the audio stream at
++  // index 0 and the video stream at index 1, followed by StartPlayback().
++  void WriteAndDeallocateSample(SbPlayer player,
++                                DemuxerStream::Type type,
++                                size_t size) {
++    const bool is_audio = type == DemuxerStream::AUDIO;
++    const SbMediaType sb_type =
++        is_audio ? kSbMediaTypeAudio : kSbMediaTypeVideo;
++
++    DemuxerStream::ReadCB read_cb;
++    EXPECT_CALL(*streams_[is_audio ? 0 : 1], OnRead(_))
++        .WillOnce(
++            Invoke([&](DemuxerStream::ReadCB& cb) { read_cb = std::move(cb); }))
++        .RetiresOnSaturation();
++
++    const void* sample_buffer = nullptr;
++    EXPECT_CALL(mock_sbplayer_interface_, WriteSamples(player, sb_type, _, _))
++        .WillOnce(Invoke([&](SbPlayer /*player*/, SbMediaType /*type*/,
++                             const SbPlayerSampleInfo* sample_infos,
++                             int number_of_sample_infos) {
++          ASSERT_EQ(number_of_sample_infos, 1);
++          EXPECT_EQ(sample_infos[0].buffer_size, static_cast<int>(size));
++          sample_buffer = sample_infos[0].buffer;
++        }))
++        .RetiresOnSaturation();
++
++    ASSERT_TRUE(decoder_status_cb_);
++    decoder_status_cb_(player, context_, sb_type,
++                       kSbPlayerDecoderStateNeedsData, seek_ticket_);
++    task_environment_.RunUntilIdle();
++
++    ASSERT_FALSE(read_cb.is_null());
++    scoped_refptr<DecoderBuffer> buffer =
++        DecoderBuffer::CopyFrom(std::vector<uint8_t>(size, 0xab));
++    buffer->set_timestamp(base::Milliseconds(next_sample_timestamp_ms_++));
++    std::move(read_cb).Run(DemuxerStream::kOk, {buffer});
++    task_environment_.RunUntilIdle();
++
++    ASSERT_NE(sample_buffer, nullptr);
++    ASSERT_TRUE(deallocate_sample_cb_);
++    deallocate_sample_cb_(player, context_, sample_buffer);
++    task_environment_.RunUntilIdle();
++  }
++
++  // Makes SbPlayerGetInfo() report `video_frames_decoded` and
++  // `video_frames_dropped` for `player`.
++  void SetPlayerInfo(SbPlayer player,
++                     int video_frames_decoded,
++                     int video_frames_dropped) {
++    EXPECT_CALL(mock_sbplayer_interface_, GetInfo(player, _))
++        .WillRepeatedly(Invoke([=](SbPlayer /*player*/, SbPlayerInfo* info) {
++          *info = SbPlayerInfo{};
++          info->total_video_frames = video_frames_decoded;
++          info->dropped_video_frames = video_frames_dropped;
++          info->playback_rate = 1.0;
++        }));
++  }
++
++  // Calls GetMediaTime(), which polls SbPlayerBridge and posts statistics
++  // updates, and returns all statistics updates received since the last call.
++  // Note that this verifies and clears all expectations on
++  // `renderer_client_`.
++  std::vector<PipelineStatistics> PollStatistics() {
++    std::vector<PipelineStatistics> stats;
++    EXPECT_CALL(renderer_client_, OnStatisticsUpdate(_))
++        .WillRepeatedly(
++            Invoke([&](const PipelineStatistics& s) { stats.push_back(s); }));
++    renderer_->GetMediaTime();
++    task_environment_.RunUntilIdle();
++    testing::Mock::VerifyAndClearExpectations(&renderer_client_);
++    return stats;
++  }
++
+ #if BUILDFLAG(IS_IOS_TVOS)
+   SbPlayer InitializeUrlPlayer() {
+     renderer_->SetSourceUrl("https://example.com/master.m3u8");
+@@ -169,6 +259,7 @@ class StarboardRendererTest : public testing::Test {
+   StrictMock<MockSbPlayerInterface> mock_sbplayer_interface_;
+   ScopedSbPlayerInterfaceForTesting scoped_sbplayer_interface_{
+       &mock_sbplayer_interface_};
++  SbPlayerDeallocateSampleFunc deallocate_sample_cb_ = nullptr;
+   SbPlayerDecoderStatusFunc decoder_status_cb_ = nullptr;
+   SbPlayerStatusFunc player_status_cb_ = nullptr;
+   SbPlayerErrorFunc player_error_cb_ = nullptr;
+@@ -176,6 +267,8 @@ class StarboardRendererTest : public testing::Test {
+   SbDecodeTargetGraphicsContextProvider
+       decode_target_graphics_context_provider_;
+   std::unique_ptr<StarboardRenderer> renderer_;
++  int next_sample_timestamp_ms_ = 0;
++  int seek_ticket_ = SB_PLAYER_INITIAL_TICKET;
+ #if BUILDFLAG(IS_IOS_TVOS)
+   std::optional<PipelineStatus> init_status_;
+ #endif  // BUILDFLAG(IS_IOS_TVOS)
+@@ -395,6 +488,96 @@ TEST_F(StarboardRendererTest, GetMediaTimeReportsSeekTimeAfterBackwardSeek) {
+   EXPECT_EQ(renderer_->GetMediaTime(), base::Milliseconds(20500));
+ }
+ 
++TEST_F(StarboardRendererTest, StatisticsReportBytesDecodedAsDeltas) {
++  SbPlayer player = InitializeWithAudioAndVideo();
++  ASSERT_NO_FATAL_FAILURE(StartPlayback(player));
++
++  ASSERT_NO_FATAL_FAILURE(
++      WriteAndDeallocateSample(player, DemuxerStream::AUDIO, 4));
++  ASSERT_NO_FATAL_FAILURE(
++      WriteAndDeallocateSample(player, DemuxerStream::VIDEO, 6));
++  SetPlayerInfo(player, /*video_frames_decoded=*/1, /*video_frames_dropped=*/0);
++  std::vector<PipelineStatistics> stats = PollStatistics();
++  ASSERT_EQ(stats.size(), 1u);
++  EXPECT_EQ(stats[0].audio_bytes_decoded, 4u);
++  EXPECT_EQ(stats[0].video_bytes_decoded, 6u);
++  EXPECT_EQ(stats[0].video_frames_decoded, 1u);
++  EXPECT_EQ(stats[0].video_frames_dropped, 0u);
++
++  // The second update must only contain what was decoded since the first one,
++  // as RendererClient accumulates the values it receives.
++  ASSERT_NO_FATAL_FAILURE(
++      WriteAndDeallocateSample(player, DemuxerStream::AUDIO, 8));
++  ASSERT_NO_FATAL_FAILURE(
++      WriteAndDeallocateSample(player, DemuxerStream::VIDEO, 10));
++  SetPlayerInfo(player, /*video_frames_decoded=*/2, /*video_frames_dropped=*/1);
++  stats = PollStatistics();
++  ASSERT_EQ(stats.size(), 1u);
++  EXPECT_EQ(stats[0].audio_bytes_decoded, 8u);
++  EXPECT_EQ(stats[0].video_bytes_decoded, 10u);
++  EXPECT_EQ(stats[0].video_frames_decoded, 1u);
++  EXPECT_EQ(stats[0].video_frames_dropped, 1u);
++}
++
++TEST_F(StarboardRendererTest, StatisticsReportedForAudioBytesOnlyChange) {
++  SbPlayer player = InitializeWithAudioAndVideo();
++  ASSERT_NO_FATAL_FAILURE(StartPlayback(player));
++
++  // No video frames are reported (e.g. audio-only playback), but bytes were
++  // decoded, so an update should still be sent.
++  ASSERT_NO_FATAL_FAILURE(
++      WriteAndDeallocateSample(player, DemuxerStream::AUDIO, 16));
++  SetPlayerInfo(player, /*video_frames_decoded=*/0, /*video_frames_dropped=*/0);
++  std::vector<PipelineStatistics> stats = PollStatistics();
++  ASSERT_EQ(stats.size(), 1u);
++  EXPECT_EQ(stats[0].audio_bytes_decoded, 16u);
++  EXPECT_EQ(stats[0].video_bytes_decoded, 0u);
++  EXPECT_EQ(stats[0].video_frames_decoded, 0u);
++  EXPECT_EQ(stats[0].video_frames_dropped, 0u);
++}
++
++TEST_F(StarboardRendererTest, StatisticsNotReportedWhenNothingChanges) {
++  SbPlayer player = InitializeWithAudioAndVideo();
++  ASSERT_NO_FATAL_FAILURE(StartPlayback(player));
++
++  ASSERT_NO_FATAL_FAILURE(
++      WriteAndDeallocateSample(player, DemuxerStream::AUDIO, 4));
++  ASSERT_NO_FATAL_FAILURE(
++      WriteAndDeallocateSample(player, DemuxerStream::VIDEO, 6));
++  SetPlayerInfo(player, /*video_frames_decoded=*/1, /*video_frames_dropped=*/0);
++  EXPECT_EQ(PollStatistics().size(), 1u);
++
++  // Nothing new was decoded or dropped, so no update should be sent.
++  EXPECT_TRUE(PollStatistics().empty());
++}
++
++TEST_F(StarboardRendererTest, StatisticsContinueAfterSbPlayerCounterReset) {
++  SbPlayer player = InitializeWithAudioAndVideo();
++  ASSERT_NO_FATAL_FAILURE(StartPlayback(player));
++
++  SetPlayerInfo(player, /*video_frames_decoded=*/10,
++                /*video_frames_dropped=*/3);
++  std::vector<PipelineStatistics> stats = PollStatistics();
++  ASSERT_EQ(stats.size(), 1u);
++  EXPECT_EQ(stats[0].video_frames_decoded, 10u);
++  EXPECT_EQ(stats[0].video_frames_dropped, 3u);
++
++  // Some platforms reset the SbPlayer counters, e.g. on seek. Updates should
++  // continue from the reset instead of stalling until the old totals are
++  // exceeded.
++  SetPlayerInfo(player, /*video_frames_decoded=*/4, /*video_frames_dropped=*/1);
++  stats = PollStatistics();
++  ASSERT_EQ(stats.size(), 1u);
++  EXPECT_EQ(stats[0].video_frames_decoded, 4u);
++  EXPECT_EQ(stats[0].video_frames_dropped, 1u);
++
++  SetPlayerInfo(player, /*video_frames_decoded=*/6, /*video_frames_dropped=*/1);
++  stats = PollStatistics();
++  ASSERT_EQ(stats.size(), 1u);
++  EXPECT_EQ(stats[0].video_frames_decoded, 2u);
++  EXPECT_EQ(stats[0].video_frames_dropped, 0u);
++}
++
+ TEST_F(StarboardRendererTest, OnPlayerErrorCallback) {
+   SbPlayer player = InitializeWithAudioAndVideo();
+   ASSERT_TRUE(player_status_cb_);

@@ -7,6 +7,9 @@
  * engine actually plays unless playback is protected. It then restores the user's mute state and lets FluxSpeed reapply its
  * rate. It observes one attribute of one element, and only while `isEnabled` holds (FluxShield and
  * the option both on). It never seeks and never touches content outside an ad.
+ *
+ * Separately, and with the option on or off, it counts the ad breaks the player showed, from the
+ * time updates the session already receives.
  */
 
 /**
@@ -26,6 +29,8 @@ export interface StitchedAdMedia {
 export interface StitchedAdSkipperDeps {
   /** FluxShield and "Speed up remaining ads" both on; the skipper acts only while it returns true. */
   readonly isEnabled: () => boolean;
+  /** FluxShield on: ad breaks that reach the screen are counted. */
+  readonly isCounting?: () => boolean;
   /** Protected titles keep the player rate even during an ad. */
   readonly playerManaged?: () => boolean;
   /** Asks FluxSpeed to stop managing the rate (true) or to reapply it (false). */
@@ -45,6 +50,9 @@ export class StitchedAdSkipper {
   private root: Element | null = null;
   private observer: Pick<MutationObserver, 'observe' | 'disconnect'> | null = null;
   private awaitingContentTime = false;
+  private countedRoot: Element | null = null;
+  private adOnScreen = false;
+  private breaks = 0;
   private saved: { muted: boolean; rate: number; applied?: number } | null = null;
 
   public constructor(private readonly deps: StitchedAdSkipperDeps) {}
@@ -53,6 +61,7 @@ export class StitchedAdSkipper {
   public syncVideo(video: HTMLVideoElement | null): void {
     if (video && this.deps.isEnabled()) this.attach(video, findAdStateElement(video));
     else this.detach();
+    this.countedRoot = findAdStateElement(video);
   }
 
   /** Starts watching the player root of a new playback session; detaches the previous one. */
@@ -90,6 +99,7 @@ export class StitchedAdSkipper {
     this.awaitingContentTime = false;
     this.media = null;
     this.root = null;
+    this.countedRoot = null;
   }
 
   // Restoring playback speed can emit a rate change with the ad's last position.
@@ -99,6 +109,15 @@ export class StitchedAdSkipper {
 
   public onTimeUpdate(): void {
     if (!this.isActive()) this.awaitingContentTime = false;
+    // One read per time update; a break of several ads keeps the class and counts once.
+    const showing = this.countedRoot?.classList?.contains('ad-showing') ?? false;
+    if (showing && !this.adOnScreen && (this.deps.isCounting?.() ?? false)) this.breaks += 1;
+    this.adOnScreen = showing;
+  }
+
+  /** Ad breaks the player showed since the app started while FluxShield was on. */
+  public get adBreaksShown(): number {
+    return this.breaks;
   }
 
   /** True during a detected residual ad, including protected mute-only playback. */

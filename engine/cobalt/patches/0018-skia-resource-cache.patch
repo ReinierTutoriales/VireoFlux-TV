@@ -1,0 +1,219 @@
+diff --git a/gpu/BUILD.gn b/gpu/BUILD.gn
+index 29de4bcb8a..aec244ad6f 100644
+--- a/gpu/BUILD.gn
++++ b/gpu/BUILD.gn
+@@ -553,7 +553,10 @@ test("gpu_unittests") {
+   }
+ 
+   if (is_cobalt) {
+-    sources += [ "command_buffer/common/in_process_raster_payload_unittest.cc" ]
++    sources += [
++      "command_buffer/common/in_process_raster_payload_unittest.cc",
++      "config/skia_limits_unittest.cc",
++    ]
+   }
+ 
+   if (enable_validating_command_decoder) {
+diff --git a/gpu/config/gpu_finch_features.cc b/gpu/config/gpu_finch_features.cc
+index f78fc2c9de..b6fc053343 100644
+--- a/gpu/config/gpu_finch_features.cc
++++ b/gpu/config/gpu_finch_features.cc
+@@ -84,6 +84,26 @@ BASE_FEATURE(kCobaltKeepWebGLContextsOnBackground,
+              "CobaltKeepWebGLContextsOnBackground",
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
++// When enabled, replaces the 2 MB Ganesh (Skia GPU) resource cache budget that
++// Cobalt uses in low-end device mode, which Cobalt turns on by default (see
++// skia_limits.cc). Skia's atlas pages count against this budget and can't be
++// purged while in use (a 2 MB A8 glyph atlas page and a 4 MB small-path atlas
++// page), so with 2 MB the cache stays over budget, and Skia frees and
++// re-creates scratch resources (saveLayer layers, stencil buffers, masks) for
++// every raster task. The parameter lets Finch compare budgets without a binary
++// change.
++BASE_FEATURE(kCobaltGaneshResourceCacheLimit,
++             "CobaltGaneshResourceCacheLimit",
++             base::FEATURE_DISABLED_BY_DEFAULT);
++
++// Budget in MB while kCobaltGaneshResourceCacheLimit is enabled. Values above
++// 256 MB are capped. Non-positive values keep the 2 MB default.
++BASE_FEATURE_PARAM(int,
++                   kCobaltGaneshResourceCacheLimitMb,
++                   &kCobaltGaneshResourceCacheLimit,
++                   "CobaltGaneshResourceCacheLimit_mb",
++                   16);
++
+ #if BUILDFLAG(IS_ANDROID)
+ // When enabled, uses Android SurfaceControl for the display compositor with
+ // Starboard media, removes the primary UI plane, and releases VizBufferQueue UI
+diff --git a/gpu/config/gpu_finch_features.h b/gpu/config/gpu_finch_features.h
+index 303138fb56..88fd43d4f6 100644
+--- a/gpu/config/gpu_finch_features.h
++++ b/gpu/config/gpu_finch_features.h
+@@ -27,6 +27,8 @@ GPU_EXPORT BASE_DECLARE_FEATURE(kCobaltDecodedImagesMetrics);
+ GPU_EXPORT BASE_DECLARE_FEATURE_PARAM(base::TimeDelta,
+                                        kCobaltDecodedImagesMetricsInterval);
+ GPU_EXPORT BASE_DECLARE_FEATURE(kCobaltKeepWebGLContextsOnBackground);
++GPU_EXPORT BASE_DECLARE_FEATURE(kCobaltGaneshResourceCacheLimit);
++GPU_EXPORT BASE_DECLARE_FEATURE_PARAM(int, kCobaltGaneshResourceCacheLimitMb);
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ GPU_EXPORT BASE_DECLARE_FEATURE(kCobaltRemoveUiPlaneDuringFullscreenVideo);
+diff --git a/gpu/config/skia_limits.cc b/gpu/config/skia_limits.cc
+index 0f22aba87b..c99ddb6a57 100644
+--- a/gpu/config/skia_limits.cc
++++ b/gpu/config/skia_limits.cc
+@@ -10,10 +10,38 @@
+ #include "build/build_config.h"
+ #include "components/miracle_parameter/common/public/miracle_parameter.h"
+ 
++#if BUILDFLAG(IS_COBALT)
++#include <algorithm>
++
++#include "base/feature_list.h"
++#include "gpu/config/gpu_finch_features.h"
++#endif  // BUILDFLAG(IS_COBALT)
++
+ namespace gpu {
+ 
+ namespace {
+ 
++#if BUILDFLAG(IS_COBALT)
++// Returns the Ganesh resource cache budget that Cobalt uses in low-end device
++// mode: 2 MB, or the features::kCobaltGaneshResourceCacheLimitMb value while
++// features::kCobaltGaneshResourceCacheLimit is enabled.
++size_t GetCobaltLowEndGaneshResourceCacheBytes() {
++  constexpr size_t kOneMb = 1024 * 1024;
++  constexpr size_t kLowEndCobaltMaxResourceCacheBytes = 2 * kOneMb;
++  if (base::FeatureList::IsEnabled(
++          ::features::kCobaltGaneshResourceCacheLimit)) {
++    const int limit_mb = ::features::kCobaltGaneshResourceCacheLimitMb.Get();
++    if (limit_mb > 0) {
++      // Values above 256 MB, the upstream high-end default, are capped. This
++      // also keeps the byte count within a 32-bit size_t.
++      constexpr int kMaxLimitMb = 256;
++      return static_cast<size_t>(std::min(limit_mb, kMaxLimitMb)) * kOneMb;
++    }
++  }
++  return kLowEndCobaltMaxResourceCacheBytes;
++}
++#endif  // BUILDFLAG(IS_COBALT)
++
+ BASE_FEATURE(kGrCacheLimitsFeature,
+              "GrCacheLimitsFeature",
+              base::FEATURE_ENABLED_BY_DEFAULT);
+@@ -94,8 +122,7 @@ void DetermineGrCacheLimitsFromAvailableMemory(
+ #if !BUILDFLAG(IS_NACL)
+   if (base::SysInfo::IsLowEndDevice()) {
+ #if BUILDFLAG(IS_COBALT)
+-    constexpr size_t kLowEndCobaltMaxResourceCacheBytes = 2 * 1024 * 1024;
+-    *max_resource_cache_bytes = kLowEndCobaltMaxResourceCacheBytes;
++    *max_resource_cache_bytes = GetCobaltLowEndGaneshResourceCacheBytes();
+ #else
+     *max_resource_cache_bytes = GetMaxLowEndGaneshResourceCacheBytes();
+ #endif
+diff --git a/gpu/config/skia_limits_unittest.cc b/gpu/config/skia_limits_unittest.cc
+new file mode 100644
+index 0000000000..a12a6a4d64
+--- /dev/null
++++ b/gpu/config/skia_limits_unittest.cc
+@@ -0,0 +1,100 @@
++// Copyright 2026 The Cobalt Authors. All Rights Reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++#include "gpu/config/skia_limits.h"
++
++#include <stddef.h>
++
++#include "base/base_switches.h"
++#include "base/command_line.h"
++#include "base/feature_list.h"
++#include "base/test/scoped_command_line.h"
++#include "base/test/scoped_feature_list.h"
++#include "gpu/config/gpu_finch_features.h"
++#include "testing/gtest/include/gtest/gtest.h"
++
++namespace gpu {
++namespace {
++
++constexpr size_t kOneMb = 1024 * 1024;
++
++// Returns the Ganesh resource cache budget that
++// DetermineGrCacheLimitsFromAvailableMemory() picks in low-end device mode,
++// which Cobalt turns on by default. base::SysInfo::IsLowEndDevice() checks
++// --enable-low-end-device-mode on every call, so the switch takes effect here.
++size_t LowEndGaneshResourceCacheBytes() {
++  base::test::ScopedCommandLine scoped_command_line;
++  scoped_command_line.GetProcessCommandLine()->AppendSwitch(
++      switches::kEnableLowEndDeviceMode);
++  size_t max_resource_cache_bytes = 0;
++  size_t max_glyph_cache_texture_bytes = 0;
++  DetermineGrCacheLimitsFromAvailableMemory(&max_resource_cache_bytes,
++                                            &max_glyph_cache_texture_bytes);
++  return max_resource_cache_bytes;
++}
++
++TEST(CobaltGaneshResourceCacheLimitTest, DisabledByDefaultKeeps2Mb) {
++  base::test::ScopedFeatureList scoped_features;
++  scoped_features.InitWithEmptyFeatureAndFieldTrialLists();
++
++  EXPECT_FALSE(base::FeatureList::IsEnabled(
++      ::features::kCobaltGaneshResourceCacheLimit));
++  EXPECT_EQ(LowEndGaneshResourceCacheBytes(), 2 * kOneMb);
++}
++
++TEST(CobaltGaneshResourceCacheLimitTest, EnabledDefaultsTo16Mb) {
++  base::test::ScopedFeatureList scoped_features;
++  scoped_features.InitAndEnableFeature(
++      ::features::kCobaltGaneshResourceCacheLimit);
++
++  EXPECT_EQ(LowEndGaneshResourceCacheBytes(), 16 * kOneMb);
++}
++
++// Verifies that low-end Cobalt devices read the Ganesh resource cache budget
++// from kCobaltGaneshResourceCacheLimit through
++// DetermineGrCacheLimitsFromAvailableMemory().
++TEST(CobaltGaneshResourceCacheLimitTest, UsesFeatureParamInLowEndMode) {
++  base::test::ScopedFeatureList scoped_features;
++  scoped_features.InitAndEnableFeatureWithParameters(
++      ::features::kCobaltGaneshResourceCacheLimit,
++      {{::features::kCobaltGaneshResourceCacheLimitMb.name, "8"}});
++
++  EXPECT_EQ(LowEndGaneshResourceCacheBytes(), 8 * kOneMb);
++}
++
++TEST(CobaltGaneshResourceCacheLimitTest, NonPositiveParamKeeps2Mb) {
++  for (const char* value : {"0", "-1"}) {
++    base::test::ScopedFeatureList scoped_features;
++    scoped_features.InitAndEnableFeatureWithParameters(
++        ::features::kCobaltGaneshResourceCacheLimit,
++        {{::features::kCobaltGaneshResourceCacheLimitMb.name, value}});
++
++    EXPECT_EQ(LowEndGaneshResourceCacheBytes(), 2 * kOneMb) << value;
++  }
++}
++
++// 4096 and INT_MAX would wrap around a 32-bit size_t without the cap.
++TEST(CobaltGaneshResourceCacheLimitTest, ParamIsCappedAt256Mb) {
++  for (const char* value : {"256", "257", "4096", "2147483647"}) {
++    base::test::ScopedFeatureList scoped_features;
++    scoped_features.InitAndEnableFeatureWithParameters(
++        ::features::kCobaltGaneshResourceCacheLimit,
++        {{::features::kCobaltGaneshResourceCacheLimitMb.name, value}});
++
++    EXPECT_EQ(LowEndGaneshResourceCacheBytes(), 256 * kOneMb) << value;
++  }
++}
++
++}  // namespace
++}  // namespace gpu

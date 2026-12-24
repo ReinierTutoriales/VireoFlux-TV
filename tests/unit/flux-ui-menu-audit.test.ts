@@ -12,7 +12,7 @@ describe('FluxUI menu audit 2026-12-19', () => {
     for (const id of ['smartSpeed.enabled', 'captions.enabled', 'ui.freshAutoplay', 'ui.discoveryEnabled', 'ui.discoveryDays', 'playback.info', 'smartSkip.savedTime']) {
       expect(MENU_ROW_IDS).not.toContain(id);
     }
-    for (const id of ['smartSpeed.preservesPitch', 'smartSpeed.channelRate', 'smartSpeed.defaultRate', 'captions.textColor', 'discover.clear']) {
+    for (const id of ['smartSpeed.channelRate', 'smartSpeed.defaultRate', 'captions.textColor', 'discover.clear']) {
       expect(disabledDependency(id, s)).toBeNull();
     }
   });
@@ -23,37 +23,30 @@ describe('FluxUI menu audit 2026-12-19', () => {
     const ui = new FluxUIModule({ config: store, document: null });
     ui.enable();
     ui.open();
-    expect(ui.openPage('Captions')).toBe(true);
-    // Every value is a list: OK opens it on the stored option, Down moves, OK stores and returns.
+    // Every value is a selector: Left and Right move over its options and it stores where it stops.
     const choose = async (id: string, value: string): Promise<void> => {
       const position = ui.pageRows(ui.getView()).indexOf(id);
-      for (let i = 0; i < 12 && ui.getFocusedIndex() !== position; i += 1) {
-        await ui.handleKeyDown(ui.getFocusedIndex() < position ? 'ArrowDown' : 'ArrowUp');
-      }
-      expect(ui.getFocusedIndex()).toBe(position);
-      await ui.handleKeyDown('Enter');
-      expect(ui.getOpenChoice()).toBe(id);
-      const target = ui.choiceOptions(id).indexOf(value);
-      for (let i = 0; i < 12 && ui.getFocusedIndex() !== target; i += 1) {
-        await ui.handleKeyDown(ui.getFocusedIndex() < target ? 'ArrowDown' : 'ArrowUp');
-      }
-      await ui.handleKeyDown('Enter');
-      expect(ui.getOpenChoice()).toBeNull();
+      while (ui.getFocusedIndex() !== position) ui.routeKey(ui.getFocusedIndex() < position ? 'ArrowDown' : 'ArrowUp');
+      const options = ui.choiceOptions(id);
+      const from = options.indexOf(ui.choiceValue(id) ?? '');
+      const target = options.indexOf(value);
+      expect(Math.min(from, target), id).toBeGreaterThanOrEqual(0);
+      for (let i = from; i !== target; i += Math.sign(target - from)) ui.routeKey(target > from ? 'ArrowRight' : 'ArrowLeft');
+      await ui.settled();
       expect(ui.getFocusedIndex()).toBe(position);
     };
+    expect(ui.openPage('CaptionStyle')).toBe(true);
     await choose('captions.textColor', 'yellow');
     expect(store.get().captions.textColor).toBe('#FFFF00');
-    await choose('captions.backgroundColor', 'bg100');
-    expect(store.get().captions.backgroundColor).toBe('rgba(0, 0, 0, 1)');
     await choose('captions.edgeStyle', 'edge-raised');
     expect(store.get().captions.edgeStyle).toBe('raised');
+    expect(ui.openPage('Audio')).toBe(true);
+    await choose('captions.backgroundColor', 'bg100');
+    expect(store.get().captions.backgroundColor).toBe('rgba(0, 0, 0, 1)');
     const css = captionStyleCss(store.get().captions);
     expect(css).toContain('color:#FFFF00');
     expect(css).toContain('background-color:rgba(0, 0, 0, 1)');
-    // Left returns to the main menu, as Back does.
-    await ui.handleKeyDown('ArrowLeft');
-    expect(ui.getView()).toBe('menu');
-    expect(ui.openPage('Interface')).toBe(true);
+    expect(ui.openPage('System')).toBe(true);
     for (const locale of ['es', 'en', 'auto']) {
       await choose('ui.locale', locale);
       expect(store.get().ui.locale).toBe(locale);
@@ -61,7 +54,7 @@ describe('FluxUI menu audit 2026-12-19', () => {
     ui.dispose();
   });
 
-  it('lists numbered quality levels only, adds HDR forms only on HDR TVs, and reads the old Screen max as the default', async () => {
+  it('lists numbered quality levels only, on SDR and HDR TVs, and reads the old Screen max as the default', async () => {
     const storage = new InMemoryStorageAdapter();
     await storage.writeAtomic('vireoplay.settings', JSON.stringify({ schemaVersion: 5, smartSpeed: { preferredQuality: 'screen', preferHdr: true } }));
     const store = new ConfigurationStore(storage);
@@ -86,15 +79,15 @@ describe('FluxUI menu audit 2026-12-19', () => {
       expect(ui.getFocusedIndex()).toBe(9);
       ui.routeKey('Enter');
       await ui.settled();
-      expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '144p', preferHdr: false });
-      // On an HDR TV each level has an HDR form ahead of it.
+      expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '144p', preferHdr: true });
+      // On an HDR TV the list is the same: HDR is a switch, and picking a level keeps it.
       env = { outputLines: 2160, supportsHdr: true };
       expect(await ui.activateRow(row)).toBe(true);
-      expect(ui.getFocusedIndex()).toBe(19);
+      expect(ui.getFocusedIndex()).toBe(9);
       ui.routeKey('ArrowUp');
       ui.routeKey('Enter');
       await ui.settled();
-      expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '144p', preferHdr: true });
+      expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '240p', preferHdr: true });
     } finally {
       ui.dispose();
     }
@@ -109,32 +102,19 @@ it('keeps the focused resolution across HDR changes', async () => {
     getChoiceEnv: () => ({ outputLines: 2160, supportsHdr: hdr }) });
   ui.initialize();
   ui.enable();
-  const open = (): boolean => ui.openChoiceList('smartSpeed.preferredQuality');
-  const focused = (): string | undefined => ['4320p', '2880p', '2160p', '1440p'][ui.getFocusedIndex()];
   try {
-    // Opened with no choice, the list focuses the level of the 2160-line mode (after its HDR form).
-    expect(open()).toBe(true);
-    expect(ui.getFocusedIndex()).toBe(5);
-    // HDR goes away before OK: the focused 4K entry is still the one stored.
-    hdr = false;
+    // Opened with no choice, the list focuses the level of the 2160-line mode.
+    expect(ui.openChoiceList('smartSpeed.preferredQuality')).toBe(true);
+    expect(ui.getFocusedIndex()).toBe(2);
+    // HDR goes away and returns while the list is open: focus and the stored level stay on 4K.
+    for (hdr of [false, true, false]) {
+      ui.refreshDisplayChoices();
+      expect(ui.getFocusedIndex()).toBe(2);
+    }
+    const { preferHdr } = store.get().smartSpeed;
     ui.routeKey('Enter');
     await ui.settled();
-    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '2160p', preferHdr: false });
-    // Reopened on an SDR list, then HDR returns: focus stays on 4K, now after 4K HDR.
-    expect(open()).toBe(true);
-    expect(focused()).toBe('2160p');
-    hdr = true;
-    ui.refreshDisplayChoices();
-    expect(ui.getFocusedIndex()).toBe(5);
-    ui.routeKey('ArrowUp');
-    // HDR goes away with 4K HDR focused: focus falls back to 4K.
-    hdr = false;
-    ui.refreshDisplayChoices();
-    expect(focused()).toBe('2160p');
-    for (let i = 0; i < 2; i++) ui.routeKey('ArrowUp');
-    ui.routeKey('Enter');
-    await ui.settled();
-    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '4320p', preferHdr: false });
+    expect(store.get().smartSpeed).toMatchObject({ preferredQuality: '2160p', preferHdr });
   } finally {
     ui.dispose();
   }

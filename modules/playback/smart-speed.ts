@@ -4,23 +4,26 @@ import type { FeatureModule } from '../../core/lifecycle/module-registry.js';
 import type { PlaybackStateMachine } from '../../core/lifecycle/playback-state-machine.js';
 
 /**
- * Minimal typed surface over standard HTMLMediaElement speed and pitch properties.
+ * Minimal typed surface over standard HTMLMediaElement speed properties.
  * Uses native DOM events (`ratechange`) with zero permanent polling.
  */
 export interface MediaSpeedTarget {
   playbackRate: number;
   defaultPlaybackRate: number;
-  preservesPitch?: boolean;
   addEventListener(type: 'ratechange', listener: () => void): void;
   removeEventListener(type: 'ratechange', listener: () => void): void;
 }
 
 const MIN_PLAYBACK_RATE = 0.25;
 const MAX_PLAYBACK_RATE = 4.0;
+/** While a video starts, a rate back at 1 comes from the player's setup, not from the viewer. */
+const START_WINDOW_MS = 3000;
+/** Stops a player that insists on its own rate from causing an endless exchange. */
+const MAX_START_REAPPLIES = 3;
 
 /**
  * SmartSpeed module implementing configurable presets, per-channel speed overrides,
- * pitch preservation, and automatic reapplication across session replacements.
+ * and automatic reapplication across session replacements. The engine always keeps the pitch.
  */
 export class SmartSpeedModule implements FeatureModule {
   public readonly id = 'smart-speed';
@@ -32,6 +35,9 @@ export class SmartSpeedModule implements FeatureModule {
   private applyingInternalChange = false;
   /** While true another module (the stitched ad fallback) owns the rate. */
   private held = false;
+  private startReapplies = 0;
+  /** When the video counts as started; null before it first plays. */
+  private startedAt: number | null = null;
   /** While true (a DRM title) the player keeps its own rate; saved speeds are not applied. */
   private playerManaged = false;
   private readonly cleanups: DisposeFn[] = [];
@@ -46,6 +52,14 @@ export class SmartSpeedModule implements FeatureModule {
       return;
     }
     const snapshot = this.playback.getSnapshot();
+    if (
+      actual === 1 && !this.playerManaged && this.resolveTargetRate() !== 1 &&
+      this.startReapplies < MAX_START_REAPPLIES && (this.startedAt === null || performance.now() < this.startedAt)
+    ) {
+      this.startReapplies += 1;
+      this.applyEffectiveRate();
+      return;
+    }
     if (snapshot.sessionId > 0) {
       this.playback.updateSession({
         sessionId: snapshot.sessionId,
@@ -74,11 +88,14 @@ export class SmartSpeedModule implements FeatureModule {
 
     this.cleanups.push(
       this.playback.on('sessionStarted', () => {
+        this.startReapplies = 0;
+        this.startedAt = null;
         this.applyEffectiveRate();
       }),
     );
     this.cleanups.push(
       this.playback.on('stateChanged', ({ previous, current }) => {
+        if (current.phase === 'playing') this.startedAt ??= performance.now() + START_WINDOW_MS;
         if (previous.sessionId === current.sessionId && previous.channelId !== current.channelId) {
           this.applyEffectiveRate();
         }
@@ -89,8 +106,7 @@ export class SmartSpeedModule implements FeatureModule {
         const before = previous.smartSpeed;
         const after = current.smartSpeed;
         const channelId = this.playback.getSnapshot().channelId;
-        if (before.preservesPitch !== after.preservesPitch ||
-            targetRate(before, channelId) !== targetRate(after, channelId)) {
+        if (targetRate(before, channelId) !== targetRate(after, channelId)) {
           this.applyEffectiveRate();
         }
       }),
@@ -110,7 +126,7 @@ export class SmartSpeedModule implements FeatureModule {
     this.flushSubscriptions();
     if (this.mediaTarget) {
       this.mediaTarget.removeEventListener('ratechange', this.handleExternalRateChange);
-      this.applySessionRate(1, true);
+      this.applySessionRate(1);
     }
   }
 
@@ -204,16 +220,14 @@ export class SmartSpeedModule implements FeatureModule {
     if (this.playerManaged) {
       // The element can still carry the saved speed of the previous title. Only this module sets
       // the default rate, so another value than 1 is ours to undo.
-      if (this.mediaTarget.defaultPlaybackRate !== 1) this.applySessionRate(1, true);
+      if (this.mediaTarget.defaultPlaybackRate !== 1) this.applySessionRate(1);
       return;
     }
-    const settings = this.config.get().smartSpeed;
-    const desired = this.resolveTargetRate();
-    this.applySessionRate(desired, settings.preservesPitch);
+    this.applySessionRate(this.resolveTargetRate());
   }
 
-  private applySessionRate(rate: number, preservesPitch: boolean): void {
-    const accepted = this.writeMediaRate(rate, preservesPitch);
+  private applySessionRate(rate: number): void {
+    const accepted = this.writeMediaRate(rate);
     const snapshot = this.playback.getSnapshot();
     if (snapshot.sessionId > 0) {
       this.playback.updateSession({
@@ -223,7 +237,7 @@ export class SmartSpeedModule implements FeatureModule {
     }
   }
 
-  private writeMediaRate(rate: number, preservesPitch: boolean): number {
+  private writeMediaRate(rate: number): number {
     if (!this.mediaTarget) {
       return rate;
     }
@@ -231,9 +245,6 @@ export class SmartSpeedModule implements FeatureModule {
     try {
       this.mediaTarget.defaultPlaybackRate = rate;
       this.mediaTarget.playbackRate = rate;
-      if ('preservesPitch' in this.mediaTarget) {
-        this.mediaTarget.preservesPitch = preservesPitch;
-      }
       const accepted = this.mediaTarget.playbackRate;
       return isValidRate(accepted) ? accepted : 1;
     } finally {

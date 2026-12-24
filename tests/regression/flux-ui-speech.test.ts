@@ -106,14 +106,21 @@ describe('FluxUI speech with the system screen reader', () => {
     ui.enable();
     ui.open();
     expect(spoken).toHaveLength(1);
-    expect(spoken[0]).toBe('FluxShield. Ad blocking. Off');
+    expect(spoken[0]).toMatch(/^Ads\. \S/);
     press('ArrowDown');
     expect(spoken).toHaveLength(2);
-    expect(spoken[1]).toMatch(/^FluxVideo\. Quality and codec/);
+    expect(spoken[1]).toMatch(/^Home and lists\. \S/);
     // Focus that cannot move does not repeat the row.
     press('ArrowUp');
     press('ArrowUp');
     expect(spoken).toHaveLength(3);
+    // Rows add their state: a switch, then a selector's option and each step of it.
+    press('Enter');
+    expect(spoken.at(-1)).toMatch(/^Block ads\. .*\. Off$/);
+    ui.openPage('Playback');
+    expect(spoken.at(-1)).toMatch(/\. 1x$/);
+    press('ArrowRight');
+    expect(spoken.at(-1)).toMatch(/\. 1\.25x$/);
     ui.dispose();
   });
 

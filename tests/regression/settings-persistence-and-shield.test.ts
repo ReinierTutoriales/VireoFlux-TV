@@ -42,6 +42,17 @@ describe('settings persistence (regression: settings were kept only in memory)',
     expect(restored.smartSpeed.defaultRate).toBe(1.75);
   });
 
+  it('starts settings of earlier versions with the normal size and contrast, and refuses unknown sizes', async () => {
+    const area = new FakeStorageArea();
+    const load = async (ui: object) => {
+      area.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ schemaVersion: 5, ui }));
+      return (await new ConfigurationStore(new WebStorageAdapter(area)).load()).ui;
+    };
+    expect(await load({ theme: 'standard' })).toMatchObject({ theme: 'standard', menuSize: 'normal', highContrast: false });
+    expect(await load({ menuSize: 'larger', highContrast: true })).toMatchObject({ menuSize: 'larger', highContrast: true });
+    expect(await load({ menuSize: 'huge', highContrast: 1 })).toMatchObject({ menuSize: 'normal', highContrast: false });
+  });
+
   it('uses the persistent adapter when Web Storage is usable', () => {
     const area = new FakeStorageArea();
     const adapter = createSettingsStorage({ localStorage: area as unknown as Storage });
@@ -119,7 +130,7 @@ describe('key activation (regression: handled decision was only known after an a
 
     // The DOM listener calls preventDefault() from this synchronous return value.
     expect(ui.routeKey('Enter')).toBe(true);
-    expect(ui.getView()).toBe('Protection');
+    expect(ui.getView()).toBe('Ads');
     expect(ui.routeKey('Enter')).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(store.get().contentFilter.enabled).toBe(true);

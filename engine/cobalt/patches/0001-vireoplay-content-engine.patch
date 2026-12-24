@@ -1105,10 +1105,10 @@ index 0000000..4174966
 +}
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.cc b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..e1c7a90
+index 0000000..f5e4838
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
-@@ -0,0 +1,618 @@
+@@ -0,0 +1,672 @@
 +#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
 +
 +#include <array>
@@ -1151,6 +1151,25 @@ index 0000000..e1c7a90
 +  constexpr std::string_view endpoint = "https://www.youtube.com/youtubei/v1/player";
 +  return url == endpoint ||
 +         (url.starts_with(endpoint) && url[endpoint.size()] == '?');
++}
++
++// https://<host>.googlevideo.com/initplayback, with a query or path parameters.
++bool IsStreamStart(std::string_view url) {
++  constexpr std::string_view scheme = "https://";
++  if (!url.starts_with(scheme)) {
++    return false;
++  }
++  url.remove_prefix(scheme.size());
++  const size_t slash = url.find('/');
++  if (slash == std::string_view::npos ||
++      !url.substr(0, slash).ends_with(".googlevideo.com")) {
++    return false;
++  }
++  url.remove_prefix(slash);
++  constexpr std::string_view path = "/initplayback";
++  return url.starts_with(path) &&
++         (url.size() == path.size() || url[path.size()] == '?' ||
++          url[path.size()] == '/');
 +}
 +
 +// Prune rules name endpoints under this prefix only. Checked before the filter,
@@ -1405,6 +1424,8 @@ index 0000000..e1c7a90
 +  Count(ContentEngineCounter::kRequestsExamined);
 +  if (blocked) {
 +    Count(ContentEngineCounter::kRequestsBlocked);
++  } else if (IsStreamStart(request_url.spec())) {
++    Count(ContentEngineCounter::kStreamStartsAllowed);
 +  }
 +  return blocked;
 +}
@@ -1516,7 +1537,11 @@ index 0000000..e1c7a90
 +    const GURL& url,
 +    base::span<const uint8_t> body) const {
 +  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid() ||
-+      body.empty() || body.size() > vireoplay_request_max_bytes()) {
++      body.empty()) {
++    return std::nullopt;
++  }
++  if (body.size() > vireoplay_request_max_bytes()) {
++    RecordUnmarkedRequest(url, ContentEngineCounter::kUnmarkedForm);
 +    return std::nullopt;
 +  }
 +  scoped_refptr<RefCountedFilterHandle> handle;
@@ -1539,6 +1564,7 @@ index 0000000..e1c7a90
 +          body.size(), marked.data(), marked.size(),
 +          &marked_length) != VIREOPLAY_RESPONSE_PRUNED ||
 +      marked_length > marked.size()) {
++    RecordUnmarkedRequest(url, ContentEngineCounter::kUnmarkedContent);
 +    return std::nullopt;
 +  }
 +  marked.resize(marked_length);
@@ -1562,6 +1588,7 @@ index 0000000..e1c7a90
 +          body.size())) {
 +    // Same length, only the wait values changed.
 +    DVLOG(1) << "VireoPlay ContentEngine: capped a streaming wait";
++    Count(ContentEngineCounter::kStreamWaitsCapped);
 +    return body;
 +  }
 +  if (handle && enabled_.load(std::memory_order_acquire)) {
@@ -1620,6 +1647,30 @@ index 0000000..e1c7a90
 +  }
 +}
 +
++void ContentEngineService::RecordUnmarkedRequest(
++    const GURL& url,
++    ContentEngineCounter reason) const {
++  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid()) {
++    return;
++  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  scoped_refptr<const base::RefCountedData<std::string>> options;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++    options = response_options_;
++  }
++  if (handle && vireoplay_content_filter_request_applies(
++                    handle->get(), url.spec().c_str(),
++                    options ? options->data.c_str() : nullptr)) {
++    Count(reason);
++  }
++}
++
++void ContentEngineService::RecordStreamWithoutLength() const {
++  Count(ContentEngineCounter::kStreamsWithoutLength);
++}
++
 +std::string ContentEngineService::GetCountersJson() const {
 +  // In ContentEngineCounter order.
 +  constexpr std::array<const char*,
@@ -1629,7 +1680,10 @@ index 0000000..e1c7a90
 +                "responsesCleaned",   "playerResponsesCleaned",
 +                "responsesUnmatched", "keptByOption",
 +                "skippedStatus",      "skippedType",
-+                "skippedSize",        "skippedUnreadable"};
++                "skippedSize",        "skippedUnreadable",
++                "streamStartsAllowed", "unmarkedForm",
++                "unmarkedContent",
++                "streamWaitsCapped",  "streamsWithoutLength"};
 +  base::Value::Dict dict;
 +  for (size_t i = 0; i < kNames.size(); ++i) {
 +    dict.Set(kNames[i], static_cast<double>(
@@ -1729,10 +1783,10 @@ index 0000000..e1c7a90
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.h b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..65f6740
+index 0000000..dfd414c
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,211 @@
 +#ifndef COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1774,6 +1828,17 @@ index 0000000..65f6740
 +  kSkippedType,
 +  kSkippedSize,
 +  kSkippedUnreadable,
++  // Stream starts (`initplayback`) that no rule blocked. They can carry a player
++  // response inside the stream, where the JSON rules do not reach.
++  kStreamStartsAllowed,
++  // Playback requests sent without the no-ads mark, by reason: a body the
++  // engine does not read, or a body with nothing to mark.
++  kUnmarkedForm,
++  kUnmarkedContent,
++  // Streaming waits lowered to the cap, and responses that could not be checked
++  // for one because they declare no length.
++  kStreamWaitsCapped,
++  kStreamsWithoutLength,
 +  kCount,
 +};
 +
@@ -1877,6 +1942,14 @@ index 0000000..65f6740
 +  // names its endpoint. Other responses, media included, are not counted.
 +  void RecordSkippedResponse(const GURL& url, ContentEngineCounter reason) const;
 +
++  // Counts a request sent without the no-ads mark, when the active rules mark
++  // requests to its endpoint. Other requests are not counted.
++  void RecordUnmarkedRequest(const GURL& url,
++                             ContentEngineCounter reason) const;
++
++  // Counts a streaming response whose wait was not checked for lack of a length.
++  void RecordStreamWithoutLength() const;
++
 +  // Returns the totals as a JSON object of numbers.
 +  std::string GetCountersJson() const;
 +
@@ -1944,10 +2017,10 @@ index 0000000..641def6
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..2f63447
+index 0000000..e0f01e4
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,964 @@
+@@ -0,0 +1,1003 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -2411,6 +2484,8 @@ index 0000000..2f63447
 +    return terminal.last_request_body();
 +  };
 +  EXPECT_EQ(send(kPlayerUrl), marked);
++  // The combined watch request nests the same context under playerRequest.
++  EXPECT_EQ(send("https://www.youtube.com/youtubei/v1/get_watch"), marked);
 +  // Other endpoints are sent unchanged.
 +  EXPECT_EQ(send("https://www.youtube.com/youtubei/v1/next"), original);
 +  // With "Fast-forward video ads" the player runs its ads: no mark.
@@ -2421,6 +2496,43 @@ index 0000000..2f63447
 +  service->SetEnabled(false);
 +  EXPECT_EQ(send(kPlayerUrl), original);
 +  service->SetEnabled(true);
++}
++
++TEST_F(ContentEngineEndToEndTest, CountsPlaybackThatTheRulesDoNotReach) {
++  auto* service = ContentEngineService::GetInstance();
++  service->ResetForTesting();
++  ASSERT_TRUE(service->EnsureBundledRulesLoaded());
++  auto count = [service](const char* name) {
++    const auto json = base::JSONReader::ReadDict(service->GetCountersJson());
++    return json ? json->FindDouble(name).value_or(-1) : -1;
++  };
++  FakeTerminalURLLoaderFactory terminal;
++  auto factory = BuildInterceptedFactory(&terminal);
++  auto fetch = [&](const std::string& url) {
++    EXPECT_EQ(ExecuteRequest(factory.get(), GURL(url),
++                             network::mojom::RequestDestination::kEmpty,
++                             /*out_client=*/nullptr, kTvOrigin, "POST"),
++              net::OK);
++  };
++  terminal.SetResponse("application/vnd.yt-ump", "x");
++  fetch("https://rr1.googlevideo.com/initplayback?source=youtube&c=TVHTML5");
++  EXPECT_EQ(count("streamStartsAllowed"), 1);
++  EXPECT_EQ(count("streamsWithoutLength"), 0);
++  fetch("https://rr1.googlevideo.com/videoplayback?sabr=1&rn=2");
++  EXPECT_EQ(count("streamStartsAllowed"), 1);
++  EXPECT_EQ(count("streamsWithoutLength"), 1);
++
++  const std::vector<uint8_t> unreadable = {0x1f, 0x8b};
++  EXPECT_FALSE(service->MarkPlayerRequest(GURL(kPlayerUrl), unreadable));
++  EXPECT_EQ(count("unmarkedContent"), 1);
++  const std::vector<uint8_t> large(65 * 1024, ' ');
++  EXPECT_FALSE(service->MarkPlayerRequest(GURL(kPlayerUrl), large));
++  EXPECT_EQ(count("unmarkedForm"), 1);
++  EXPECT_FALSE(service->MarkPlayerRequest(
++      GURL("https://www.youtube.com/youtubei/v1/get_watch"), unreadable));
++  EXPECT_FALSE(service->MarkPlayerRequest(
++      GURL("https://www.youtube.com/youtubei/v1/next"), unreadable));
++  EXPECT_EQ(count("unmarkedContent"), 2);
 +}
 +
 +TEST_F(ContentEngineEndToEndTest, CapsTheWaitOfASmallStreamingResponse) {
@@ -2914,10 +3026,10 @@ index 0000000..2f63447
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000..72f90f4
+index 0000000..63aa1bd
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,749 @@
+@@ -0,0 +1,756 @@
 +#include "cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -3270,11 +3382,16 @@ index 0000000..72f90f4
 +    // example after decompression) carries media and streams on at once.
 +    if (head.mime_type == "application/vnd.yt-ump") {
 +      const size_t limit = vireoplay_stream_policy_max_bytes();
-+      return head.content_length > 0 &&
-+                     head.content_length <= static_cast<int64_t>(limit) &&
-+                     service->ShouldRewriteStreamResponse(current_url_)
-+                 ? limit
-+                 : 0;
++      if (head.content_length == 0 ||
++          head.content_length > static_cast<int64_t>(limit) ||
++          !service->ShouldRewriteStreamResponse(current_url_)) {
++        return 0;
++      }
++      if (head.content_length < 0) {
++        service->RecordStreamWithoutLength();
++        return 0;
++      }
++      return limit;
 +    }
 +    if (head.mime_type != "application/json") {
 +      service->RecordSkippedResponse(current_url_,
@@ -3547,6 +3664,8 @@ index 0000000..72f90f4
 +        *request.request_body->elements();
 +    if (elements.size() != 1 ||
 +        elements[0].type() != network::DataElement::Tag::kBytes) {
++      service.RecordUnmarkedRequest(request.url,
++                                    ContentEngineCounter::kUnmarkedForm);
 +      return std::nullopt;
 +    }
 +    std::optional<std::vector<uint8_t>> body = service.MarkPlayerRequest(

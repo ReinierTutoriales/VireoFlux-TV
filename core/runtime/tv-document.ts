@@ -31,6 +31,14 @@ import {
 } from './client-environment.js';
 import { createDiagnosticLog, type DiagnosticLog, type DiagnosticValue } from './diagnostics.js';
 
+const FRAME_RATE_ANSWERS: ReadonlyMap<string, FrameRateHintResult> = new Map<string, FrameRateHintResult>([
+  ['accepted', true],
+  ['accepted-matching-mode', 'already-matched'],
+  ['accepted-not-seamless', 'not-seamless'],
+  ['accepted-mode-switch', 'mode-switch'],
+  ['accepted-no-mode', 'no-mode'],
+]);
+
 function tvRoute(url: URL): URL {
   return url.hash.startsWith('#/')
     ? new URL(url.hash.slice(1), url.origin)
@@ -96,6 +104,7 @@ interface WindowWithNativeBridge extends Window {
     getContentEngineCounters?: () => string;
     setFrameRateHint?: (fps: number, seamlessOnly: boolean, token: number) => boolean;
     restoreFrameRate?: (token: number) => boolean;
+    enterPictureInPicture?: (width: number, height: number, token: number) => boolean;
     getCosmeticSelectors?: () => string;
     setResponseOptions?: (options: string) => boolean;
     resumePendingUpdate?: () => boolean;
@@ -121,10 +130,13 @@ const STARTUP_UPDATE_CHECK_DELAY_MS = 60_000;
 export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDeviceCapabilitiesJson'> | undefined): {
   readonly appVersion?: string;
   readonly abi?: SupportedAbi;
+  readonly androidApi?: number;
   readonly hardwareVideoCodecs: readonly VideoCodecPreference[];
   /** Short edge of the display mode the TV outputs now, in pixels (patch 0007). */
   readonly displayModeLines?: number;
   readonly supportsHdr?: boolean;
+  /** Whether Android has picture-in-picture on this TV (patch 0021). */
+  readonly pictureInPicture?: boolean;
   /** The TV's "match content frame rate" setting, as patch 0007 reports it. */
   readonly matchContentFrameRate?: string;
 } {
@@ -133,14 +145,17 @@ export function readStartupCapabilities(bridge: Pick<NativeBridgeObject, 'getDev
     if (!isRecord(raw)) return { hardwareVideoCodecs: [] };
     const version = raw['appVersion'];
     const abi = SUPPORTED_ABIS.find((value) => value === raw['abi']);
+    const api = raw['sdkInt'];
     const codecs = Array.isArray(raw['hardwareVideoCodecs']) ? raw['hardwareVideoCodecs'] : [];
     const lines = displayModeLines(raw['displayMode']);
     const match = raw['matchContentFrameRate'];
     return {
       ...(raw['supportsHdr'] === true ? { supportsHdr: true } : {}),
+      ...(raw['pictureInPicture'] === true ? { pictureInPicture: true } : {}),
       ...(typeof match === 'string' && /^(never|seamless|always|unknown)$/.test(match) ? { matchContentFrameRate: match } : {}),
       ...(typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? { appVersion: version } : {}),
       ...(abi ? { abi } : {}),
+      ...(Number.isInteger(api) && (api as number) > 0 && (api as number) < 100 ? { androidApi: api as number } : {}),
       hardwareVideoCodecs: HARDWARE_CODECS.filter((codec) => codecs.includes(codec)),
       ...(lines !== undefined ? { displayModeLines: lines } : {}),
     };
@@ -434,6 +449,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   const lifetime = new AbortController();
   const { signal } = lifetime;
   let frameRateToken = 0;
+  let pictureInPictureToken = 0;
   /**
    * Sends one frame-rate request and waits for the native answer. The diagnostic line carries the
    * native answer as is: "accepted" means Android took the hint, not that the display mode changed.
@@ -463,11 +479,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         if (detail?.token !== token) return;
         const answer = typeof detail.result === 'string' ? detail.result : 'invalid';
         finish(
-          answer === 'accepted-matching-mode'
-            ? 'already-matched'
-            : answer === 'accepted-not-seamless'
-              ? 'not-seamless'
-              : answer === 'accepted',
+          FRAME_RATE_ANSWERS.get(answer) ?? false,
           answer,
         );
       }
@@ -478,6 +490,27 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       } catch {
         finish(false, 'not-sent');
       }
+    });
+  /** Asks Android for its picture-in-picture window and waits for its answer (patch 0021). */
+  const enterPictureInPicture = (width: number, height: number): Promise<boolean> =>
+    new Promise((resolve) => {
+      const token = ++pictureInPictureToken;
+      const listening = new AbortController();
+      const timer = setTimeout(() => finish(false, 'timeout'), 2500);
+      function finish(entered: boolean, answer: string): void {
+        clearTimeout(timer);
+        listening.abort();
+        signal.removeEventListener('abort', onAbort);
+        log('display.picture-in-picture', { width, height, answer });
+        resolve(entered);
+      }
+      function onAbort(): void { finish(false, 'aborted'); }
+      view.addEventListener('vireoplay:picture-in-picture-result', (event) => {
+        const detail = (event as CustomEvent<{ token?: unknown; entered?: unknown }>).detail;
+        if (detail?.token === token) finish(detail.entered === true, detail.entered === true ? 'entered' : 'refused');
+      }, { signal: listening.signal });
+      signal.addEventListener('abort', onAbort, { once: true });
+      if (signal.aborted || nativeBridge?.enterPictureInPicture?.(width, height, token) !== true) finish(false, 'not-sent');
     });
   const startup = readStartupCapabilities(nativeBridge);
   // The output mode can change while the app is stopped (a resolution change in system settings,
@@ -501,9 +534,11 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     storage: settingsStorage,
     ...(startup.appVersion !== undefined ? { appVersion: startup.appVersion } : {}),
     ...(startup.abi !== undefined ? { abi: startup.abi } : {}),
+    ...(startup.androidApi !== undefined ? { androidApi: startup.androidApi } : {}),
     hardwareVideoCodecs: startup.hardwareVideoCodecs,
     getOutputLines: () => outputLines,
     getSupportsHdr: () => supportsHdr === true,
+    ...(startup.pictureInPicture ? { enterPictureInPicture } : {}),
     getPlaybackReport: (video, id) => {
       const response = readPlayerMetadata(doc, id)?.response;
       const playerId = readPlayerVideoId(video);
@@ -1176,7 +1211,11 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           playerManaged: () => protectedTitle !== null || Boolean(runtime.player.getActiveVideo()?.mediaKeys),
           available: (command) => command === 'skip.undo' ? runtime.smartSkip.canUndoSkip()
             : command === 'skip.highlight' ? runtime.smartSkip.canGoToHighlight()
+            : command === 'playback.share' ? runtime.playback.getSnapshot().videoId !== null
+            : command === 'display.pictureInPicture' ? runtime.pictureInPicture.isSupported()
+            : command === 'display.blackScreen' ? true
             : runtime.queue.getPending().length > 0,
+          actionLabel: (item) => runtime.ui.itemLabel(item),
           onPlayerLevel: (level) => {
             const video = runtime.player.getActiveVideo();
             const player = video && findPlayer(video, 'setPlaybackQualityRange');
@@ -1338,6 +1377,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         runtime.ui.syncClock();
         if (doc.visibilityState === 'hidden') {
           cancelRecovery();
+          // The app stays in memory behind Home: a panel left open would be there on return.
+          runtime.ui.close();
           flushSettingsCopy();
         }
         if (doc.visibilityState === 'visible') {

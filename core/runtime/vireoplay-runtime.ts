@@ -1,6 +1,6 @@
 import { discoveryCards, FluxDiscovery } from '../../modules/interface/flux-discovery.js';
 import { VIDEO_ID, isRecord } from '../validation/media-input.js';
-import { PLAYER_MENU_CHOICES, PLAYER_SETTING_CHOICES } from '../commands/tv-command-adapter.js';
+import { PLAYER_MENU_ACTIONS, PLAYER_MENU_CHOICES, PLAYER_SETTING_CHOICES, type PlayerMenuAction } from '../commands/tv-command-adapter.js';
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
   ConfigurationStore,
@@ -14,7 +14,10 @@ import {
 import type { DisposeFn } from '../events/typed-event-bus.js';
 import { FluxPlaybackQueue, type QueuedVideoItem } from '../lifecycle/flux-queue.js';
 import { FluxDim } from '../../modules/display/flux-dim.js';
-import { FluxShareOverlay, REPOSITORY_URL, SUPPORT_URL } from '../../modules/interface/flux-share.js';
+import { FluxSleep, SLEEP_CHOICES, type FluxSleepChoice } from '../../modules/display/flux-sleep.js';
+import { FluxSkipBar } from '../../modules/playback/flux-skip-bar.js';
+import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
+import { FluxShareOverlay, RELEASE_URL, REPOSITORY_URL, SUPPORT_URL, type ShareDetails } from '../../modules/interface/flux-share.js';
 import { ModuleRegistry } from '../lifecycle/module-registry.js';
 import { PlaybackStateMachine, type PlaybackSessionSnapshot } from '../lifecycle/playback-state-machine.js';
 import { redactSensitiveText, type BridgeCallContext } from '../security/bridge-guard.js';
@@ -22,11 +25,12 @@ import { FluxBridgeClient, type NativeBridgeTransport } from '../security/flux-b
 import { FluxDisplayModule } from '../../modules/display/flux-display.js';
 import {
   FluxPictureInPicture,
+  type EnterPictureInPicture,
 } from '../../modules/display/flux-picture-in-picture.js';
 import { ClearViewModule } from '../../modules/interface/clear-view.js';
 import { findCardTitle } from '../../modules/interface/clear-view-observer.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
-import { FluxUIModule, actionItem, infoItem, listItem } from '../../modules/interface/flux-ui.js';
+import { FluxUIModule, actionItem, choiceItem, formatClockText, infoItem, inRow, listItem } from '../../modules/interface/flux-ui.js';
 import { FluxCaptionsModule } from '../../modules/playback/flux-captions.js';
 import {
   SmartSkipModule,
@@ -63,6 +67,10 @@ const SKIP_REASONS = [
   'skippedType',
   'skippedSize',
   'skippedUnreadable',
+  'streamStartsAllowed',
+  'unmarkedForm',
+  'unmarkedContent',
+  'streamsWithoutLength',
 ] as const;
 
 /** Reads the native counters; null when this build has none or the text is not an object. */
@@ -94,6 +102,8 @@ export interface VireoPlayRuntimeOptions {
   readonly document?: Document | null;
   readonly appVersion?: string;
   readonly abi?: SupportedAbi;
+  /** Android API level, as native reports it. */
+  readonly androidApi?: number;
   readonly resumePendingUpdate?: () => boolean;
   readonly showUpdateDialog?: () => boolean;
   /** Codecs this TV decodes in hardware, as native reports them; the codec row offers only these. */
@@ -107,6 +117,8 @@ export interface VireoPlayRuntimeOptions {
   readonly getOutputLines?: () => number | undefined;
   /** Whether the display shows HDR now; FluxVideo then lists HDR qualities. */
   readonly getSupportsHdr?: () => boolean;
+  /** Moves the app to Android's picture-in-picture window; absent when this TV has none. */
+  readonly enterPictureInPicture?: EnterPictureInPicture;
   readonly onSeekTo?: (targetTimeSec: number, sessionId: number) => void;
   /** Opens a queued video; returns false when it could not be opened. */
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
@@ -119,6 +131,16 @@ export interface VireoPlayRuntimeOptions {
  * TV client, long enough for a short browse of the controls to pass without the HUD on top.
  */
 export const PLAYER_HUD_REST_MS = 5000;
+
+/** Android versions by API level, for the TVs this app runs on. */
+const ANDROID_VERSIONS: Readonly<Record<number, string>> = {
+  24: '7', 25: '7.1', 26: '8', 27: '8.1', 28: '9', 29: '10', 30: '11', 31: '12', 32: '12', 33: '13', 34: '14', 35: '15', 36: '16',
+};
+
+function androidName(api: number | undefined): string | undefined {
+  if (api === undefined) return undefined;
+  return `Android ${ANDROID_VERSIONS[api] ?? `API ${api}`}`;
+}
 
 /** Queued videos named in the menu; the rest are counted. */
 const MAX_LISTED_QUEUE = 3;
@@ -163,8 +185,10 @@ export class VireoPlayRuntime {
   public readonly smartSkip: SmartSkipModule;
   public readonly clearView: ClearViewModule;
   public readonly display: FluxDisplayModule;
+  private readonly skipBar: FluxSkipBar;
   public readonly pictureInPicture: FluxPictureInPicture;
   public readonly dim: FluxDim;
+  public readonly sleep: FluxSleep;
   public readonly share: FluxShareOverlay;
   private originalAudioSessionId = 0;
   public readonly captions: FluxCaptionsModule;
@@ -215,6 +239,7 @@ export class VireoPlayRuntime {
         const filter = this.config.get().contentFilter;
         return filter.enabled && filter.fastForwardPlayerAds;
       },
+      isCounting: () => this.config.get().contentFilter.enabled,
       playerManaged: () => this.smartSpeed.isPlayerManaged,
       holdSpeed: (held) => {
         this.smartSpeed.setHeld(held);
@@ -243,6 +268,7 @@ export class VireoPlayRuntime {
           this.smartSkip.goToHighlight(sessionId);
         });
       },
+      onMarks: (marks) => this.skipBar.setMarks(marks),
       onAutoSkip: (category) => {
         this.ui.showActionToast(this.ui.text('toast.skipped', {
           category: localizeSkipCategory(this.ui.getLocale(), category),
@@ -265,6 +291,9 @@ export class VireoPlayRuntime {
       onSeamlessUnavailable: (fps) => {
         this.ui.showActionToast(this.ui.text('toast.frameRateNotSeamless', { fps: Number(fps.toFixed(3)) }), 8000);
       },
+      onRateUnavailable: (fps) => {
+        this.ui.showActionToast(this.ui.text('toast.frameRateNoMode', { fps: Number(fps.toFixed(3)) }), 8000);
+      },
     });
     const doc =
       options?.document !== undefined
@@ -275,15 +304,30 @@ export class VireoPlayRuntime {
     this.discoveryDocument = doc ?? undefined;
     this.captions = new FluxCaptionsModule({ config: this.config, document: doc });
     this.pictureInPicture = new FluxPictureInPicture({
-      document: doc,
       getVideo: () => this.player.getActiveVideo(),
+      enter: options?.enterPictureInPicture,
     });
     this.dim = new FluxDim({
       document: doc,
       playback: this.playback,
       getDimAfterMinutes: () => this.config.get().display.dimAfterMinutes,
     });
+    const isAdShowing = (): boolean =>
+      findAdStateElement(this.player.getActiveVideo())?.classList?.contains('ad-showing') ?? false;
+    this.sleep = new FluxSleep({
+      playback: this.playback,
+      getVideo: () => this.player.getActiveVideo(),
+      isAdShowing,
+      darken: () => {
+        if (doc?.visibilityState !== 'hidden') this.dim.showBlackScreen(true);
+      },
+      isDark: () => this.dim.getState() === 'black',
+      brighten: () => this.dim.restore(),
+      onWarning: () => this.ui.showActionToast(this.ui.text('sleep.warning'), 8000),
+      onDone: () => this.ui.refreshDisplayChoices(),
+    });
     this.share = new FluxShareOverlay(doc);
+    this.skipBar = new FluxSkipBar({ document: doc, isAdShowing });
     this.ui = new FluxUIModule({
       getAudioLanguages: () => uniqueAudioLanguages(findPlayerApi(this.player.getActiveVideo())),
       getChoiceEnv: () => {
@@ -293,13 +337,17 @@ export class VireoPlayRuntime {
           supportsHdr: options?.getSupportsHdr?.() === true,
         };
       },
+      getVersionLabel: () => {
+        const available = this.availableVersion();
+        return available ? this.ui.text('update.availableShort', { version: available }) : options?.appVersion ?? '';
+      },
       isInputBlocked: () => this.share.isOpen() || this.dim.getState() !== 'off',
       config: this.config,
       bridge: this.bridge,
       getContext,
       ...(options?.document !== undefined ? { document: options.document } : {}),
       extraItems: [
-        actionItem('discover.clear', 'Interface', 'Clear playback history',
+        actionItem('discover.clear', 'Backup', 'Clear playback history',
           'Forget all local plays on this TV', async () => {
             try {
               await this.discovery.clear();
@@ -308,20 +356,20 @@ export class VireoPlayRuntime {
               return this.ui.text('discover.clearFailed');
             }
           }, { keepOpen: true, exclusive: true, confirm: true }),
-        infoItem('playback.queue', 'Playback', 'Up next', 'Videos waiting to play', () => {
+        infoItem('playback.queue', 'PlaybackMore', 'Up next', 'Videos waiting to play', () => {
           const pending = this.queue.getPending();
           if (pending.length === 0) return this.ui.text('queue.empty');
           const shown = pending.slice(0, MAX_LISTED_QUEUE).map((item, index) => `${index + 1}. ${item.title ?? item.videoId}`);
           const more = pending.length - shown.length;
           return [...shown, ...(more > 0 ? [`+${more}`] : [])].join('  ·  ');
         }),
-        actionItem('playback.playQueue', 'Playback', 'Play queue',
+        actionItem('playback.playQueue', 'PlaybackMore', 'Play queue',
           'Starts the next queued video, also when nothing is playing', () => {
             const opened = this.queue.next();
             this.syncPlayerHud();
             return Promise.resolve(opened ? null : this.ui.text('panel.actionFailed'));
           }, { unavailable: () => (this.queue.getPending().length === 0 ? 'queue.empty' : null) }),
-        actionItem('playback.clearQueue', 'Playback', 'Clear queue',
+        actionItem('playback.clearQueue', 'PlaybackMore', 'Clear queue',
           'Removes every queued video; the current one keeps playing', () => {
             this.queue.clear();
             this.syncPlayerHud();
@@ -334,7 +382,7 @@ export class VireoPlayRuntime {
         ...codecItems(options?.hardwareVideoCodecs ?? []),
         infoItem(
           'playback.videoState',
-          'Video',
+          'VideoMore',
           'Playing video',
           'What plays now: resolution, HDR and the qualities in this video',
           () => {
@@ -346,7 +394,7 @@ export class VireoPlayRuntime {
         ),
         infoItem(
           'playback.audioInfo',
-          'Audio',
+          'AudioMore',
           'Audio in this video',
           'What plays now, how the sound goes out and the formats in this video',
           () => {
@@ -361,6 +409,18 @@ export class VireoPlayRuntime {
             return this.ui.text('audio.available', { total: formats.length, formats: formats.join('  ·  ') });
           },
         ),
+        infoItem('update.status', 'Updates', 'Installed version', 'The one you use, and whether a newer one is available', () => {
+          const version = options?.appVersion;
+          if (!version) return this.ui.text('update.unknownVersion');
+          const { result, checkedAtMs, failed } = this.update.getState();
+          const available = this.availableVersion() ?? result?.availableVersion;
+          const time = formatClockText(new Date(checkedAtMs), this.config.get().ui.clock24Hour, this.ui.getLocale());
+          return `${version}  ·  ${
+            available ? this.ui.text('update.availableShort', { version: available })
+              : failed ? this.ui.text('update.stateFailed')
+                : result ? this.ui.text('update.stateCurrent', { time })
+                  : this.ui.text('update.stateUnchecked')}`;
+        }),
         actionItem(
           'update.checkNow',
           'Updates',
@@ -397,25 +457,52 @@ export class VireoPlayRuntime {
                   : this.ui.text('update.failed', { version });
             }
           },
-          { keepOpen: true, exclusive: true },
+          {
+            keepOpen: true,
+            exclusive: true,
+            getCopy: () => {
+              const version = options?.showUpdateDialog && this.availableVersion();
+              return version
+                ? { label: this.ui.text('update.install', { version }), description: this.ui.text('update.installHelp') }
+                : null;
+            },
+          },
         ),
         actionItem(
           'display.pictureInPicture',
-          'Display',
+          'PlaybackMore',
           'Picture-in-picture',
-          'Keeps the video in a small window',
-          async () => this.ui.text(`pip.${await this.pictureInPicture.toggle()}`),
+          'Shrinks the app to a small window over the TV home screen',
+          async () => {
+            const result = await this.pictureInPicture.enter();
+            return result === 'entered' ? null : this.ui.text(`pip.${result}`);
+          },
+          { unavailable: () => (this.pictureInPicture.isSupported() ? null : 'pip.unsupported') },
         ),
         actionItem(
           'display.blackScreen',
-          'Display',
+          'PlaybackMore',
           'Screen off',
           'Audio keeps playing; press any key to return',
           () => Promise.resolve(this.dim.showBlackScreen() ? null : this.ui.text('dim.unavailable')),
         ),
+        inRow(choiceItem(
+          'playback.sleep',
+          'PlaybackMore',
+          'Sleep timer',
+          'Pauses the video and leaves the screen black. Lasts until the app closes',
+          () => this.sleep.getChoice() !== 'off',
+          () => sleepValue(this.sleep.getChoice()),
+          () => SLEEP_CHOICES.map((choice) => ({
+            value: sleepValue(choice),
+            selected: choice === this.sleep.getChoice(),
+            apply: (s) => s,
+            run: () => this.setSleep(choice),
+          })),
+        ), 'all', true),
         actionItem(
           'smartSpeed.channelRate',
-          'Playback',
+          'PlaybackMore',
           'Speed for this channel',
           'Remembers the current speed for this channel, or removes it',
           async () => {
@@ -436,39 +523,65 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'playback.share',
-          'Playback',
+          'PlaybackMore',
           'Share this video',
           'Shows a QR code to open it on your phone',
           () => {
             const videoId = this.playback.getSnapshot().videoId;
             if (!videoId) return Promise.resolve(this.ui.text('share.noVideo'));
-            const shown = this.share.show(videoId, this.ui.text('share.caption'));
+            const shown = this.share.show(videoId, this.ui.text('share.caption'), { hint: this.ui.text('share.hint') });
             return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
           },
         ),
         actionItem(
+          'support.report',
+          'Support',
+          'Report a problem',
+          'Opens a report on your phone with the data of this TV',
+          () => this.showSupportCode('support.report', (title, details) =>
+            this.share.showReport({
+              version: options?.appVersion, android: androidName(options?.androidApi), abi: options?.abi,
+            }, title, details)),
+        ),
+        infoItem('support.device', 'Support', 'This TV', 'What support needs to know about it', () => {
+          const lines = options?.getOutputLines?.();
+          const codecs = options?.hardwareVideoCodecs ?? [];
+          return [
+            options?.appVersion,
+            androidName(options?.androidApi),
+            options?.abi,
+            lines ? `${lines}p` : null,
+            options?.getSupportsHdr?.() ? 'HDR' : null,
+            codecs.length > 0 ? codecs.map((codec) => codec.toUpperCase()).join('/') : null,
+          ].filter(Boolean).join('  ·  ') || this.ui.text('support.deviceUnknown');
+        }),
+        actionItem(
           'support.donate',
           'Support',
-          'Support with PayPal',
-          'Shows a QR code to donate from your phone',
-          () => {
-            const shown = this.share.showLink(SUPPORT_URL, this.ui.text('support.donateCaption'));
-            return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
-          },
+          'Donate with PayPal',
+          'A voluntary contribution, from your phone',
+          () => this.showSupportCode('support.donate', (title, details) =>
+            this.share.showLink(SUPPORT_URL, title, details)),
+        ),
+        actionItem(
+          'support.recommend',
+          'Support',
+          'Recommend the app',
+          'A code with the official download, for another person or TV',
+          () => this.showSupportCode('support.recommend', (title, details) =>
+            this.share.showLink(RELEASE_URL, title, details)),
         ),
         actionItem(
           'support.repository',
           'Support',
-          'Source code and releases',
-          'Shows a QR code of the official repository',
-          () => {
-            const shown = this.share.showLink(REPOSITORY_URL, this.ui.text('support.repositoryCaption'));
-            return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
-          },
+          'Source code',
+          'The official repository: code, licenses and releases',
+          () => this.showSupportCode('support.repository', (title, details) =>
+            this.share.showLink(REPOSITORY_URL, title, details)),
         ),
         actionItem(
           'contentFilter.hideChannel',
-          'Protection',
+          'Hidden',
           'Hide this channel',
           'Removes its videos from home, search and suggestions, or shows them again',
           async () => {
@@ -504,7 +617,7 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'contentFilter.showHiddenChannels',
-          'Protection',
+          'Hidden',
           'Show hidden channels',
           'Shows every hidden channel again',
           async () => {
@@ -527,7 +640,7 @@ export class VireoPlayRuntime {
         ),
         infoItem(
           'contentFilter.ruleVersion',
-          'Protection',
+          'Activity',
           'Rule version',
           'Shows which FluxShield rule generation is active',
           async () => {
@@ -544,7 +657,7 @@ export class VireoPlayRuntime {
         ),
         infoItem(
           'contentFilter.activity',
-          'Protection',
+          'Activity',
           'Activity since start',
           'Counts what FluxShield did since the app started. The numbers stay on this TV',
           async () => {
@@ -560,13 +673,15 @@ export class VireoPlayRuntime {
               cleaned: count('responsesCleaned'),
               player: count('playerResponsesCleaned'),
               unmatched: count('responsesUnmatched'),
+              capped: count('streamWaitsCapped'),
+              ads: this.stitchedAds.adBreaksShown,
               skipped: skipped.join(', ') || this.ui.text('shield.noneSkipped'),
             });
           },
         ),
         actionItem(
           'smartSkip.channelExemption',
-          'Skip',
+          'SkipMore',
           'Skips on this channel',
           "Turns segment skipping on or off for the current video's channel",
           async () => {
@@ -603,7 +718,7 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'ui.restoreSettings',
-          'Interface',
+          'Backup',
           'Restore previous settings',
           'Returns to the settings saved before the last full change',
           async () =>
@@ -612,7 +727,7 @@ export class VireoPlayRuntime {
         ),
         actionItem(
           'ui.resetSettings',
-          'Interface',
+          'Backup',
           'Reset settings',
           'Returns to the initial values; Restore undoes it',
           async () => {
@@ -727,6 +842,14 @@ export class VireoPlayRuntime {
       execute: ({ item }) => this.ui.openChoiceList(item),
     });
 
+    this.commands.register<{ readonly item: PlayerMenuAction }, Promise<boolean>>({
+      id: 'ui.runAction',
+      description: "Run a VireoPlayTV action chosen in the player's own settings",
+      validateArgs: (args): args is { readonly item: PlayerMenuAction } =>
+        isRecord(args) && PLAYER_MENU_ACTIONS.some((id) => id === args['item']),
+      execute: ({ item }) => this.ui.runActionById(item),
+    });
+
     this.commands.register<{ readonly item: string; readonly value: string }, boolean>({
       id: 'ui.setChoice',
       description: "Store a quality or audio format chosen in the player's own settings",
@@ -804,7 +927,7 @@ export class VireoPlayRuntime {
       execute: async () => {
         const res = await this.update.checkForUpdate();
         if (res.status === 'update_available' && res.update?.version) {
-          this.ui.showActionToast(this.ui.text('toast.update', { version: res.update.version }));
+          this.ui.showActionToast(this.ui.text('toast.update', { version: res.update.version }), 8000);
         }
         return res.status;
       },
@@ -824,6 +947,18 @@ export class VireoPlayRuntime {
     if (result !== 'pending') this.originalAudioSessionId = sessionId;
     if (result === 'switched' && audioLanguage === 'auto') this.ui.showActionToast(this.ui.text('toast.originalAudio'));
     return result;
+  }
+
+  private setSleep(choice: FluxSleepChoice): void {
+    if (choice === this.sleep.getChoice()) return;
+    this.sleep.set(choice);
+    if (choice === 'off') {
+      this.ui.clearActionToast();
+      return;
+    }
+    const time = choice === 'end' ? '' : formatClockText(
+      new Date(Date.now() + choice * 60_000), this.config.get().ui.clock24Hour, this.ui.getLocale());
+    this.ui.showActionToast(time ? this.ui.text('sleep.at', { time }) : this.ui.text('sleep.atEnd'));
   }
 
   /** Reports whether the host shows the watch route; the HUD is hidden elsewhere. */
@@ -887,6 +1022,24 @@ export class VireoPlayRuntime {
     if (resting) this.syncPlayerHud();
   }
 
+  /** The newer version the last check can offer for this installation. */
+  private availableVersion(): string | undefined {
+    return this.update.getState().result?.update?.version;
+  }
+
+  /** Shows a code of the Support page; closing it returns to its row. */
+  private showSupportCode(
+    row: 'support.report' | 'support.donate' | 'support.recommend' | 'support.repository',
+    show: (title: string, details: ShareDetails) => boolean,
+  ): Promise<string | null> {
+    const shown = show(this.ui.itemLabel(row), {
+      text: this.ui.text(`${row}.text`),
+      hint: this.ui.text('share.hint'),
+      onDismiss: () => this.ui.openAtRow(row),
+    });
+    return Promise.resolve(shown ? null : this.ui.text('share.unavailable'));
+  }
+
   public syncPlayerHud(): void {
     const snap = this.playback.getSnapshot();
     const queueItems = this.queue.getItems();
@@ -918,6 +1071,7 @@ export class VireoPlayRuntime {
 
     this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
       this.discovery.observe(previous, current);
+      this.skipBar.onPlayback(current);
       if (previous.sessionId !== current.sessionId && current.videoId) this.freshenAutoplay(current.videoId);
       if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
           previous.playbackRate !== current.playbackRate) {
@@ -959,6 +1113,8 @@ export class VireoPlayRuntime {
     try {
       await this.registry.disposeAll();
     } finally {
+      this.skipBar.dispose();
+      this.sleep.dispose();
       this.dim.dispose();
       this.share.dispose();
       this.queue.dispose();
@@ -992,6 +1148,11 @@ export class VireoPlayRuntime {
   }
 }
 
+/** The name of a sleep choice in the menu. */
+function sleepValue(choice: FluxSleepChoice): string {
+  return choice === 'end' ? 'sleep-end' : choice === 'off' ? 'off' : `${choice} min`;
+}
+
 /** English names of the selectable codecs; the list shows these, and Auto is localized. */
 const CODEC_LABELS: Readonly<Record<VideoCodecPreference, string>> = {
   auto: 'auto',
@@ -1014,16 +1175,16 @@ export function effectiveVideoCodec(
 }
 
 /**
- * Codec row of FluxVideo. Always shown; its choices are Auto plus the hardware codecs native
+ * Codec row of the Video page's advanced settings. Always shown; its choices are Auto plus the hardware codecs native
  * reports other than AV1, so a TV that reports none offers only Auto. The stored choice is never
  * rewritten here.
  */
 function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeof listItem>[] {
   const choices: readonly VideoCodecPreference[] = ['auto', ...hardware.filter((codec) => effectiveVideoCodec(codec, hardware) !== 'auto')];
   return [
-    listItem(
+    inRow(listItem(
       'smartSpeed.preferredCodec',
-      'Video',
+      'VideoMore',
       'Preferred codec',
       'From the next video, prefer a compatible format at the same resolution and frame rate',
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware) !== 'auto',
@@ -1031,6 +1192,6 @@ function codecItems(hardware: readonly VideoCodecPreference[]): ReturnType<typeo
       (s) => effectiveVideoCodec(s.smartSpeed.preferredCodec, hardware),
       (codec) => CODEC_LABELS[codec],
       (s, preferredCodec) => ({ ...s, smartSpeed: { ...s.smartSpeed, preferredCodec } }),
-    ),
+    )),
   ];
 }

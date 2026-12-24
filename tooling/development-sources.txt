@@ -10,9 +10,6 @@ cargo RustCrypto/traits 93dee26c6bde3741a197f1c5f6b7baac277705f3 crypto-common@0
 cargo RustCrypto/traits 9488e7ea66763b5cbdc7a4814a96421e0114dc97 signature@3.0.0
 cargo RustCrypto/utils 12dd7b667648e2b290140bba3513ca24b0212df4 block-buffer@0.12.3
 cargo RustCrypto/utils 2fc6c859c8ae574a73a5f7adec530b0d92e9c3dd cpufeatures@0.3.2
-cargo addr-rs/addr 700d7969abdb38c533012d98dff541f5313b6c7e addr@0.15.6
-cargo addr-rs/psl 78f41535c74c2bf009d3db4937fdfc522f8a351c psl@2.1.283
-cargo addr-rs/psl-types c0b9c35c4cc306c4f8a888814a68e652571e2730 psl-types@2.0.11
 cargo bitflags/bitflags 80ce9b545acb0bd42150695fc351889cac1d8eb4 bitflags@2.13.2
 cargo bluss/arrayvec f1a57539648565150cace9873f86240a7186aa0e arrayvec@0.7.9
 cargo dalek-cryptography/curve25519-dalek 07bef73ff85998a206cd2cea7f2605c801d0d1c9 ed25519-dalek@3.0.0

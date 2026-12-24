@@ -113,7 +113,7 @@ using enum ContentEngineCounter;
 
 std::mutex mutex;
 std::condition_variable changed;
-bool hold = false, reading = false, released = false;
+bool hold = false, reading = false, released = false, marks = true;
 VireoplayResponseStatus next_status = VIREOPLAY_RESPONSE_UNCHANGED;
 
 namespace base {
@@ -152,10 +152,10 @@ size_t vireoplay_request_max_bytes(void) { return 64; }
 size_t vireoplay_request_max_growth(void) { return 4; }
 size_t vireoplay_settings_entry_max_growth(void) { return 0; }
 bool vireoplay_content_filter_stream_applies(const VireoplayContentFilter*, const char*) { return false; }
-bool vireoplay_content_filter_stream_rewrite(const VireoplayContentFilter*, const char*, uint8_t*, size_t) { return false; }
-bool vireoplay_content_filter_request_applies(const VireoplayContentFilter*, const char*, const char*) { return true; }
-VireoplayResponseStatus vireoplay_content_filter_rewrite_request(const VireoplayContentFilter*, const char*, const char*, const uint8_t*, size_t, uint8_t*, size_t, size_t* n) {
-  *n = 1; return VIREOPLAY_RESPONSE_PRUNED;
+bool vireoplay_content_filter_stream_rewrite(const VireoplayContentFilter*, const char* url, uint8_t*, size_t) { return std::strstr(url, "sabr=1"); }
+bool vireoplay_content_filter_request_applies(const VireoplayContentFilter*, const char* url, const char*) { return marks && (std::strstr(url, "v1/player") || std::strstr(url, "v1/get_watch")); }
+VireoplayResponseStatus vireoplay_content_filter_rewrite_request(const VireoplayContentFilter*, const char*, const char*, const uint8_t* body, size_t, uint8_t*, size_t, size_t* n) {
+  *n = 1; return *body ? VIREOPLAY_RESPONSE_UNCHANGED : VIREOPLAY_RESPONSE_PRUNED;
 }
 VireoplayResponseStatus vireoplay_content_filter_prune_response(const VireoplayContentFilter*, const char*, const char*, const uint8_t*, size_t, uint8_t*, size_t, size_t* n) {
   *n = 1; return next_status;
@@ -223,12 +223,48 @@ int main() {
       "requestsExamined=2 requestsMarked=1 responsesCleaned=2 responsesUnmatched=1 "
       "skippedSize=1 skippedStatus=1 skippedType=1 skippedUnreadable=1 ";
   assert(service->GetCountersJson() == expected);
+  // Paths the rules do not reach.
+  const std::vector<uint8_t> unreadable(1, 1), large(65);
+  const GURL watch(api + "get_watch?key=a");
+  auto send = [&] {
+    service->ShouldBlock(GURL("https://a.googlevideo.com/initplayback?source=youtube"), "", "", "");
+    service->ShouldBlock(GURL("https://a.googlevideo.com/initplayback/source/youtube"), "", "", "");
+    for (const char* other : {"https://a.googlevideo.com/videoplayback?u=/initplayback",
+                              "https://example.com/.googlevideo.com/initplayback",
+                              "https://a.googlevideo.com/initplaybacks"}) {
+      service->ShouldBlock(GURL(other), "", "", "");
+    }
+    assert(!service->MarkPlayerRequest(player, unreadable));
+    assert(!service->MarkPlayerRequest(player, large));
+    service->RecordUnmarkedRequest(player, kUnmarkedForm);
+    assert(!service->MarkPlayerRequest(watch, unreadable));
+    assert(!service->MarkPlayerRequest(GURL(api + "next"), one));
+    service->RecordUnmarkedRequest(GURL(api + "next"), kUnmarkedForm);
+  };
+  const std::string before = service->GetCountersJson();
+  send();
+  service->PruneResponse("https://a.googlevideo.com/videoplayback?sabr=1", "ab");
+  service->RecordStreamWithoutLength();
+  const std::string reached = service->GetCountersJson();
+  for (const char* total : {"streamStartsAllowed=2 ", "unmarkedContent=2 ", "unmarkedForm=2 ",
+                            "streamWaitsCapped=1 ", "streamsWithoutLength=1 "}) {
+    assert(reached.find(total) != std::string::npos);
+    assert(before.find(total) == std::string::npos);
+  }
+  // Rules without the mark leave nothing unmarked.
+  marks = false;
+  send();
+  assert(service->GetCountersJson().find("unmarkedContent=2 ") != std::string::npos);
+  assert(service->GetCountersJson().find("unmarkedForm=2 ") != std::string::npos);
+  marks = true;
   // With FluxShield off nothing is counted.
   service->SetEnabled(false);
+  const std::string off = service->GetCountersJson();
+  send();
   service->ShouldBlock(player, "", "", "");
   service->PruneResponse(player.spec(), "ab");
   service->RecordSkippedResponse(player, kSkippedType);
-  assert(service->GetCountersJson() == expected);
+  assert(service->GetCountersJson() == off);
 }
 """
 

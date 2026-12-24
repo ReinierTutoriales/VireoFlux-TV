@@ -7,6 +7,9 @@
 //! server would otherwise still expect a preroll and can hold the media for it, which shows as a
 //! black screen at the start of a video.
 //!
+//! `get_watch` and `reel/reel_item_watch` can start a playback too. Their body nests the same
+//! context under `playerRequest`, or holds it at the top level like `player`.
+//!
 //! A verified rule snapshot enables the mark with one line, `!vf-request no-ad-playback`,
 //! optionally followed by `unless <option>`, which older engines read as a comment. The body is
 //! copied verbatim except for one member: `isInlinePlaybackNoAd` is inserted as `true`, or a
@@ -67,16 +70,22 @@ pub(crate) fn allows_ad_request<'a>(
 pub(crate) const MAX_REQUEST_BYTES: usize = 64 * 1024;
 /// First word of the line that enables the mark inside the rule list.
 const RULE_PREFIX: &str = "!vf-request";
-/// The only endpoint whose requests are marked.
 const PLAYER_URL: &str = "https://www.youtube.com/youtubei/v1/player";
+/// The other endpoints whose requests start a playback.
+const COMBINED_URLS: [&str; 2] = [
+    "https://www.youtube.com/youtubei/v1/get_watch",
+    "https://www.youtube.com/youtubei/v1/reel/reel_item_watch",
+];
 /// Deepest nesting the scanner follows.
 const MAX_DEPTH: usize = 64;
 /// Member inserted into `contentPlaybackContext`.
 const MARK: &[u8] = br#""isInlinePlaybackNoAd":true"#;
 /// Most bytes a rewrite adds: the member and one comma.
 pub(crate) const MAX_GROWTH: usize = MARK.len() + 1;
-/// Keys from the top level down to the member.
-const PATH: [&[u8]; 3] = [
+/// Keys from the top level of a combined request down to the member. A player request is the
+/// object under the first key.
+const COMBINED_PATH: [&[u8]; 4] = [
+    b"playerRequest",
     b"playbackContext",
     b"contentPlaybackContext",
     b"isInlinePlaybackNoAd",
@@ -123,10 +132,19 @@ pub(crate) fn parse_rule(list: &str) -> Option<Option<NoAdPlayback>> {
     Some(rule)
 }
 
-/// Whether `url` is the player endpoint, with or without a query.
-pub(crate) fn applies(url: &str) -> bool {
-    url.strip_prefix(PLAYER_URL)
+/// Whether `url` is `endpoint`, with or without a query.
+fn is_endpoint(url: &str, endpoint: &str) -> bool {
+    url.strip_prefix(endpoint)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('?'))
+}
+
+fn is_combined(url: &str) -> bool {
+    COMBINED_URLS.iter().any(|known| is_endpoint(url, known))
+}
+
+/// Whether requests to `url` start a playback, so they are marked.
+pub(crate) fn applies(url: &str) -> bool {
+    is_endpoint(url, PLAYER_URL) || is_combined(url)
 }
 
 /// One change to the body.
@@ -169,13 +187,28 @@ impl Edit {
     }
 }
 
-/// The edit that marks a player request, or `None` when the body must stay unchanged, including
+/// The edit that marks a playback request, or `None` when the body must stay unchanged, including
 /// when it is already marked.
 pub(crate) fn plan(url: &str, body: &[u8]) -> Option<Edit> {
     if !applies(url) || body.is_empty() || body.len() > MAX_REQUEST_BYTES {
         return None;
     }
+    let top_level = scan(body, &COMBINED_PATH[1..])?;
+    let target = match top_level {
+        Target::Absent if is_combined(url) => scan(body, &COMBINED_PATH)?,
+        found => found,
+    };
+    match target {
+        Target::Edit(edit) => Some(edit),
+        Target::Absent | Target::Marked => None,
+    }
+}
+
+/// Reads the whole body and reports what is at the end of `path`, or `None` when it is unsafe
+/// to edit.
+fn scan(body: &[u8], path: &[&[u8]]) -> Option<Target> {
     let mut scanner = Scanner {
+        path,
         bytes: body,
         pos: 0,
         target: Target::Absent,
@@ -183,13 +216,7 @@ pub(crate) fn plan(url: &str, body: &[u8]) -> Option<Edit> {
     scanner.skip_ws();
     scanner.object(0, Some(0))?;
     scanner.skip_ws();
-    if scanner.pos != body.len() {
-        return None;
-    }
-    match scanner.target {
-        Target::Edit(edit) => Some(edit),
-        Target::Absent | Target::Marked => None,
-    }
+    (scanner.pos == body.len()).then_some(scanner.target)
 }
 
 /// What the scanner found at the end of the path.
@@ -203,6 +230,7 @@ enum Target {
 }
 
 struct Scanner<'a> {
+    path: &'a [&'a [u8]],
     bytes: &'a [u8],
     pos: usize,
     target: Target,
@@ -223,7 +251,7 @@ impl<'a> Scanner<'a> {
         (self.peek()? == byte).then(|| self.pos += 1)
     }
 
-    /// A value. `level` is the index in [`PATH`] of the key this object may hold, or `None` off
+    /// A value. `level` is the index in `path` of the key this object may hold, or `None` off
     /// the path.
     fn value(&mut self, depth: usize, level: Option<usize>) -> Option<()> {
         if depth > MAX_DEPTH {
@@ -245,7 +273,7 @@ impl<'a> Scanner<'a> {
         self.expect(b'{')?;
         let after_open = self.pos;
         // The object that receives the member: `contentPlaybackContext`.
-        let receiver = level == Some(PATH.len() - 1);
+        let receiver = level == Some(self.path.len() - 1);
         if receiver {
             // Two such objects would make the target ambiguous.
             if self.target != Target::Absent {
@@ -273,7 +301,7 @@ impl<'a> Scanner<'a> {
             let key = self.string()?;
             self.skip_ws();
             self.expect(b':')?;
-            let wanted = level.map(|index| PATH[index]);
+            let wanted = level.map(|index| self.path[index]);
             if let Some(wanted) = wanted {
                 // An escaped key could spell the wanted key without matching it byte for byte.
                 if key.contains(&b'\\') {
@@ -391,6 +419,7 @@ mod tests {
             "https://rr1.googlevideo.com/initplayback#?oad=1",
             "https://www.youtube.com/pagead/adview",
         ] {
+            crate::domains::install();
             let request = Request::new(url, source, "xmlhttprequest", "GET").unwrap();
             assert!(!allows_ad_request(&request, source, || {
                 panic!("unexpected options read for {url}")
@@ -491,6 +520,30 @@ mod tests {
             "x".repeat(MAX_REQUEST_BYTES)
         );
         assert_eq!(mark(URL, &large), None);
+    }
+
+    #[test]
+    fn marks_combined_requests_at_either_level() {
+        let nested = r#"{"playerRequest":{"videoId":"a","playbackContext":{"contentPlaybackContext":{"vis":0}}},"watchNextRequest":{"a":1}}"#;
+        let flat = r#"{"playerRequest":{"videoId":"a"},"playbackContext":{"contentPlaybackContext":{"vis":0}}}"#;
+        for url in COMBINED_URLS {
+            for body in [nested, flat] {
+                let expected = body.replace(r#"{"vis""#, r#"{"isInlinePlaybackNoAd":true,"vis""#);
+                assert_eq!(mark(url, body), Some(expected.clone()), "{url}");
+                assert_eq!(mark(&format!("{url}?prettyPrint=false"), &expected), None);
+            }
+            for body in [
+                r#"{"playerRequest":{"videoId":"a"}}"#,
+                r#"{"watchNextRequest":{"playbackContext":{"contentPlaybackContext":{}}}}"#,
+                r#"{"playerRequest":{"playbackContext":{"contentPlaybackContext":{}}},"playerRequest":{}}"#,
+                r#"{"playerRequest":{"playbackContext":{"contentPlaybackContext":{}}}"#,
+            ] {
+                assert_eq!(mark(url, body), None, "{body}");
+            }
+            assert_eq!(mark(&format!("{url}x"), nested), None);
+        }
+        // The player endpoint takes no nested request.
+        assert_eq!(mark(URL, nested), None);
     }
 
     #[test]

@@ -7,12 +7,54 @@ Guía de mantenimiento y diagnóstico para Android TV ARMv7. Si reaparecen anunc
 Desde 0.1.24, al cambiar solo «Acelerar anuncios residuales», las opciones enviadas al motor deben ser idénticas, incluso tras reiniciar. Con FluxShield activo comprobar estas tres garantías en solicitudes y respuestas compatibles:
 
 1. Mantener los bloqueos de red, incluido `initplayback` con los parámetros publicitarios de TV.
-2. Mantener la marca `isInlinePlaybackNoAd` en `player`.
-3. Eliminar la programación publicitaria de `player`, `reel/*` y `get_watch`, sin alterar licencias. El DRM limita la intervención sobre los formatos y la reproducción.
+2. Mantener la marca `isInlinePlaybackNoAd` en `player`, `get_watch` y `reel/reel_item_watch`.
+3. Eliminar la programación publicitaria de `player`, `reel/*`, `get_watch` y `navigation/resolve_url`, sin alterar licencias. El DRM limita la intervención sobre los formatos y la reproducción.
 
 La aceleración solo actúa después, sobre anuncios visibles. Si reaparece publicidad, comprobar primero el ajuste guardado y la generación activa en el mismo equipo. En 0.1.23 el interruptor enviaba `ads.fast-forward` y permitía anuncios. El [contraste ADB](VALIDATION.md#residual-ad-playback) aisló ese cambio en dos vídeos, sin determinar cuánto aporta cada capa por separado.
 
 Antes de publicar, ejecutar `npm run check`, `python3 tooling/test-native-java-logic.py` y `cargo test --locked --manifest-path engine/content-filter/Cargo.toml`. Verificar la actualización sobre una instalación con el ajuste activado. Una prueba del token antiguo en el motor comprueba compatibilidad, nunca autoriza volver a emitirlo desde el menú.
+
+## Método: de la fuente a la TV
+
+Así se recuperó el bloqueo en 0.1.24 y así se amplía. Cada paso deja algo comprobable, y no se pasa al siguiente sin él.
+
+| Paso | Qué se hace | Dónde queda |
+|---|---|---|
+| 1. Fuente | Once listas de uAssets, EasyList y EasyPrivacy avisan de rutas y campos nuevos. Las capturas del cliente de TV y las pruebas ADB confirman cuáles existen ahí. | [Vigilancia de reglas](../tooling/fluxshield-upstream.mjs) y [evidencia](evidence) |
+| 2. Decisión | Cada entrada se adopta, se declara cubierta o se rechaza con su motivo. No se copian listas ni guiones: se escribe una regla propia para la ruta de TV. | [Inventario](../engine/content-filter/upstream/youtube-rules.lock.json) |
+| 3. Capa | Se elige la primera capa que lo resuelve (tabla siguiente). Si basta una regla de la gramática instalada, no se toca el código. | [Lista](../engine/content-filter/lists/default-rules.txt) o motor |
+| 4. Prueba | Un caso con anuncio que falle antes y pase después, y uno legítimo que quede intacto byte a byte. | [Pruebas del motor](../engine/content-filter/src/lib.rs) |
+| 5. Contraste | El motor y la lista anteriores se comparan con los nuevos sobre las mismas entradas. Solo puede cambiar lo que se quería cambiar. | [VALIDATION.md](VALIDATION.md) |
+| 6. Coste | Se cuentan instrucciones y tamaño del módulo antes y después. Una librería se queda si aporta algo que las reglas usan. | [VALIDATION.md](VALIDATION.md) |
+| 7. Entrega | Las reglas van por el canal firmado. El código va en un APK. | [Comprobaciones y entrega](#comprobaciones-y-entrega) |
+
+Las capas actúan en este orden. Cada una cubre lo que se escapa de la anterior:
+
+| Capa | Qué consigue | Alcance actual |
+|---|---|---|
+| 1. Red | La petición publicitaria no sale. | `initplayback` con `oad`, `player/ad_break`, `get_midroll_info` y dominios publicitarios. |
+| 2. Marca de la solicitud | El servidor recibe que la reproducción va sin anuncios. | `player`, y desde el próximo APK `get_watch` y `reel/reel_item_watch`. |
+| 3. Poda de la respuesta | Los anuncios programados desaparecen antes de que la página los lea. | `player`, `get_watch`, `reel/*` y `navigation/resolve_url`. Las tarjetas, en Inicio, búsqueda, siguiente, guía y Shorts. |
+| 4. Espera SABR | El vídeo no se queda parado por un anuncio que ya no está. | Respuestas de flujo de hasta 4096 bytes. |
+| 5. Cosmética | Se ocultan restos visuales de la página. | Ajuste opcional. |
+| 6. Aceleración residual | Un anuncio unido al flujo pasa silenciado y acelerado. | Solo con `ad-showing`. Apagada por defecto. |
+
+La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el inventario con la lista empaquetada: si una fuente añade una ruta o alguien retira una regla, falla y obliga a decidir.
+
+**Telemetría: qué se corta y qué se deja.**
+
+| Destino | Decisión |
+|---|---|
+| `log_event`, `api/stats/ads`, `ptracking`, `pagead`, `userpaneltv-pa` | Bloqueado. |
+| `adtrafficquality.google`, `2mdn.net`, `adservice.google.*`, `google.*/pagead/`, `fcmatch`, `csi.gstatic.com` | Bloqueado desde la generación 1798122434. |
+| Informes de fallos de Cobalt a `clients2.google.com/cr/report` | No pasan por FluxShield: los envía un proceso nativo. El [parche 0016](../engine/cobalt/patches/0016-local-crash-reports.patch) los deja en el aparato. Requiere APK. |
+| Informes de error de red del navegador (`gvt2.com` y similares) | Cobalt ya deniega su envío: no tiene gestor de permisos y Chromium los rechaza. Sin cambios. |
+| Métricas internas de Cobalt | Se entregan a la página, que decide si las envía. No se sabe a qué dirección. Mirar en una captura de TV. |
+| `api/stats/playback`, `watchtime`, `delayplay` | Permitido: mantienen el historial y el punto donde se dejó el vídeo. |
+| `api/stats/qoe`, `api/stats/atr` | Permitido: calidad de la reproducción y comprobación del cliente. Ninguna lista de referencia los bloquea para todos los casos. |
+| Sonda `*-panelresearch.googlevideo.com` | Permitida: su fallo es lo que inicia el registro en el panel, y ese registro sí está bloqueado. |
+
+**Lo que no se hace y por qué.** No se bloquea `initplayback` sin `oad`: puede ser contenido. No se retienen respuestas de vídeo sin longitud: obligaría a copiar todo el vídeo en la TV. No se quita `adSlotRenderer` como miembro: dejaría un objeto vacío en la lista y la página puede fallar. No se tocan `daiConfig` ni `adBreakHeartbeatParams`, que no programan por sí solos un anuncio que hayamos observado. Estos casos se reabren con una lectura de «Actividad» o una captura.
 
 ## Qué cambiar según el síntoma
 
@@ -27,14 +69,20 @@ Antes de publicar, ejecutar `npm run check`, `python3 tooling/test-native-java-l
 
 ## Qué dice la fila «Actividad desde el inicio»
 
-Está en FluxShield, bajo «Versión de reglas». Suma lo ocurrido desde que se abrió la app y vuelve a cero al cerrarla. Son doce números en memoria: no guardan direcciones, títulos ni identificadores, y no se envían a ningún servicio. La página de YouTube puede leerlos por el puente local, igual que la generación. Ver un número confirma que FluxShield actuó sobre una petición o respuesta, no que hubiera un anuncio.
+Está en FluxShield, bajo «Versión de reglas». Suma lo ocurrido desde que se abrió la app y vuelve a cero al cerrarla. Son números en memoria: no guardan direcciones, títulos ni identificadores, y no se envían a ningún servicio. La página de YouTube puede leerlos por el puente local, igual que la generación. Ver un número confirma que FluxShield actuó sobre una petición o respuesta, no que hubiera un anuncio.
 
 | Lectura | Qué revisar |
 |---|---|
 | Cero solicitudes revisadas | La interceptación no llega al servicio, o el interruptor nativo está apagado. |
 | Solicitudes antes de cargar las reglas | Tráfico que pasó sin revisar durante el arranque. Si no deja de crecer, la lista no se cargó. |
-| Cero modificadas tras reproducir varios vídeos | La marca de reproducción sin anuncios no se aplica: cuerpo distinto, otra ruta como `get_watch` o motor sin reglas activas. |
+| Cero modificadas tras reproducir varios vídeos | La marca de reproducción sin anuncios no se aplica: cuerpo distinto, otra ruta o motor sin reglas activas. |
 | Cero limpiadas del reproductor, con anuncios en pantalla | Comprobar primero las respuestas omitidas. El contador por sí solo no identifica la vía de entrega. |
+| Inicios de flujo permitidos | Solicitudes `initplayback` que ninguna regla bloqueó. Pueden llevar la respuesta del reproductor dentro del flujo, donde no llega el filtrado JSON. Si crece al ver un anuncio, capturar esa solicitud antes de proponer una regla: también puede ser contenido. |
+| Solicitudes de reproducción con un cuerpo no admitido | El cuerpo supera 64 KiB o no es un único bloque en memoria. |
+| Solicitudes de reproducción sin nada que cambiar | El cuerpo ya estaba marcado, no trae el contexto de reproducción o no es JSON legible, por ejemplo si va comprimido. |
+| Esperas recortadas | Veces que `!vf-sabr` redujo una espera. Con cero y pantalla negra al empezar, mirar la fila siguiente. |
+| Respuestas de vídeo sin longitud | Respuestas SABR que no declaran su tamaño: pasan sin comprobar la espera. |
+| Pausas publicitarias en pantalla | Veces que el reproductor activó `ad-showing` durante la reproducción, con la aceleración encendida o apagada. Varios anuncios seguidos cuentan como una. Es el dato que confirma que un anuncio escapó. |
 | Excepción antigua de filtrado | Debe valer cero desde 0.1.24. En clientes anteriores indicaba una excepción aplicable a la ruta, sin confirmar que hubiera publicidad. |
 | Con error del servidor, en otro formato, demasiado grandes o ilegibles | Respuestas que una regla nombra y pasaron intactas. El motivo indica la ruta del código que hay que revisar. |
 
@@ -46,7 +94,7 @@ Decisión del propietario: FluxShield bloquea la publicidad igual en todo el con
 
 1. Cobalt intercepta las solicitudes con el cargador de red de Chromium. El servicio C++ carga las reglas empaquetadas y comparte el motor Rust mediante la [interfaz C](../engine/content-filter/include/content_filter.h). Java conserva el interruptor nativo. El [runtime](../core/runtime/tv-document.ts) lee ese estado al arrancar. La generación acredita qué reglas se cargaron. Para confirmar que actuaron hay que observar una petición o respuesta concreta.
 2. El motor evalúa la URL, el origen y el tipo de recurso. La excepción general de Google Video protege el contenido legítimo. La regla específica de inicialización tiene prioridad. Comprueba los seis órdenes de `source=youtube`, `c=TVHTML5` y `oad` con cualquier valor: positivo, cero, vacío, lista o lista codificada. uBlock Origin tampoco mira el valor. Un nombre parecido, como `notoad`, no coincide.
-3. Con FluxShield activo, `!vf-request` intenta marcar `isInlinePlaybackNoAd` en el contexto de reproducción de una solicitud compatible. `!vf-prune` elimina campos como `adPlacements`, `adSlots` y `playerAds` en las rutas configuradas. El analizador calcula los rangos antes de compactar el búfer. Ante datos incompatibles o fuera de presupuesto se conserva la respuesta. Una regla para JSON no cubre automáticamente HTML, otros dominios ni una solicitud con otro cuerpo.
+3. Con FluxShield activo, `!vf-request` intenta marcar `isInlinePlaybackNoAd` en el contexto de reproducción de una solicitud a `player`, `get_watch` o `reel/reel_item_watch`. En las dos últimas el contexto puede ir dentro de `playerRequest`. `!vf-prune` elimina campos como `adPlacements`, `adSlots` y `playerAds` en las rutas configuradas. El analizador calcula los rangos antes de compactar el búfer. Avanza por el texto en palabras de memoria y solo compara las claves cuya longitud coincide con la de alguna regla; las pruebas `word_scan_stops_where_a_byte_scan_does` y `keys_whose_length_shares_a_bit_are_still_compared` fijan que decide lo mismo que byte a byte. Ante datos incompatibles o fuera de presupuesto se conserva la respuesta. Una regla para JSON no cubre automáticamente HTML, otros dominios ni una solicitud con otro cuerpo.
 4. `!vf-sabr` limita determinadas esperas a 500 ms según la regla actual. No identifica anuncios. El filtrado cosmético oculta elementos de la página. FluxSkip gestiona segmentos comunitarios dentro del contenido y tiene su propio interruptor.
 5. **Acelerar anuncios residuales** está apagado por defecto. Desde 0.1.24 solo interviene si el reproductor señala un anuncio con `ad-showing`. Silencia e intenta 4× o 2×, oculta el indicador de velocidad y los avisos de salto propios durante la intervención y restaura el sonido y la velocidad que aún controla. En contenido protegido deja la velocidad al reproductor. El bloqueo sigue activo en ambos casos. FluxSkip espera la primera actualización de posición del contenido antes de ofrecer saltos o momentos destacados que sigan vigentes.
 6. La selección de códec, HDR, calidad y audio sigue una ruta independiente. Conserva los formatos y las licencias protegidas. Una lista larga de formatos no demuestra DRM. No modifiques la gestión de claves ni bloquees el dominio completo de vídeo para corregir una regla.
@@ -58,7 +106,7 @@ Las versiones siguientes corresponden a la revisión de la rama sobre 0.1.23. Pa
 | Componente | Referencia y función |
 |---|---|
 | Cobalt 27.lts.30, Chromium 138, NDK r28 | [Pin del motor](../engine/cobalt/upstream.lock) y [serie de parches](../engine/cobalt/patches/SERIES). Revisar juntos la carga nativa, los recursos del APK y el puente. El destino de publicación es `android-arm`, ABI `armeabi-v7a`. |
-| Rust y motor de red | [Toolchain](../engine/content-filter/rust-toolchain.toml), [Cargo.toml](../engine/content-filter/Cargo.toml) y [Cargo.lock](../engine/content-filter/Cargo.lock). El paquete `adblock` 0.14.0 usa resolución de dominios integrada y expresiones regulares completas. La versión 0.1.20 usaba 0.13.10. |
+| Rust y motor de red | [Toolchain](../engine/content-filter/rust-toolchain.toml), [Cargo.toml](../engine/content-filter/Cargo.toml) y [Cargo.lock](../engine/content-filter/Cargo.lock). El paquete `adblock` 0.14.0 usa expresiones regulares completas. Desde la revisión posterior a 0.1.24, [domains.rs](../engine/content-filter/src/domains.rs) decide qué peticiones son del propio sitio, en lugar de incluir la lista mundial de sufijos de dominio (`addr`, `psl`, `psl-types`). Si algún día se filtran páginas de otros sitios, revisar esa decisión. La versión 0.1.20 usaba 0.13.10. |
 | Adaptación local | [Comparador de dominios](../engine/content-filter/vendor/adblock/src/filters/network_matchers.rs). Comprueba el límite final del dominio para evitar coincidencias engañosas. Al actualizar compara el paquete oficial sin cambios y la copia local con los mismos casos positivos y negativos. Conserva el ajuste mientras falle el caso original. En la compilación de reglas, [el constructor](../engine/content-filter/vendor/adblock/src/filters/fb_builder.rs) reutiliza cadenas vacías según [el cambio #789](https://github.com/brave/adblock-rust/pull/789). Retira la adaptación cuando venga integrada y repite los casos de dominios vacíos. Revisa [licencias y procedencia](../THIRD_PARTY_NOTICES.md). |
 | Integridad y datos | `sha2`, `ed25519-dalek`, `serde` y `serde_json`. Las claves públicas verifican el canal. Las claves privadas pertenecen al proceso de publicación. |
 | Menú y reproducción | TypeScript, [configuración](../core/configuration/configuration-store.ts), [runtime](../core/runtime/vireoplay-runtime.ts) y [dependencias npm](../package-lock.json). El paquete JS se incluye en el APK. |
@@ -66,7 +114,7 @@ Las versiones siguientes corresponden a la revisión de la rama sobre 0.1.23. Pa
 ## Cómo revisar las fuentes de desarrollo
 
 - [Vigilancia de versiones](../tooling/check-upstream-versions.py) e [inventario de dependencias](../tooling/development-sources.txt). Comparar el pin publicado de adblock-rust con `master` y la rama de versión configurada cuando exista. Si una rama desaparece tras una integración, comprobar el historial. Revisar también cambios de dominios, expresiones regulares, serialización y listas de sufijos. Para Cobalt usar [la revisión de parches](../tooling/check-upstream-fixes.py).
-- [Vigilancia de reglas](../tooling/fluxshield-upstream.mjs). La tabla `SOURCES` identifica ocho entradas de uAssets, EasyList y EasyPrivacy. El motor de uBlock Origin sirve de referencia para estudiar cambios de sintaxis. El APK ejecuta el motor Rust local. Las listas de referencia no se descargan directamente en la TV. Los scripts externos se excluyen.
+- [Vigilancia de reglas](../tooling/fluxshield-upstream.mjs). La tabla `SOURCES` identifica once entradas de uAssets, EasyList y EasyPrivacy. El filtro extrae las reglas que nombran a YouTube y las de los servidores publicitarios de Google que lo atienden, aunque la lista no nombre ningún sitio. Las listas que solo traen excepciones para otras webs quedan fuera. El motor de uBlock Origin sirve de referencia para estudiar cambios de sintaxis. El APK ejecuta el motor Rust local. Las listas de referencia no se descargan directamente en la TV. Los scripts externos se excluyen.
 - Para cada cambio relevante registrar repositorio, rama, SHA, ruta, problema, evidencia y decisión en [VALIDATION.md](VALIDATION.md). Revisar el diff completo desde el último punto verificado. Una alerta automática solo identifica candidatos. Dejar constancia de fuentes inaccesibles y de revisiones parciales.
 - Contrastar con las peticiones de TV y registrar cada decisión en el [inventario de reglas](../engine/content-filter/upstream/youtube-rules.lock.json). Una entrada marcada como cubierta necesita una prueba sobre la ruta exacta. Una regla de navegador de escritorio puede romper el inicio de sesión, las miniaturas o la reproducción en TV.
 

@@ -89,6 +89,11 @@ describe('FluxUI idle writes', () => {
       'data-vireoplay-reduce-motion',
     ]);
     expect(attrs['data-vireoplay-reduce-motion']).toBe(String(store.get().ui.reduceMotion));
+
+    // Size and contrast mark the root only while they differ from the initial look.
+    await store.update((s) => ({ ...s, ui: { ...s.ui, menuSize: 'large', highContrast: true } }));
+    expect(attrs).toMatchObject({ 'data-vireoplay-size': 'large', 'data-vireoplay-contrast': 'high' });
+    expect(rootWrites).toHaveLength(5);
     ui.dispose();
   });
 });

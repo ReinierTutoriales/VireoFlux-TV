@@ -42,11 +42,20 @@ describe('patch 0002 manifest', () => {
     expect(build).not.toMatch(/enable_ad_id_permission=(false|False|0)"/);
   });
 
-  it('enables Perfetto system tracing only in debuggable builds, as Chromium does on Android', () => {
-    const feature = '<meta-data android:name="cobalt.ENABLE_FEATURES" android:value="EnablePerfettoSystemTracing"/>';
-    const gated = manifest.indexOf("+            {% if debuggable == 'true' %}");
-    expect(gated).toBeGreaterThanOrEqual(0);
-    expect(manifest.indexOf(feature, gated)).toBeGreaterThan(gated);
-    expect(manifest.indexOf('+            {% endif %}', gated)).toBeGreaterThan(manifest.indexOf(feature, gated));
+  it('enables the five Cobalt features in every build and Perfetto only in debuggable ones', () => {
+    // CobaltActivity reads a single cobalt.ENABLE_FEATURES entry, so the condition stays inside its value.
+    const added = manifest.split('\n').filter((line) => line.startsWith('+')).join('\n');
+    const values = [...added.matchAll(/android:name="cobalt\.ENABLE_FEATURES"\s*\+?\s*android:value="(.*)"\/>/g)].map((m) => m[1]);
+    expect(values).toHaveLength(1);
+    const value = values[0] ?? '';
+    const condition = /\{% if debuggable == 'true' %\}(.*?)\{% endif %\}/;
+    const release = value.replace(condition, '').split(';');
+    const debug = value.replace(condition, '$1').split(';');
+    expect(release).toEqual([
+      'CobaltAnimationTileLookahead', 'CobaltSkipSyncGpuChannelWhenHidden', 'CobaltStartupPreconnect',
+      'CobaltFlushHttpServerPropertiesOnPause', 'CobaltGaneshResourceCacheLimit',
+    ]);
+    expect(debug).toEqual([...release, 'EnablePerfettoSystemTracing']);
+    expect(manifest).toContain('-            <meta-data android:name="cobalt.ENABLE_FEATURES" android:value="EnablePerfettoSystemTracing"/>');
   });
 });

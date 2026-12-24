@@ -21,7 +21,7 @@ export interface FluxDimOptions {
   readonly timers?: FluxDimTimers;
 }
 
-/** How long the black screen waits for another video after playback stops, for the host's autoplay. */
+/** How long a dark screen waits for playback to go on, for buffering and the host's autoplay. */
 export const BLACK_SCREEN_WAIT_MS = 60_000;
 
 const OVERLAY_ID = 'vireoplay-dim-overlay';
@@ -38,14 +38,19 @@ const DEFAULT_TIMERS: FluxDimTimers = {
 /**
  * FluxDim covers the TV client with a black layer: dimmed after the chosen idle time during
  * playback, or fully black on request (audio only). Any remote key restores the picture and is
- * consumed, so waking the screen never also acts on the TV client. The black screen stays on when
- * another video follows. Event driven: one timer, re-armed by remote input and playback phase
- * changes.
+ * consumed, so waking the screen never also acts on the TV client. Both states, and the idle time
+ * already counted, last through buffering and from one video to the next. Event driven: one timer,
+ * re-armed by remote input and playback phase changes.
  */
 export class FluxDim {
   private state: FluxDimState = 'off';
   private phase: PlaybackPhase;
   private timer: unknown = null;
+  /** When the idle time began, and when playback last stopped, on the page's monotonic clock. */
+  private idleSince = performance.now();
+  private stoppedAt = 0;
+  /** The black screen waits for a key even when nothing follows. */
+  private untilKey = false;
   private overlay: HTMLElement | null = null;
   private sheet: DocumentStylesheet | null = null;
   private readonly timers: FluxDimTimers;
@@ -65,12 +70,14 @@ export class FluxDim {
     view.addEventListener(
       'keydown',
       (event: KeyboardEvent) => {
+        this.idleSince = performance.now();
         if (this.state === 'off') {
           if (this.timer !== null) this.arm();
           return;
         }
         keys.consume(event);
-        this.wake();
+        // The key that turned the screen off may still be held; its repeats must not wake it.
+        if (!keys.isRepeat(event)) this.wake();
       },
       { capture: true, signal: this.controller.signal },
     );
@@ -80,9 +87,18 @@ export class FluxDim {
     return this.state;
   }
 
-  /** Turns the screen black until the next remote key; false when there is no document. */
-  public showBlackScreen(): boolean {
+  /**
+   * Turns the screen black until the next remote key; false when there is no document. The picture
+   * also returns when playback stops for good, unless `untilKey` is set.
+   */
+  public showBlackScreen(untilKey = false): boolean {
+    this.untilKey = untilKey;
     return this.show('black');
+  }
+
+  /** Brings the picture back without a key. */
+  public restore(): void {
+    if (this.state !== 'off') this.wake();
   }
 
   /** Applies a changed idle time. */
@@ -101,25 +117,29 @@ export class FluxDim {
   }
 
   private onPhase(phase: PlaybackPhase): void {
+    const now = performance.now();
+    if (this.phase === 'playing') this.stoppedAt = now;
     this.phase = phase;
     if (phase === 'playing') {
+      // A long stop ended the watching the idle time was counted for.
+      if (now - this.stoppedAt >= BLACK_SCREEN_WAIT_MS) this.idleSince = now;
       if (this.state === 'off') this.arm();
-      else if (this.state === 'black') this.clearTimer();
+      else this.clearTimer();
       return;
     }
-    // Dimming belongs to playback; the black screen stays while audio continues and from one video
-    // to the next. When nothing follows, the picture returns.
-    if (this.state === 'black') {
-      if ((phase === 'ended' || phase === 'idle') && this.timer === null) {
-        this.timer = this.timers.setTimeout(() => {
-          this.timer = null;
-          this.wake(false);
-        }, BLACK_SCREEN_WAIT_MS);
-      }
+    if (this.state === 'off') {
+      this.clearTimer();
       return;
     }
-    this.clearTimer();
-    if (this.state === 'dimmed') this.wake(false);
+    // Most stops are short: buffering, or the change to the next video. When nothing follows, the
+    // picture returns. A black screen also stays through a pause.
+    const stopped = this.state === 'dimmed' || (!this.untilKey && (phase === 'ended' || phase === 'idle'));
+    if (stopped && this.timer === null) {
+      this.timer = this.timers.setTimeout(() => {
+        this.timer = null;
+        this.wake(false);
+      }, BLACK_SCREEN_WAIT_MS);
+    }
   }
 
   private arm(): void {
@@ -129,7 +149,7 @@ export class FluxDim {
     this.timer = this.timers.setTimeout(() => {
       this.timer = null;
       this.show('dimmed');
-    }, minutes * 60_000);
+    }, Math.max(0, minutes * 60_000 - (performance.now() - this.idleSince)));
   }
 
   private clearTimer(): void {

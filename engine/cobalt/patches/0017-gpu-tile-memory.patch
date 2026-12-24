@@ -1,0 +1,26 @@
+diff --git a/cobalt/android/androidtv_flag_map.cc b/cobalt/android/androidtv_flag_map.cc
+index e87bdd18573a9f5a3d7720a863369d75f0d0af03..4fa3d3edf360397639984c73b5cdd6d6d6bb9eb3 100644
+--- a/cobalt/android/androidtv_flag_map.cc
++++ b/cobalt/android/androidtv_flag_map.cc
+@@ -54,7 +54,7 @@ constexpr char kAreaBasedVideoBufferBudgetFeature[] =
+ constexpr char kDefaultInitialOldSpaceSizeMb[] = "64";
+ constexpr char kDefaultMaxOldSpaceSizeMb[] = "512";
+ #if !defined(ARCH_CPU_ARM64) && !defined(ARCH_CPU_X86_64)
+-constexpr char kDefaultForceGpuMemAvailableMb[] = "64";
++constexpr char kDefaultForceGpuMemAvailableMb[] = "96";
+ #endif
+ 
+ std::string KeepDigits(std::string_view value) {
+diff --git a/cobalt/android/androidtv_flag_map_test.cc b/cobalt/android/androidtv_flag_map_test.cc
+index 6f89ab3b6b6cf7bde978b04c8625fdb6351542da..54492a3a15805de454ed12290232f087bcb675ab 100644
+--- a/cobalt/android/androidtv_flag_map_test.cc
++++ b/cobalt/android/androidtv_flag_map_test.cc
+@@ -90,7 +90,7 @@ TEST(AndroidTvFlagMapTest, NoSwitchesAppliesExperimentDefaults) {
+   // native initialization hook runs.
+   EXPECT_FALSE(cmd_line.HasSwitch(::switches::kForceDeviceScaleFactor));
+ #if !defined(ARCH_CPU_ARM64) && !defined(ARCH_CPU_X86_64)
+-  EXPECT_EQ("64",
++  EXPECT_EQ("96",
+             cmd_line.GetSwitchValueASCII(::switches::kForceGpuMemAvailableMb));
+ #else
+   EXPECT_FALSE(cmd_line.HasSwitch(::switches::kForceGpuMemAvailableMb));

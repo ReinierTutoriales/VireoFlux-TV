@@ -1,3 +1,4 @@
+import type { BarMark } from '../../modules/playback/flux-skip-bar.js';
 import crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
@@ -17,7 +18,6 @@ function createFakeMedia(): MediaSpeedTarget & { emitRateChange(): void } {
   return {
     playbackRate: 1,
     defaultPlaybackRate: 1,
-    preservesPitch: true,
     addEventListener(_type, fn) {
       listeners.add(fn);
     },
@@ -67,6 +67,39 @@ class FakeManualScheduler implements Scheduler {
 }
 
 describe('SmartSpeedModule acceptance', () => {
+  it('keeps the starting speed when the player sets 1x while the video starts', async () => {
+    const config = new ConfigurationStore();
+    await config.update((s) => ({ ...s, smartSpeed: { ...s.smartSpeed, defaultRate: 1.5 } }));
+    const playback = new PlaybackStateMachine();
+    const speed = new SmartSpeedModule({ config, playback });
+    const media = createFakeMedia();
+    const setByPlayer = (rate: number): number => {
+      media.playbackRate = rate;
+      media.emitRateChange();
+      return media.playbackRate;
+    };
+    vi.useFakeTimers();
+    try {
+      speed.enable();
+      speed.attachMediaElement(media);
+      const { sessionId } = playback.startSession({ videoId: 'speed_start1', durationSec: 60 }).snapshot;
+      expect(setByPlayer(1)).toBe(1.5);
+      playback.updateSession({ sessionId, phase: 'playing' });
+      expect(setByPlayer(1)).toBe(1.5);
+      // Another rate is a choice made in the player, and so is 1x once the video is under way.
+      expect(setByPlayer(2)).toBe(2);
+      vi.advanceTimersByTime(3000);
+      expect(setByPlayer(1)).toBe(1);
+
+      // A player that keeps insisting wins instead of being answered for ever.
+      playback.startSession({ videoId: 'speed_start2', durationSec: 60 });
+      expect([1, 2, 3, 4].map(() => setByPlayer(1))).toEqual([1.5, 1.5, 1.5, 1]);
+    } finally {
+      vi.useRealTimers();
+      speed.dispose();
+    }
+  });
+
   it('preserves a player-selected rate when changing quality or another channel', async () => {
     const config = new ConfigurationStore();
     const playback = new PlaybackStateMachine();
@@ -436,6 +469,7 @@ describe('SmartSkipModule acceptance', () => {
     const urls: string[] = [];
     const prompts: string[] = [];
     const seeks: number[] = [];
+    let marks: readonly BarMark[] = [];
     let now = 0;
     const videoId = 'highlight001';
     const skip = new SmartSkipModule({
@@ -449,12 +483,14 @@ describe('SmartSkipModule acceptance', () => {
           segments: [
             { UUID: 'intro-1', category: 'intro', actionType: 'skip', segment: [0, 8] },
             { UUID: 'poi-1', category: 'poi_highlight', actionType: 'poi', segment: [60, 60] },
+            { UUID: 'filler-1', category: 'filler', actionType: 'skip', segment: [70, 75] },
           ],
         }]), { status: 200 });
       },
       onSeekTo: (t) => seeks.push(t),
       onManualPrompt: () => prompts.push('intro'),
       onHighlightPrompt: () => prompts.push('highlight'),
+      onMarks: (next) => { marks = next; },
     });
     skip.enable();
     const play = (sessionId: number, currentTimeSec: number): void => {
@@ -474,6 +510,9 @@ describe('SmartSkipModule acceptance', () => {
     play(sessionId, 0.2);
     await vi.waitFor(() => expect(skip.canGoToHighlight()).toBe(true));
     expect(urls.at(-1)).toContain('actionTypes=["skip","poi"]');
+    // The progress bar gets the parts of the categories in use, and none once it is turned off.
+    expect(marks.map(({ category, startSec, endSec }) => [category, startSec, endSec]))
+      .toEqual([['intro', 0, 8], ['highlight', 60, null]]);
     // It waits until the intro prompt is gone, then appears once.
     play(sessionId, 1);
     expect(prompts).toEqual(['intro', 'intro']);
@@ -491,6 +530,11 @@ describe('SmartSkipModule acceptance', () => {
     play(sessionId, 55);
     expect(skip.canGoToHighlight()).toBe(false);
     expect(skip.goToHighlight()).toBe(false);
+    await config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, showOnBar: false } }));
+    expect(marks).toEqual([]);
+    play(sessionId, 20);
+    await vi.waitFor(() => expect(skip.canGoToHighlight()).toBe(true));
+    expect(marks).toEqual([]);
     skip.dispose();
   });
 });

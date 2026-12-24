@@ -9,7 +9,8 @@ license = "GPL-3.0-only"
 crate-type = ["staticlib"]
 
 [dependencies]
-adblock = { version = "=0.14.0", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+# Without `embedded-domain-resolver`: src/domains.rs replaces the Public Suffix List.
+adblock = { version = "=0.14.0", default-features = false, features = ["full-regex-handling"] }
 sha2 = "=0.11.3"
 ed25519-dalek = { version = "=3.0.0", default-features = false }
 serde = { version = "=1.0.230", features = ["derive"] }
