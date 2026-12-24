@@ -1,15 +1,15 @@
 {
-  "tag_name": "v0.1.24",
-  "name": "VireoPlayTV 0.1.24",
+  "tag_name": "v0.1.25",
+  "name": "VireoPlayTV 0.1.25",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-12-24T02:47:19Z",
-  "body": "**VireoPlayTV 0.1.24** para Android TV / Google TV · for Android TV / Google TV.\n\n### Instalar · Install\n1. Descarga `VireoPlayTV-0.1.24-armeabi-v7a-gold.apk` (abajo, en *Assets*) · Download `VireoPlayTV-0.1.24-armeabi-v7a-gold.apk` from *Assets* below.\n2. Instálalo en la TV con un instalador de archivos o `adb install -r` · Install it on the TV with a file installer or `adb install -r`.\n3. Actualiza VireoPlayTV 0.1.23 o posterior y conserva tus ajustes y tu sesión · It updates VireoPlayTV 0.1.23 or later and keeps your settings and sign-in.\n4. VireoFlux TV (0.1.22 o anterior) es otra aplicación para Android: no se actualiza a esta ni pasa sus datos. Instala VireoPlayTV, inicia sesión y desinstala la anterior · VireoFlux TV (0.1.22 or earlier) is a different application for Android: it does not update to this one or transfer its data. Install VireoPlayTV, sign in and uninstall the old one.\n\n### Verificar · Verify\n```\n63b6a678c5ab0172860dcd301861a74b39a4954278dae5a689016f9653f31fb1  VireoPlayTV-0.1.24-armeabi-v7a-gold.apk\n```\nCertificado de firma SHA-256 · Signing certificate SHA-256: `78:8E:8E:56:AF:53:2F:D6:DD:E7:FC:BE:5A:E9:97:D4:DB:5E:67:A1:97:64:F3:AB:A6:13:8C:79:8D:53:0D:48`\n\n### Cambios · Changes\n[Commits de esta versión · Commits in this release](https://github.com/ReinierTutoriales/VireoPlayTV/commits/c70789fb166eda68849cc8defe82bb1eb05a9f22)\n\nCompilado desde c70789fb166eda68849cc8defe82bb1eb05a9f22 por cobalt-engine run 51474507884 · Built from c70789fb166eda68849cc8defe82bb1eb05a9f22 by cobalt-engine run 51474507884.\n",
+  "published_at": "2026-12-24T19:04:50Z",
+  "body": "**VireoPlayTV 0.1.25** para Android TV / Google TV · for Android TV / Google TV.\n\n### Instalar · Install\n1. Descarga `VireoPlayTV-0.1.25-armeabi-v7a-gold.apk` (abajo, en *Assets*) · Download `VireoPlayTV-0.1.25-armeabi-v7a-gold.apk` from *Assets* below.\n2. Instálalo en la TV con un instalador de archivos o `adb install -r` · Install it on the TV with a file installer or `adb install -r`.\n3. Actualiza VireoPlayTV 0.1.23 o posterior y conserva tus ajustes y tu sesión · It updates VireoPlayTV 0.1.23 or later and keeps your settings and sign-in.\n4. VireoFlux TV (0.1.22 o anterior) es otra aplicación para Android: no se actualiza a esta ni pasa sus datos. Instala VireoPlayTV, inicia sesión y desinstala la anterior · VireoFlux TV (0.1.22 or earlier) is a different application for Android: it does not update to this one or transfer its data. Install VireoPlayTV, sign in and uninstall the old one.\n\n### Verificar · Verify\n```\n538af5214a56ec16afb64db32ad80648332039ef4100e4d555578c867b3a4ee8  VireoPlayTV-0.1.25-armeabi-v7a-gold.apk\n```\nCertificado de firma SHA-256 · Signing certificate SHA-256: `78:8E:8E:56:AF:53:2F:D6:DD:E7:FC:BE:5A:E9:97:D4:DB:5E:67:A1:97:64:F3:AB:A6:13:8C:79:8D:53:0D:48`\n\n### Cambios · Changes\n[Commits de esta versión · Commits in this release](https://github.com/ReinierTutoriales/VireoPlayTV/commits/e2a5e1b0509e3fd9bbc40aaa1578d4ed70f42efb)\n\nCompilado desde e2a5e1b0509e3fd9bbc40aaa1578d4ed70f42efb por cobalt-engine run 51624219400 · Built from e2a5e1b0509e3fd9bbc40aaa1578d4ed70f42efb by cobalt-engine run 51624219400.\n",
   "assets": [
     {
-      "name": "VireoPlayTV-0.1.24-armeabi-v7a-gold.apk",
-      "size": 84222460,
-      "browser_download_url": "https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.1.24/VireoPlayTV-0.1.24-armeabi-v7a-gold.apk"
+      "name": "VireoPlayTV-0.1.25-armeabi-v7a-gold.apk",
+      "size": 83655799,
+      "browser_download_url": "https://github.com/ReinierTutoriales/VireoPlayTV/releases/download/v0.1.25/VireoPlayTV-0.1.25-armeabi-v7a-gold.apk"
     }
   ]
 }
