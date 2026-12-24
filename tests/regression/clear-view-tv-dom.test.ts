@@ -446,11 +446,12 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
   });
 
   it.each([
+    { replace: true, after: false, inPlace: true },
     { replace: true, after: false },
     { replace: false, after: false },
     { replace: true, after: true },
     { replace: false, after: true },
-  ])('keeps the live tile title and restores it (replace $replace, after lookup $after)', async ({ replace, after }) => {
+  ])('keeps the live tile title and restores it (replace $replace, after lookup $after, in place $inPlace)', async ({ replace, after, inPlace }) => {
     const root = parseHtmlFragment(readFixture('tile-home.html'));
     const [card] = root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR);
     const title = card?.querySelector('ytlr-tile-metadata-renderer > div > yt-formatted-string');
@@ -471,11 +472,12 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
       public disconnect(): void {}
     } as unknown as typeof MutationObserver;
 
-    const live = new MiniElement('yt-formatted-string');
-    live.textContent = 'Updated by the player';
+    const live = inPlace ? title : new MiniElement('yt-formatted-string');
     const original = title.textContent;
     const clearView = new ClearViewModule({ config: new ConfigurationStore() });
     const swapTitle = () => {
+      live.textContent = 'Updated by the player';
+      if (inPlace) return;
       if (title.parentElement) {
         parent.children.splice(parent.children.indexOf(title), 1);
         title.parentElement = null;
@@ -504,7 +506,7 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
         mutate([{ type: 'childList', target: live, addedNodes: [], removedNodes: [] }]);
       }
       expect(live.textContent).toBe(replace ? 'Community title' : 'Updated by the player');
-      if (!after) expect(title.textContent).toBe(original);
+      if (!after && !inPlace) expect(title.textContent).toBe(original);
       expect(resolve).toHaveBeenCalledTimes(1);
     } finally {
       observer.dispose();

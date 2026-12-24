@@ -540,7 +540,6 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     onDiagnosticError: (message) => log('module.error', { message }),
     onOpenQueuedVideo: (item) => tvAdapter?.dispatchWatchVideo(item.videoId) ?? false,
     onManualSkipPrompt: (prompt) => {
-      if (runtime.stitchedAds.isActive()) return;
       const category = localizeSkipCategory(runtime.ui.getLocale(), prompt.segment.category);
       runtime.ui.showSkipPrompt(runtime.ui.text('skip.prompt', { category }), () => {
         // Through SmartSkip, so the skip can be undone like an automatic one.

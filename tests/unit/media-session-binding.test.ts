@@ -1574,3 +1574,42 @@ it('lets a title that never starts at the fixed quality adapt, also after its so
     page.dispose();
   }
 });
+
+it.each(['highlight', 'manual', 'expired'])('defers FluxSkip until content resumes (%s)', async (kind) => {
+  let ad = true;
+  const root = { classList: { contains: (name: string) => name === 'ad-showing' && ad } };
+  const video = Object.assign(videoFixture(), { muted: false, closest: () => root });
+  const manual = vi.fn();
+  const runtime = new VireoPlayRuntime({
+    onManualSkipPrompt: manual,
+    fetchFn: async () => Response.json([{ videoID: 'abcDEF12345', segments: [
+      { UUID: 'poi', category: 'poi_highlight', actionType: 'poi', segment: [60, 60] },
+      ...(kind === 'highlight' ? [] : [{ UUID: 'intro', category: 'intro', actionType: 'skip', segment: [0, 8] }]),
+    ] }]),
+  });
+  await runtime.start();
+  try {
+    const highlight = vi.spyOn(runtime.ui, 'showSkipPrompt').mockImplementation(() => {});
+    await runtime.config.update((c) => ({
+      ...c, contentFilter: { ...c.contentFilter, enabled: true, fastForwardPlayerAds: true },
+      smartSkip: { ...c.smartSkip, enabled: true, highlight: true,
+        categoryPolicies: { ...c.smartSkip.categoryPolicies, intro: 'manual' } },
+    }));
+    runtime.player.bind(video, { videoId: 'abcDEF12345' });
+    await vi.waitFor(() => expect(runtime.smartSkip.canGoToHighlight()).toBe(true));
+    expect(runtime.stitchedAds.isActive()).toBe(true);
+    ad = false;
+    runtime.stitchedAds.sync();
+    video.dispatchEvent(new Event('ratechange'));
+    expect(manual).not.toHaveBeenCalled();
+    expect(highlight).not.toHaveBeenCalled();
+    for (const time of kind === 'expired' ? [65, 66] : [1, 2]) {
+      video.currentTime = time;
+      video.dispatchEvent(new Event('timeupdate'));
+    }
+    expect(manual).toHaveBeenCalledTimes(kind === 'manual' ? 1 : 0);
+    expect(highlight).toHaveBeenCalledTimes(kind === 'highlight' ? 1 : 0);
+  } finally {
+    await runtime.dispose();
+  }
+});

@@ -62,7 +62,10 @@ export class MediaSessionBinding {
     }
     video.addEventListener('seeked', () => update(mediaPhase()), { signal });
     for (const event of ['timeupdate', 'durationchange', 'ratechange']) {
-      video.addEventListener(event, () => update(), { signal });
+      video.addEventListener(event, () => {
+        if (event === 'timeupdate') this.adSkipper?.onTimeUpdate();
+        update();
+      }, { signal });
     }
     if (this.onVideoResize) video.addEventListener('resize', this.onVideoResize, { signal });
     video.addEventListener('emptied', () => this.unbind(), { signal });

@@ -44,6 +44,7 @@ export class StitchedAdSkipper {
   private media: StitchedAdMedia | null = null;
   private root: Element | null = null;
   private observer: Pick<MutationObserver, 'observe' | 'disconnect'> | null = null;
+  private awaitingContentTime = false;
   private saved: { muted: boolean; rate: number; applied?: number } | null = null;
 
   public constructor(private readonly deps: StitchedAdSkipperDeps) {}
@@ -86,11 +87,21 @@ export class StitchedAdSkipper {
     if (this.saved) this.stop();
     this.observer?.disconnect();
     this.observer = null;
+    this.awaitingContentTime = false;
     this.media = null;
     this.root = null;
   }
 
-  /** True while a stitched ad is being fast-forwarded. */
+  // Restoring playback speed can emit a rate change with the ad's last position.
+  public deferContentActions(): boolean {
+    return this.isActive() || this.awaitingContentTime;
+  }
+
+  public onTimeUpdate(): void {
+    if (!this.isActive()) this.awaitingContentTime = false;
+  }
+
+  /** True during a detected residual ad, including protected mute-only playback. */
   public isActive(): boolean {
     return this.saved !== null;
   }
@@ -147,6 +158,7 @@ export class StitchedAdSkipper {
       this.releaseRate(media);
       media.muted = saved.muted;
     }
+    this.awaitingContentTime = true;
     this.saved = null;
     this.deps.holdSpeed(false);
   }

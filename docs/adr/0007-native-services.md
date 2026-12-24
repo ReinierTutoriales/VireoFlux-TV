@@ -41,3 +41,9 @@ Only the video factory installs the estimator before registration and configurat
 Patch 0011 adds an argument-free, read-only `getPlaybackOutputJson()` under the existing authorization check. On explicit request, report numeric dimensions and transfer from the last format of a single video decoder and encoding, channels, sample rate and route type from a single playing AudioTrack. Query the route outside the registry lock. Keep weak references and expose no names, device IDs or content identifiers. Missing or ambiguous output stays unknown.
 
 The transfer describes the decoder before possible tone mapping. AudioTrack describes the app track before downstream processing. Neither proves what the final sink renders. Remove the patch when equivalent session metadata is available from Cobalt.
+
+### TV focus and transport controls (patches 0012 and 0013)
+
+For focus requests with preventScroll, use the Blink guard from Cobalt [#14610](https://github.com/youtube/cobalt/pull/14610) and [#14763](https://github.com/youtube/cobalt/pull/14763). Keep selection layout for editable targets and scrolling when required. The upstream feature switch permits comparison on a test build.
+
+For a temporary loss of web player control, retain the existing Android MediaSession for up to three seconds, the default in Cobalt [#14711](https://github.com/youtube/cobalt/pull/14711). The LTS adaptation uses the existing main handler without a new JNI parameter. Repeated updates cannot extend the deadline. Regaining control cancels release. Activity stop releases immediately and changing web contents clears a pending release. This does not start playback or change audio focus policy. Remove each patch when its equivalent ships on the pinned line.

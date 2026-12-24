@@ -95,7 +95,7 @@ export interface ContentFilterSettings {
   readonly hideEndScreens: boolean;
   readonly hideSignInReminders: boolean;
   readonly suppressStillWatching: boolean;
-  /** Keeps player ads and fast-forwards them muted instead of removing their schedule. */
+  /** Mutes residual ads and speeds them up on clear playback. Native blocking stays active. */
   readonly fastForwardPlayerAds: boolean;
   readonly hideShorts: boolean;
   /** Hides feed items watched at least this percent; 0 keeps every item. */
