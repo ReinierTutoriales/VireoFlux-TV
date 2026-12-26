@@ -88,9 +88,9 @@ www.youtube.com##ytlr-tv-masthead-renderer
 ! Other forms of the same request, tried in this order only while the server keeps scheduling ads
 ! and holding the video with the one in use. `=` sets the member; `?=` adds it where it is missing.
 !         !vf-request-fallback <path in the player request>=<value>
-! Reports a viewer idle for a long time (AdGuard filters, 6e20348, 2026-12-26).
+! Reports a viewer idle for a long time. Sources of both forms: docs/FLUXSHIELD.md.
 !vf-request-fallback playbackContext.contentPlaybackContext.lactMilliseconds="1798000000000"
-! Player parameters for a playback without ads (uBlock Origin quick fixes, 5923f05, 2026-12-26).
+! Player parameters for a playback without ads.
 !vf-request-fallback params?="oAEBogYBLg"
 ! Home masthead: an ad shelf listed beside adSlotRenderer and carrying its own ad badge.
 !vf-prune browse element tvMastheadRenderer

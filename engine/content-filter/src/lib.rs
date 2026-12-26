@@ -534,10 +534,11 @@ pub unsafe extern "C" fn vireoplay_content_filter_prune_response(
         let Ok(active) = filter.active.read() else {
             return VireoplayResponseStatus::InternalError;
         };
+        let plan = active.prune.plan(url_str, &Options::parse(options), input);
         if let Some(rule) = &active.no_ad_playback {
-            rule.observe_response(url_str, input);
+            rule.observe_response(url_str, input, matches!(plan, Plan::Remove(_)));
         }
-        let removals = match active.prune.plan(url_str, &Options::parse(options), input) {
+        let removals = match plan {
             Plan::Remove(removals) => removals,
             Plan::Nothing => return VireoplayResponseStatus::Unchanged,
             Plan::KeptByOption => return VireoplayResponseStatus::KeptByOption,

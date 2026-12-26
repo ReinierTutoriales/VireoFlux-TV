@@ -181,12 +181,19 @@ impl NoAdPlayback {
         (active != 0).then(|| plan(url, body, first, first))?
     }
 
-    /// Reads what the answer to a playback request says about the active form.
-    pub(crate) fn observe_response(&self, url: &str, body: &[u8]) {
-        if applies(url)
-            && self.rotation.awaits_response()
-            && let Some(outcome) = response::player_response(body)
-        {
+    /// Reads what the answer to a playback request says about the active form. `pruned` tells
+    /// whether the rules remove something from it: with nothing to remove there is no ad schedule,
+    /// which is all the first form needs to know, so the usual answer is not read again.
+    pub(crate) fn observe_response(&self, url: &str, body: &[u8], pruned: bool) {
+        if !applies(url) || !self.rotation.awaits_response() {
+            return;
+        }
+        let outcome = if pruned || self.rotation.active() != 0 {
+            response::player_response(body)
+        } else {
+            Some(PlayerResponse::WithoutAds)
+        };
+        if let Some(outcome) = outcome {
             self.rotation.responded(outcome, Instant::now());
         }
     }
@@ -304,15 +311,16 @@ fn plan<'f>(url: &str, body: &[u8], mark: &Form, form: &'f Form) -> Option<Edit<
     if !applies(url) || body.is_empty() || body.len() > MAX_REQUEST_BYTES {
         return None;
     }
-    let nested = scan(body, &mark.path[1..])? == Target::Absent;
-    if nested && !is_combined(url) {
-        return None;
+    let mut skipped = 1;
+    let mut target = scan(body, &mark.path[1..])?;
+    if target == Target::Absent && is_combined(url) {
+        skipped = 0;
+        target = scan(body, &mark.path)?;
     }
-    let skipped = usize::from(!nested);
-    if nested && scan(body, &mark.path)? == Target::Absent {
-        return None;
+    if target != Target::Absent && form != mark {
+        target = scan(body, &form.path[skipped..])?;
     }
-    let (start, end, text, comma) = match scan(body, &form.path[skipped..])? {
+    let (start, end, text, comma) = match target {
         Target::Absent => return None,
         Target::Missing { at, comma } => (at, at, form.member.as_slice(), comma),
         Target::Present { start, end } => {

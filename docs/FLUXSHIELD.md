@@ -78,9 +78,34 @@ El servidor puede dejar de aceptar una forma de pedir vídeo sin anuncios y segu
 
 **Qué no cambia.** Mientras la primera forma funciona, las solicitudes son idénticas byte a byte a las de 0.1.26. Una cuenta sin anuncios no da la señal y nunca cambia. La poda, los bloqueos de red y el tope de espera siguen activos con cualquier forma.
 
-**Ampliarla.** Una forma nueva que consista en un valor simple dentro de la solicitud se añade, se reordena o se retira con una regla firmada, sin APK. Los motores anteriores leen esas líneas como comentarios. Máximo ocho formas y 256 bytes por cambio. No se incluye `eAFgAQ`: en la lista de referencia necesita corregir después un arranque silenciado. Tampoco `adPlaybackContext.pyv` ni `clientScreen`: las fuentes solo los usan con clientes web.
+**Ampliarla.** Una forma nueva que consista en un valor simple dentro de la solicitud se añade, se reordena o se retira con una regla firmada, sin APK. Los motores anteriores leen esas líneas como comentarios. Máximo ocho formas y 256 bytes por cambio. Lo que no se incluyó y su motivo está en [Origen de cada técnica](#origen-de-cada-técnica-y-cómo-repetir-la-revisión).
+
+**Coste.** Si la respuesta no trae nada que podar, no hay programación de anuncios y no se vuelve a leer. Solo se lee una segunda vez cuando la poda actuó o hay un respaldo en uso, una vez por reproducción. Agotada la lista, no se lee más.
 
 **Qué puede detectar YouTube.** La página no ve funciones alteradas: FluxShield actúa en la red del motor y no toca `fetch`, `XMLHttpRequest` ni `JSON.parse`. El servidor sí puede notar que no se piden ni reproducen anuncios. Cambiar de forma no oculta eso; evita depender de un único campo.
+
+## Origen de cada técnica y cómo repetir la revisión
+
+Este es el único sitio donde se nombran las fuentes de esta capa. El código, las reglas nuevas, el menú y los commits describen lo que hace FluxShield, sin nombrar a otros proyectos. Se mantienen los avisos de licencia y los nombres de las listas que consulta la vigilancia automática. De las fuentes se toma el dato (campo, valor o señal); el código se escribe desde cero.
+
+| Técnica | Dónde se obtuvo (consultado el 2026-12-26) | Qué hace la fuente | Cómo lo hacemos nosotros |
+|---|---|---|---|
+| Varias formas en orden | [uAssets, quick-fixes.txt](https://github.com/uBlockOrigin/uAssets/blob/5923f050f2111f345b3635afeefaf1c35ec585b2/filters/quick-fixes.txt), líneas 25 a 34; [AdGuard, specific.txt](https://github.com/AdguardTeam/AdguardFilters/blob/6e203489f2121393e3df23de6db6818b83a951ac/BaseFilter/sections/specific.txt), líneas 1082 a 1089 | Modifica la solicitud desde la página y prueba otra forma si el vídeo no abre. Excluye YouTube para TV. | Lista en las reglas firmadas; el cambio se hace en el proceso nativo, antes de enviar la solicitud. |
+| Señal de rechazo: anuncios y espera | [Morphe, WebsiteSession.java](https://github.com/MorpheApp/morphe-patches/blob/99002f12e624a9003d5379faf25a22adb9d04aa1/extensions/shared-youtube/library/src/main/java/app/morphe/extension/shared/spoof/WebsiteSession.java), líneas 340 a 396 y 2379 a 2402 | Si el servidor retiene el vídeo por los anuncios, prueba la forma siguiente. | Se exigen las dos señales en el mismo arranque, dos veces, porque en TV no se ha medido cada una. |
+| `isInlinePlaybackNoAd` | [uAssets, quick-fixes.txt](https://github.com/uBlockOrigin/uAssets/blob/5923f050f2111f345b3635afeefaf1c35ec585b2/filters/quick-fixes.txt), línea 98 (ahora comentada); [explicación del mecanismo](https://iter.ca/post/yt-adblock/) | La usó en escritorio y la retiró. | Sigue primera: es la que funciona en TV desde 0.1.24. |
+| `lactMilliseconds` | Morphe, misma referencia (`AD_RULE_INACTIVE_USER`); AdGuard, línea 1119, en la web móvil | Pone la hora actual en milisegundos. | Valor fijo de la misma magnitud, en la regla. No hace falta reloj. |
+| `params` = `oAEBogYBLg` | [uAssets, quick-fixes.txt](https://github.com/uBlockOrigin/uAssets/blob/5923f050f2111f345b3635afeefaf1c35ec585b2/filters/quick-fixes.txt), línea 27 | La añade a la solicitud de escritorio. | Solo si la solicitud no trae parámetros propios. |
+
+**Visto y no incluido.** `eAFgAQ`: AdGuard corrige después un arranque silenciado (línea 1088). `adPlaybackContext.pyv`: Morphe documenta que la web de escritorio responde con un vídeo no reproducible. `clientScreen: CHANNEL`: ambas listas lo limitan al cliente web. [Reabrir el vídeo en una sesión nueva](https://github.com/brave/adblock-lists/blob/da2714a1d53221a6377a8e4c939291646dc26673/brave-unbreak.txt): la regla estaba desactivada en su propia lista y exigiría controlar el reproductor desde la página.
+
+**Secuencia para la próxima revisión.**
+
+1. Abrir cada fuente en su versión actual y compararla con la revisión enlazada. Buscar `isInlinePlaybackNoAd`, `lactMilliseconds`, `params`, `adPlaybackContext` y `clientScreen`.
+2. Anotar qué forma se añadió, se retiró o cambió de orden, y si la fuente la usa en `/tv`.
+3. Leer «Formas de pedir vídeo sin anuncios rechazadas» en Actividad, en una TV real.
+4. Probar la forma candidata la primera en una compilación de desarrollo: que el vídeo abra, suene, conserve sus calidades y guarde el historial.
+5. Cambiar las líneas `!vf-request-fallback` y publicar una generación nueva. Solo hace falta un APK si la forma no es un valor simple.
+6. Actualizar esta tabla con la revisión consultada y [VALIDATION.md](VALIDATION.md) con el resultado.
 
 ## Qué cambiar según el síntoma
 
