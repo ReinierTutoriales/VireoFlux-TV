@@ -1792,6 +1792,15 @@ Build review before dispatch (cobalt-engine runs on `main` from 2026-12-18 to 20
 
 Release validation requires a gold ARMv7 APK and verification of its signature and version. The owner then uses it on TV; problems found are reported and fixed.
 
+### 0.1.26 release candidate
+
+Base `c45621c` includes #236. The signed rules channel already carries generation `1798254701`. The APK build and device checks are pending.
+
+- Build `android-arm` gold `full-apk` from the integrated commit. Patches 0023 to 0029 and the Rust toolchain changed, so the engine must be rebuilt. Verify version 0.1.26 (126), package and signing certificate.
+- TV checks follow publication. Install over 0.1.25 and check that preferences and sign-in survive, then startup, playback and ad blocking.
+- This is the first build [without the Google Play services libraries](#google-play-services-libraries-and-client-hints-2026-12-26): check sign-in, phone pairing and voice search.
+- Check the [menu cards](#fluxui-cards-icons-color-and-motion-from-material-3-2026-12-26): icons, reading distance, colors and smoothness. Then the [engine fixes](#engine-tools-and-dependency-review-2026-12-26): leaving before the app loads, and AAC sound after an early seek.
+
 ### 0.1.25 release candidate
 
 Base `daee73e` includes #234. The signed rules channel already carries generation `1798122434`. The APK build and device checks are pending.
