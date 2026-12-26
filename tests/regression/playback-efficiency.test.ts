@@ -109,6 +109,99 @@ describe('Frame rate request', () => {
   });
 });
 
+describe('Frame rate between consecutive videos', () => {
+  afterEach(() => vi.useRealTimers());
+
+  async function setup() {
+    vi.useFakeTimers();
+    const store = new ConfigurationStore();
+    await store.update((s) => ({
+      ...s, display: { ...s.display, enabled: true, autoFrameRate: true, seamlessOnly: false, switchHoldMs: 1000 },
+    }));
+    const playback = new PlaybackStateMachine();
+    const world = { watching: true, accept: true };
+    const ops: string[] = [];
+    const display = new FluxDisplayModule({
+      config: store,
+      playback,
+      bridge: new FluxBridgeClient({
+        transport: {
+          invoke: (op, payload) => {
+            if (op === 'capabilities.query') {
+              return { platform: 'android-tv', supportsFrameRateHint: true, supportedRefreshRates: [24, 60] };
+            }
+            if (op === 'display.restoreFrameRate') ops.push('restore');
+            if (op === 'display.setFrameRateHint') {
+              ops.push(String((JSON.parse(payload) as { fps: number }).fps));
+              return world.accept;
+            }
+            return true;
+          },
+        },
+      }),
+      getContext: () => TRUSTED_CTX,
+      isWatching: () => world.watching,
+    });
+    display.enable();
+    const media = Object.assign(new EventTarget(), { paused: false, pause: vi.fn(), play: vi.fn() });
+    const start = (videoId: string) => playback.startSession({ videoId, durationSec: 120 });
+    start('video_carry_1');
+    expect(await display.applyVideoFrameRate(24, media)).toBe(true);
+    media.pause.mockClear();
+    return { playback, display, world, ops, media, start };
+  }
+
+  it('keeps the rate from one video to the next, without a restore or a second pause', async () => {
+    const { playback, display, ops, media, start } = await setup();
+    playback.resetToIdle();
+    await vi.advanceTimersByTimeAsync(2000);
+    start('video_carry_2');
+    expect(await display.applyVideoFrameRate(24, media)).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    // Sent again, because the new video can have a new surface.
+    expect(ops).toEqual(['24', '24']);
+    expect(media.pause).not.toHaveBeenCalled();
+    // Another rate goes straight to it.
+    start('video_carry_3');
+    expect(await display.applyVideoFrameRate(60, media)).toBe(true);
+    expect(ops).toEqual(['24', '24', '60']);
+    expect(media.pause).toHaveBeenCalled();
+    display.dispose();
+    expect(ops.at(-1)).toBe('restore');
+  });
+
+  it('restores it when no measured video follows, when the new request fails and on leaving playback', async () => {
+    const idle = await setup();
+    idle.playback.resetToIdle();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(idle.ops).toEqual(['24']);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(idle.ops).toEqual(['24', 'restore']);
+    idle.display.dispose();
+
+    const failed = await setup();
+    failed.world.accept = false;
+    failed.start('video_carry_2');
+    expect(await failed.display.applyVideoFrameRate(60)).toBe(false);
+    expect(failed.ops).toEqual(['24', '60', 'restore']);
+    failed.display.dispose();
+
+    const left = await setup();
+    left.playback.resetToIdle();
+    left.display.leavePlayback();
+    expect(left.ops).toEqual(['24', 'restore']);
+    left.display.dispose();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(left.ops).toEqual(['24', 'restore']);
+
+    const away = await setup();
+    away.world.watching = false;
+    away.playback.resetToIdle();
+    expect(away.ops).toEqual(['24', 'restore']);
+    away.display.dispose();
+  });
+});
+
 describe('Refresh rate switch hold', () => {
   class FakeMedia extends EventTarget {
     public paused = false;

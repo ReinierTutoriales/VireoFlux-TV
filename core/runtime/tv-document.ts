@@ -20,6 +20,7 @@ import { DocumentCommandAdapter } from '../commands/document-command-adapter.js'
 import { TvCommandAdapter } from '../commands/tv-command-adapter.js';
 import { localizeSkipCategory } from '../../modules/interface/flux-strings.js';
 import { encodeResponseOptions } from '../../modules/content/response-options.js';
+import { StreamStartGuard } from '../../modules/content/stream-start-guard.js';
 import { effectiveVideoCodec, VireoPlayRuntime } from './vireoplay-runtime.js';
 import { alternateAudioRole, currentAudioTrackId, findPlayerApi, findPlayerWith } from './player-api.js';
 import { latestValueSync } from './latest-value-sync.js';
@@ -573,6 +574,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       : {}),
     getBridgeContext: bridgeContext,
     onDiagnosticError: (message) => log('module.error', { message }),
+    onAdBreak: () => streamStart.noteAdBreak(),
     onOpenQueuedVideo: (item) => tvAdapter?.dispatchWatchVideo(item.videoId) ?? false,
     onManualSkipPrompt: (prompt) => {
       const category = localizeSkipCategory(runtime.ui.getLocale(), prompt.segment.category);
@@ -688,9 +690,20 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     clearTimeout(recoveryTimer);
     recoveryTimer = undefined;
   };
+  // Refuses the client's combined video start only after an ad was seen, and gives it up on failure.
+  let syncResponseOptions = (): Promise<void> => Promise.resolve();
+  const streamStart = new StreamStartGuard({
+    onChange: (state, reason) => {
+      log('ads.streamStart', { state, reason });
+      void syncResponseOptions();
+    },
+    hasStarted: () => currentTitle === null || (runtime.player.getBoundVideo(currentTitle)?.readyState ?? 0) > 0,
+    isVisible: () => doc.visibilityState !== 'hidden',
+  });
   let startTimer: ReturnType<typeof setTimeout> | undefined;
   signal.addEventListener('abort', () => {
     cancelRecovery();
+    streamStart.cancel();
     clearTimeout(startTimer);
   }, { once: true });
 
@@ -1032,6 +1045,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (protectedTitle !== id) protectedTitle = null;
     if (currentTitle !== id) {
       currentTitle = id;
+      streamStart.watch(id);
       adaptive = false;
       adaptiveCeiling = undefined;
     }
@@ -1234,9 +1248,9 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     syncClearViewObserver();
     // Each sends only changed values, and the latest one even if it changes while native answers.
     const noSync = (): Promise<void> => Promise.resolve();
-    const syncResponseOptions = nativeBridge
+    syncResponseOptions = nativeBridge
       ? latestValueSync(
-          () => encodeResponseOptions(runtime.config.get().contentFilter),
+          () => encodeResponseOptions(runtime.config.get().contentFilter, streamStart.state === 'closed'),
           async (options) => {
             const result = await runtime.bridge.setResponseOptions(bridgeContext(), options);
             return result.ok && result.data === true;
@@ -1244,7 +1258,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           signal,
         )
       : noSync;
-    syncResponseOptions();
+    void syncResponseOptions();
     // FluxShield edits apply to responses fetched afterwards. When they changed while the panel was
     // open, closing it refreshes the page and side menu, unless a video or Short is on screen.
     let pageContentChanged = false;
@@ -1329,7 +1343,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         pageContentChanged = true;
       }
       // Deduplicated by value; unrelated changes send nothing.
-      syncResponseOptions();
+      void syncResponseOptions();
       syncVideoCodec();
       syncAudio();
     });
@@ -1367,7 +1381,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       'error',
       (event) => {
         const target = event.target as { readonly readyState?: unknown; readonly error?: unknown } | null;
-        if (target && typeof target.readyState === 'number' && 'error' in target) sync();
+        if (target && typeof target.readyState === 'number' && 'error' in target) {
+          if (target.error) streamStart.noteError();
+          sync();
+        }
       },
       { capture: true, signal },
     );

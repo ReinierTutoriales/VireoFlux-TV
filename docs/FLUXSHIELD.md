@@ -32,9 +32,9 @@ Las capas actúan en este orden. Cada una cubre lo que se escapa de la anterior:
 
 | Capa | Qué consigue | Alcance actual |
 |---|---|---|
-| 1. Red | La petición publicitaria no sale. | `initplayback` con `oad`, `player/ad_break`, `get_midroll_info` y dominios publicitarios. |
+| 1. Red | La petición publicitaria no sale. | `initplayback` con `oad`, `player/ad_break`, `get_midroll_info` y dominios publicitarios. Tras ver un anuncio en pantalla, también el [inicio combinado](#cierre-del-inicio-combinado). |
 | 2. Marca de la solicitud | El servidor recibe que la reproducción va sin anuncios. | `player`, `get_watch` y `reel/reel_item_watch`. Si el servidor rechaza la marca, [cambia de forma](#cambio-de-forma-al-pedir-el-vídeo). |
-| 3. Poda de la respuesta | Los anuncios programados desaparecen antes de que la página los lea. | `player`, `get_watch`, `reel/*` y `navigation/resolve_url`. Las tarjetas, en Inicio, búsqueda, siguiente, guía y Shorts. |
+| 3. Poda de la respuesta | Los anuncios programados desaparecen antes de que la página los lea. | `player`, `get_watch`, `reel/*` y `navigation/resolve_url`. Las tarjetas, en Inicio, búsqueda, siguiente, guía y Shorts, también cuando ocupan solas un `richItemRenderer`, `richSectionRenderer` o `shelfRenderer`. |
 | 4. Espera SABR | El vídeo no se queda parado por un anuncio que ya no está. | Respuestas de flujo de hasta 4096 bytes. |
 | 5. Cosmética | Se ocultan restos visuales de la página. | Ajuste opcional. |
 | 6. Aceleración residual | Un anuncio unido al flujo pasa silenciado y acelerado. | Solo con `ad-showing`. Apagada por defecto. |
@@ -47,7 +47,8 @@ La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el invent
 |---|---|
 | `log_event`, `api/stats/ads`, `ptracking`, `pagead`, `userpaneltv-pa` | Bloqueado. |
 | `adtrafficquality.google`, `2mdn.net`, `adservice.google.*`, `google.*/pagead/`, `fcmatch`, `csi.gstatic.com` | Bloqueado desde la generación 1798122434. |
-| `client_204`, `csi_204`, `gen_204`, `youtube.com/error_204`, `play.google.com/log`, `google-analytics.com`, `googletagmanager.com` | Bloqueado desde la generación 1798254701. `generate_204` comprueba la conexión y sigue permitido. |
+| `client_204`, `csi_204`, `gen_204`, `youtube.com/error_204`, `play.google.com/log`, `google-analytics.com`, `googletagmanager.com` | Bloqueado desde la generación 1798254701. `generate_204` comprueba la conexión y sigue permitido. Desde la generación 1798299516 también se cortan sin parámetros en la dirección, por ejemplo al enviarlos por POST. |
+| `log_event` y `player/ad_break` en `youtubei.googleapis.com` | Bloqueado desde la generación 1798299516. Es la misma API en su dominio propio, que está exento del resto de reglas. |
 | Identificador publicitario de Android | La página recibe un identificador a cero y el seguimiento limitado ([parche 0026](../engine/cobalt/patches/0026-no-engine-telemetry.patch)). Quitar el permiso solo bastaba desde Android 13: en versiones anteriores se entregaba el real. Requiere APK. |
 | Informes de fallos de Cobalt a `clients2.google.com/cr/report` | No pasan por FluxShield: los envía un proceso nativo. El [parche 0016](../engine/cobalt/patches/0016-local-crash-reports.patch) los deja en el aparato. Requiere APK. |
 | Informes de error de red del navegador (`gvt2.com` y similares) | Cobalt ya deniega su envío: no tiene gestor de permisos y Chromium los rechaza. Sin cambios. |
@@ -60,7 +61,20 @@ La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el invent
 | `api/stats/qoe`, `api/stats/atr` | Permitido: calidad de la reproducción y comprobación del cliente. Ninguna lista de referencia los bloquea para todos los casos. |
 | Sonda `*-panelresearch.googlevideo.com` | Permitida: su fallo es lo que inicia el registro en el panel, y ese registro sí está bloqueado. |
 
-**Lo que no se hace y por qué.** No se bloquea `initplayback` sin `oad`: puede ser contenido. No se retienen respuestas de vídeo sin longitud: obligaría a copiar todo el vídeo en la TV. No se quita `adSlotRenderer` como miembro: dejaría un objeto vacío en la lista y la página puede fallar. No se tocan `daiConfig` ni `adBreakHeartbeatParams`, que no programan por sí solos un anuncio que hayamos observado. Estos casos se reabren con una lectura de «Actividad» o una captura.
+**Lo que no se hace y por qué.** No se bloquea `initplayback` sin `oad` de entrada: puede ser contenido. Solo se cierra si un anuncio llega a la pantalla. No se retienen respuestas de vídeo sin longitud: obligaría a copiar todo el vídeo en la TV. No se quita `adSlotRenderer` como miembro suelto: dejaría un objeto vacío en la lista y la página puede fallar. No se tocan `daiConfig` ni `adBreakHeartbeatParams`, que no programan por sí solos un anuncio que hayamos observado. Estos casos se reabren con una lectura de «Actividad» o una captura.
+
+## Cierre del inicio combinado
+
+`initplayback` puede traer la respuesta del reproductor dentro del flujo de vídeo. Ahí no llegan ni la marca (capa 2) ni la poda (capa 3). Si esa petición se rechaza, el cliente pide `player`, que sí pasa por ambas. Cuesta un viaje más al servidor en cada vídeo, así que no se cierra por defecto.
+
+| Momento | Qué ocurre |
+|---|---|
+| Ningún anuncio en pantalla | Nada cambia y no se crea ningún temporizador. |
+| Primera pausa publicitaria (`ad-showing`) con FluxShield activo | [stream-start-guard.ts](../modules/content/stream-start-guard.ts) envía la opción `ads.block-stream-start`. La regla `!vf-stream-start block if ads.block-stream-start` bloquea `initplayback` con `source=youtube` y `c=TVHTML5` en `googlevideo.com`. Vale desde el vídeo siguiente. |
+| Un vídeo falla o no tiene metadatos en 15 segundos con la app visible | Se retira hasta reiniciar la app. |
+| Tres pausas publicitarias más con la vía cerrada | Se retira: los anuncios llegan por otro sitio y el viaje extra no aporta nada. |
+
+No es un ajuste y no se guarda en los del usuario. El registro local anota `ads.streamStart` con el estado y el motivo. El vídeo que revela el fallo puede tardar esos 15 segundos; los siguientes ya usan el camino normal. La regla llega por el canal firmado, pero solo actúa con un APK que la entienda.
 
 ## Cambio de forma al pedir el vídeo
 
@@ -127,9 +141,9 @@ Está en FluxShield, bajo «Versión de reglas». Suma lo ocurrido desde que se 
 | Solicitudes antes de cargar las reglas | Tráfico que pasó sin revisar durante el arranque. Si no deja de crecer, la lista no se cargó. |
 | Cero modificadas tras reproducir varios vídeos | La marca de reproducción sin anuncios no se aplica: cuerpo distinto, otra ruta o motor sin reglas activas. |
 | Cero limpiadas del reproductor, con anuncios en pantalla | Comprobar primero las respuestas omitidas. El contador por sí solo no identifica la vía de entrega. |
-| Inicios de flujo permitidos | Solicitudes `initplayback` que ninguna regla bloqueó. Pueden llevar la respuesta del reproductor dentro del flujo, donde no llega el filtrado JSON. Si crece al ver un anuncio, capturar esa solicitud antes de proponer una regla: también puede ser contenido. |
-| Solicitudes de reproducción con un cuerpo no admitido | El cuerpo supera 64 KiB o no es un único bloque en memoria. |
-| Solicitudes de reproducción sin nada que cambiar | El cuerpo ya estaba marcado, no trae el contexto de reproducción o no es JSON legible, por ejemplo si va comprimido. |
+| Inicios de flujo permitidos | Solicitudes `initplayback` que ninguna regla bloqueó. Pueden llevar la respuesta del reproductor dentro del flujo, donde no llega el filtrado JSON. Si crece al ver un anuncio, la app cierra esa vía por sí sola: ver [Cierre del inicio combinado](#cierre-del-inicio-combinado). |
+| Solicitudes de reproducción con un cuerpo no admitido | El cuerpo supera 256 KiB, no es un único bloque en memoria o va comprimido con gzip y no se pudo abrir. |
+| Solicitudes de reproducción sin nada que cambiar | El cuerpo ya estaba marcado, no trae el contexto de reproducción o no es JSON legible, por ejemplo si va comprimido con otro método. |
 | Esperas recortadas | Veces que `!vf-sabr` redujo una espera. Con cero y pantalla negra al empezar, mirar la fila siguiente. |
 | Formas de pedir vídeo sin anuncios rechazadas | Con 1 está en uso la forma 2 y con 2 la forma 3. Con 3 se agotaron y volvió la primera. Si aparece a menudo, anotar el número y revisar el orden de las reglas. |
 | Respuestas de vídeo sin longitud | Respuestas SABR que no declaran su tamaño: pasan sin comprobar la espera. |

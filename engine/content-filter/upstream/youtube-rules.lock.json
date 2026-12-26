@@ -20,19 +20,19 @@
     "/client_204?$image,other,ping,script": {
       "source": "easyprivacy/easyprivacy_general.txt",
       "decision": "adopted",
-      "as": "/client_204?",
+      "as": "/client_204^",
       "note": "Google measurement; adopted without a TV capture (ADR 0006)"
     },
     "/csi_204?$image,other,ping,script": {
       "source": "easyprivacy/easyprivacy_general.txt",
       "decision": "adopted",
-      "as": "/csi_204?",
+      "as": "/csi_204^",
       "note": "Google measurement; adopted without a TV capture (ADR 0006)"
     },
     "/gen_204?$image,other,ping,script": {
       "source": "easyprivacy/easyprivacy_general.txt",
       "decision": "adopted",
-      "as": "/gen_204?",
+      "as": "/gen_204^",
       "note": "Google measurement; adopted without a TV capture (ADR 0006)"
     },
     "://youtube.com/@*?si=$doc,removeparam=si": {
@@ -165,8 +165,8 @@
     "||google.com/gen_204?": {
       "source": "easyprivacy/easyprivacy_general.txt",
       "decision": "covered",
-      "note": "/gen_204?",
-      "as_rule": "/gen_204?",
+      "note": "/gen_204^",
+      "as_rule": "/gen_204^",
       "sample": "image\thttps://www.google.com/gen_204?a=1"
     },
     "||google.com/pagead/1p-conversion/": {
@@ -221,8 +221,8 @@
     "||googleapis.com^*/gen_204?": {
       "source": "easyprivacy/easyprivacy_general.txt",
       "decision": "covered",
-      "note": "/gen_204?",
-      "as_rule": "/gen_204?",
+      "note": "/gen_204^",
+      "as_rule": "/gen_204^",
       "sample": "image\thttps://imasdk.googleapis.com/x/gen_204?a=1"
     },
     "||googlesyndication.com/pagead/": {
@@ -292,8 +292,8 @@
     "||gstatic.com/gen_204?": {
       "source": "easyprivacy/easyprivacy_general.txt",
       "decision": "covered",
-      "note": "/gen_204?",
-      "as_rule": "/gen_204?",
+      "note": "/gen_204^",
+      "as_rule": "/gen_204^",
       "sample": "image\thttps://www.gstatic.com/gen_204?a=1"
     },
     "||gvt2.com^": {

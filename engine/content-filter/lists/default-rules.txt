@@ -39,17 +39,20 @@
 ||userpaneltv-pa.googleapis.com^$xmlhttprequest
 ! Google measurement beacons, script error reports, activity log and analytics. `generate_204`, the
 ! connection check, stays allowed.
-/client_204?
-/csi_204?
-/gen_204?
-||youtube.com/error_204?
-||play.google.com/log?
+/client_204^
+/csi_204^
+/gen_204^
+||youtube.com/error_204^
+||google.com/log^
 ||google-analytics.com^$third-party
 ||googletagmanager.com^$third-party
 @@||googlevideo.com^
 @@||accounts.google.com^
 @@||ytimg.com^
 @@||youtubei.googleapis.com^
+! The same API on its own host: its ad and telemetry endpoints stay blocked over that exception.
+||youtubei.googleapis.com/youtubei/v1/log_event^$important
+||youtubei.googleapis.com/youtubei/v1/player/ad_break^$important
 
 ! Pure-CSS cosmetic hiding for the TV ad slot element present in the current client (no executable scriptlets).
 ! Ad data is removed from responses by the prune rules below; this is a fallback. User-choice
@@ -76,6 +79,15 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune navigation/resolve_url member adSlots unless ads.fast-forward
 !vf-prune navigation/resolve_url member playerAds unless ads.fast-forward
 !vf-prune next,browse,search,guide,get_watch,reel/* element adSlotRenderer
+! The same tile inside a one-item wrapper, which goes with it. A section with more content keeps it.
+!vf-prune next,browse,search element richItemRenderer.content.adSlotRenderer
+!vf-prune next,browse,search element richSectionRenderer.content.adSlotRenderer
+!vf-prune next,browse,search element shelfRenderer.content.adSlotRenderer
+! Video stream start that can carry the player response inside the stream, out of reach of the
+! prune rules. The option is on only after an ad reached the screen, and until a video fails to
+! start: docs/FLUXSHIELD.md.
+!         !vf-stream-start block if <option>
+!vf-stream-start block if ads.block-stream-start
 ! Streaming wait cap. With ads removed, a streaming response can tell the player to wait seconds
 ! for an ad that no longer exists before it requests video; waits above 500 ms are lowered to
 ! 500 ms. The cap still spaces requests if the server keeps answering with a wait.

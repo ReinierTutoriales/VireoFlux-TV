@@ -15,8 +15,11 @@ use crate::rotation::PlayerResponse;
 pub(crate) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 /// Deepest nesting that is inspected. Deeper documents pass through unchanged.
 const MAX_DEPTH: usize = 256;
-/// Only responses from this origin and API prefix are ever pruned.
-const API_PREFIX: &str = "https://www.youtube.com/youtubei/v1/";
+/// Only responses under these API prefixes are ever pruned: the site and its own API host.
+const API_PREFIXES: [&str; 2] = [
+    "https://www.youtube.com/youtubei/v1/",
+    "https://youtubei.googleapis.com/youtubei/v1/",
+];
 /// Keeps player ads so the bundle can speed them up, the only option that does.
 pub(crate) const FAST_FORWARD: &str = "ads.fast-forward";
 /// Line prefix of a prune rule inside the rule list.
@@ -409,8 +412,10 @@ impl Endpoint {
 }
 
 /// Returns the endpoint path after the API prefix, without query or fragment.
-fn endpoint_path(url: &str) -> Option<&str> {
-    let rest = url.strip_prefix(API_PREFIX)?;
+pub(crate) fn endpoint_path(url: &str) -> Option<&str> {
+    let rest = API_PREFIXES
+        .iter()
+        .find_map(|prefix| url.strip_prefix(prefix))?;
     let path = rest.split(['?', '#']).next().unwrap_or(rest);
     (!path.is_empty()).then_some(path)
 }
@@ -635,15 +640,18 @@ struct Scanner<'a, 'r> {
     elements: Vec<ElementTest<'r>>,
     path: Vec<Seg<'a>>,
     open: Vec<Open>,
-    /// Key lengths of `members` and of the last path key of `elements`, one bit each. Most keys
-    /// of a response have another length, so they need no comparison.
-    member_lengths: u64,
-    leaf_lengths: u64,
+    /// [`key_bit`] of `members` and of the last path key of `elements`. Most keys of a response
+    /// have another bit, so they need no comparison.
+    member_bits: u64,
+    leaf_bits: u64,
 }
 
-/// Bit of a key length. Lengths 64 apart share one, so a set bit still needs the comparison.
-fn length_bit(key: &[u8]) -> u64 {
-    1 << (key.len() % 64)
+/// Bit of a key's length and first byte. Other keys can share it, so a set bit still needs the
+/// comparison. The length alone let through `trackingParams`, on every tile, for `adSlotRenderer`.
+#[inline(always)]
+fn key_bit(key: &[u8]) -> u64 {
+    let first = key.first().map_or(0, |byte| usize::from(*byte));
+    1 << ((key.len() + first * 17) % 64)
 }
 
 /// Only a run at the end needs the preceding comma. Keep its bounds until
@@ -687,11 +695,11 @@ fn path_matches(rule: &[Step], actual: &[Seg]) -> bool {
 
 impl<'a, 'r> Scanner<'a, 'r> {
     fn new(input: &'a [u8], members: Vec<&'r [u8]>, elements: Vec<ElementTest<'r>>) -> Self {
-        let member_lengths = members.iter().fold(0, |bits, key| bits | length_bit(key));
-        let leaf_lengths = elements
+        let member_bits = members.iter().fold(0, |bits, key| bits | key_bit(key));
+        let leaf_bits = elements
             .iter()
             .fold(0, |bits, element| match element.path.last() {
-                Some(Step::Key(key)) => bits | length_bit(key),
+                Some(Step::Key(key)) => bits | key_bit(key),
                 _ => bits,
             });
         Self {
@@ -702,8 +710,8 @@ impl<'a, 'r> Scanner<'a, 'r> {
             elements,
             path: Vec::new(),
             open: Vec::new(),
-            member_lengths,
-            leaf_lengths,
+            member_bits,
+            leaf_bits,
         }
     }
 
@@ -732,7 +740,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
     /// `value` is the raw token of a scalar, or `None` before scanning any value.
     fn check_elements(&mut self, value: Option<&[u8]>) {
         let leaf = match self.path.last() {
-            Some(Seg::Key(key)) if self.leaf_lengths & length_bit(key) != 0 => *key,
+            Some(Seg::Key(key)) if self.leaf_bits & key_bit(key) != 0 => *key,
             _ => return,
         };
         for test in &self.elements {
@@ -799,7 +807,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
             let key_start = self.pos;
             let key = self.string()?;
             let pruned =
-                record && self.member_lengths & length_bit(key) != 0 && self.members.contains(&key);
+                record && self.member_bits & key_bit(key) != 0 && self.members.contains(&key);
             self.skip_ws();
             self.expect(b':')?;
             self.skip_ws();
@@ -1083,7 +1091,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_whose_length_shares_a_bit_are_still_compared() {
+    fn keys_that_share_a_bit_are_still_compared() {
         let alias = "x".repeat("adPlacements".len() + 64);
         let body = format!(r#"{{"{alias}":1,"adPlacementz":2,"adPlacements":3}}"#);
         let PruneOutcome::Pruned(out) = run(PLAYER, body.as_bytes()) else {

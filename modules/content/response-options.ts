@@ -3,12 +3,15 @@ import {
   isChannelId,
   MAX_HIDDEN_CHANNELS,
 } from '../../core/configuration/configuration-store.js';
+import { STREAM_START_OPTION } from './stream-start-guard.js';
 
 /**
- * Option names the packaged FluxShield prune rules may gate on (`!vf-prune ... if <option>`).
+ * Option names the packaged FluxShield prune rules may gate on (`!vf-prune ... if <option>`,
+ * `!vf-stream-start block if <option>`).
  * The native bridge accepts exactly this set; keep it in step with CobaltActivity.
  */
 export const RESPONSE_OPTION_NAMES = [
+  STREAM_START_OPTION,
   'clarity.paid-overlay',
   'clarity.end-screen',
   'clarity.signin-reminder',
@@ -28,9 +31,13 @@ export const MAX_RESPONSE_OPTIONS_CHARS = 8192;
 
 const KNOWN_NAMES: ReadonlySet<string> = new Set(RESPONSE_OPTION_NAMES);
 
-/** Encodes the user's FluxShield choices as the comma list the native prune rules read. */
-export function encodeResponseOptions(settings: ContentFilterSettings): string {
+/**
+ * Encodes the user's FluxShield choices as the comma list the native prune rules read.
+ * `blockStreamStart` is not a setting: the stream start guard decides it during the session.
+ */
+export function encodeResponseOptions(settings: ContentFilterSettings, blockStreamStart = false): string {
   const entries: string[] = [];
+  if (blockStreamStart) entries.push(STREAM_START_OPTION);
   if (settings.hidePaidPromotionOverlay) entries.push('clarity.paid-overlay');
   if (settings.hideEndScreens) entries.push('clarity.end-screen');
   if (settings.hideSignInReminders) entries.push('clarity.signin-reminder');

@@ -91,6 +91,19 @@ inline std::optional<std::string> WriteJson(const Value::Dict& d) {
 enum { TRIM_WHITESPACE, SPLIT_WANT_NONEMPTY };
 inline std::vector<std::string_view> SplitStringPiece(std::string_view, const char*, int, int) { return {}; }
 }  // namespace base
+namespace base {
+inline span<const uint8_t> as_byte_span(const std::string& s) {
+  return {reinterpret_cast<const uint8_t*>(s.data()), s.size()};
+}
+}
+// The trailer holds the size, as in gzip; the first byte says whether the data is valid.
+namespace compression {
+inline uint32_t GetUncompressedSize(base::span<const uint8_t> in) { return in.back(); }
+inline bool GzipUncompress(base::span<const uint8_t> in, std::string* out) {
+  out->assign(in.back(), '\0');
+  return in.front() == 0x1f;
+}
+}
 struct GURL {
   std::string value;
   explicit GURL(std::string v) : value(std::move(v)) {}
@@ -244,6 +257,21 @@ int main() {
     assert(!service->MarkPlayerRequest(GURL(api + "next"), one));
     service->RecordUnmarkedRequest(GURL(api + "next"), kUnmarkedForm);
   };
+  // A compressed body is marked and comes back uncompressed; a broken or oversized one is left.
+  std::vector<uint8_t> gzip(18, 0x1f);
+  gzip.back() = 60;
+  const auto marked = service->MarkPlayerRequest(player, gzip, true);
+  assert(marked && marked->size() == 1);
+  assert(!service->MarkPlayerRequest(player, gzip));
+  gzip.back() = 65;
+  assert(!service->MarkPlayerRequest(player, gzip, true));
+  gzip.back() = 60;
+  gzip.front() = 0;
+  assert(!service->MarkPlayerRequest(player, gzip, true));
+  assert(!service->MarkPlayerRequest(player, one, true));
+  service->ResetForTesting();
+  assert(service->EnsureBundledRulesLoaded());
+
   const std::string before = service->GetCountersJson();
   send();
   service->PruneResponse("https://a.googlevideo.com/videoplayback?sabr=1", "ab");
@@ -283,7 +311,7 @@ with tempfile.TemporaryDirectory() as directory:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
         for line in text.splitlines():
-            if line.startswith(('#include "base/', '#include "build/', '#include "url/')):
+            if line.startswith(('#include "base/', '#include "build/', '#include "third_party/', '#include "url/')):
                 header = root / line.split('"')[1]
                 header.parent.mkdir(parents=True, exist_ok=True)
                 header.write_text('#include "base_stub.h"\n')

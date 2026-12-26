@@ -152,9 +152,11 @@ describe('StitchedAdSkipper', () => {
   it('counts each ad break on screen once, with acceleration off and without touching playback', () => {
     let counting = true;
     let observers = 0;
+    let reported = 0;
     const skipper = new StitchedAdSkipper({
       isEnabled: () => false,
       isCounting: () => counting,
+      onAdBreak: () => { reported += 1; },
       holdSpeed: () => { throw new Error('the rate must stay with the player'); },
       createObserver: () => { observers += 1; return null; },
     });
@@ -177,5 +179,6 @@ describe('StitchedAdSkipper', () => {
     tick(true);
     expect(skipper.adBreaksShown).toBe(2);
     expect([video.muted, video.playbackRate, observers]).toEqual([false, 1.5, 0]);
+    expect(reported).toBe(2);
   });
 });

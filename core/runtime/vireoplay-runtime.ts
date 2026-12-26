@@ -125,6 +125,8 @@ export interface VireoPlayRuntimeOptions {
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
   readonly onDiagnosticError?: (message: string) => void;
+  /** An ad break reached the screen while FluxShield was on. */
+  readonly onAdBreak?: () => void;
 }
 
 /**
@@ -241,6 +243,7 @@ export class VireoPlayRuntime {
         return filter.enabled && filter.fastForwardPlayerAds;
       },
       isCounting: () => this.config.get().contentFilter.enabled,
+      ...(options?.onAdBreak ? { onAdBreak: options.onAdBreak } : {}),
       playerManaged: () => this.smartSpeed.isPlayerManaged,
       holdSpeed: (held) => {
         this.smartSpeed.setHeld(held);
@@ -286,6 +289,7 @@ export class VireoPlayRuntime {
       playback: this.playback,
       bridge: this.bridge,
       getContext,
+      isWatching: () => this.hudOnWatch,
       onSwitchBlocked: (fps) => {
         this.ui.showActionToast(this.ui.text('toast.frameRateBlocked', { fps: Number(fps.toFixed(3)) }), 8000);
       },
@@ -966,6 +970,7 @@ export class VireoPlayRuntime {
   public setPlayerHudRoute(onWatch: boolean): void {
     if (this.hudOnWatch === onWatch) return;
     this.hudOnWatch = onWatch;
+    if (!onWatch) this.display.leavePlayback();
     this.syncPlayerHud();
   }
 

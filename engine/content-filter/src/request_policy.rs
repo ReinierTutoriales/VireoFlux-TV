@@ -34,55 +34,122 @@ pub(crate) fn allows_ad_request<'a>(
     source_url: &str,
     options: impl FnOnce() -> &'a str,
 ) -> bool {
-    let Some((_, authority_and_path)) = request.url.split_once("://") else {
+    let Some((path, query)) = path_and_query(request) else {
         return false;
     };
-    let Some(path_start) = authority_and_path.find(['/', '?', '#']) else {
-        return false;
-    };
-    let path_and_query = &authority_and_path[path_start..];
-    let path = path_and_query.split(['?', '#']).next().unwrap_or_default();
     let matches = match path {
         "/initplayback" => {
-            (request.hostname == "googlevideo.com"
-                || request.hostname.ends_with(".googlevideo.com"))
-                && path_and_query[path.len()..]
-                    .strip_prefix('?')
-                    .is_some_and(|query| {
-                        query
-                            .split('#')
-                            .next()
-                            .unwrap_or_default()
-                            .split('&')
-                            .any(|pair| pair.starts_with("oad="))
-                    })
+            is_stream_host(request) && pairs(query).any(|pair| pair.starts_with("oad="))
         }
         "/youtubei/v1/player/ad_break" | "/get_midroll_info" => {
             request.hostname == "youtube.com" || request.hostname.ends_with(".youtube.com")
         }
         _ => false,
     };
-    if !(matches && (request.is_http || request.is_https)) {
-        return false;
-    }
     // Avoid parsing the hidden channel list when fast-forward is absent.
     // Only the full parser can grant the exception.
-    let options = options();
-    options.contains(FAST_FORWARD)
-        && Options::parse(options).has(FAST_FORWARD)
+    matches && has_option(source_url, options(), FAST_FORWARD)
+}
+
+/// Path of an HTTP(S) request and what follows it. Every request pays for this, and streaming
+/// URLs are long, so the rest is left unread: see [`pairs`].
+fn path_and_query(request: &Request) -> Option<(&str, &str)> {
+    if !(request.is_http || request.is_https) {
+        return None;
+    }
+    let url = request.url.as_str();
+    // The path starts at the first delimiter after `scheme://`.
+    let start = if request.is_https { 8 } else { 7 };
+    let rest = url.get(start..)?;
+    let rest = &rest[rest
+        .bytes()
+        .position(|byte| matches!(byte, b'/' | b'?' | b'#'))?..];
+    let end = rest.bytes().position(|byte| matches!(byte, b'?' | b'#'));
+    Some(rest.split_at(end.unwrap_or(rest.len())))
+}
+
+/// The query members of what follows a path, without the fragment.
+fn pairs(after_path: &str) -> impl Iterator<Item = &str> {
+    after_path
+        .split('#')
+        .next()
+        .and_then(|query| query.strip_prefix('?'))
+        .unwrap_or_default()
+        .split('&')
+}
+
+fn is_stream_host(request: &Request) -> bool {
+    request.hostname == "googlevideo.com" || request.hostname.ends_with(".googlevideo.com")
+}
+
+/// Whether the page is YouTube and the user options name `option`.
+fn has_option(source_url: &str, options: &str, option: &str) -> bool {
+    options.contains(option)
+        && Options::parse(options).has(option)
         && parse_url(source_url).is_some_and(|source| source.domain() == "youtube.com")
 }
 
-/// Largest request body that is inspected. Player requests are a few kilobytes.
-pub(crate) const MAX_REQUEST_BYTES: usize = 64 * 1024;
+/// First word of the line that closes the stream start after an ad was seen.
+const STREAM_START_PREFIX: &str = "!vf-stream-start";
+
+/// The `!vf-stream-start block if <option>` rule of a snapshot.
+///
+/// `initplayback` can bring the player response inside the video stream, where no JSON rule
+/// reaches its ads. The player asks `player` instead when that request fails. The page sets the
+/// option only after an ad reached the screen, and clears it if a video then does not start, so
+/// playback without ads never pays for it.
+#[derive(Debug)]
+pub(crate) struct StreamStart {
+    option: String,
+}
+
+impl StreamStart {
+    pub(crate) fn blocks<'a>(
+        &self,
+        request: &Request,
+        source_url: &str,
+        options: impl FnOnce() -> &'a str,
+    ) -> bool {
+        if !is_stream_host(request) {
+            return false;
+        }
+        let is_tv_start = path_and_query(request).is_some_and(|(path, query)| {
+            let has = |wanted: &str| pairs(query).any(|pair| pair == wanted);
+            path == "/initplayback" && has("source=youtube") && has("c=TVHTML5")
+        });
+        is_tv_start && has_option(source_url, options(), &self.option)
+    }
+}
+
+/// Reads the optional `!vf-stream-start` line. The outer `None` means a malformed or repeated
+/// line, which rejects the release. Older engines read the line as a comment.
+pub(crate) fn parse_stream_start(list: &str) -> Option<Option<StreamStart>> {
+    let mut rule = None;
+    for line in list.lines() {
+        let mut words = line.split_whitespace();
+        if words.next() != Some(STREAM_START_PREFIX) {
+            continue;
+        }
+        let words: Vec<_> = words.collect();
+        match words[..] {
+            ["block", "if", name] if rule.is_none() && Options::is_name(name) => {
+                rule = Some(StreamStart {
+                    option: name.to_owned(),
+                });
+            }
+            _ => return None,
+        }
+    }
+    Some(rule)
+}
+
+/// Largest request body that is inspected. Player requests are a few kilobytes; the room above
+/// that covers long attestation and client state fields.
+pub(crate) const MAX_REQUEST_BYTES: usize = 256 * 1024;
 /// First word of the line that enables the mark inside the rule list.
 const RULE_PREFIX: &str = "!vf-request";
-const PLAYER_URL: &str = "https://www.youtube.com/youtubei/v1/player";
-/// The other endpoints whose requests start a playback.
-const COMBINED_URLS: [&str; 2] = [
-    "https://www.youtube.com/youtubei/v1/get_watch",
-    "https://www.youtube.com/youtubei/v1/reel/reel_item_watch",
-];
+/// Endpoints whose requests start a playback, besides `player`.
+const COMBINED: [&str; 2] = ["get_watch", "reel/reel_item_watch"];
 /// Deepest nesting the scanner follows.
 const MAX_DEPTH: usize = 64;
 /// Most bytes a rewrite adds: the longest member a rule may name and one comma.
@@ -256,19 +323,13 @@ pub(crate) fn parse_rule(list: &str) -> Option<Option<NoAdPlayback>> {
     }))
 }
 
-/// Whether `url` is `endpoint`, with or without a query.
-fn is_endpoint(url: &str, endpoint: &str) -> bool {
-    url.strip_prefix(endpoint)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('?'))
-}
-
 fn is_combined(url: &str) -> bool {
-    COMBINED_URLS.iter().any(|known| is_endpoint(url, known))
+    response::endpoint_path(url).is_some_and(|path| COMBINED.contains(&path))
 }
 
 /// Whether requests to `url` start a playback, so they are marked.
 pub(crate) fn applies(url: &str) -> bool {
-    is_endpoint(url, PLAYER_URL) || is_combined(url)
+    response::endpoint_path(url) == Some("player") || is_combined(url)
 }
 
 /// One change to the body: `start..end` gives way to the member of the form or to its value.
@@ -665,13 +726,35 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_stream_start_rule() {
+        assert!(
+            parse_stream_start("! comment\n||ads.example^")
+                .unwrap()
+                .is_none()
+        );
+        let rule = parse_stream_start("!vf-stream-start block if ads.seen").unwrap();
+        assert_eq!(rule.unwrap().option, "ads.seen");
+        for bad in [
+            "!vf-stream-start",
+            "!vf-stream-start block",
+            "!vf-stream-start block if",
+            "!vf-stream-start block if Bad!",
+            "!vf-stream-start block unless ads.seen",
+            "!vf-stream-start block if ads.seen extra",
+            "!vf-stream-start block if a\n!vf-stream-start block if b",
+        ] {
+            assert!(parse_stream_start(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
     fn marks_combined_requests_at_either_level() {
         let nested = r#"{"playerRequest":{"videoId":"a","playbackContext":{"contentPlaybackContext":{"vis":0}}},"watchNextRequest":{"a":1}}"#;
         let flat = r#"{"playerRequest":{"videoId":"a"},"playbackContext":{"contentPlaybackContext":{"vis":0}}}"#;
-        for url in COMBINED_URLS {
+        for url in COMBINED.map(|path| format!("https://www.youtube.com/youtubei/v1/{path}")) {
             for body in [nested, flat] {
                 let expected = body.replace(r#"{"vis""#, r#"{"isInlinePlaybackNoAd":true,"vis""#);
-                assert_eq!(mark(url, body), Some(expected.clone()), "{url}");
+                assert_eq!(mark(&url, body), Some(expected.clone()), "{url}");
                 assert_eq!(mark(&format!("{url}?prettyPrint=false"), &expected), None);
             }
             for body in [
@@ -680,7 +763,7 @@ mod tests {
                 r#"{"playerRequest":{"playbackContext":{"contentPlaybackContext":{}}},"playerRequest":{}}"#,
                 r#"{"playerRequest":{"playbackContext":{"contentPlaybackContext":{}}}"#,
             ] {
-                assert_eq!(mark(url, body), None, "{body}");
+                assert_eq!(mark(&url, body), None, "{body}");
             }
             assert_eq!(mark(&format!("{url}x"), nested), None);
         }
@@ -698,10 +781,10 @@ mod tests {
         let nested = format!(r#"{{"playerRequest":{flat},"watchNextRequest":{{}}}}"#);
         let idle_flat = flat.replace(r#""-1""#, r#""1798000000000""#);
         assert_eq!(mark_with(&idle, URL, flat).as_ref(), Some(&idle_flat));
-        for url in COMBINED_URLS {
-            assert_eq!(mark_with(&idle, url, flat).as_ref(), Some(&idle_flat));
+        for url in COMBINED.map(|path| format!("https://www.youtube.com/youtubei/v1/{path}")) {
+            assert_eq!(mark_with(&idle, &url, flat).as_ref(), Some(&idle_flat));
             assert_eq!(
-                mark_with(&idle, url, &nested),
+                mark_with(&idle, &url, &nested),
                 Some(nested.replace(flat, &idle_flat))
             );
         }

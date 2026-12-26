@@ -28,6 +28,7 @@ struct Snapshot {
     stream_backoff_cap: Option<u32>,
     /// Player request mark, from the `!vf-request` rules, if the snapshot has one.
     no_ad_playback: Option<request_policy::NoAdPlayback>,
+    stream_start: Option<request_policy::StreamStart>,
 }
 
 impl Snapshot {
@@ -37,6 +38,7 @@ impl Snapshot {
             prune,
             stream_backoff_cap,
             no_ad_playback,
+            stream_start,
         } = compiled;
         Self {
             generation,
@@ -44,6 +46,7 @@ impl Snapshot {
             prune,
             stream_backoff_cap,
             no_ad_playback,
+            stream_start,
         }
     }
 }
@@ -175,6 +178,7 @@ unsafe fn compile_snapshot(
         let prune = PruneRules::parse(text)?;
         let stream_backoff_cap = stream_policy::parse_cap(text)?;
         let no_ad_playback = request_policy::parse_rule(text)?;
+        let stream_start = request_policy::parse_stream_start(text)?;
         domains::install();
         let mut filters = FilterSet::new(false);
         filters.add_filter_list(
@@ -189,6 +193,7 @@ unsafe fn compile_snapshot(
             prune,
             stream_backoff_cap,
             no_ad_playback,
+            stream_start,
         })
     })
     .ok()
@@ -200,6 +205,7 @@ struct Compiled {
     prune: PruneRules,
     stream_backoff_cap: Option<u32>,
     no_ad_playback: Option<request_policy::NoAdPlayback>,
+    stream_start: Option<request_policy::StreamStart>,
 }
 
 /// Returns whether the rule snapshot blocks the specified network request.
@@ -245,19 +251,19 @@ pub unsafe extern "C" fn vireoplay_content_filter_blocks(
         let Ok(request) = Request::new(url, source_url, resource_type, method) else {
             return false;
         };
-        // Only the two ad endpoints need to read the full options (up to 8 KiB).
+        // Only the ad endpoints and the stream start need to read the full options (up to 8 KiB).
         // SAFETY: The caller keeps the optional NUL-terminated string readable for the call.
-        if !response_options.is_null()
-            && request_policy::allows_ad_request(&request, source_url, || unsafe {
-                optional_str(response_options).unwrap_or_default()
-            })
-        {
+        let options = || unsafe { optional_str(response_options).unwrap_or_default() };
+        if request_policy::allows_ad_request(&request, source_url, options) {
             return false;
         }
-        filter
-            .active
-            .read()
-            .is_ok_and(|active| active.engine.check_network_request(&request).should_block())
+        filter.active.read().is_ok_and(|active| {
+            active.engine.check_network_request(&request).should_block()
+                || active
+                    .stream_start
+                    .as_ref()
+                    .is_some_and(|rule| rule.blocks(&request, source_url, options))
+        })
     }))
     .unwrap_or(false)
 }
@@ -1563,6 +1569,141 @@ mod tests {
         (status, out)
     }
 
+    /// Whether the packaged rules block `url`, asked for by the TV page with these `options`.
+    fn page_blocks(handle: *const VireoplayContentFilter, url: &str, options: &str) -> bool {
+        let (url, options) = (CString::new(url).unwrap(), CString::new(options).unwrap());
+        // SAFETY: All inputs live through this synchronous call.
+        unsafe {
+            vireoplay_content_filter_blocks(
+                handle,
+                url.as_ptr(),
+                c"https://www.youtube.com".as_ptr(),
+                c"xmlhttprequest".as_ptr(),
+                c"POST".as_ptr(),
+                options.as_ptr(),
+            )
+        }
+    }
+
+    #[test]
+    fn telemetry_is_blocked_with_and_without_a_query() {
+        let handle = default_handle();
+        for url in [
+            "https://www.youtube.com/client_204",
+            "https://www.google.com/client_204?a=1",
+            "https://www.youtube.com/csi_204",
+            "https://www.google.com/gen_204",
+            "https://www.youtube.com/gen_204?a=1",
+            "https://www.youtube.com/error_204",
+            "https://play.google.com/log",
+            "https://play.google.com/log?format=json",
+            "https://youtubei.googleapis.com/youtubei/v1/log_event",
+            "https://youtubei.googleapis.com/youtubei/v1/log_event?alt=json",
+            "https://youtubei.googleapis.com/youtubei/v1/player/ad_break?key=1",
+        ] {
+            assert!(page_blocks(handle, url, ""), "{url}");
+        }
+        for url in [
+            "https://www.youtube.com/generate_204",
+            "https://i.ytimg.com/generate_204?a=1",
+            "https://www.google.com/login",
+            "https://accounts.google.com/log",
+            "https://rr1.googlevideo.com/videoplayback?x=/gen_204",
+            "https://youtubei.googleapis.com/youtubei/v1/player",
+            "https://youtubei.googleapis.com/youtubei/v1/browse",
+            "https://www.youtube.com/api/stats/watchtime?a=1",
+        ] {
+            assert!(!page_blocks(handle, url, ""), "{url}");
+        }
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn stream_start_closes_only_with_its_option_and_only_for_the_tv_client() {
+        const SEEN: &str = "feed.shorts,ads.block-stream-start";
+        let handle = default_handle();
+        let start = "https://rr1.googlevideo.com/initplayback?oeis=1&c=TVHTML5&source=youtube";
+        assert!(!page_blocks(handle, start, ""));
+        assert!(!page_blocks(handle, start, "feed.shorts"));
+        assert!(page_blocks(handle, start, SEEN));
+        // Malformed options enable nothing.
+        assert!(!page_blocks(handle, start, "ads.block-stream-start,=="));
+        for url in [
+            "https://rr1.googlevideo.com/videoplayback?c=TVHTML5&source=youtube&sabr=1",
+            "https://rr1.googlevideo.com/initplayback?c=WEB&source=youtube",
+            "https://rr1.googlevideo.com/initplayback?c=TVHTML5#source=youtube",
+            "https://example.com/initplayback?c=TVHTML5&source=youtube",
+            "https://www.youtube.com/youtubei/v1/player",
+        ] {
+            assert!(!page_blocks(handle, url, SEEN), "{url}");
+        }
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn wrapped_ad_tiles_go_and_mixed_sections_stay() {
+        const AD: &str = r#"{"adSlotRenderer":{"slotId":1}}"#;
+        let handle = default_handle();
+        for wrapper in ["richItemRenderer", "richSectionRenderer", "shelfRenderer"] {
+            for endpoint in ["browse", "search", "next"] {
+                let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}");
+                let body = format!(
+                    r#"{{"contents":[{{"{wrapper}":{{"content":{AD},"trackingParams":"a"}}}},{{"{wrapper}":{{"content":{{"tileRenderer":{{}}}}}}}}]}}"#
+                );
+                let kept = format!(
+                    r#"{{"contents":[{{"{wrapper}":{{"content":{{"tileRenderer":{{}}}}}}}}]}}"#
+                );
+                let (status, out) = prune(handle, &url, "", body.as_bytes());
+                assert_eq!(
+                    status,
+                    VireoplayResponseStatus::Pruned,
+                    "{wrapper} {endpoint}"
+                );
+                assert_eq!(String::from_utf8(out).unwrap(), kept);
+            }
+        }
+        // A shelf that mixes an ad with videos loses only the ad.
+        let mixed = format!(
+            r#"{{"contents":[{{"shelfRenderer":{{"content":{{"horizontalListRenderer":{{"items":[{AD},{{"tileRenderer":{{}}}}]}}}}}}}}]}}"#
+        );
+        let (_, out) = prune(
+            handle,
+            "https://www.youtube.com/youtubei/v1/browse",
+            "",
+            mixed.as_bytes(),
+        );
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            mixed.replace(&format!("{AD},"), "")
+        );
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn the_api_host_is_filtered_like_the_site() {
+        let handle = default_handle();
+        for host in ["www.youtube.com", "youtubei.googleapis.com"] {
+            let url = format!("https://{host}/youtubei/v1/player?key=1");
+            let (_, out) = prune(handle, &url, "", br#"{"adPlacements":[{}],"v":1}"#);
+            assert_eq!(out, br#"{"v":1}"#, "{host}");
+            let c_url = CString::new(url).unwrap();
+            // SAFETY: The handle and the string are live.
+            assert!(unsafe {
+                vireoplay_content_filter_request_applies(handle, c_url.as_ptr(), ptr::null())
+            });
+        }
+        for host in ["youtubei.googleapis.com.evil.com", "other.googleapis.com"] {
+            let url = format!("https://{host}/youtubei/v1/player");
+            let (status, _) = prune(handle, &url, "", br#"{"adPlacements":[{}],"v":1}"#);
+            assert_eq!(status, VireoplayResponseStatus::Unchanged, "{host}");
+        }
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
     #[test]
     fn response_applies_ffi_follows_the_packaged_rules_and_options() {
         let handle = default_handle();
@@ -1592,7 +1733,7 @@ mod tests {
             "https://www.youtube.com/youtubei/v1/player/heartbeat",
             "https://www.youtube.com/youtubei/v1/log_event",
             "https://www.youtube.com/youtubei/v1/reel",
-            "https://youtubei.googleapis.com/youtubei/v1/player",
+            "https://other.googleapis.com/youtubei/v1/player",
             "http://www.youtube.com/youtubei/v1/player",
             "https://www.youtube.com.evil.example/youtubei/v1/player",
         ] {
