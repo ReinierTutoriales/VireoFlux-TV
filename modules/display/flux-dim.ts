@@ -24,6 +24,15 @@ export interface FluxDimOptions {
 /** How long a dark screen waits for playback to go on, for buffering and the host's autoplay. */
 export const BLACK_SCREEN_WAIT_MS = 60_000;
 
+/** Keys that change only the sound. The TV answers them itself, and a dark screen stays dark. */
+const VOLUME_KEYS: ReadonlySet<string> = new Set(['AudioVolumeUp', 'AudioVolumeDown', 'AudioVolumeMute']);
+/** The same keys as Windows and DOM key codes, for an engine that leaves `key` unidentified. */
+const VOLUME_KEY_CODES: ReadonlySet<number> = new Set([173, 174, 175, 447, 448, 449]);
+
+function isVolumeKey(event: KeyboardEvent): boolean {
+  return VOLUME_KEYS.has(event.key) || VOLUME_KEYS.has(event.code) || VOLUME_KEY_CODES.has(event.keyCode);
+}
+
 const OVERLAY_ID = 'vireoplay-dim-overlay';
 const STYLE_ID = 'vireoplay-dim-styles';
 const CSS =
@@ -37,8 +46,8 @@ const DEFAULT_TIMERS: FluxDimTimers = {
 
 /**
  * FluxDim covers the TV client with a black layer: dimmed after the chosen idle time during
- * playback, or fully black on request (audio only). Any remote key restores the picture and is
- * consumed, so waking the screen never also acts on the TV client. Both states, and the idle time
+ * playback, or fully black on request (audio only). Any remote key but volume restores the picture
+ * and is consumed, so waking the screen never also acts on the TV client. Both states, and the idle time
  * already counted, last through buffering and from one video to the next. Event driven: one timer,
  * re-armed by remote input and playback phase changes.
  */
@@ -75,6 +84,7 @@ export class FluxDim {
           if (this.timer !== null) this.arm();
           return;
         }
+        if (isVolumeKey(event)) return;
         keys.consume(event);
         // The key that turned the screen off may still be held; its repeats must not wake it.
         if (!keys.isRepeat(event)) this.wake();

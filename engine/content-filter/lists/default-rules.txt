@@ -83,6 +83,10 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune next,browse,search element richItemRenderer.content.adSlotRenderer
 !vf-prune next,browse,search element richSectionRenderer.content.adSlotRenderer
 !vf-prune next,browse,search element shelfRenderer.content.adSlotRenderer
+! The same slot in any other container. A list item that the rules above name still goes whole.
+! Engines that would leave it empty read this line as a comment.
+!         !vf-prune-loose <endpoints> member <key> [if <option>]
+!vf-prune-loose next,browse,search member adSlotRenderer
 ! Video stream start that can carry the player response inside the stream, out of reach of the
 ! prune rules. The option is on only after an ad reached the screen, and until a video fails to
 ! start: docs/FLUXSHIELD.md.

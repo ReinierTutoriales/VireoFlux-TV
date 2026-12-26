@@ -67,3 +67,11 @@ Patch 0022 sets `preferredDisplayModeId` when the viewer turned on refresh rate 
 ### Startup watchdog, memory and AAC after a seek (patches 0023 to 0025)
 
 These adapt open Cobalt proposals, not merged upstream on 2026-12-26: [#14891](https://github.com/youtube/cobalt/pull/14891), [#14847](https://github.com/youtube/cobalt/pull/14847) and [#14774](https://github.com/youtube/cobalt/pull/14774). They act only on a failure path: an app left before it loads, a memory segment that cannot be mapped, and a seek before the AAC decoder's first output. Patch 0024 omits the upstream test hooks. None touches the request filter, DRM, video decoding or the bridge. Replace each with the merged version when the pinned release has it.
+
+### Links, picture output and vsync (patches 0030 to 0032)
+
+Patch 0030 keeps the exactly-once delivery of links to listeners and changes only what a new document starts with: a link delivered less than 20 seconds before is given again. Without it, a document that replaces the first one during start-up finds the link already taken. A page reloaded in that time opens the link once more, which is accepted.
+
+Patch 0031 adds `VireoPlayOutputWatch`. The display state and the system's HDMI audio broadcast hide the page through the same path as leaving the app. Losses wait 4 seconds because a refresh rate change cuts HDMI for a moment. Devices that `isNvidiaShield()` names keep the upstream check.
+
+Patch 0032 reads the rate of the display mode instead of the rate Android assigns to the app, and starts the frame average and the vsync sample again when it changes. None touches the request filter, DRM or the bridge.

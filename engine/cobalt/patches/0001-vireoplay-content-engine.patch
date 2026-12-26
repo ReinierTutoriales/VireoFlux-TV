@@ -2071,7 +2071,7 @@ new file mode 100644
 index 0000000..bb2deb4
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,1084 @@
+@@ -0,0 +1,1095 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -2676,18 +2676,22 @@ index 0000000..bb2deb4
 +  const std::string capped("\x23\x03\x20\xf4\x03", 5);
 +  FakeTerminalURLLoaderFactory terminal;
 +  auto factory = BuildInterceptedFactory(&terminal);
-+  auto fetch = [&](int64_t content_length) {
++  auto fetch = [&](int64_t content_length, const std::string& number = "2") {
 +    terminal.SetResponse("application/vnd.yt-ump", original, content_length);
 +    TestURLLoaderClient client;
-+    EXPECT_EQ(ExecuteRequest(factory.get(), GURL(kStreamUrl),
++    const GURL url(
++        "https://rr1---sn-x.googlevideo.com/videoplayback?sabr=1&rn=" + number);
++    EXPECT_EQ(ExecuteRequest(factory.get(), url,
 +                             network::mojom::RequestDestination::kEmpty,
 +                             &client, kTvOrigin, "POST"),
 +              net::OK);
 +    return client.body();
 +  };
 +  EXPECT_EQ(fetch(static_cast<int64_t>(original.size())), capped);
-+  // Unknown length: the response keeps its own pipe and is not inspected.
-+  EXPECT_EQ(fetch(-1), original);
++  // Unknown length: only the first requests of a playback are inspected.
++  EXPECT_EQ(fetch(-1), capped);
++  EXPECT_EQ(fetch(-1, "40"), original);
++  EXPECT_EQ(fetch(static_cast<int64_t>(original.size()), "40"), capped);
 +  // A body larger than its declared length (as after decompression) is held
 +  // only up to the streaming limit, then delivered unchanged and complete,
 +  // including when its first chunk already exceeds that limit.
@@ -2701,6 +2705,13 @@ index 0000000..bb2deb4
 +                             &client, kTvOrigin, "POST"),
 +              net::OK);
 +    EXPECT_TRUE(client.body() == large);
++    terminal.SetResponse("application/vnd.yt-ump", large);
++    TestURLLoaderClient unknown;
++    EXPECT_EQ(ExecuteRequest(factory.get(), GURL(kStreamUrl),
++                             network::mojom::RequestDestination::kEmpty,
++                             &unknown, kTvOrigin, "POST"),
++              net::OK);
++    EXPECT_TRUE(unknown.body() == large);
 +  }
 +
 +  ContentEngineService::GetInstance()->SetEnabled(false);
@@ -3161,7 +3172,7 @@ new file mode 100644
 index 0000000..0348ca8
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,762 @@
+@@ -0,0 +1,780 @@
 +#include "cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -3178,6 +3189,7 @@ index 0000000..0348ca8
 +#include "base/location.h"
 +#include "base/logging.h"
 +#include "base/memory/weak_ptr.h"
++#include "base/strings/string_number_conversions.h"
 +#include "base/task/sequenced_task_runner.h"
 +#include "base/task/task_traits.h"
 +#include "base/task/thread_pool.h"
@@ -3195,6 +3207,7 @@ index 0000000..0348ca8
 +#include "mojo/public/cpp/system/string_data_source.h"
 +#include "net/base/net_errors.h"
 +#include "net/base/request_priority.h"
++#include "net/base/url_util.h"
 +#include "net/http/http_request_headers.h"
 +#include "net/http/http_response_headers.h"
 +#include "net/traffic_annotation/network_traffic_annotation.h"
@@ -3213,6 +3226,10 @@ index 0000000..0348ca8
 +namespace cobalt::vireoplay {
 +
 +namespace {
++
++// Streaming requests at the start of a playback that are read even without a
++// declared length.
++constexpr int kEarlyStreamRequests = 32;
 +
 +std::string ResolveSourceUrl(const network::ResourceRequest& request,
 +                             const std::string& factory_initiator_url) {
@@ -3496,6 +3513,18 @@ index 0000000..0348ca8
 +    WriteDownstream(std::move(chunk));
 +  }
 +
++  // Whether this is one of the first streaming requests of a playback, by the
++  // number the client gives each one. The wait for a removed ad comes there.
++  // Later responses without a length keep their own pipe, because streaming on
++  // through this loader copies the media.
++  bool IsEarlyStreamRequest() const {
++    std::string number;
++    int value = 0;
++    return net::GetValueForKeyInQuery(current_url_, "rn", &number) &&
++           base::StringToInt(number, &value) && value >= 0 &&
++           value < kEarlyStreamRequests;
++  }
++
 +  // How many body bytes to hold for rewriting, or 0 to pass the response
 +  // through on its original pipe. Past the limit, the held bytes are forwarded
 +  // unchanged and the rest streams.
@@ -3511,9 +3540,9 @@ index 0000000..0348ca8
 +                                     ContentEngineCounter::kSkippedStatus);
 +      return 0;
 +    }
-+    // Streaming responses are held only when they declare a small length, and
-+    // never beyond the streaming limit: a response that turns out larger (for
-+    // example after decompression) carries media and streams on at once.
++    // Streaming responses are held only when they declare a small length, or
++    // none at the start of a playback, and never beyond the streaming limit: a
++    // response that turns out larger carries media and streams on at once.
 +    if (head.mime_type == "application/vnd.yt-ump") {
 +      const size_t limit = vireoplay_stream_policy_max_bytes();
 +      if (head.content_length == 0 ||
@@ -3523,7 +3552,7 @@ index 0000000..0348ca8
 +      }
 +      if (head.content_length < 0) {
 +        service->RecordStreamWithoutLength();
-+        return 0;
++        return IsEarlyStreamRequest() ? limit : 0;
 +      }
 +      return limit;
 +    }

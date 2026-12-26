@@ -1,0 +1,128 @@
+diff --git a/cobalt/browser/h5vcc_runtime/deep_link_manager.cc b/cobalt/browser/h5vcc_runtime/deep_link_manager.cc
+index 349f7c88e..2d923d188 100644
+--- a/cobalt/browser/h5vcc_runtime/deep_link_manager.cc
++++ b/cobalt/browser/h5vcc_runtime/deep_link_manager.cc
+@@ -46,11 +46,28 @@ const std::string& DeepLinkManager::get_deep_link() const {
+ const std::string DeepLinkManager::GetAndClearDeepLink() {
+   const std::string value = get_deep_link();
+   if (!value.empty()) {
++    NoteDelivered(value);
+     set_deep_link("");
+   }
+   return value;
+ }
+ 
++std::string DeepLinkManager::GetInitialDeepLink(base::TimeTicks now) {
++  CHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  if (!deep_link_.empty()) {
++    return GetAndClearDeepLink();
++  }
++  if (delivered_deep_link_.empty() || now - delivered_at_ >= kRepeatWindow) {
++    return std::string();
++  }
++  return delivered_deep_link_;
++}
++
++void DeepLinkManager::NoteDelivered(const std::string& url) {
++  delivered_deep_link_ = url;
++  delivered_at_ = base::TimeTicks::Now();
++}
++
+ void DeepLinkManager::AddListener(
+     mojo::Remote<DeepLinkListener> listener_remote) {
+   CHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+@@ -71,6 +88,7 @@ void DeepLinkManager::OnDeepLink(const std::string& url) {
+     // be consumed."
+     set_deep_link(url);
+   } else {
++    NoteDelivered(url);
+     // No need to worry about race condition because all access to the
+     // mojo::RemoteSet happens on one thread.
+     for (auto& listener : listeners_) {
+diff --git a/cobalt/browser/h5vcc_runtime/deep_link_manager.h b/cobalt/browser/h5vcc_runtime/deep_link_manager.h
+index 9cab5f5bc..196aea71e 100644
+--- a/cobalt/browser/h5vcc_runtime/deep_link_manager.h
++++ b/cobalt/browser/h5vcc_runtime/deep_link_manager.h
+@@ -18,6 +18,7 @@
+ #include <string>
+ 
+ #include "base/no_destructor.h"
++#include "base/time/time.h"
+ #include "cobalt/browser/h5vcc_runtime/public/mojom/h5vcc_runtime.mojom.h"
+ #include "cobalt/common/cobalt_thread_checker.h"
+ #include "mojo/public/cpp/bindings/remote_set.h"
+@@ -51,6 +52,14 @@ class DeepLinkManager {
+   // the application.
+   const std::string GetAndClearDeepLink();
+ 
++  // The link a new document starts with. The app shell can replace its first
++  // document while it starts, and that document takes the link with it. A
++  // document created within `kRepeatWindow` of the delivery gets the same link.
++  std::string GetInitialDeepLink(
++      base::TimeTicks now = base::TimeTicks::Now());
++
++  static constexpr base::TimeDelta kRepeatWindow = base::Seconds(20);
++
+   void AddListener(mojo::Remote<DeepLinkListener> listener_remote);
+   void OnDeepLink(const std::string& url);
+ 
+@@ -60,7 +69,11 @@ class DeepLinkManager {
+   DeepLinkManager();
+   ~DeepLinkManager();
+ 
++  void NoteDelivered(const std::string& url);
++
+   std::string deep_link_;
++  std::string delivered_deep_link_;
++  base::TimeTicks delivered_at_;
+   mojo::RemoteSet<DeepLinkListener> listeners_;
+ 
+   COBALT_THREAD_CHECKER(thread_checker_);
+diff --git a/cobalt/browser/h5vcc_runtime/deep_link_manager_unittest.cc b/cobalt/browser/h5vcc_runtime/deep_link_manager_unittest.cc
+index ebee8b113..b6bdbe91c 100644
+--- a/cobalt/browser/h5vcc_runtime/deep_link_manager_unittest.cc
++++ b/cobalt/browser/h5vcc_runtime/deep_link_manager_unittest.cc
+@@ -54,5 +54,22 @@ TEST(DeepLinkManagerTest, GetAndClearDeepLink_MultipleCalls) {
+   EXPECT_EQ("", manager->GetAndClearDeepLink());
+ }
+ 
++TEST(DeepLinkManagerTest, NewDocumentGetsARecentDeepLinkAgain) {
++  auto* manager = DeepLinkManager::GetInstance();
++  const std::string first = "https://example.com/first";
++  const std::string second = "https://example.com/second";
++  manager->set_deep_link(first);
++  EXPECT_EQ(first, manager->GetInitialDeepLink());
++  EXPECT_EQ(first, manager->GetInitialDeepLink());
++  // A newer link replaces it.
++  manager->set_deep_link(second);
++  EXPECT_EQ(second, manager->GetInitialDeepLink());
++  EXPECT_EQ(second, manager->GetInitialDeepLink());
++  EXPECT_EQ("", manager->GetInitialDeepLink(base::TimeTicks::Now() +
++                                            DeepLinkManager::kRepeatWindow));
++  // Listeners still get each link once.
++  EXPECT_EQ("", manager->GetAndClearDeepLink());
++}
++
+ }  // namespace browser
+ }  // namespace cobalt
+diff --git a/cobalt/browser/h5vcc_runtime/h5vcc_runtime_impl.cc b/cobalt/browser/h5vcc_runtime/h5vcc_runtime_impl.cc
+index 83446fa88..dfdaa0793 100644
+--- a/cobalt/browser/h5vcc_runtime/h5vcc_runtime_impl.cc
++++ b/cobalt/browser/h5vcc_runtime/h5vcc_runtime_impl.cc
+@@ -48,14 +48,14 @@ void H5vccRuntimeImpl::GetAndClearInitialDeepLinkSync(
+     GetAndClearInitialDeepLinkSyncCallback callback) {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+   auto* manager = cobalt::browser::DeepLinkManager::GetInstance();
+-  std::move(callback).Run(manager->GetAndClearDeepLink());
++  std::move(callback).Run(manager->GetInitialDeepLink());
+ }
+ 
+ void H5vccRuntimeImpl::GetAndClearInitialDeepLink(
+     GetAndClearInitialDeepLinkCallback callback) {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+   auto* manager = cobalt::browser::DeepLinkManager::GetInstance();
+-  std::move(callback).Run(manager->GetAndClearDeepLink());
++  std::move(callback).Run(manager->GetInitialDeepLink());
+ }
+ 
+ void H5vccRuntimeImpl::AddListener(

@@ -24,6 +24,9 @@ const API_PREFIXES: [&str; 2] = [
 pub(crate) const FAST_FORWARD: &str = "ads.fast-forward";
 /// Line prefix of a prune rule inside the rule list.
 pub(crate) const RULE_PREFIX: &str = "!vf-prune ";
+/// A `member` rule for a key that `element` rules also name. Engines before 0.1.27 removed only the
+/// member and left an empty list item, so the line has a name they read as a comment.
+const LOOSE_RULE_PREFIX: &str = "!vf-prune-loose ";
 const MAX_RULES: usize = 256;
 const MAX_PATH_STEPS: usize = 16;
 const MAX_TOKEN_BYTES: usize = 128;
@@ -190,7 +193,11 @@ impl PruneRules {
     pub(crate) fn parse(list: &str) -> Option<Self> {
         let mut rules = Vec::new();
         for line in list.lines() {
-            let Some(rest) = line.trim().strip_prefix(RULE_PREFIX) else {
+            let line = line.trim();
+            let Some(rest) = line
+                .strip_prefix(RULE_PREFIX)
+                .or_else(|| line.strip_prefix(LOOSE_RULE_PREFIX))
+            else {
                 continue;
             };
             if rules.len() == MAX_RULES {
@@ -812,6 +819,12 @@ impl<'a, 'r> Scanner<'a, 'r> {
             self.expect(b':')?;
             self.skip_ws();
             let record_child = record && !pruned;
+            if pruned && !self.open.is_empty() {
+                // The list item that this member alone defines goes whole, without an empty rest.
+                self.path.push(Seg::Key(key));
+                self.check_elements(None);
+                self.path.pop();
+            }
             if record_child && !self.elements.is_empty() {
                 self.path.push(Seg::Key(key));
                 if !self.open.is_empty() {

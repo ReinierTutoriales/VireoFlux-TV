@@ -194,3 +194,21 @@
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
 # Removal condition: Upstream limits the hosts that receive them.
 0029-client-hints-scope.patch
+
+# Purpose: Give the link that opened the app again to a document created within 20 seconds of its
+#          delivery, because the app shell can replace the first document while it starts.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Upstream keeps the initial link for a replaced document.
+0030-initial-link-for-a-new-document.patch
+
+# Purpose: Hide the page, which pauses the video, when the display is off or the HDMI connection to
+#          the TV is lost for 4 seconds. Cobalt watches the display on one device family only.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Upstream watches the display and HDMI on every Android TV device.
+0031-picture-output-watch.patch
+
+# Purpose: Release frames on the refresh rate of the display mode, and start the frame average and the
+#          vsync sample again when that rate changes during playback.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Cobalt resynchronizes its release times after a display mode change.
+0032-vsync-after-a-mode-switch.patch

@@ -1683,6 +1683,44 @@ mod tests {
     }
 
     #[test]
+    fn an_ad_slot_outside_a_list_goes_without_leaving_empty_tiles() {
+        const AD: &str = r#"{"adSlotRenderer":{"slotId":1,"nested":[{"adSlotRenderer":2}]}}"#;
+        let handle = default_handle();
+        let cases = [
+            // Alone in a container, and beside other members.
+            (
+                format!(r#"{{"masthead":{AD},"v":1}}"#),
+                r#"{"masthead":{},"v":1}"#,
+            ),
+            (
+                r#"{"a":1,"adSlotRenderer":{"x":1},"v":2}"#.to_string(),
+                r#"{"a":1,"v":2}"#,
+            ),
+            // In a list the whole tile goes, as before.
+            (
+                format!(r#"{{"contents":[{AD},{{"tileRenderer":1}}]}}"#),
+                r#"{"contents":[{"tileRenderer":1}]}"#,
+            ),
+            (
+                format!(
+                    r#"{{"contents":[{{"richItemRenderer":{{"content":{AD}}}}},{{"tileRenderer":1}}]}}"#
+                ),
+                r#"{"contents":[{"tileRenderer":1}]}"#,
+            ),
+        ];
+        for endpoint in ["browse", "search", "next"] {
+            let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}");
+            for (body, kept) in &cases {
+                let (status, out) = prune(handle, &url, "", body.as_bytes());
+                assert_eq!(status, VireoplayResponseStatus::Pruned, "{endpoint} {body}");
+                assert_eq!(String::from_utf8(out).unwrap(), *kept);
+            }
+        }
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
     fn the_api_host_is_filtered_like_the_site() {
         let handle = default_handle();
         for host in ["www.youtube.com", "youtubei.googleapis.com"] {

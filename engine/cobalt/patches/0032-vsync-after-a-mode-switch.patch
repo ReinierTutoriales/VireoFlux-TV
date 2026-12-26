@@ -1,0 +1,116 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java
+index 6a48d4cd7..b0502cbf6 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java
+@@ -54,6 +54,8 @@ public final class VideoFrameReleaseTimeHelper {
+   // Follows the display refresh rate: the TV can switch mode (for example 60 Hz to 24 Hz) after
+   // the decoder starts, and a stale vsync grid makes the release times miss most vsyncs.
+   private volatile long mVsyncDurationNs;
++  // Set on the UI thread when the mode changes; the decoder thread then starts its average again.
++  private volatile boolean mVsyncChanged;
+   private final DisplayUtil.Listener mDisplayListener = displayId -> updateVsyncDuration();
+ 
+   private long mLastFramePresentationTimeUs;
+@@ -88,9 +90,17 @@ public final class VideoFrameReleaseTimeHelper {
+ 
+   private void updateVsyncDuration() {
+     double refreshRate = DisplayUtil.getDefaultDisplayRefreshRate();
+-    if (refreshRate > 0) {
+-      mVsyncDurationNs = (long) (NANOS_PER_SECOND / refreshRate);
++    if (refreshRate <= 0) {
++      return;
+     }
++    long vsyncDurationNs = (long) (NANOS_PER_SECOND / refreshRate);
++    if (vsyncDurationNs == mVsyncDurationNs) {
++      return;
++    }
++    mVsyncDurationNs = vsyncDurationNs;
++    mVsyncChanged = true;
++    // The last sample belongs to the previous mode and can be half a second old.
++    mVsyncSampler.resample();
+   }
+ 
+   /** Enables the helper. */
+@@ -129,6 +139,10 @@ public final class VideoFrameReleaseTimeHelper {
+     if (playbackRate == 0) {
+       return unadjustedReleaseTimeNs;
+     }
++    if (mVsyncChanged) {
++      mVsyncChanged = false;
++      mHaveSync = false;
++    }
+     if (playbackRate != mLastPlaybackRate) {
+       // Resync if playback rate has changed.
+       mHaveSync = false;
+@@ -251,6 +265,7 @@ public final class VideoFrameReleaseTimeHelper {
+     private static final int CREATE_CHOREOGRAPHER = 0;
+     private static final int MSG_ADD_OBSERVER = 1;
+     private static final int MSG_REMOVE_OBSERVER = 2;
++    private static final int MSG_RESAMPLE = 3;
+ 
+     private static final VSyncSampler INSTANCE = new VSyncSampler();
+ 
+@@ -286,6 +301,11 @@ public final class VideoFrameReleaseTimeHelper {
+       mHandler.sendEmptyMessage(MSG_REMOVE_OBSERVER);
+     }
+ 
++    /** Drops the current sample and takes the next vsync instead of waiting for the usual delay. */
++    public void resample() {
++      mHandler.sendEmptyMessage(MSG_RESAMPLE);
++    }
++
+     @Override
+     public void doFrame(long vsyncTimeNs) {
+       mSampledVsyncTimeNs = vsyncTimeNs;
+@@ -310,6 +330,11 @@ public final class VideoFrameReleaseTimeHelper {
+             removeObserverInternal();
+             return true;
+           }
++        case MSG_RESAMPLE:
++          {
++            resampleInternal();
++            return true;
++          }
+         default:
+           {
+             return false;
+@@ -328,6 +353,14 @@ public final class VideoFrameReleaseTimeHelper {
+       }
+     }
+ 
++    private void resampleInternal() {
++      mSampledVsyncTimeNs = 0;
++      if (mObserverCount > 0) {
++        mChoreographer.removeFrameCallback(this);
++        mChoreographer.postFrameCallback(this);
++      }
++    }
++
+     private void removeObserverInternal() {
+       mObserverCount--;
+       if (mObserverCount == 0) {
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/util/DisplayUtil.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/util/DisplayUtil.java
+index c690541e8..1fb474703 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/util/DisplayUtil.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/util/DisplayUtil.java
+@@ -102,10 +102,18 @@ public class DisplayUtil {
+     }
+   }
+ 
+-  /** Returns the refresh rate of the default display. */
++  /**
++   * Returns the refresh rate of the default display's mode. Display.getRefreshRate() can be a lower
++   * rate that Android assigns to this app, while the screen still refreshes at the mode's rate.
++   */
+   public static double getDefaultDisplayRefreshRate() {
+     Display defaultDisplay = getDefaultDisplay();
+-    return defaultDisplay != null ? defaultDisplay.getRefreshRate() : DISPLAY_REFRESH_RATE_UNKNOWN;
++    if (defaultDisplay == null) {
++      return DISPLAY_REFRESH_RATE_UNKNOWN;
++    }
++    Display.Mode mode = defaultDisplay.getMode();
++    float rate = mode != null ? mode.getRefreshRate() : 0f;
++    return rate > 0f ? rate : defaultDisplay.getRefreshRate();
+   }
+ 
+   /**
