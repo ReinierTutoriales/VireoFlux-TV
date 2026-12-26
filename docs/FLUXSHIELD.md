@@ -91,16 +91,19 @@ La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el invent
 
 ## Anuncios que llegan a la pantalla
 
-Si un anuncio escapa a las capas de red, hay dos casos y se distinguen por la duración de la fuente que se está reproduciendo:
+Si un anuncio escapa a las capas de red, se distinguen los casos por la duración de la fuente que se está reproduciendo y por lo que declara el reproductor:
 
 | Caso | Cómo se reconoce | Qué se hace |
 |---|---|---|
 | Anuncio con fuente propia | `ad-showing`, fuente de 180 segundos o menos y al menos 5 segundos más corta que el vídeo, según los datos del propio vídeo | Se salta al final del anuncio. Hasta 6 saltos por pausa. |
-| Anuncio cosido por el servidor dentro del vídeo | `ad-showing` y una fuente tan larga como el vídeo, o más | No se salta: se perdería vídeo. Queda la aceleración residual, si está encendida. |
+| Anuncio cosido por el servidor dentro del vídeo | `ad-showing`, el reproductor lo declara (`SSAP, AD`) con su posición y duración, y la fuente dura lo que el vídeo más el anuncio | Tras un segundo de comprobación se avanza justo lo que le queda al anuncio. Hasta 6 saltos por pausa. |
+| Anuncio cosido sin esa declaración | `ad-showing` y falta alguno de esos datos | No se salta: se podría perder vídeo. Queda la aceleración residual, si está encendida. |
 
 No se salta en contenido protegido, en directos ni cuando se desconoce la duración del vídeo. Un anuncio más largo que el vídeo tampoco se salta. El servidor puede contar el salto como anuncio no visto; no se ha medido si reacciona. Código: [stitched-ad-skipper.ts](../modules/playback/stitched-ad-skipper.ts).
 
-**El anuncio cosido no lo resuelve nadie de los revisados** (tabla de origen). El cliente recibe un solo flujo, sin marca pública de dónde empieza y acaba el anuncio.
+**Por qué se espera un segundo en el anuncio cosido.** Tras un salto, el reproductor puede seguir informando del anuncio anterior. Saltar con ese dato quitaría vídeo. Por eso el inicio calculado del anuncio tiene que ser el mismo en dos lecturas separadas por un segundo de reproducción: un dato atrasado se queda quieto mientras el vídeo avanza, y no pasa la comprobación.
+
+**Sin confirmar en TV.** La señal se ha visto usar en la web de escritorio. Si el reproductor de TV no ofrece `getProgressState` o la marca `SSAP, AD`, el anuncio sigue, igual que antes. El salto no evita que el servidor inserte el anuncio.
 
 ## Cierre del inicio combinado
 
@@ -148,13 +151,16 @@ Este es el único sitio donde se nombran las fuentes de esta capa. El código, l
 | `lactMilliseconds` | Morphe, misma referencia (`AD_RULE_INACTIVE_USER`); AdGuard, línea 1119, en la web móvil. Base en TV: [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore/blob/4e0f0f40370836c3388721b7b781da6d5ece173b/youtubeapi/src/test/resources/youtube-requests.http), líneas 515 y 1410, solicitudes de la app de TV de 2021 y 2023 | En web, pone la hora actual en milisegundos. El cliente de TV envía este campo en cada vídeo con su valor real. | Valor fijo de la misma magnitud, en la regla. Cambia el valor de un campo que el servidor ya espera de la TV. |
 | Tarjeta publicitaria suelta | [VAG11TV, vag11.user.js](https://github.com/VAG11/VAG11TV) en `cobalt/`, rama principal | Borra `adSlotRenderer` a cualquier profundidad, también como miembro suelto, en Inicio de una TV real. | `!vf-prune-loose` en las reglas y retirada de la tarjeta completa en el motor nativo. |
 | Anuncio con fuente propia | Diseño propio. [Explicación de los flujos separados](https://iter.ca/post/yt-adblock/) | Describe que anuncio y vídeo van en flujos distintos. | Salto al final según la duración, sin alterar funciones de la página. |
-| Anuncio cosido en el flujo | Sin solución en TizenTube, TizenTube Cobalt, NoTubeTV, VAG11TV, SmartTube ni Morphe | No lo detectan ni lo saltan. [SmartTube](https://github.com/yuliskov/MediaServiceCore) solo respeta la espera del servidor. | Silencio y velocidad mientras dura `ad-showing`, opcional. |
+| Anuncio cosido: marca del reproductor | [uAssets, quick-fixes.txt](https://github.com/uBlockOrigin/uAssets/blob/335b4885bc2d6722572bcd7e91aa5f0534b3a69c/filters/quick-fixes.txt#L25), línea 25 | En escritorio, si `getStatsForNerds().debug_info` empieza por `SSAP, AD`, lleva el reproductor al final del anuncio. Se desactiva en YouTube para TV. | La misma marca, solo durante `ad-showing`. En vez de pedir una posición al reproductor se avanza lo que le queda al anuncio, para que un dato mal interpretado no salte más que eso. |
+| Anuncio cosido: el tiempo del anuncio está dentro del elemento de vídeo | [AdGuard, specific.txt](https://github.com/AdguardTeam/AdguardFilters/blob/91f54ed43f0ec68367210843c35979d35b1449b9/BaseFilter/sections/specific.txt#L1075), línea 1075; [maze-utils](https://github.com/ajayyy/maze-utils/blob/6ed7bd71b64c14b1c94f634b6669f8be90f06af9/src/injected/document.ts#L397), línea 397 | Leen los tramos `ssap` que el reproductor guarda, sustituyendo `Array.prototype.push`. AdGuard salta al inicio del vídeo; maze-utils solo mide el desfase. | Se toma el dato, no el método: se exige que la fuente dure lo que el vídeo más el anuncio. No se altera ninguna función de la página. |
+| Anuncio cosido: protocolo | [googlevideo, SabrStream.ts](https://github.com/LuanRT/googlevideo/blob/407a418cf23d2a17fb82d32ca3b04a8bc0521bb0/src/core/SabrStream.ts), parte `CUEPOINT_LIST` | Su propio reproductor declara al servidor los anuncios como limitados por el cliente. | No incluido: exigiría reescribir las solicitudes de vídeo en curso. |
+| Anuncio cosido: clientes de TV | TizenTube, TizenTube Cobalt, NoTubeTV, VAG11TV, SmartTube y Morphe | No lo detectan ni lo saltan en lo revisado. | Queda además silencio y velocidad mientras dura `ad-showing`, opcional. |
 
 **Visto y no incluido.** `params` = `oAEBogYBLg` (uAssets, línea 27): se probó como tercera forma y se retiró el mismo día; es de la web de escritorio y ninguna de las solicitudes de TV revisadas lleva `params`. `eAFgAQ`: AdGuard corrige después un arranque silenciado (línea 1088). `adPlaybackContext.pyv`: Morphe documenta que la web de escritorio responde con un vídeo no reproducible. `clientScreen: CHANNEL`: ambas listas lo limitan al cliente web. [Reabrir el vídeo en una sesión nueva](https://github.com/brave/adblock-lists/blob/da2714a1d53221a6377a8e4c939291646dc26673/brave-unbreak.txt): la regla estaba desactivada en su propia lista y exigiría controlar el reproductor desde la página.
 
 **Secuencia para la próxima revisión.**
 
-1. Abrir cada fuente en su versión actual y compararla con la revisión enlazada. Buscar `isInlinePlaybackNoAd`, `lactMilliseconds`, `params`, `adPlaybackContext` y `clientScreen`.
+1. Abrir cada fuente en su versión actual y compararla con la revisión enlazada. Buscar `SSAP`, `isInlinePlaybackNoAd`, `lactMilliseconds`, `params`, `adPlaybackContext` y `clientScreen`.
 2. Anotar qué forma se añadió, se retiró o cambió de orden. Descartarla si el cliente de TV no envía ese campo y nadie la usa con él.
 3. Leer «Formas de pedir vídeo sin anuncios rechazadas» en Actividad, en una TV real.
 4. Probar la forma candidata la primera en una compilación de desarrollo: que el vídeo abra, suene, conserve sus calidades y guarde el historial.

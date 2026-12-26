@@ -1,7 +1,7 @@
 import { VIDEO_LEVELS, outputLevel } from '../configuration/video-quality.js';
 import { ChannelSequence, type SequenceVideo } from './channel-sequence.js';
 import { isDiscoveryCard } from '../../modules/interface/flux-discovery.js';
-import { findAdStateElement, TV_PLAYER_ELEMENT_ID } from '../../modules/playback/stitched-ad-skipper.js';
+import { findAdStateElement, readStitchedAd, TV_PLAYER_ELEMENT_ID } from '../../modules/playback/stitched-ad-skipper.js';
 import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { brandingSourceChanged } from '../../modules/interface/clear-view.js';
@@ -354,7 +354,8 @@ function snapshotMirror(bridge: NativeBridgeObject | undefined): SettingsSnapsho
 }
 
 interface PlayerStatsElement extends Element {
-  getStatsForNerds?: () => { resolution?: string; codecs?: string } | undefined;
+  getStatsForNerds?: () => { resolution?: string; codecs?: string; debug_info?: unknown } | undefined;
+  getProgressState?: () => unknown;
   getVideoData?: () => { video_id?: unknown } | undefined;
   getAvailableQualityLevels?: () => unknown;
   setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
@@ -593,6 +594,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     onDiagnosticError: (message) => log('module.error', { message }),
     onAdBreak: () => streamStart.noteAdBreak(),
     getContentLength: () => contentLength(),
+    getStitchedAd: (video) => readPlayer(video, 'getProgressState', (player) =>
+      readStitchedAd(player.getStatsForNerds?.(), player.getProgressState?.())) ?? undefined,
     onOpenQueuedVideo: (item) => {
       channel.noteQueued(item.videoId);
       return openVideo(item);

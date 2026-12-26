@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { StitchedAdSkipper, findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
+import {
+  StitchedAdSkipper, findAdStateElement, readStitchedAd, type StitchedAdProgress,
+} from '../../modules/playback/stitched-ad-skipper.js';
 
 class FakeRoot {
   public readonly classes = new Set<string>();
@@ -241,5 +243,86 @@ describe('ads with a source of their own', () => {
       if (h.video.currentTime === 30) jumps += 1;
     }
     expect(jumps).toBe(6);
+  });
+});
+
+describe('ads joined to the video', () => {
+  /** A 600-second video with two 15-second ads joined at 100 on the element's timeline. */
+  function joined(options: { length?: number; duration?: number; lag?: number; protectedMedia?: boolean } = {}) {
+    const root = new FakeRoot();
+    const ads = [{ start: 100, length: 15 }, { start: 115, length: 15 }];
+    const adAt = (time: number) => ads.find((ad) => time >= ad.start && time < ad.start + ad.length);
+    const video = {
+      duration: options.duration ?? 630, currentTime: 100, seeking: false,
+      mediaKeys: options.protectedMedia ? {} : null, closest: () => root,
+    };
+    const jumps: [number, number][] = [];
+    let report: StitchedAdProgress | undefined;
+    let stale = 0;
+    let reads = 0;
+    const skipper = new StitchedAdSkipper({
+      isEnabled: () => false,
+      isCounting: () => true,
+      contentLength: () => 'length' in options ? options.length : 600,
+      stitchedAd: () => { reads += 1; return report; },
+      holdSpeed: () => undefined,
+    });
+    skipper.syncVideo(video as unknown as HTMLVideoElement);
+    const play = (seconds: number): void => {
+      for (let i = 0; i < seconds * 4; i += 1) {
+        const ad = adAt(video.currentTime);
+        if (stale > 0) stale -= 1;
+        else report = ad && { position: video.currentTime - ad.start, length: ad.length };
+        // The class goes away with the report.
+        if (report) root.classes.add('ad-showing'); else root.classes.delete('ad-showing');
+        const before = video.currentTime;
+        skipper.onTimeUpdate();
+        if (video.currentTime !== before) {
+          jumps.push([before, video.currentTime]);
+          stale = options.lag ?? 0;
+        }
+        video.currentTime += 0.25;
+      }
+    };
+    return { video, jumps, play, reads: () => reads };
+  }
+
+  it('passes over each ad after a second and lands where the video goes on', () => {
+    const h = joined();
+    h.play(10);
+    expect(h.jumps).toEqual([[101, 115], [116.25, 130]]);
+  });
+
+  it('loses no video when the player report stays behind after a jump', () => {
+    const h = joined({ lag: 12 });
+    h.play(20);
+    expect(h.jumps.length).toBeGreaterThan(0);
+    expect(Math.max(...h.jumps.map(([, to]) => to))).toBeLessThanOrEqual(130);
+  });
+
+  it('lets the ad play when the video length is unknown, the ad is outside the timeline, or it is protected', () => {
+    for (const options of [{ length: undefined }, { duration: 600 }, { duration: Infinity }, { length: 18 },
+      { protectedMedia: true }] as Parameters<typeof joined>[0][]) {
+      const h = joined(options);
+      h.play(10);
+      expect(h.jumps).toEqual([]);
+    }
+  });
+
+  it('asks the player nothing while no ad shows', () => {
+    const h = joined();
+    h.video.currentTime = 200;
+    h.play(5);
+    expect(h.reads()).toBe(0);
+  });
+
+  it('reads a joined ad only from a complete player report', () => {
+    const progress = { current: 3, duration: 15, loaded: 15 };
+    expect(readStitchedAd({ debug_info: 'SSAP, AD, 1 of 2' }, progress)).toEqual({ position: 3, length: 15 });
+    for (const [stats, value] of [
+      [{ debug_info: 'SSAP, CONTENT' }, progress], [{}, progress], [undefined, progress],
+      [{ debug_info: 'SSAP, AD' }, undefined], [{ debug_info: 'SSAP, AD' }, { current: 20, duration: 15 }],
+      [{ debug_info: 'SSAP, AD' }, { current: NaN, duration: 15 }], [{ debug_info: 'SSAP, AD' }, { current: 0, duration: 0 }],
+    ]) expect(readStitchedAd(stats, value)).toBeUndefined();
   });
 });
