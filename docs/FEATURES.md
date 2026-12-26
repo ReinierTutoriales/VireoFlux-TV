@@ -64,7 +64,9 @@ FluxSeek (number-key percentage jumps), FluxDim (idle dimming and screen off), F
 
 ## Channel playback
 
-Selecting a video with OK or a click on a recognized channel page follows that section's order through every card the client has loaded for it, not only the cards on screen. Rows whose cards carry their own playlist are left to the client's playlist. Explicit playlists and pending queue entries take priority. The sequence ends at the last recognized card. [Validation](VALIDATION.md#channel-playback)
+Selecting a video with OK or a click on a recognized channel page keeps playback in that channel: the row from that card on, then the rest of the channel page the client has loaded, each video once. Shorts, collections and premieres that are not out are passed over. A row with its own playlist plays that playlist first and then goes on with the channel. FluxQueue entries play first and the channel resumes after them. Going back to an earlier video keeps the channel. Choosing another card, another playlist or leaving the player ends it. When the whole page has played, playback stops instead of starting a recommendation.
+
+The next video of the queue or the channel is named with its thumbnail in the last 12 seconds and until it plays. The remote's next-track key and "Next in queue" open it. A video opened this way that has no metadata after 20 seconds is passed over, up to three in a row. No network request is made to find videos. [Validation](VALIDATION.md#playback-that-stays-in-the-channel-2026-12-26)
 
 ## FluxDiscovery
 

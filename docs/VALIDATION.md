@@ -2352,3 +2352,32 @@ Owner request: audit the app while it works, close what escapes and improve it w
 - **Tests.** 98 Rust tests in debug and release, `fmt`, `clippy`, `npm run check` on Node 22, and the four `tooling/test-*.py` for the content service, codec preference, Java logic and APK verifier.
 - **Not verified.** The Cobalt build: patch 0001 uses Chromium's `compression::GzipUncompress`, whose pinned source could not be read here, and its new GTest has not run. That the current TV client falls back from a refused `initplayback` to `player` was seen on a TV only for requests with `oad` (0.1.24). How often each path is used by real TV traffic is unknown. Whether a TV keeps its mode between videos needs a TV with frame rate matching on.
 - **Known limits.** Ads joined to the media by the server, streaming responses without a declared length or above 4,096 bytes, and a loose `adSlotRenderer` member stay as they were.
+
+## Playback that stays in the channel (2026-12-26)
+
+Owner report: after entering a channel, music or creator, to listen to or watch it, playback jumps to an unrelated video. Queues should make sense, show what comes and change video smoothly. Base `45d8a37`.
+
+| Cause at the base | Now |
+|---|---|
+| The sequence stopped at the first Short, collection or repeated card of the row | Passed over |
+| At the end of the row nothing of the channel followed | The rest of the channel page follows, each video once |
+| A row with its own playlist, common in music channels, ended in a recommendation | The channel goes on after the playlist |
+| One queued video dropped the channel for good, and the last queued video ended in a recommendation | The channel resumes after the queue |
+| The client's ended listener could start a recommendation over the queue's next video | The event stops at VireoPlayTV when the queue opened its next video |
+| Going back, or the player's next button, dropped the channel | Going back keeps it; after a video from the next button the channel resumes |
+| An unavailable video left the queue stopped on an error page | Passed over after 20 seconds |
+
+- **Method.** The old and the new bundle ran in Chromium on the same synthetic TV page, with a client that starts a random video at each end, as autoplay does. Videos opened, in order, with A, B and C as rows of one channel:
+
+| Case | Base | New |
+|---|---|---|
+| Row with a Short after the first video, 5 ends | A1, then stops | A1 A2 A3 B1 B2 C1 |
+| Row with its own playlist, 4 ends | B1 B2, then three random | B1 B2, then A1 A2 A3 |
+| A queued video in the middle, 3 ends | A1, queued, then random | A1, queued, A2 A3 |
+| Next-track key | Nothing | A2 |
+| A2 unavailable | A1, then stops | A1 A2 (no media) A3 |
+
+- **Playlist case.** The client's own choice after its list appears in the address for an instant and is replaced before its media loads.
+- **Cost.** The page's data is read once, when the row runs out, up to 60,000 values and 500 videos. The 60-video run keeps 42 listeners and the same heap curve, with nothing scheduled at rest.
+- **Tests.** `tests/unit/channel-sequence.test.ts`, the channel cases of `tests/regression/clear-view-tv-dom.test.ts` and `npm run check` on Node 22.
+- **Not verified.** A TV and the live client. That the client keeps the whole page's data on an element above the rows is an assumption; without it, the rows it has rendered are used. The player's next button is told from a chosen card by where OK was pressed. Videos the client has not loaded for the page are not reached. A video opened from Home or search does not start a channel sequence.

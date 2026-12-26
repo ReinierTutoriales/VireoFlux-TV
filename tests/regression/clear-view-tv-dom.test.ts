@@ -760,7 +760,7 @@ describe('channel playback order', () => {
     sequence.capture(channel, tile);
     sequence.follow(watch, 'K3_qRceb8u0');
     expect(sequence.finish('K3_qRceb8u0', open)).toBe(true);
-    expect(open).toHaveBeenCalledExactlyOnceWith('ANxg71I37yQ');
+    expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ videoId: 'ANxg71I37yQ' }));
     sequence.follow(watch, 'ANxg71I37yQ');
     expect(sequence.finish('ANxg71I37yQ', open)).toBe(true);
     expect(open).toHaveBeenCalledTimes(1);
@@ -775,7 +775,7 @@ describe('channel playback order', () => {
     sequence.capture(channel, wrapped.querySelector('yt-lockup-view-model') as unknown as Element);
     sequence.follow(watch, 'K3_qRceb8u0');
     expect(sequence.finish('K3_qRceb8u0', open)).toBe(true);
-    expect(open).toHaveBeenCalledExactlyOnceWith('ANxg71I37yQ');
+    expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ videoId: 'ANxg71I37yQ' }));
     sequence.follow(watch, 'ANxg71I37yQ');
     expect(sequence.finish('ANxg71I37yQ', open)).toBe(true);
     expect(open).toHaveBeenCalledTimes(1);
@@ -791,13 +791,13 @@ describe('channel playback order', () => {
     sequence.capture(channel, selected);
     sequence.follow(watch, 'K3_qRceb8u0');
     expect(sequence.finish('K3_qRceb8u0', open)).toBe(true);
-    expect(open).toHaveBeenCalledExactlyOnceWith('YJ6MBae2ODE');
+    expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ videoId: 'YJ6MBae2ODE' }));
     sequence.follow(new URL('?v=YJ6MBae2ODE', watch), 'YJ6MBae2ODE');
     expect(sequence.finish('YJ6MBae2ODE', open)).toBe(true);
-    expect(open).toHaveBeenLastCalledWith('ANxg71I37yQ');
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: 'ANxg71I37yQ' }));
   });
 
-  it('continues through loaded cards the client has not rendered, up to a playlist or Short', () => {
+  it('continues through loaded cards the client has not rendered, past Shorts, then the rest of the row', () => {
     const list = parseHtmlFragment('<ytlr-horizontal-list-renderer>' + at('search', 1) +
       '</ytlr-horizontal-list-renderer>').querySelector('ytlr-horizontal-list-renderer');
     const card = list?.querySelector('yt-lockup-view-model');
@@ -815,24 +815,15 @@ describe('channel playback order', () => {
     const open = vi.fn(() => true);
     sequence.capture(channel, card as unknown as Element);
     let current = 'K3_qRceb8u0';
-    for (const next of ['ANxg71I37yQ', 'dQw4w9WgXcQ']) {
+    for (const next of ['ANxg71I37yQ', 'dQw4w9WgXcQ', 'iBSXzLx78f4', 'YJ6MBae2ODE']) {
       sequence.follow(new URL(`?v=${current}`, watch), current);
       expect(sequence.finish(current, open)).toBe(true);
-      expect(open).toHaveBeenLastCalledWith(next);
+      expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: next }));
       current = next;
     }
     sequence.follow(new URL(`?v=${current}`, watch), current);
     expect(sequence.finish(current, open)).toBe(true);
-    expect(open).toHaveBeenCalledTimes(2);
-
-    items[3] = { tileRenderer: tileData('dQw4w9WgXcQ', 'PL123') };
-    open.mockClear();
-    sequence.capture(channel, card as unknown as Element);
-    sequence.follow(watch, 'K3_qRceb8u0');
-    expect(sequence.finish('K3_qRceb8u0', open)).toBe(true);
-    sequence.follow(new URL('?v=ANxg71I37yQ', watch), 'ANxg71I37yQ');
-    expect(sequence.finish('ANxg71I37yQ', open)).toBe(true);
-    expect(open).toHaveBeenCalledExactlyOnceWith('ANxg71I37yQ');
+    expect(open).toHaveBeenCalledTimes(4);
   });
 
   it('leaves Home, explicit playlists and replacement navigation to the host', () => {

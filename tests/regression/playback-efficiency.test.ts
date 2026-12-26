@@ -41,6 +41,47 @@ describe('Playback session ownership', () => {
   });
 });
 
+describe('Next video', () => {
+  it('comes from the queue and then from the channel, and is named only near the end', async () => {
+    const opened: string[] = [];
+    const channel = [{ videoId: 'channel0001', title: 'From the channel' }];
+    const runtime = new VireoPlayRuntime({
+      document: null,
+      onOpenQueuedVideo: ({ videoId }) => { opened.push(videoId); return true; },
+      continuation: {
+        upcoming: (count) => channel.slice(0, count),
+        next: () => { opened.push(channel.shift()?.videoId ?? ''); return true; },
+        clear: () => { channel.length = 0; },
+      },
+    });
+    await runtime.start();
+    try {
+      const show = vi.spyOn(runtime.ui, 'showUpNext');
+      const clear = vi.spyOn(runtime.ui, 'clearUpNext');
+      const { snapshot: { sessionId } } = runtime.playback.startSession({ videoId: 'current0001', durationSec: 200 });
+      const at = (currentTimeSec: number): boolean =>
+        runtime.playback.updateSession({ sessionId, phase: 'playing', currentTimeSec });
+      at(100);
+      expect(show).not.toHaveBeenCalled();
+      at(190);
+      at(191);
+      expect(show).toHaveBeenCalledExactlyOnceWith(channel[0]);
+      runtime.queue.add({ videoId: 'queued00001' });
+      at(192);
+      expect(show).toHaveBeenLastCalledWith({ videoId: 'queued00001' });
+      clear.mockClear();
+      at(20);
+      expect(clear).toHaveBeenCalledTimes(1);
+      runtime.playNext();
+      runtime.playNext();
+      expect(opened).toEqual(['queued00001', 'channel0001']);
+      expect(runtime.hasNext()).toBe(false);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+});
+
 describe('Frame rate measurement', () => {
   it('is wanted only while frame rate matching is on', async () => {
     const store = new ConfigurationStore();

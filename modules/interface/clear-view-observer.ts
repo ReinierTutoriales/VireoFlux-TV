@@ -360,10 +360,14 @@ function findTitleElement(el: Element): HTMLElement | null {
 export function findCardTitle(doc: Document, videoId: string): string | null {
   for (const card of doc.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR)) {
     if (extractVideoIdFromElement(card) !== videoId) continue;
-    const title = findTitleElement(card)?.textContent?.trim();
-    if (title) return title.slice(0, 200);
+    const title = findCardTitleIn(card);
+    if (title) return title;
   }
   return null;
+}
+
+export function findCardTitleIn(card: Element): string | null {
+  return findTitleElement(card)?.textContent?.trim().slice(0, 200) || null;
 }
 
 // Reuse the downloaded thumbnail once. A second reset belongs to the host.

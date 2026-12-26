@@ -1,5 +1,5 @@
 import { VIDEO_LEVELS, outputLevel } from '../configuration/video-quality.js';
-import { ChannelSequence } from './channel-sequence.js';
+import { ChannelSequence, type SequenceVideo } from './channel-sequence.js';
 import { isDiscoveryCard } from '../../modules/interface/flux-discovery.js';
 import { findAdStateElement, TV_PLAYER_ELEMENT_ID } from '../../modules/playback/stitched-ad-skipper.js';
 import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
@@ -124,6 +124,10 @@ type NativeBridgeObject = NonNullable<WindowWithNativeBridge['VireoPlayNativeBri
 
 const SUPPORTED_ABIS: readonly SupportedAbi[] = ['arm64-v8a', 'armeabi-v7a', 'x86'];
 const HARDWARE_CODECS: readonly VideoCodecPreference[] = ['av1', 'vp9', 'avc'];
+/** A video opened from the queue or the channel that has no metadata after this long is skipped. */
+const ADVANCE_TIMEOUT_MS = 20_000;
+/** Videos skipped in a row before playback is left as it is: the connection is the likely cause. */
+const MAX_SKIPPED_VIDEOS = 3;
 /** First automatic update check after start, once the TV client has settled. */
 const STARTUP_UPDATE_CHECK_DELAY_MS = 60_000;
 
@@ -428,6 +432,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   });
 
   let tvAdapter: TvCommandAdapter | null = null;
+  const channel = new ChannelSequence();
   let clearViewObserver: ClearViewDomObserver | null = null;
   const playerCss = stopPlayerResizeTransition(doc);
   log('runtime.start', {
@@ -575,7 +580,15 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     getBridgeContext: bridgeContext,
     onDiagnosticError: (message) => log('module.error', { message }),
     onAdBreak: () => streamStart.noteAdBreak(),
-    onOpenQueuedVideo: (item) => tvAdapter?.dispatchWatchVideo(item.videoId) ?? false,
+    onOpenQueuedVideo: (item) => {
+      channel.noteQueued(item.videoId);
+      return openVideo(item);
+    },
+    continuation: {
+      upcoming: (count) => channel.upcoming(count),
+      next: () => channel.next(currentTitle ?? '', openVideo),
+      clear: () => channel.clear(),
+    },
     onManualSkipPrompt: (prompt) => {
       const category = localizeSkipCategory(runtime.ui.getLocale(), prompt.segment.category);
       runtime.ui.showSkipPrompt(runtime.ui.text('skip.prompt', { category }), () => {
@@ -1037,7 +1050,35 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   };
   signal.addEventListener('abort', unwatchPlayerData, { once: true });
 
-  const channel = new ChannelSequence();
+  // An unavailable video shows the client's error page and sends no media event, so a queue or
+  // channel would stop there for good.
+  let advanceTimer: ReturnType<typeof setTimeout> | undefined;
+  let skippedVideos = 0;
+  const openVideo = (video: SequenceVideo): boolean => {
+    clearTimeout(advanceTimer);
+    if (!(tvAdapter?.dispatchWatchVideo(video.videoId) ?? false)) return false;
+    advanceTimer = setTimeout(() => {
+      if (signal.aborted || doc.visibilityState === 'hidden' || watchId(new URL(view.location.href)) !== video.videoId) return;
+      if ((runtime.player.getBoundVideo(video.videoId)?.readyState ?? 0) > 0) {
+        skippedVideos = 0;
+        return;
+      }
+      if (skippedVideos >= MAX_SKIPPED_VIDEOS) return;
+      skippedVideos += 1;
+      log('playback.skipUnavailable', { count: skippedVideos });
+      runtime.playNext();
+    }, ADVANCE_TIMEOUT_MS);
+    return true;
+  };
+  signal.addEventListener('abort', () => clearTimeout(advanceTimer), { once: true });
+  const followChannel = (route: URL, id: string | null): void => {
+    if (!channel.follow(route, id) || !id) return;
+    // The client is still inside its own navigation: a second one now would be mixed with it.
+    setTimeout(() => {
+      if (!signal.aborted && watchId(new URL(view.location.href)) === id) channel.next(id, openVideo);
+    }, 0);
+  };
+
   const syncVideo = (): void => {
     const current = new URL(view.location.href);
     const id = current.pathname === '/tv' || current.pathname.startsWith('/tv/')
@@ -1052,7 +1093,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     watchPlayerData();
     runtime.setPlayerHudRoute(id !== null);
     if (id) {
-      channel.follow(tvRoute(current), id);
+      followChannel(tvRoute(current), id);
       noteRouteId(id);
     }
     const videos = doc.getElementsByTagName('video');
@@ -1221,14 +1262,14 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     runtime.commands.resolveAdapter(doc, 'document', (d) => new DocumentCommandAdapter(d as Document, runtime.commands));
     tvAdapter = runtime.commands.resolveAdapter(doc, 'tv-ui', (d) =>
       new TvCommandAdapter(d as Document, runtime.commands, (key) => runtime.ui.text(key),
-        () => channel.clear(), {
+        (playlistId) => channel.notePlaylist(playlistId), {
           playerManaged: () => protectedTitle !== null || Boolean(runtime.player.getActiveVideo()?.mediaKeys),
           available: (command) => command === 'skip.undo' ? runtime.smartSkip.canUndoSkip()
             : command === 'skip.highlight' ? runtime.smartSkip.canGoToHighlight()
             : command === 'playback.share' ? runtime.playback.getSnapshot().videoId !== null
             : command === 'display.pictureInPicture' ? runtime.pictureInPicture.isSupported()
             : command === 'display.blackScreen' ? true
-            : runtime.queue.getPending().length > 0,
+            : runtime.hasNext(),
           actionLabel: (item) => runtime.ui.itemLabel(item),
           onPlayerLevel: (level) => {
             const video = runtime.player.getActiveVideo();
@@ -1431,10 +1472,18 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       if (event.key === 'Enter' && !event.repeat) selectCard(event);
     }, { capture: true, signal });
     doc.addEventListener('click', selectCard, { capture: true, signal });
+    // The remote's next-track key would start a recommendation even with a video waiting.
+    doc.addEventListener('keydown', (event) => {
+      if (event.key !== 'MediaTrackNext' || event.repeat || watchId(new URL(view.location.href)) === null ||
+          !runtime.hasNext() || !runtime.playNext()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, { capture: true, signal });
     // The client shows its controls, shelves and menus on remote input; the HUD steps aside.
     doc.addEventListener('keydown', () => {
       runtime.notePlayerHudInput();
       runtime.noteDiscoveryInput();
+      channel.noteInput();
     }, { capture: true, signal });
     doc.addEventListener('ended', (event) => {
       const video = runtime.player.getActiveVideo();
@@ -1444,11 +1493,14 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       const url = new URL(view.location.href);
       if (!videoId || watchId(url) !== videoId) return;
       channel.follow(tvRoute(url), videoId);
-      if (runtime.queue.getCurrentIndex() + 1 < runtime.queue.getItems().length) {
-        channel.clear();
+      const waiting = runtime.queue.getPending().length;
+      if (waiting > 0) {
+        runtime.playback.updateSession({ sessionId, phase: 'ended', currentTimeSec: video.currentTime });
+        // The queue opened its next video: the host must not start a recommendation over it.
+        if (runtime.queue.getPending().length < waiting) event.stopPropagation();
         return;
       }
-      if (!channel.finish(videoId, (id) => tvAdapter?.dispatchWatchVideo(id) ?? false)) {
+      if (!channel.finish(videoId, openVideo)) {
         // The host continues on its own. An explicit playlist is the user's order; a generated mix
         // (list IDs starting with RD) is autoplay like any other recommendation.
         const route = tvRoute(url);
@@ -1463,7 +1515,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     }, { capture: true, signal });
     const onRouteChange = (): void => {
       const url = new URL(view.location.href);
-      channel.follow(tvRoute(url), watchId(url));
+      followChannel(tvRoute(url), watchId(url));
       sync();
       syncClearViewObserver();
     };
