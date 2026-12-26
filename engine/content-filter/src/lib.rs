@@ -1753,6 +1753,12 @@ mod tests {
 
     #[test]
     fn packaged_rules_change_the_request_form_through_the_c_abi() {
+        reject_the_mark_and_its_fallback(false);
+        reject_the_mark_and_its_fallback(true);
+    }
+
+    /// Rejects the first form, and then the fallback with a refused video or an HTTP error.
+    fn reject_the_mark_and_its_fallback(http_error: bool) {
         const AD_RESPONSE: &str =
             r#"{"playabilityStatus":{"status":"OK"},"adPlacements":[{"a":1}],"v":1}"#;
         let handle = default_handle();
@@ -1822,21 +1828,23 @@ mod tests {
         }
         assert_eq!(rejected(), 1);
         request(r#""lactMilliseconds":"1798"#);
-        respond(r#"{"playabilityStatus":{"status":"UNPLAYABLE"}}"#);
-        assert_eq!(rejected(), 2);
-        request(r#"{"params":""#);
         // SAFETY: Live handle and NUL-terminated or null strings.
         unsafe {
             vireoplay_content_filter_request_failed(handle, ptr::null());
             vireoplay_content_filter_request_failed(handle, stream.as_ptr());
-            assert_eq!(rejected(), 2);
-            vireoplay_content_filter_request_failed(handle, player.as_ptr());
             vireoplay_content_filter_request_failed(ptr::null(), player.as_ptr());
             assert_eq!(vireoplay_content_filter_rejected_forms(ptr::null()), 0);
         }
-        // Both fallbacks failed: the first form stays.
+        assert_eq!(rejected(), 1);
+        if http_error {
+            // SAFETY: Live handle and NUL-terminated url.
+            unsafe { vireoplay_content_filter_request_failed(handle, player.as_ptr()) };
+        } else {
+            respond(r#"{"playabilityStatus":{"status":"UNPLAYABLE"}}"#);
+        }
+        // The only fallback failed: the first form stays.
         for _ in 0..4 {
-            assert_eq!(rejected(), 3);
+            assert_eq!(rejected(), 2);
             request(mark);
             respond(AD_RESPONSE);
             hold();

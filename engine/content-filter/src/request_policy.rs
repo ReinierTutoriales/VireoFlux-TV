@@ -19,8 +19,7 @@
 //!
 //! The server can stop honoring that mark. Lines `!vf-request-fallback <path>=<value>` name other
 //! members that ask for the same, tried in order as [`crate::rotation`] rejects the active one.
-//! The path is relative to the player request. With `?=` a request that already has the member
-//! keeps it and gets the first form instead. Each request carries one form, never several.
+//! The path is relative to the player request. Each request carries one form, never several.
 
 use adblock::request::Request;
 use adblock::url_parser::parse_url;
@@ -104,12 +103,10 @@ struct Form {
     member: Vec<u8>,
     /// Offset of the value in `member`.
     value_at: usize,
-    /// With `?=`, a request that already has the member keeps it.
-    keep_existing: bool,
 }
 
 impl Form {
-    fn new(path: &str, value: &str, keep_existing: bool) -> Option<Self> {
+    fn new(path: &str, value: &str) -> Option<Self> {
         let path: Vec<_> = std::iter::once(NESTED)
             .chain(path.split('.'))
             .map(|key| key.as_bytes().to_vec())
@@ -128,23 +125,19 @@ impl Form {
             path,
             member,
             value_at,
-            keep_existing,
         })
     }
 
     /// The form of `!vf-request no-ad-playback`.
     fn no_ad_playback() -> Option<Self> {
         let path = "playbackContext.contentPlaybackContext.isInlinePlaybackNoAd";
-        Self::new(path, "true", false)
+        Self::new(path, "true")
     }
 
-    /// Reads `<path>=<value>` or `<path>?=<value>`.
+    /// Reads `<path>=<value>`.
     fn parse(text: &str) -> Option<Self> {
         let (path, value) = text.split_once('=')?;
-        match path.strip_suffix('?') {
-            Some(path) => Self::new(path, value, true),
-            None => Self::new(path, value, false),
-        }
+        Self::new(path, value)
     }
 
     fn value(&self) -> &[u8] {
@@ -325,7 +318,7 @@ fn plan<'f>(url: &str, body: &[u8], mark: &Form, form: &'f Form) -> Option<Edit<
         Target::Missing { at, comma } => (at, at, form.member.as_slice(), comma),
         Target::Present { start, end } => {
             let current = &body[start..end];
-            if form.keep_existing || current == form.value() {
+            if current == form.value() {
                 return None;
             }
             // Another type means the member no longer is what the rule describes.
@@ -701,22 +694,16 @@ mod tests {
             r#"playbackContext.contentPlaybackContext.lactMilliseconds="1798000000000""#,
         )
         .unwrap();
-        let params = Form::parse(r#"params?="oAEBogYBLg""#).unwrap();
         let flat = r#"{"videoId":"a","playbackContext":{"contentPlaybackContext":{"lactMilliseconds":"-1","vis":0}}}"#;
-        let nested = format!(r#"{{"playerRequest":{flat},"params":"next"}}"#);
+        let nested = format!(r#"{{"playerRequest":{flat},"watchNextRequest":{{}}}}"#);
         let idle_flat = flat.replace(r#""-1""#, r#""1798000000000""#);
-        let params_flat = flat.replacen('{', r#"{"params":"oAEBogYBLg","#, 1);
         assert_eq!(mark_with(&idle, URL, flat).as_ref(), Some(&idle_flat));
-        assert_eq!(mark_with(&params, URL, flat).as_ref(), Some(&params_flat));
         for url in COMBINED_URLS {
-            for (form, expected) in [(&idle, &idle_flat), (&params, &params_flat)] {
-                assert_eq!(mark_with(form, url, flat).as_ref(), Some(expected));
-                // The parameters of the outer request are not the ones of the playback.
-                assert_eq!(
-                    mark_with(form, url, &nested),
-                    Some(nested.replace(flat, expected))
-                );
-            }
+            assert_eq!(mark_with(&idle, url, flat).as_ref(), Some(&idle_flat));
+            assert_eq!(
+                mark_with(&idle, url, &nested),
+                Some(nested.replace(flat, &idle_flat))
+            );
         }
         // A missing member is added; an equal one is left alone.
         assert_eq!(
@@ -731,14 +718,8 @@ mod tests {
             )
         );
         assert_eq!(mark_with(&idle, URL, &idle_flat), None);
-        for body in [
-            // Its own parameters say what this playback is.
-            flat.replacen('{', r#"{"params":"8AEB","#, 1),
-            // Not a playback.
-            r#"{"videoId":"a"}"#.to_owned(),
-        ] {
-            assert_eq!(mark_with(&params, URL, &body), None, "{body}");
-        }
+        // Not a playback.
+        assert_eq!(mark_with(&idle, URL, r#"{"videoId":"a"}"#), None);
         for other in ["-1", "null", "[]", "{}", "true"] {
             let body = flat.replace(r#""-1""#, other);
             assert_eq!(mark_with(&idle, URL, &body), None, "{body}");
@@ -771,7 +752,7 @@ mod tests {
             parse("  !vf-request no-ad-playback unless ads.fast-forward  "),
             Some(Some((Some("ads.fast-forward".to_owned()), 1)))
         );
-        let fallback = r#"!vf-request-fallback params?="a-b_1""#;
+        let fallback = r#"!vf-request-fallback a.b="a-b_1""#;
         let rule = "!vf-request no-ad-playback";
         assert_eq!(
             parse(&format!("{fallback}\n{rule}\n{fallback}")),
@@ -795,6 +776,7 @@ mod tests {
             "params=",
             "=true",
             "?=true",
+            "a?=true",
             "a..b=true",
             "a.[]=true",
             "a=b",

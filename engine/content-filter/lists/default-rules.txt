@@ -85,13 +85,11 @@ www.youtube.com##ytlr-tv-masthead-renderer
 ! the media for it. The request is marked as playback without ads, except with ads.fast-forward,
 ! where the player runs its ads.
 !vf-request no-ad-playback unless ads.fast-forward
-! Other forms of the same request, tried in this order only while the server keeps scheduling ads
-! and holding the video with the one in use. `=` sets the member; `?=` adds it where it is missing.
+! Other forms of the same request, tried in order only while the server keeps scheduling ads and
+! holding the video with the one in use. Only members the TV client itself sends.
 !         !vf-request-fallback <path in the player request>=<value>
-! Reports a viewer idle for a long time. Sources of both forms: docs/FLUXSHIELD.md.
+! Reports a viewer idle for a long time. Source: docs/FLUXSHIELD.md.
 !vf-request-fallback playbackContext.contentPlaybackContext.lactMilliseconds="1798000000000"
-! Player parameters for a playback without ads.
-!vf-request-fallback params?="oAEBogYBLg"
 ! Home masthead: an ad shelf listed beside adSlotRenderer and carrying its own ad badge.
 !vf-prune browse element tvMastheadRenderer
 ! Ad entries in the Shorts sequence.
