@@ -686,6 +686,7 @@ it('separates offered levels, active streams, decoder transfer and AudioTrack ou
   }, 2160)).toEqual({
     offered: '4320p, 1080p', video: '1920×1080 av01 60 fps', decoder: '1920×1080 · HDR PQ',
     display: '2160p', audio: 'E-AC-3 5.1 · 384 kb/s', output: 'PCM 2 ch 48000 Hz HDMI',
+    speed: '—', buffer: '—', dropped: '—',
   });
   // A repeated itag gives no single bitrate; the shared label is still named.
   expect(playbackReport(video, { adaptiveFormats: [audio, audio] }, stats,
@@ -693,4 +694,14 @@ it('separates offered levels, active streams, decoder transfer and AudioTrack ou
     .toMatchObject({ decoder: '—', audio: 'E-AC-3 5.1', output: '—', offered: '—', display: '—' });
   expect(playbackReport(video, { adaptiveFormats: [audio, { ...audio, audioChannels: 2 }] }, stats,
     { width: 3840, height: 2160, transfer: 7 }, undefined)).toMatchObject({ audio: '—' });
+  const ranges = [[0, 10], [50, 72.4]] as const;
+  const playing = {
+    ...video, currentTime: 60,
+    buffered: { length: 2, start: (i: number) => ranges[i]?.[0] ?? 0, end: (i: number) => ranges[i]?.[1] ?? 0 },
+    getVideoPlaybackQuality: () => ({ totalVideoFrames: 3000, droppedVideoFrames: 4 } as VideoPlaybackQuality),
+  };
+  expect(playbackReport(playing, streams, stats, null, undefined, null, '48210 Kbps'))
+    .toMatchObject({ speed: '48.2 Mb/s', buffer: '12 s', dropped: '4/3000' });
+  expect(playbackReport({ ...playing, currentTime: 20 }, streams, stats, null, undefined, null, 'https://x/1'))
+    .toMatchObject({ speed: '—', buffer: '0 s' });
 });

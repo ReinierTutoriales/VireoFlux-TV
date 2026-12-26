@@ -2460,3 +2460,25 @@ Request: end the wait when a media server does not answer at the start, acting o
 - **Checks.** `tooling/test-media-host-fallback.py` compiles the loader and the host selection from the patches against stand-ins for the Chromium types, with a simulated clock and memory checks. It covers a healthy, silent, slow, refused and redirected server, both failing in either order, no network, a cut after the head, a player that leaves, live streams, bodies that cannot be read twice and FluxShield off. Three deliberate faults put into the loader were each caught. A GTest for the Cobalt build was added.
 - **Not verified.** The stand-ins do not prove that the patch compiles in Cobalt; the engine build does. No real server failure was seen on a TV. Whether 2 seconds is the best wait is a judgment: a slow connection can cause a second request, of which only the head would be received twice.
 - **Not covered.** A server that answers and then stops sending. After 12 seconds without progress the stuck-load recovery acts, as before. With FluxShield off nothing changes.
+
+## Features other clients had and this one lacked (2026-12-26)
+
+Owner request: take what already exists elsewhere and is missing here. Read: the current and development branches of five TV clients and one mobile patch set, compared with this menu and code. Base `e9c0161`. Sources: [FLUXSHIELD.md](FLUXSHIELD.md#origen-de-cada-técnica-y-cómo-repetir-la-revisión).
+
+| Change | Default | Delivery |
+|---|---|---|
+| Ad tiles named `TILE_CONTENT_TYPE_VIDEO_AD`, `promoShelfRenderer`, Shorts entries named `REEL_VIDEO_TYPE_AD` | Always, with FluxShield | Rules `1798316243` |
+| Two more shapes of Shorts tiles (`feed.shorts`) | With the existing option | Same rules |
+| Hide live streams (`feed.live`), upcoming premieres (`feed.upcoming`) and extra player buttons (`clarity.player-extras`) | Off | Same rules and APK (patch 0004) |
+| Continue where you left off, repeat this video, page at start, start without the account question, sharper thumbnails | Off | APK |
+| Notice for a video that is promotion from start to end | With Skip marked parts | APK |
+| Next rows asked for four rows ahead instead of one | Always | APK |
+| Connection speed, seconds loaded and frames lost in "Playing video" | Always, on request | APK |
+
+- **Resume.** It acts once per visit, only when playback starts below 5 seconds, on videos of 3 minutes or more whose own metadata gives a length. Live streams, protected titles and ads are left alone. Up to 200 positions, 60 days, in local storage; "Clear playback history" removes them. Nothing is sent.
+- **Checks.** 100 Rust tests, unit suite, types, lint, bundle, documents and the Java option test on Node 22 (not the pinned 26.15.1). The 33 patches apply in order on `bfcce9d`. In Chromium, with the real bundle and a page that imitates the client: resume after reopening, repeat without the page seeing the end, start page and its three exceptions, account record, thumbnail swap, missing size and a reused card.
+- **Not verified.** Nothing ran on a TV or against YouTube. The new names of tiles, badges and buttons come from other projects, not from a capture of ours; if the TV client does not send them, those rules do nothing. The place of the extra buttons in `next` is inferred.
+- **Cost.** Sharper thumbnails use more data and memory, so they are off. Asking for rows earlier brings the same data sooner.
+- **Rejected.** Preloading the focused card (more data, unknown effect on ads); live catch-up speed (conflicts with the chosen speed); removing the client's low-memory look; trimming the media buffer and restarting a frozen decoder (webOS faults); crop zoom (the picture is a separate surface); chapters (the source disabled them); casting, downloads and dislike counts.
+- **On hold.** 16-bit audio for crackling over eARC: [one report](https://github.com/reisxd/TizenTubeCobalt/issues/427) on one TV, and it changes the audio output of the engine without a build to check it.
+- **Possible gap.** Another client opens a panel (`showEngagementPanelEndpoint`) on a long press for some accounts. There, "Play next", "Add to queue" and hidden channels, which rely on the menu, may not act. It needs a check with a signed-in account.

@@ -98,6 +98,11 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     return this.navigate({ watchEndpoint: start > 0 ? { videoId, startTimeSeconds: start } : { videoId } });
   }
 
+  /** Opens a page of the client by its browse id, as its side menu does. */
+  public dispatchBrowse(browseId: string): boolean {
+    return this.navigate({ browseEndpoint: { browseId } });
+  }
+
   private navigate(command: Record<string, unknown>): boolean {
     if (!this.originalResolve || !this.target) return false;
     // The client answers false when it refuses the command; the queue then keeps its position.

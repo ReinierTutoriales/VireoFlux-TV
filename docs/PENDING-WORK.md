@@ -11,6 +11,7 @@ Updated 2026-12-26. Source version: `0.1.27`. See the [latest published APK](htt
 | Release 0.1.13 | [Published](https://github.com/ReinierTutoriales/VireoPlayTV/releases/tag/v0.1.13) from `c6d3e55`, code 113 ([release checks](VALIDATION.md#0113-release-2026-12-16)). [Owner device audit](VALIDATION.md#0113-owner-device-audit-2026-12-16) on TV B: no crash, stable memory, resize fix confirmed, 60 fps playback smooth; 25 fps stayed at 60 Hz with "Seamless only" as designed. | Deferred, not a gate: a 25 or 24 fps video with "Seamless only" off to exercise patch 0009 after a refresh switch. | Owner with maintainer |
 | Player settings and output | [Output checks](VALIDATION.md#playback-output-and-quality-policies), with [one quality and one audio list restored](VALIDATION.md#one-quality-and-one-audio-list-restored-2026-12-20): the player's Calidad row and own list share the saved quality; the surround toggle shares the saved channels. | Build with patch 0011. Check the Calidad row and list check marks, real format selection, HDR transfer, surround toggle, stereo and passthrough on both TVs. | Owner with maintainer |
 | Release 0.1.19 | Published [v0.1.19](https://github.com/ReinierTutoriales/VireoPlayTV/releases/tag/v0.1.19) from `6a6cff4`, code 119. | None. | Done |
+| Features other clients had | [Evidence](VALIDATION.md#features-other-clients-had-and-this-one-lacked-2026-12-26). In `maintenance/vireoplay-tv`, for 0.1.27, not compiled. | On a TV, turn on each new option in turn: live streams, premieres, extra buttons, resume, page at start, account question, sharper thumbnails. Signed in, hold OK on a card and see whether "Play next" appears. | Owner with maintainer |
 | Second media server | [Evidence](VALIDATION.md#second-media-server-2026-12-26). Patch 0033 in `maintenance/vireoplay-tv`, for 0.1.27, not compiled. | Next `android-arm` build and the content engine tests. On a TV, after some days of use, read "Video servers replaced" in Activity. | Owner with maintainer |
 | Ads joined to the video | [Evidence](VALIDATION.md#ads-joined-to-the-video-2026-12-26). In `maintenance/vireoplay-tv`, for 0.1.27; needs an APK. | On a TV, when an ad plays inside the video: it should end after about a second and the video go on where it was. | Owner with maintainer |
 | Open faults closed 2026-12-26 | [Evidence](VALIDATION.md#open-faults-closed-2026-12-26). Merged in #239, not compiled. Patches 0030 to 0032 are new and 0001 changes. | Next `android-arm` build. On a TV: volume keys on the black screen; a link with the app closed; TV off for a minute; 4K60 at 1.5x and 2x; a rate change during a video; network cut for 30 seconds. | Owner with maintainer |
@@ -174,9 +175,8 @@ Ideas reviewed against the current TV client and player script (`tv-player-es6`,
 **Evaluate with device evidence**
 
 - **More FluxShield hide options:**
-  - Scope: live streams, premieres and members-only videos in feeds.
-  - Prerequisite: a capture that shows the renderer fields marking each one.
-  - Then: one prune rule per option, each with its own toggle.
+  - Live streams and premieres: implemented 2026-12-26 with field names from another client ([evidence](VALIDATION.md#features-other-clients-had-and-this-one-lacked-2026-12-26)); confirm them with a capture.
+  - Members-only videos: needs a capture that shows the field marking them, then one rule with its own toggle.
 - **FluxShield ad badge tiles** ([evidence 2026-12-08](evidence/2026-12-08-fluxshield-tv-coverage.md)):
   - The Home masthead rule is implemented and host-verified (2026-12-08).
   - In the current client, AD badges appear only inside the masthead and ad slots, and both are pruned. A separate badge rule needs a capture that shows an AD badge on a normal tile.

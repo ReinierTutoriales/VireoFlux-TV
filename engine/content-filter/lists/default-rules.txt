@@ -118,8 +118,12 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-request-fallback playbackContext.contentPlaybackContext.lactMilliseconds="1798000000000"
 ! Home masthead: an ad shelf listed beside adSlotRenderer and carrying its own ad badge.
 !vf-prune browse element tvMastheadRenderer
+! Ad tiles that carry no ad slot: the tile names itself a video ad, or its shelf is a promotion.
+!vf-prune browse,search,next element tileRenderer.contentType="TILE_CONTENT_TYPE_VIDEO_AD"
+!vf-prune browse,search,next element promoShelfRenderer
 ! Ad entries in the Shorts sequence.
 !vf-prune reel/* element command.reelWatchEndpoint.adClientParams.isAd=true
+!vf-prune reel/* element command.reelWatchEndpoint.videoType="REEL_VIDEO_TYPE_AD"
 ! Shopping cards and the league watermark over the video. Other timely actions (up next, skip
 ! intro, music) are kept.
 !vf-prune next element timelyActionRenderer.type="TIMELY_ACTION_TYPE_SHOPPING"
@@ -132,6 +136,10 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune next element alertWithActionsRenderer if clarity.signin-reminder
 ! The signed-out Home nudge; with no history it is the only Home content besides search.
 !vf-prune browse element feedNudgeRenderer if clarity.signin-reminder
+! Thanks, shopping and question buttons in the player controls.
+!vf-prune next element type="TRANSPORT_CONTROLS_BUTTON_TYPE_SUPER_THANKS" if clarity.player-extras
+!vf-prune next element type="TRANSPORT_CONTROLS_BUTTON_TYPE_SHOPPING" if clarity.player-extras
+!vf-prune next element type="TRANSPORT_CONTROLS_BUTTON_TYPE_YOUCHAT_BUTTON" if clarity.player-extras
 ! FluxPresence option: the idle prompt during playback.
 !vf-prune player,next element youThereRenderer if presence.still-watching
 ! FluxFeed options: Shorts shelves and tiles, and watched videos at or above a percentage.
@@ -139,6 +147,16 @@ www.youtube.com##ytlr-tv-masthead-renderer
 !vf-prune browse,search,next element tileRenderer.tvhtml5ShelfRendererType="TVHTML5_TILE_RENDERER_TYPE_SHORTS" if feed.shorts
 !vf-prune browse,search,next element tileRenderer.onSelectCommand.reelWatchEndpoint if feed.shorts
 !vf-prune browse,search,next element lockupViewModel.contentType="LOCKUP_CONTENT_TYPE_SHORT" if feed.shorts
+!vf-prune browse,search,next element tileRenderer.style="TILE_STYLE_YTLR_SHORTS" if feed.shorts
+!vf-prune browse,search,next element tileRenderer.contentType="TILE_CONTENT_TYPE_SHORTS" if feed.shorts
+! Live streams, by the tile's own type and by the badge over its thumbnail.
+!vf-prune browse,search,next element tileRenderer.contentType="TILE_CONTENT_TYPE_LIVE" if feed.live
+!vf-prune browse,search,next element tileRenderer.header.tileHeaderRenderer.thumbnailOverlays[].thumbnailOverlayTimeStatusRenderer.style="LIVE" if feed.live
+!vf-prune browse,search,next element tileRenderer.header.tileHeaderRenderer.thumbnailOverlays[].thumbnailOverlayTimeStatusRenderer.style="THUMBNAIL_OVERLAY_TIME_STATUS_RENDERER_STYLE_LIVE" if feed.live
+!vf-prune browse,search,next element lockupViewModel.contentImage.thumbnailViewModel.overlays[].thumbnailBottomOverlayViewModel.badges[].thumbnailBadgeViewModel.badgeStyle="THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE" if feed.live
+!vf-prune browse,search,next element lockupViewModel.contentImage.thumbnailViewModel.overlays[].thumbnailOverlayBadgeViewModel.thumbnailBadges[].thumbnailBadgeViewModel.badgeStyle="THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE" if feed.live
+! Premieres and streams that have not started.
+!vf-prune browse,search,next element tileRenderer.header.tileHeaderRenderer.thumbnailOverlays[].thumbnailOverlayTimeStatusRenderer.style="UPCOMING" if feed.upcoming
 !vf-prune browse,search,next element tileRenderer.header.tileHeaderRenderer.thumbnailOverlays[].thumbnailOverlayResumePlaybackRenderer.percentDurationWatched>=@ if feed.watched
 !vf-prune browse,search,next element lockupViewModel.contentImage.thumbnailViewModel.overlays[].thumbnailBottomOverlayViewModel.progressBar.thumbnailOverlayProgressBarViewModel.startPercent>=@ if feed.watched
 ! FluxFeed hidden channels: tiles whose long-press menu opens a hidden channel (TV client browse

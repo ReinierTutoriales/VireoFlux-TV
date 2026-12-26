@@ -15,8 +15,11 @@ export const RESPONSE_OPTION_NAMES = [
   'clarity.paid-overlay',
   'clarity.end-screen',
   'clarity.signin-reminder',
+  'clarity.player-extras',
   'presence.still-watching',
   'feed.shorts',
+  'feed.live',
+  'feed.upcoming',
   'feed.watched',
   'channel.hidden',
   'guide.hide-music',
@@ -41,8 +44,11 @@ export function encodeResponseOptions(settings: ContentFilterSettings, blockStre
   if (settings.hidePaidPromotionOverlay) entries.push('clarity.paid-overlay');
   if (settings.hideEndScreens) entries.push('clarity.end-screen');
   if (settings.hideSignInReminders) entries.push('clarity.signin-reminder');
+  if (settings.hidePlayerExtras) entries.push('clarity.player-extras');
   if (settings.suppressStillWatching) entries.push('presence.still-watching');
   if (settings.hideShorts) entries.push('feed.shorts');
+  if (settings.hideLive) entries.push('feed.live');
+  if (settings.hideUpcoming) entries.push('feed.upcoming');
   if (settings.hideWatchedAtPercent > 0) {
     entries.push(`feed.watched=${settings.hideWatchedAtPercent}`);
   }

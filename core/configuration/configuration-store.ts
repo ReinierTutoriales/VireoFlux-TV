@@ -99,6 +99,12 @@ export interface ContentFilterSettings {
   /** Mutes residual ads and speeds them up on clear playback. Native blocking stays active. */
   readonly fastForwardPlayerAds: boolean;
   readonly hideShorts: boolean;
+  /** Live streams in feeds, search and suggestions. */
+  readonly hideLive: boolean;
+  /** Premieres and streams that have not started. */
+  readonly hideUpcoming: boolean;
+  /** Thanks, shopping and question buttons in the player controls. */
+  readonly hidePlayerExtras: boolean;
   /** Hides feed items watched at least this percent; 0 keeps every item. */
   readonly hideWatchedAtPercent: number;
   /** Side menu entries to hide; Shorts follows `hideShorts`. */
@@ -151,6 +157,10 @@ export interface FluxCaptionsSettings {
   readonly edgeStyle: CaptionEdgeStyle;
 }
 
+/** Pages the app can open with, as the client's side menu names them. */
+export const START_PAGES = ['home', 'subscriptions', 'library', 'music', 'live'] as const;
+export type StartPage = (typeof START_PAGES)[number];
+
 export type FluxUITheme = 'amoled' | 'standard';
 
 export const MENU_SIZES = ['normal', 'large', 'larger'] as const;
@@ -173,6 +183,13 @@ export interface FluxUISettings {
   readonly locale: string;
   /** FluxSeek: number keys 0-9 jump to 0-90% of the playing video. */
   readonly numberKeySeek: boolean;
+  /** FluxResume: continues a long video where this TV left it. */
+  readonly resumePosition: boolean;
+  readonly startPage: StartPage;
+  /** Starts with the last account instead of asking who is watching. */
+  readonly skipAccountQuestion: boolean;
+  /** Loads the next thumbnail size for each card. */
+  readonly sharpThumbnails: boolean;
 }
 
 export interface FluxUpdateSettings {
@@ -366,6 +383,9 @@ const DEFAULT_SETTINGS: VireoPlaySettings = {
     suppressStillWatching: false,
     fastForwardPlayerAds: false,
     hideShorts: false,
+    hideLive: false,
+    hideUpcoming: false,
+    hidePlayerExtras: false,
     hideWatchedAtPercent: 0,
     hiddenGuideEntries: [],
     hiddenChannels: [],
@@ -395,6 +415,10 @@ const DEFAULT_SETTINGS: VireoPlaySettings = {
     highContrast: false,
     locale: 'auto',
     numberKeySeek: false,
+    resumePosition: false,
+    startPage: 'home',
+    skipAccountQuestion: false,
+    sharpThumbnails: false,
   },
   update: {
     enabled: true,
@@ -676,6 +700,12 @@ function migrateSettings(raw: unknown): {
         contentFilterRaw['hideShorts'],
         DEFAULT_SETTINGS.contentFilter.hideShorts,
       ),
+      hideLive: readBoolean(contentFilterRaw['hideLive'], DEFAULT_SETTINGS.contentFilter.hideLive),
+      hideUpcoming: readBoolean(contentFilterRaw['hideUpcoming'], DEFAULT_SETTINGS.contentFilter.hideUpcoming),
+      hidePlayerExtras: readBoolean(
+        contentFilterRaw['hidePlayerExtras'],
+        DEFAULT_SETTINGS.contentFilter.hidePlayerExtras,
+      ),
       hideWatchedAtPercent: readStep(
         contentFilterRaw['hideWatchedAtPercent'],
         WATCHED_PERCENT_STEPS,
@@ -737,6 +767,10 @@ function migrateSettings(raw: unknown): {
       highContrast: readBoolean(uiRaw['highContrast'], DEFAULT_SETTINGS.ui.highContrast),
       locale: sanitizeShortToken(uiRaw['locale'], 16, DEFAULT_SETTINGS.ui.locale),
       numberKeySeek: readBoolean(uiRaw['numberKeySeek'], DEFAULT_SETTINGS.ui.numberKeySeek),
+      resumePosition: readBoolean(uiRaw['resumePosition'], DEFAULT_SETTINGS.ui.resumePosition),
+      startPage: START_PAGES.find((page) => page === uiRaw['startPage']) ?? DEFAULT_SETTINGS.ui.startPage,
+      skipAccountQuestion: readBoolean(uiRaw['skipAccountQuestion'], DEFAULT_SETTINGS.ui.skipAccountQuestion),
+      sharpThumbnails: readBoolean(uiRaw['sharpThumbnails'], DEFAULT_SETTINGS.ui.sharpThumbnails),
     },
     update: {
       enabled: readBoolean(updateRaw['enabled'], DEFAULT_SETTINGS.update.enabled),

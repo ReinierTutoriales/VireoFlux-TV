@@ -15,6 +15,7 @@ import type { DisposeFn } from '../events/typed-event-bus.js';
 import { FluxPlaybackQueue, type QueuedVideoItem } from '../lifecycle/flux-queue.js';
 import { FluxDim } from '../../modules/display/flux-dim.js';
 import { FluxSleep, SLEEP_CHOICES, type FluxSleepChoice } from '../../modules/display/flux-sleep.js';
+import { FluxResume } from '../../modules/playback/flux-resume.js';
 import { FluxSkipBar } from '../../modules/playback/flux-skip-bar.js';
 import { findAdStateElement } from '../../modules/playback/stitched-ad-skipper.js';
 import { FluxShareOverlay, RELEASE_URL, REPOSITORY_URL, SUPPORT_URL, type ShareDetails } from '../../modules/interface/flux-share.js';
@@ -111,6 +112,7 @@ export interface VireoPlayRuntimeOptions {
   readonly hardwareVideoCodecs?: readonly VideoCodecPreference[];
   readonly getPlaybackReport?: (video: HTMLVideoElement, videoId: string) => {
     video: string; decoder: string; offered: string; display: string; audio: string; output: string;
+    speed: string; buffer: string; dropped: string;
   } | null;
   readonly getAudioFormats?: (videoId: string) => string[];
   /** The audio format the player reports for this video, or null when unknown. */
@@ -189,6 +191,9 @@ export class VireoPlayRuntime {
   public readonly commands: FluxCommandDispatcher;
   public readonly playback: PlaybackStateMachine;
   private readonly discovery: FluxDiscovery;
+  private readonly resume: FluxResume;
+  /** The video that starts again when it ends, until another one plays or the app closes. */
+  private repeatedVideo: string | null = null;
   private readonly discoveryDocument: Document | undefined;
   private readonly openVideo: (item: QueuedVideoItem) => boolean;
   private readonly continuation: VireoPlayRuntimeOptions['continuation'];
@@ -292,6 +297,7 @@ export class VireoPlayRuntime {
           this.smartSkip.goToHighlight(sessionId);
         });
       },
+      onWholeVideo: (label) => this.ui.showActionToast(this.ui.text(`whole.${label}`), 8000),
       onMarks: (marks) => this.skipBar.setMarks(marks),
       onAutoSkip: (category) => {
         this.ui.showActionToast(this.ui.text('toast.skipped', {
@@ -339,6 +345,14 @@ export class VireoPlayRuntime {
     });
     const isAdShowing = (): boolean =>
       findAdStateElement(this.player.getActiveVideo())?.classList?.contains('ad-showing') ?? false;
+    this.resume = new FluxResume({
+      storage,
+      isEnabled: () => this.config.get().ui.resumePosition,
+      isHeld: () => this.smartSpeed.isPlayerManaged || this.stitchedAds.isActive() || isAdShowing(),
+      getContentLength: options?.getContentLength ?? (() => undefined),
+      seek: options?.onSeekTo ?? ((time, sessionId) => this.player.seek(time, sessionId)),
+      onResume: (seconds) => this.ui.showActionToast(this.ui.text('resume.at', { time: formatPosition(seconds) })),
+    });
     this.sleep = new FluxSleep({
       playback: this.playback,
       getVideo: () => this.player.getActiveVideo(),
@@ -376,6 +390,7 @@ export class VireoPlayRuntime {
           'Forget all local plays on this TV', async () => {
             try {
               await this.discovery.clear();
+              await this.resume.clear();
               return this.ui.text('discover.cleared');
             } catch {
               return this.ui.text('discover.clearFailed');
@@ -416,7 +431,7 @@ export class VireoPlayRuntime {
             const video = this.player.getActiveVideo();
             const { videoId } = this.playback.getSnapshot();
             const report = video && videoId && options?.getPlaybackReport?.(video, videoId);
-            return report ? this.ui.text('playback.videoState', report) : this.ui.text('playback.infoUnavailable');
+            return report ? `${this.ui.text('playback.videoState', report)} · ${this.ui.text('playback.connection', report)}` : this.ui.text('playback.infoUnavailable');
           },
         ),
         infoItem(
@@ -546,6 +561,24 @@ export class VireoPlayRuntime {
               return channelId ? s.smartSpeed.channelRates[channelId] !== undefined : false;
             },
             unavailable: () => (this.playback.getSnapshot().channelId ? null : 'channel.unknown'),
+          },
+        ),
+        actionItem(
+          'playback.repeat',
+          'PlaybackMore',
+          'Repeat this video',
+          'Starts it again when it ends, until you change video',
+          () => {
+            const { videoId } = this.playback.getSnapshot();
+            if (!videoId) return Promise.resolve(this.ui.text('repeat.noVideo'));
+            this.repeatedVideo = this.isRepeating() ? null : videoId;
+            this.syncUpNext(this.playback.getSnapshot());
+            return Promise.resolve(this.ui.text(this.repeatedVideo ? 'repeat.on' : 'repeat.off'));
+          },
+          {
+            keepOpen: true,
+            getSwitch: () => this.isRepeating(),
+            unavailable: () => (this.playback.getSnapshot().videoId ? null : 'repeat.noVideo'),
           },
         ),
         actionItem(
@@ -994,10 +1027,16 @@ export class VireoPlayRuntime {
     if (this.hudOnWatch === onWatch) return;
     this.hudOnWatch = onWatch;
     if (!onWatch) {
+      this.resume.leave();
       this.display.leavePlayback();
       this.clearUpNext();
     }
     this.syncPlayerHud();
+  }
+
+  /** Whether the open video starts again when it ends. */
+  public isRepeating(): boolean {
+    return this.repeatedVideo !== null && this.repeatedVideo === this.playback.getSnapshot().videoId;
   }
 
   /** Whether FluxQueue or the channel has a video to play after this one. */
@@ -1025,7 +1064,8 @@ export class VireoPlayRuntime {
     }
     if (phase === 'idle' || phase === 'ended') return;
     const near = durationSec !== null && durationSec >= UP_NEXT_MIN_DURATION_SEC && currentTimeSec > 0 &&
-      durationSec - currentTimeSec <= UP_NEXT_SEC * Math.max(1, playbackRate) && !this.stitchedAds.isActive();
+      durationSec - currentTimeSec <= UP_NEXT_SEC * Math.max(1, playbackRate) && !this.stitchedAds.isActive() &&
+      !this.isRepeating();
     if (!near) {
       this.clearUpNext();
       return;
@@ -1141,6 +1181,8 @@ export class VireoPlayRuntime {
 
     this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
       this.discovery.observe(previous, current);
+      this.resume.observe(previous, current);
+      if (current.videoId && current.videoId !== this.repeatedVideo) this.repeatedVideo = null;
       this.skipBar.onPlayback(current);
       this.syncUpNext(current);
       if (previous.sessionId !== current.sessionId && current.videoId) this.freshenAutoplay(current.videoId);
@@ -1217,6 +1259,13 @@ export class VireoPlayRuntime {
     this.settingsQueue = transition.catch(() => undefined);
     return transition;
   }
+}
+
+/** A position as the player's clock shows it. */
+function formatPosition(seconds: number): string {
+  const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  const tail = String(rest).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`;
 }
 
 /** The name of a sleep choice in the menu. */
