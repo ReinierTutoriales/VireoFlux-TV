@@ -213,3 +213,10 @@
 # ADR: docs/adr/0007-native-services.md
 # Removal condition: Pinned Cobalt resynchronizes its release times after a display mode change.
 0032-vsync-after-a-mode-switch.patch
+
+# Purpose: Send a media request also to the second host its own URL names when the first one fails, or
+#          gives no response head within 2 seconds, and go on with the first that answers. A host that
+#          answers in time is the only one asked, with the request unchanged.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: The TV client asks its second host without a long wait.
+0033-second-media-host.patch

@@ -136,7 +136,7 @@ const EN = {
   'rules.packaged': 'FluxShield rules: the ones packaged in the app',
   'rules.notLoaded': 'FluxShield rules are not loaded',
   'shield.activity':
-    'Requests: {examined} checked, {blocked} blocked, {marked} changed. Responses: {cleaned} cleaned ({player} from the player), {unmatched} with nothing to remove. Waits shortened: {capped}. Ad breaks on screen: {ads}. Skipped: {skipped}',
+    'Requests: {examined} checked, {blocked} blocked, {marked} changed. Responses: {cleaned} cleaned ({player} from the player), {unmatched} with nothing to remove. Waits shortened: {capped}. Video servers replaced: {servers}. Ad breaks on screen: {ads}. Skipped: {skipped}',
   'shield.unavailable': 'FluxShield activity is not available',
   'shield.noneSkipped': 'none',
   'shield.requestsBeforeRules': '{count} requests before the rules loaded',
@@ -351,7 +351,7 @@ const ES: Record<FluxMessageKey, string> = {
   'rules.packaged': 'Reglas de FluxShield: las incluidas en la app',
   'rules.notLoaded': 'Las reglas de FluxShield no están cargadas',
   'shield.activity':
-    'Solicitudes: {examined} revisadas, {blocked} bloqueadas, {marked} modificadas. Respuestas: {cleaned} limpiadas ({player} del reproductor), {unmatched} sin nada que quitar. Esperas recortadas: {capped}. Pausas publicitarias en pantalla: {ads}. Omitidas: {skipped}',
+    'Solicitudes: {examined} revisadas, {blocked} bloqueadas, {marked} modificadas. Respuestas: {cleaned} limpiadas ({player} del reproductor), {unmatched} sin nada que quitar. Esperas recortadas: {capped}. Servidores de vídeo sustituidos: {servers}. Pausas publicitarias en pantalla: {ads}. Omitidas: {skipped}',
   'shield.unavailable': 'La actividad de FluxShield no está disponible',
   'shield.noneSkipped': 'ninguna',
   'shield.requestsBeforeRules': '{count} solicitudes antes de cargar las reglas',

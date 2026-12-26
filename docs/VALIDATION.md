@@ -1796,9 +1796,9 @@ Release validation requires a gold ARMv7 APK and verification of its signature a
 
 Base `20df62a` includes #238 and #239. The signed rules channel carries generation `1798308291`. The APK build and device checks are pending.
 
-- Build `android-arm` gold `full-apk` from the integrated commit. Patches 0001 and 0026 changed, 0030 to 0032 are new, and the native content filter changed, so the engine must be rebuilt. Verify version 0.1.27 (127), package and signing certificate.
+- Build `android-arm` gold `full-apk` from the integrated commit. Patches 0001 and 0026 changed, 0030 to 0033 are new, and the native content filter changed, so the engine must be rebuilt. Verify version 0.1.27 (127), package and signing certificate.
 - TV checks follow publication. Install over 0.1.26 and check that preferences and sign-in survive, then startup, playback, quality, history, resume point and ad blocking.
-- Then the [closed faults](#open-faults-closed-2026-12-26), the [channel playback](#playback-that-stays-in-the-channel-2026-12-26) and the [telemetry changes](#complete-telemetry-inventory-2026-12-26).
+- Then the [closed faults](#open-faults-closed-2026-12-26), the [channel playback](#playback-that-stays-in-the-channel-2026-12-26), the [telemetry changes](#complete-telemetry-inventory-2026-12-26), [ads joined to the video](#ads-joined-to-the-video-2026-12-26) and the [second media server](#second-media-server-2026-12-26).
 
 ### 0.1.26 release candidate
 
@@ -2410,7 +2410,7 @@ Owner request: solve the faults that kept being listed as pending, after reading
 - **Speed limit.** `MediaSource.isTypeSupported` is asked for each format of the title with its frame rate multiplied by the speed. The fork above measured on an RTD1325 that the answer matches what the TV plays: 2160p up to 60 frames, 1440p up to 150, 1080p up to 240. A change of range reloads the source, measured there at 1.3 to 3 seconds, so nothing changes when the current level fits and a speed must hold for 1.2 seconds.
 - **HDMI.** A loss counts only after a connection to a screen. Televisions report no HDMI output, and a sound bar on the audio return channel can go away with the picture on; neither pauses the video. A TV that keeps its HDMI port alive in standby cannot be told from one that is on.
 - **Loose rule.** With the previous engine the plain `member` rule left `{}` in lists, which a fixture test caught, so the line is `!vf-prune-loose` and installed engines read it as a comment.
-- **Not solved.** Ads joined by the server to the video's own timeline. The claim made here that nobody passes over them was wrong; see [ads joined to the video](#ads-joined-to-the-video-2026-12-26). A failed media host at the start costs about 5 seconds in the fork's measurements; avoiding it means rewriting the player response, and was left out.
+- **Not solved.** Ads joined by the server to the video's own timeline. The claim made here that nobody passes over them was wrong; see [ads joined to the video](#ads-joined-to-the-video-2026-12-26). A failed media host at the start was left out here; see the [second media server](#second-media-server-2026-12-26).
 - **Not a fault.** Waits in streaming responses above 4,096 bytes: they carry media, and the wait is the normal pace.
 - **Left out.** A video opened from Home or search does not continue with its channel: the owner asked for it on entering a channel.
 - **Tests.** 459 runtime tests, type check, lint and bundle on Node 22 (not the pinned 26.15.1), 99 Rust tests, Clippy with warnings denied, and the native Java, codec and content service tests. The 32 patches apply in order on `bfcce9d`.
@@ -2431,7 +2431,7 @@ Owner request: review all the unnecessary telemetry at once, without touching si
 - **Correction.** This record said that `qoe` was left alone because it affects streaming quality and that no list blocks it in general. No source read supports the first claim, and a reference list does block it.
 - **Left open on purpose.** `playback` and `watchtime` are the history. `atr` is the client check, and blocking it was linked to lower public view counts in 2025. Memory readings, screen size and device name stay available to the page: they configure the client or name the TV when pairing.
 - **Stuck load.** `seekTo` and `loadVideoById` do not appear in the two TV projects read, so the reload no longer depends on them: without `loadVideoById`, the client's own watch command opens the title at the same second. A new test covers a player with neither method.
-- **Not changed.** A media host that does not answer at the start still costs about 5 seconds, after which the client moves to another. Shortening it means changing the address of every video before it starts, with more to lose than those seconds.
+- **Not changed here.** A media host that does not answer at the start. Solved later without changing the address of the videos that load: [second media server](#second-media-server-2026-12-26).
 - **Checks.** 99 Rust tests in debug and release, `fmt`, `clippy`, `npm run check` on Node 22 (not the pinned 26.15.1), the upstream rule check and the native Java, codec and content service tests. Sign-in, device pairing code, client check and Widevine provisioning addresses are asserted as allowed. Patch 0026 applies on `bfcce9d`; no other patch touches the added file. The upstream browser tests that simulate a memory kill would no longer pass.
 - **Not verified.** The Cobalt build and a TV. YouTube is not reachable from this environment, so which of the new addresses the current TV client uses is unknown. On a TV check playback, quality, history, resume point and sign-in.
 
@@ -2447,3 +2447,16 @@ Owner question: whether really nobody has solved the ads that YouTube joins to t
 - **Checks.** Full unit suite, type check, lint, bundle and document check on Node 22 (not the pinned 26.15.1).
 - **Not verified.** Nothing ran on a TV and no real joined ad was seen: YouTube is not reachable from this environment. Whether the TV player offers `getProgressState` and writes the same mark is unknown; one of the two lists switches itself off on the TV page. Without them the ad plays as before. How the server reacts to the jump was not measured.
 - **Known limit.** While a joined ad is part of the timeline, community segments keep the times of the original video and can be off by the length of the ad.
+
+## Second media server (2026-12-26)
+
+Request: end the wait when a media server does not answer at the start, acting only on that failure. Base `852ebf3`. The owner stopped the 0.1.27 build until this and everything else is finished, so it goes into 0.1.27.
+
+- **Correction.** The earlier notes gave about 5 seconds as what the YouTube client waits. The figure is the connection timeout of another player ([5005 ms](https://github.com/yuliskov/SmartTube/blob/a71c1d78f14c9e8e9ab08a9efc76302b37e11633/exoplayer-amzn-2.10.6/library/sabr/src/main/java/com/google/android/exoplayer2/source/sabr/DefaultSabrChunkSource.java#L1198)). How long the TV client waits was not measured.
+- **Evidence.** The same source records two starts that hung on the first server while the second answered in 92 to 137 ms, and builds the second address from the `mn` and `fvip` parameters of the first. The server is not part of the signature.
+- **Now.** Patch 0033 keeps the request as it is. If the connection fails, or no response head arrives within 2 seconds, the same request also goes to the second server; the first head wins and the other request is cancelled. The server that did not answer is asked second for 10 minutes. Contract: [FLUXSHIELD.md](FLUXSHIELD.md#segundo-servidor-de-vídeo).
+- **Rejected.** Rewriting the address in the player response, which changes every video. Asking both servers from the start, which doubles the requests of healthy videos.
+- **Cost for a healthy video.** One small copy of the request and one timer per media request. Its media is not copied and its messages take no extra step. Not measured on ARMv7.
+- **Checks.** `tooling/test-media-host-fallback.py` compiles the loader and the host selection from the patches against stand-ins for the Chromium types, with a simulated clock and memory checks. It covers a healthy, silent, slow, refused and redirected server, both failing in either order, no network, a cut after the head, a player that leaves, live streams, bodies that cannot be read twice and FluxShield off. Three deliberate faults put into the loader were each caught. A GTest for the Cobalt build was added.
+- **Not verified.** The stand-ins do not prove that the patch compiles in Cobalt; the engine build does. No real server failure was seen on a TV. Whether 2 seconds is the best wait is a judgment: a slow connection can cause a second request, of which only the head would be received twice.
+- **Not covered.** A server that answers and then stops sending. After 12 seconds without progress the stuck-load recovery acts, as before. With FluxShield off nothing changes.

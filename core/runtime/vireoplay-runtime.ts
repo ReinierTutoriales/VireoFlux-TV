@@ -701,6 +701,7 @@ export class VireoPlayRuntime {
               player: count('playerResponsesCleaned'),
               unmatched: count('responsesUnmatched'),
               capped: count('streamWaitsCapped'),
+              servers: count('mediaHostChanges'),
               ads: this.stitchedAds.adBreaksShown,
               skipped: skipped.join(', ') || this.ui.text('shield.noneSkipped'),
             });

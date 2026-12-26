@@ -37,7 +37,7 @@ Las capas actúan en este orden. Cada una cubre lo que se escapa de la anterior:
 | 3. Poda de la respuesta | Los anuncios programados desaparecen antes de que la página los lea. | `player`, `get_watch`, `reel/*` y `navigation/resolve_url`. Las tarjetas, en Inicio, búsqueda, siguiente, guía y Shorts, también cuando ocupan solas un `richItemRenderer`, `richSectionRenderer` o `shelfRenderer`. |
 | 4. Espera SABR | El vídeo no se queda parado por un anuncio que ya no está. | Respuestas de flujo de hasta 4096 bytes. Si no declaran su tamaño, solo las 32 primeras de cada reproducción (desde 0.1.27). |
 | 5. Cosmética | Se ocultan restos visuales de la página. | Ajuste opcional. |
-| 6. Fin del anuncio | Un anuncio que llega a la pantalla con su propia fuente de vídeo se lleva a su final. | Con `ad-showing` y FluxShield activo, sin ajuste aparte (desde 0.1.27). Ver [Anuncios que llegan a la pantalla](#anuncios-que-llegan-a-la-pantalla). |
+| 6. Fin del anuncio | Un anuncio que llega a la pantalla se lleva a su final: con su propia fuente de vídeo, o cosido dentro del vídeo si el reproductor lo declara. | Con `ad-showing` y FluxShield activo, sin ajuste aparte (desde 0.1.27). Ver [Anuncios que llegan a la pantalla](#anuncios-que-llegan-a-la-pantalla). |
 | 7. Aceleración residual | Un anuncio unido al flujo pasa silenciado y acelerado. | Solo con `ad-showing`. Apagada por defecto. |
 
 La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el inventario con la lista empaquetada: si una fuente añade una ruta o alguien retira una regla, falla y obliga a decidir.
@@ -167,6 +167,20 @@ Este es el único sitio donde se nombran las fuentes de esta capa. El código, l
 5. Cambiar las líneas `!vf-request-fallback` y publicar una generación nueva. Solo hace falta un APK si la forma no es un valor simple.
 6. Actualizar esta tabla con la revisión consultada y [VALIDATION.md](VALIDATION.md) con el resultado.
 
+## Segundo servidor de vídeo
+
+No es bloqueo, pero vive en el mismo paso nativo y solo actúa con FluxShield activo (desde 0.1.27, [parche 0033](../engine/cobalt/patches/0033-second-media-host.patch)). La dirección de cada vídeo nombra dos servidores.
+
+| Situación | Qué ocurre |
+|---|---|
+| El servidor responde en menos de 2 segundos | Se pide una sola vez y sin cambios. |
+| Rechaza la conexión o la corta antes de responder | Se pide enseguida al segundo servidor. |
+| Lleva 2 segundos sin responder | Se pide también al segundo. Sigue el primero que conteste y se cancela el otro. |
+| Fallan los dos | La página recibe el primer error, como antes. |
+| Contestó el segundo | Durante 10 minutos se le pregunta primero a él. Se olvida al cerrar la app. |
+
+Quedan fuera los directos, donde el servidor puede retener la respuesta hasta que exista el fragmento, las direcciones sin segundo servidor y la TV sin red. **Origen:** [SmartTube, GoogleVideoHosts.java](https://github.com/yuliskov/SmartTube/blob/a71c1d78f14c9e8e9ab08a9efc76302b37e11633/exoplayer-amzn-2.10.6/library/sabr/src/main/java/com/google/android/exoplayer2/source/sabr/GoogleVideoHosts.java), que documenta que el servidor no forma parte de la firma y cómo se forma la segunda dirección, y [DefaultSabrChunkSource.java](https://github.com/yuliskov/SmartTube/blob/a71c1d78f14c9e8e9ab08a9efc76302b37e11633/exoplayer-amzn-2.10.6/library/sabr/src/main/java/com/google/android/exoplayer2/source/sabr/DefaultSabrChunkSource.java), línea 1193, que cambia de servidor cuando no llega respuesta. El código es propio.
+
 ## Qué cambiar según el síntoma
 
 | Síntoma | Primera comprobación | Código responsable |
@@ -192,6 +206,7 @@ Está en FluxShield, bajo «Versión de reglas». Suma lo ocurrido desde que se 
 | Inicios de flujo permitidos | Solicitudes `initplayback` que ninguna regla bloqueó. Pueden llevar la respuesta del reproductor dentro del flujo, donde no llega el filtrado JSON. Si crece al ver un anuncio, la app cierra esa vía por sí sola: ver [Cierre del inicio combinado](#cierre-del-inicio-combinado). |
 | Solicitudes de reproducción con un cuerpo no admitido | El cuerpo supera 256 KiB, no es un único bloque en memoria o va comprimido con gzip y no se pudo abrir. |
 | Solicitudes de reproducción sin nada que cambiar | El cuerpo ya estaba marcado, no trae el contexto de reproducción o no es JSON legible, por ejemplo si va comprimido con otro método. |
+| Servidores de vídeo sustituidos | Veces que el primer servidor no contestó y siguió el segundo. Requiere el parche 0033. |
 | Esperas recortadas | Veces que `!vf-sabr` redujo una espera. Con cero y pantalla negra al empezar, mirar la fila siguiente. |
 | Formas de pedir vídeo sin anuncios rechazadas | Con 1 está en uso la forma 2 y con 2 la forma 3. Con 3 se agotaron y volvió la primera. Si aparece a menudo, anotar el número y revisar el orden de las reglas. |
 | Respuestas de vídeo sin longitud | Respuestas SABR que no declaran su tamaño. Desde 0.1.27 se comprueba la espera en las 32 primeras de cada reproducción; las demás pasan sin comprobar. |
@@ -256,6 +271,7 @@ npm run check
 )
 python3 tooling/test-codec-preference.py
 python3 tooling/test-content-engine-service.py
+python3 tooling/test-media-host-fallback.py
 bash tooling/check-content-filter-android.sh "$ANDROID_NDK_HOME" armeabi-v7a
 ```
 
