@@ -1699,6 +1699,115 @@ mod tests {
     }
 
     #[test]
+    fn packaged_rules_know_the_newer_shapes_of_ads_shorts_and_live_tiles() {
+        // Names published by other clients; no capture of ours holds them yet.
+        const LIVE: &str = "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE";
+        let badge = format!(r#"[{{"thumbnailBadgeViewModel":{{"badgeStyle":"{LIVE}"}}}}]"#);
+        let lockup = |overlay: String| {
+            format!(
+                r#"{{"lockupViewModel":{{"contentImage":{{"thumbnailViewModel":{{"overlays":[{overlay}]}}}}}}}}"#
+            )
+        };
+        let time = |style: &str| {
+            format!(
+                r#"{{"tileRenderer":{{"header":{{"tileHeaderRenderer":{{"thumbnailOverlays":[{{"thumbnailOverlayTimeStatusRenderer":{{"style":"{style}"}}}}]}}}}}}}}"#
+            )
+        };
+        let tile = |member: &str| format!(r#"{{"tileRenderer":{{{member}}}}}"#);
+        let lists: &[&str] = &["browse", "search", "next"];
+        let cases: Vec<(&[&str], &str, String)> = vec![
+            (
+                lists,
+                "",
+                tile(r#""contentType":"TILE_CONTENT_TYPE_VIDEO_AD""#),
+            ),
+            (lists, "", r#"{"promoShelfRenderer":{"title":"x"}}"#.into()),
+            (
+                &["reel/reel_watch_sequence"],
+                "",
+                r#"{"command":{"reelWatchEndpoint":{"videoType":"REEL_VIDEO_TYPE_AD"}}}"#.into(),
+            ),
+            (
+                lists,
+                "feed.shorts",
+                tile(r#""style":"TILE_STYLE_YTLR_SHORTS""#),
+            ),
+            (
+                lists,
+                "feed.shorts",
+                tile(r#""contentType":"TILE_CONTENT_TYPE_SHORTS""#),
+            ),
+            (
+                lists,
+                "feed.live",
+                tile(r#""contentType":"TILE_CONTENT_TYPE_LIVE""#),
+            ),
+            (lists, "feed.live", time("LIVE")),
+            (
+                lists,
+                "feed.live",
+                time("THUMBNAIL_OVERLAY_TIME_STATUS_RENDERER_STYLE_LIVE"),
+            ),
+            (
+                lists,
+                "feed.live",
+                lockup(format!(
+                    r#"{{"thumbnailBottomOverlayViewModel":{{"badges":{badge}}}}}"#
+                )),
+            ),
+            (
+                lists,
+                "feed.live",
+                lockup(format!(
+                    r#"{{"thumbnailOverlayBadgeViewModel":{{"thumbnailBadges":{badge}}}}}"#
+                )),
+            ),
+            (lists, "feed.upcoming", time("UPCOMING")),
+            (
+                &["next"],
+                "clarity.player-extras",
+                r#"{"type":"TRANSPORT_CONTROLS_BUTTON_TYPE_SUPER_THANKS","button":{}}"#.into(),
+            ),
+            (
+                &["next"],
+                "clarity.player-extras",
+                r#"{"type":"TRANSPORT_CONTROLS_BUTTON_TYPE_SHOPPING","button":{}}"#.into(),
+            ),
+            (
+                &["next"],
+                "clarity.player-extras",
+                r#"{"type":"TRANSPORT_CONTROLS_BUTTON_TYPE_YOUCHAT_BUTTON","button":{}}"#.into(),
+            ),
+        ];
+        let keep = [
+            tile(r#""contentType":"TILE_CONTENT_TYPE_VIDEO""#),
+            time("DEFAULT"),
+            lockup(r#"{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"badgeStyle":"THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT","text":"LIVE"}}]}}"#.into()),
+            r#"{"type":"TRANSPORT_CONTROLS_BUTTON_TYPE_LIKE_BUTTON","button":{}}"#.into(),
+        ]
+        .join(",");
+        let kept = format!(r#"{{"contents":[{keep}]}}"#);
+        const EVERY: &str = "feed.shorts,feed.live,feed.upcoming,clarity.player-extras";
+        let handle = default_handle();
+        for (endpoints, option, item) in &cases {
+            for endpoint in *endpoints {
+                let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}");
+                let body = format!(r#"{{"contents":[{item},{keep}]}}"#);
+                let (status, out) = prune(handle, &url, option, body.as_bytes());
+                assert_eq!(status, VireoplayResponseStatus::Pruned, "{endpoint} {item}");
+                assert_eq!(String::from_utf8(out).unwrap(), kept);
+                let others = EVERY.replace(option, "");
+                if !option.is_empty() {
+                    let (status, _) = prune(handle, &url, &others, body.as_bytes());
+                    assert_ne!(status, VireoplayResponseStatus::Pruned, "{option} {item}");
+                }
+            }
+        }
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
     fn an_ad_slot_outside_a_list_goes_without_leaving_empty_tiles() {
         const AD: &str = r#"{"adSlotRenderer":{"slotId":1,"nested":[{"adSlotRenderer":2}]}}"#;
         let handle = default_handle();

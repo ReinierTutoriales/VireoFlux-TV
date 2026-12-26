@@ -1,7 +1,6 @@
 import { VIDEO_LEVELS, outputLevel } from '../configuration/video-quality.js';
 import { ChannelSequence, type SequenceVideo } from './channel-sequence.js';
-import { isDiscoveryCard } from '../../modules/interface/flux-discovery.js';
-import { findAdStateElement, TV_PLAYER_ELEMENT_ID } from '../../modules/playback/stitched-ad-skipper.js';
+import { findAdStateElement, readStitchedAd, TV_PLAYER_ELEMENT_ID } from '../../modules/playback/stitched-ad-skipper.js';
 import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
 import { brandingSourceChanged } from '../../modules/interface/clear-view.js';
@@ -23,6 +22,8 @@ import { encodeResponseOptions } from '../../modules/content/response-options.js
 import { StreamStartGuard } from '../../modules/content/stream-start-guard.js';
 import { effectiveVideoCodec, VireoPlayRuntime } from './vireoplay-runtime.js';
 import { alternateAudioRole, currentAudioTrackId, findPlayerApi, findPlayerWith } from './player-api.js';
+import { SharpThumbnails } from '../../modules/interface/sharp-thumbnails.js';
+import { holdAccountQuestion, isHomeRoute, START_PAGE_BROWSE_IDS } from './startup-choices.js';
 import { speedCeiling } from './speed-quality.js';
 import { StallWatch } from './stall-watch.js';
 import { latestValueSync } from './latest-value-sync.js';
@@ -130,6 +131,9 @@ const HARDWARE_CODECS: readonly VideoCodecPreference[] = ['av1', 'vp9', 'avc'];
 const ADVANCE_TIMEOUT_MS = 20_000;
 /** Videos skipped in a row before playback is left as it is: the connection is the likely cause. */
 const MAX_SKIPPED_VIDEOS = 3;
+/** How often, and for how long, the start page waits for the client's own home. */
+const START_PAGE_POLL_MS = 250;
+const START_PAGE_WAIT_MS = 8000;
 /** First automatic update check after start, once the TV client has settled. */
 const STARTUP_UPDATE_CHECK_DELAY_MS = 60_000;
 
@@ -274,9 +278,20 @@ function bounded(value: unknown, limit: number): number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= limit ? value : 0;
 }
 
+/** Seconds already loaded after the current position. */
+function bufferedAhead({ buffered, currentTime }: Partial<Pick<HTMLVideoElement, 'buffered' | 'currentTime'>>): string {
+  if (!buffered || currentTime === undefined) return '—';
+  for (let i = 0; i < buffered.length; i++) {
+    if (buffered.start(i) <= currentTime && currentTime <= buffered.end(i)) return `${Math.round(buffered.end(i) - currentTime)} s`;
+  }
+  return '0 s';
+}
+
 /** A point-in-time read. An offered format or a saved preference never establishes output. */
-export function playbackReport(video: Pick<HTMLVideoElement, 'videoWidth' | 'videoHeight'>,
-  streams: unknown, codecs: unknown, native: unknown, lines: number | undefined, trackId?: string | null) {
+export function playbackReport(
+  video: Pick<HTMLVideoElement, 'videoWidth' | 'videoHeight'> & Partial<Pick<HTMLVideoElement, 'buffered' | 'currentTime' | 'getVideoPlaybackQuality'>>,
+  streams: unknown, codecs: unknown, native: unknown, lines: number | undefined, trackId?: string | null,
+  bandwidth?: unknown) {
   const out = isRecord(native) ? native : {};
   const width = bounded(video.videoWidth, 16384);
   const height = bounded(video.videoHeight, 16384);
@@ -300,10 +315,15 @@ export function playbackReport(video: Pick<HTMLVideoElement, 'videoWidth' | 'vid
   const rate = bounded(a?.['bitrate'], 10000000);
   const track = a ? audioFormatLabel(a) : playingAudioFormat(streams, codecs, trackId);
   const channels = bounded(out['channels'], 32);
+  const kbps = Number(/^\s*(\d{1,8})(?:\.\d+)?\s*(?:kbps)?\s*$/i.exec(String(bandwidth ?? ''))?.[1] ?? NaN);
+  const frames = video.getVideoPlaybackQuality?.();
   const hz = bounded(out['rate'], 768000);
   return {
     video: [size, details].filter(Boolean).join(' '),
     decoder,
+    speed: kbps > 0 ? `${(kbps / 1000).toFixed(1)} Mb/s` : '—',
+    buffer: bufferedAhead(video),
+    dropped: frames && frames.totalVideoFrames > 0 ? `${frames.droppedVideoFrames}/${frames.totalVideoFrames}` : '—',
     display: lines ? `${lines}p` : '—',
     offered: [...levels].sort((a, b) => b - a).slice(0, 12).map((n) => `${n}p`).join(', ') || '—',
     audio: track && rate ? `${track} · ${Math.round(rate / 1000)} kb/s` : track ?? '—',
@@ -354,7 +374,8 @@ function snapshotMirror(bridge: NativeBridgeObject | undefined): SettingsSnapsho
 }
 
 interface PlayerStatsElement extends Element {
-  getStatsForNerds?: () => { resolution?: string; codecs?: string } | undefined;
+  getStatsForNerds?: () => { resolution?: string; codecs?: string; bandwidth_kbps?: unknown; debug_info?: unknown } | undefined;
+  getProgressState?: () => unknown;
   getVideoData?: () => { video_id?: unknown } | undefined;
   getAvailableQualityLevels?: () => unknown;
   setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
@@ -402,6 +423,11 @@ export function activateTvDocument(view: Window): void {
 
   const doc = view.document;
   if (!claimDocument(doc)) return;
+  try {
+    holdAccountQuestion(view.localStorage);
+  } catch {
+    // No storage in this document.
+  }
   // At document start the tree has no head or body yet; build the runtime once it is parsed.
   if (doc.readyState === 'loading') {
     let serverFlag: boolean | 'absent' | 'not-assigned' = 'not-assigned';
@@ -446,6 +472,15 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   let tvAdapter: TvCommandAdapter | null = null;
   const channel = new ChannelSequence();
   let clearViewObserver: ClearViewDomObserver | null = null;
+  let sharpThumbnails: SharpThumbnails | null = null;
+  const syncSharpThumbnails = (): void => {
+    if (runtime.config.get().ui.sharpThumbnails) {
+      sharpThumbnails ??= new SharpThumbnails(doc);
+    } else {
+      sharpThumbnails?.dispose();
+      sharpThumbnails = null;
+    }
+  };
   const playerCss = stopPlayerResizeTransition(doc);
   log('runtime.start', {
     injection: arrival.injection,
@@ -566,9 +601,9 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         const raw = nativeBridge?.getPlaybackOutputJson?.();
         if (raw && raw.length <= 512) output = JSON.parse(raw);
       } catch { /* Output can disappear during a route change. */ }
-      const codecs = readPlayer(video, 'getStatsForNerds', (player) => player.getStatsForNerds?.()?.codecs);
-      return playbackReport(video, response['streamingData'], codecs, output, outputLines,
-        currentAudioTrackId(findPlayerApi(video)));
+      const stats = readPlayer(video, 'getStatsForNerds', (player) => player.getStatsForNerds?.());
+      return playbackReport(video, response['streamingData'], stats?.codecs, output, outputLines,
+        currentAudioTrackId(findPlayerApi(video)), stats?.bandwidth_kbps);
     },
     getAudioFormats: (id) => availableAudioFormats(readPlayerMetadata(doc, id)?.response['streamingData']),
     getPlayingAudio: (video, id) => playingAudioFormat(
@@ -593,6 +628,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     onDiagnosticError: (message) => log('module.error', { message }),
     onAdBreak: () => streamStart.noteAdBreak(),
     getContentLength: () => contentLength(),
+    getStitchedAd: (video) => readPlayer(video, 'getProgressState', (player) =>
+      readStitchedAd(player.getStatsForNerds?.(), player.getProgressState?.())) ?? undefined,
     onOpenQueuedVideo: (item) => {
       channel.noteQueued(item.videoId);
       return openVideo(item);
@@ -1138,7 +1175,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   let skippedVideos = 0;
   const openVideo = (video: SequenceVideo): boolean => {
     clearTimeout(advanceTimer);
-    if (!(tvAdapter?.dispatchWatchVideo(video.videoId) ?? false)) return false;
+    if (!(tvAdapter?.dispatchWatchVideo(video.videoId, 0, video.playlistId) ?? false)) return false;
     advanceTimer = setTimeout(() => {
       if (signal.aborted || doc.visibilityState === 'hidden' || watchId(new URL(view.location.href)) !== video.videoId) return;
       if ((runtime.player.getBoundVideo(video.videoId)?.readyState ?? 0) > 0) {
@@ -1148,6 +1185,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       if (skippedVideos >= MAX_SKIPPED_VIDEOS) return;
       skippedVideos += 1;
       log('playback.skipUnavailable', { count: skippedVideos });
+      channel.leaveList();
       runtime.playNext();
     }, ADVANCE_TIMEOUT_MS);
     return true;
@@ -1245,6 +1283,32 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       runtime.ui.clearSkipPrompt();
     }
     runtime.syncPlayerHud();
+  };
+
+  // Opens the chosen page over the client's own home, once per document. A link, a video or a key
+  // pressed meanwhile wins: the viewer already chose.
+  const openStartPage = (): void => {
+    const { startPage } = runtime.config.get().ui;
+    if (startPage === 'home' || !isHomeRoute(view.location.href)) return;
+    const waiting = new AbortController();
+    let waited = 0;
+    const timer = setInterval(() => {
+      waited += START_PAGE_POLL_MS;
+      if (!isHomeRoute(view.location.href)) {
+        waiting.abort();
+        return;
+      }
+      const ready = doc.querySelector('ytlr-tile-renderer, yt-lockup-view-model') !== null || waited >= START_PAGE_WAIT_MS;
+      if (!ready || !tvAdapter?.isAttached()) {
+        if (waited >= 2 * START_PAGE_WAIT_MS) waiting.abort();
+        return;
+      }
+      waiting.abort();
+      log('start.page', { page: startPage, opened: tvAdapter.dispatchBrowse(START_PAGE_BROWSE_IDS[startPage]) });
+    }, START_PAGE_POLL_MS);
+    waiting.signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+    signal.addEventListener('abort', () => waiting.abort(), { once: true, signal: waiting.signal });
+    doc.addEventListener('keydown', () => waiting.abort(), { capture: true, signal: waiting.signal });
   };
 
   const syncClearViewObserver = (presentationChanged = false): void => {
@@ -1383,6 +1447,9 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         )
       : noSync;
     void syncResponseOptions();
+    syncSharpThumbnails();
+    signal.addEventListener('abort', () => sharpThumbnails?.dispose(), { once: true });
+    openStartPage();
     // FluxShield edits apply to responses fetched afterwards. When they changed while the panel was
     // open, closing it refreshes the page and side menu, unless a video or Short is on screen.
     let pageContentChanged = false;
@@ -1466,6 +1533,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       ) {
         pageContentChanged = true;
       }
+      syncSharpThumbnails();
+      if (previous.ui.skipAccountQuestion !== current.ui.skipAccountQuestion) holdAccountQuestion(view.localStorage);
       // Deduplicated by value; unrelated changes send nothing.
       void syncResponseOptions();
       syncVideoCodec();
@@ -1574,7 +1643,6 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       if (route.origin !== url.origin) return;
       const focused = target?.closest && target !== doc.body ? target : doc.activeElement;
       channel.capture(route, focused);
-      if (isDiscoveryCard(focused)) runtime.captureDiscoveryPool();
     };
     doc.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.repeat) selectCard(event);
@@ -1600,6 +1668,15 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       const { videoId, sessionId } = runtime.playback.getSnapshot();
       const url = new URL(view.location.href);
       if (!videoId || watchId(url) !== videoId) return;
+      if (runtime.isRepeating()) {
+        // The player never sees the end, so it starts nothing else.
+        event.stopPropagation();
+        const player = findPlayer(video, 'seekTo');
+        if (player?.seekTo) player.seekTo(0, true);
+        else video.currentTime = 0;
+        void video.play()?.catch(() => undefined);
+        return;
+      }
       channel.follow(tvRoute(url), videoId);
       const waiting = runtime.queue.getPending().length;
       if (waiting > 0) {
@@ -1609,11 +1686,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         return;
       }
       if (!channel.finish(videoId, openVideo)) {
-        // The host continues on its own. An explicit playlist is the user's order; a generated mix
-        // (list IDs starting with RD) is autoplay like any other recommendation.
+        // The host continues on its own. A list, a generated mix included, already has its order.
         const route = tvRoute(url);
         const list = route.searchParams.get('list') ?? route.searchParams.get('playlistId');
-        if (list === null || list.startsWith('RD')) runtime.noteAutoplayEnd(videoId);
+        if (list === null) runtime.noteAutoplayEnd(videoId);
         return;
       }
       // The host's ended listener would start an unrelated recommendation. Deliver the

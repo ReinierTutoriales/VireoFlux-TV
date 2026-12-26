@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChannelSequence } from '../../core/runtime/channel-sequence.js';
+import { ChannelSequence, suggestedVideos } from '../../core/runtime/channel-sequence.js';
 
 const CHANNEL = new URL('https://www.youtube.com/browse?c=UCabcdefghijklmnopqrstuv');
 const id = (name: string): string => name.padEnd(11, '_');
@@ -16,7 +16,7 @@ function card(name: string, extra: Record<string, unknown> = {}): Card {
 }
 
 /** The elements the sequence reads: a tile in a row, in the page that keeps every row's data. */
-function page(rows: Card[][], row: number, index: number): Element {
+function page(rows: Card[][], row: number, index: number, text = '3:45'): Element {
   const instance = (data: unknown): unknown => ({ props: { data } });
   const items = rows[row] ?? [];
   const pageNode = {
@@ -26,6 +26,7 @@ function page(rows: Card[][], row: number, index: number): Element {
   const section = { __instance: instance({ items }), closest: () => pageNode, querySelectorAll: () => [] };
   const tile = {
     __instance: instance(items[index]?.tileRenderer),
+    textContent: text,
     querySelector: () => null,
     getAttribute: () => null,
     closest: (selector: string): unknown =>
@@ -133,5 +134,100 @@ describe('ChannelSequence', () => {
     start();
     sequence.notePlaylist('PL2');
     expect(sequence.upcoming(1)).toEqual([]);
+  });
+
+  const MUSIC = new URL('https://www.youtube.com/browse?c=FEtopics_music');
+  const names = (count = 9): string[] => sequence.upcoming(count).map((video) => video.videoId.replace(/_+$/, ''));
+  const collection = (list: string): Card => ({ tileRenderer: { onSelectCommand: { watchPlaylistEndpoint: { playlistId: list } } } });
+
+  it('follows the row chosen in Music, never another row, and then leaves the client a related video', () => {
+    const rows = [[card('m1'), card('m2'), card('m3')], [card('subscription1'), card('subscription2')]];
+    sequence.capture(MUSIC, page(rows, 0, 1));
+    sequence.follow(watch('m2'), id('m2'));
+    expect(names()).toEqual(['m3']);
+    expect(end('m2')).toBe(true);
+    expect(opened).toEqual(['m3']);
+    expect(end('m3')).toBe(false);
+    expect(opened).toEqual(['m3']);
+  });
+
+  it('leaves Home and search to the client', () => {
+    for (const path of ['/', '/browse?c=FEtopics', '/browse?c=default', '/search?q=x']) {
+      sequence.capture(new URL(path, MUSIC), page([[card('h1'), card('h2')]], 0, 0));
+      sequence.follow(watch('h1'), id('h1'));
+      expect(sequence.finish(id('h1'), open)).toBe(false);
+    }
+    expect(opened).toEqual([]);
+  });
+
+  it("keeps the channel's order when a song's card carries a hidden mix, and plays a mix that was chosen", () => {
+    const rows = [[card('a1', { playlistId: 'RDa1' }), card('a2', { playlistId: 'RDa2' })], [card('b1')]];
+    sequence.capture(CHANNEL, page(rows, 0, 0));
+    sequence.notePlaylist('RDa1');
+    sequence.follow(watch('a1', 'RDa1'), id('a1'));
+    sequence.follow(watch('a1', 'RDa1'), id('a1'));
+    expect(names()).toEqual(['a2', 'b1']);
+    expect(end('a1')).toBe(true);
+    expect(end('a2')).toBe(true);
+    expect(opened).toEqual(['a2', 'b1']);
+
+    sequence.capture(CHANNEL, page(rows, 0, 0, 'Mix'));
+    sequence.follow(watch('a1', 'RDa1'), id('a1'));
+    expect(sequence.finish(id('a1'), open)).toBe(false);
+    expect(sequence.follow(watch('mixed', 'RDa1'), id('mixed'))).toBe(false);
+    expect(opened).toEqual(['a2', 'b1']);
+  });
+
+  it('goes on with the channel after an album, played from its card or from its own page', () => {
+    const rows = [[collection('OL1'), collection('OL2')], [card('b1'), card('b2')]];
+    sequence.capture(CHANNEL, page(rows, 0, 0, 'Album'));
+    sequence.follow(watch('t1', 'OL1'), id('t1'));
+    expect(sequence.finish(id('t1'), open)).toBe(false);
+    expect(sequence.follow(watch('random'), id('random'))).toBe(true);
+    sequence.next(id('random'), open);
+    expect(opened).toEqual(['b1']);
+
+    sequence.capture(CHANNEL, page(rows, 0, 0, 'Album'));
+    const album = new URL('/browse?c=VLOL1', CHANNEL);
+    sequence.follow(album, null);
+    for (let visit = 0; visit < 2; visit += 1) {
+      opened = [];
+      sequence.capture(album, page([[card('t1', { playlistId: 'OL1' }), card('t2', { playlistId: 'OL1' })]], 0, 1));
+      sequence.follow(watch('t2', 'OL1'), id('t2'));
+      expect(sequence.finish(id('t2'), open)).toBe(false);
+      expect(sequence.follow(watch('random'), id('random'))).toBe(true);
+      sequence.next(id('random'), open);
+      expect(opened).toEqual(['t1']);
+      sequence.follow(watch('t1'), id('t1'));
+      expect(names()).toEqual(['b1', 'b2']);
+      sequence.follow(album, null);
+    }
+  });
+
+  it('opens the next album of a row whole, and passes over one that does not play', () => {
+    const rows = [[card('a1', { playlistId: 'OL1' }), card('a2', { playlistId: 'OL2' }), card('a3', { playlistId: 'OL3' })]];
+    const lists: (string | undefined)[] = [];
+    const openList = (video: { videoId: string; playlistId?: string }): boolean => { lists.push(video.playlistId); return open(video); };
+    sequence.capture(CHANNEL, page(rows, 0, 0, 'Album'));
+    sequence.follow(watch('a1', 'OL1'), id('a1'));
+    sequence.finish(id('a1'), openList);
+    expect(sequence.follow(watch('random'), id('random'))).toBe(true);
+    sequence.next(id('random'), openList);
+    sequence.follow(watch('a2', 'OL2'), id('a2'));
+    expect(names()).toEqual([]);
+    sequence.leaveList();
+    sequence.next(id('a2'), openList);
+    expect(opened).toEqual(['a2', 'a3']);
+    expect(lists).toEqual(['OL2', 'OL3']);
+  });
+
+  it("reads suggestions only from the watch page's first row of videos", () => {
+    const section = (cards: Card[]): unknown =>
+      ({ __instance: { props: { data: { items: cards } } }, querySelectorAll: () => [] });
+    const watchPage = { querySelectorAll: () => [section([]), section([card('r1'), card('r2')]), section([card('other')])] };
+    const doc = (pages: unknown[]): Document =>
+      ({ querySelectorAll: (selector: string) => selector.includes('ytlr-watch') ? pages : [section([card('home')])] }) as unknown as Document;
+    expect(suggestedVideos(doc([watchPage])).map((video) => video.videoId)).toEqual([id('r1'), id('r2')]);
+    expect(suggestedVideos(doc([]))).toEqual([]);
   });
 });

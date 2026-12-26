@@ -3,11 +3,13 @@
  *
  * 1. Always, with FluxShield on: an ad that plays from its own source is taken to its end, so the
  *    player goes on with the video. See `endAd` for what tells it from the video itself.
- * 2. "Speed up remaining ads", off by default: plays the ad muted at the engine's top speed. It is
- *    the only answer to an ad joined to the video's own timeline, where a jump would lose content.
+ * 2. Always too: an ad joined to the video's own timeline is passed over when the player declares it
+ *    and gives its position and length. See `passStitchedAd`; without that the ad plays.
+ * 3. "Speed up remaining ads", off by default: plays the ad muted at the engine's top speed. It
+ *    covers what the two jumps leave.
  *
  * Native blocking stays enabled. Ads stitched into the stream cannot be
- * pruned at all. The TV player marks its root element with `ad-showing` while an ad plays. Only
+ * pruned from a response. The TV player marks its root element with `ad-showing` while an ad plays. Only
  * while that class is present, this module mutes the video and plays it at the fastest rate the
  * engine actually plays unless playback is protected. It then restores the user's mute state and lets FluxSpeed reapply its
  * rate. It observes one attribute of one element, and only while `isEnabled` holds (FluxShield and
@@ -16,6 +18,8 @@
  * Separately, and with the option on or off, it counts the ad breaks the player showed, from the
  * time updates the session already receives.
  */
+
+import { isRecord } from '../../core/validation/media-input.js';
 
 /**
  * Rates tried in order; the first one the media element keeps is used. Cobalt's Blink accepts up
@@ -42,9 +46,30 @@ export interface StitchedAdSkipperDeps {
   readonly playerManaged?: () => boolean;
   /** Seconds the requested video lasts, from its own metadata; undefined while unknown. */
   readonly contentLength?: () => number | undefined;
+  /** The joined ad the player declares now; read only while an ad shows. */
+  readonly stitchedAd?: (video: HTMLVideoElement) => StitchedAdProgress | undefined;
   /** Asks FluxSpeed to stop managing the rate (true) or to reapply it (false). */
   readonly holdSpeed: (held: boolean) => void;
   readonly createObserver?: (callback: () => void) => Pick<MutationObserver, 'observe' | 'disconnect'> | null;
+}
+
+/** Where the player is inside an ad joined to the video, in seconds. */
+export interface StitchedAdProgress {
+  readonly position: number;
+  readonly length: number;
+}
+
+const STITCHED_AD_MARK = 'SSAP, AD';
+
+/** Reads the joined ad from the player's own report, or undefined when it declares none. */
+export function readStitchedAd(stats: unknown, progress: unknown): StitchedAdProgress | undefined {
+  if (!isRecord(stats) || !isRecord(progress)) return undefined;
+  const mark = stats['debug_info'];
+  if (typeof mark !== 'string' || !mark.startsWith(STITCHED_AD_MARK)) return undefined;
+  const { current, duration } = progress;
+  if (typeof current !== 'number' || typeof duration !== 'number' ||
+      !(current >= 0 && duration > 0 && current <= duration)) return undefined;
+  return { position: current, length: duration };
 }
 
 /** The longest source taken for an ad. */
@@ -53,6 +78,9 @@ const MAX_AD_SEC = 180;
 const AD_LENGTH_MARGIN_SEC = 5;
 /** Jumps in one break. A player that refuses them keeps its ad instead of a loop. */
 const MAX_AD_JUMPS = 6;
+/** Playback that must confirm where a joined ad starts, and how far its two readings may differ. */
+const STITCHED_CONFIRM_SEC = 1;
+const STITCHED_DRIFT_SEC = 0.5;
 
 export const TV_PLAYER_ELEMENT_ID = 'ytlr-player__player-container-player';
 
@@ -69,6 +97,7 @@ export class StitchedAdSkipper {
   private countedRoot: Element | null = null;
   private countedVideo: HTMLVideoElement | null = null;
   private jumps = 0;
+  private stitched: { start: number; length: number; seenAt: number } | null = null;
   private adOnScreen = false;
   private breaks = 0;
   private saved: { muted: boolean; rate: number; applied?: number } | null = null;
@@ -133,7 +162,10 @@ export class StitchedAdSkipper {
     const showing = this.countedRoot?.classList?.contains('ad-showing') ?? false;
     const began = showing && !this.adOnScreen;
     this.adOnScreen = showing;
-    if (!showing) this.jumps = 0;
+    if (!showing) {
+      this.jumps = 0;
+      this.stitched = null;
+    }
     if (!showing || !(this.deps.isCounting?.() ?? false)) return;
     if (began) {
       this.breaks += 1;
@@ -150,11 +182,48 @@ export class StitchedAdSkipper {
   private endAd(video: HTMLVideoElement): void {
     const { duration, currentTime } = video;
     const length = this.deps.contentLength?.() ?? 0;
-    if (video.mediaKeys || this.deps.playerManaged?.() || video.seeking || this.jumps >= MAX_AD_JUMPS ||
-        !(duration > 0 && duration <= MAX_AD_SEC && duration < length - AD_LENGTH_MARGIN_SEC) ||
-        duration - currentTime < 1) return;
+    if (video.mediaKeys || this.deps.playerManaged?.() || this.jumps >= MAX_AD_JUMPS) return;
+    if (video.seeking) {
+      this.stitched = null;
+      return;
+    }
+    if (!(duration > 0 && duration <= MAX_AD_SEC && duration < length - AD_LENGTH_MARGIN_SEC)) {
+      this.passStitchedAd(video, length);
+      return;
+    }
+    if (duration - currentTime < 1) return;
     this.jumps += 1;
     video.currentTime = duration;
+  }
+
+  /**
+   * Passes over an ad joined to the video. The jump is the part of the ad still to play, on the
+   * element's own timeline, so it lands where the ad ends. It needs all of this:
+   * - the player declares a joined ad, short and shorter than the video;
+   * - the timeline is as long as the video plus that ad, so the ad is inside it;
+   * - after a second of playback the ad still starts at the same point. A report left over from the
+   *   ad already passed stands still while the video moves, and would otherwise skip the video.
+   */
+  private passStitchedAd(video: HTMLVideoElement, contentLength: number): void {
+    const { duration, currentTime } = video;
+    const ad = contentLength > 0 && Number.isFinite(duration) ? this.deps.stitchedAd?.(video) : undefined;
+    if (!ad || ad.length > MAX_AD_SEC || ad.length >= contentLength - AD_LENGTH_MARGIN_SEC ||
+        duration < contentLength + ad.length - AD_LENGTH_MARGIN_SEC) {
+      this.stitched = null;
+      return;
+    }
+    const start = currentTime - ad.position;
+    const known = this.stitched;
+    if (!known || known.length !== ad.length || Math.abs(known.start - start) > STITCHED_DRIFT_SEC ||
+        currentTime < known.seenAt) {
+      this.stitched = { start, length: ad.length, seenAt: currentTime };
+      return;
+    }
+    const end = Math.min(currentTime + ad.length - ad.position, duration);
+    if (currentTime - known.seenAt < STITCHED_CONFIRM_SEC || end - currentTime < 1) return;
+    this.stitched = null;
+    this.jumps += 1;
+    video.currentTime = end;
   }
 
   /** Ad breaks the player showed since the app started while FluxShield was on. */

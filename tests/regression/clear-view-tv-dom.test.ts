@@ -1,5 +1,4 @@
-import { ChannelSequence } from '../../core/runtime/channel-sequence.js';
-import { discoveryCards, isDiscoveryCard } from '../../modules/interface/flux-discovery.js';
+import { ChannelSequence, suggestedVideos } from '../../core/runtime/channel-sequence.js';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore } from '../../core/configuration/configuration-store.js';
@@ -723,22 +722,15 @@ describe('ClearViewDomObserver against captured live TV client tiles', () => {
   });
 });
 
-it('reads channel labels for discoveries on TV cards and skips mixes', () => {
-  const root = parseHtmlFragment(['home', 'search', 'watch-next', 'search-mix']
-    .map((name) => readFixture(`tile-${name}.html`)).join(''));
-  for (const card of root.querySelectorAll(CLEAR_VIEW_CARD_SELECTOR)) {
-    Object.assign(card, { getClientRects: () => [{}] });
-  }
-  expect(discoveryCards(root as unknown as Document)).toEqual([
-    { videoId: 'YJ6MBae2ODE', channel: 'samplegamingchannel' },
-    { videoId: 'K3_qRceb8u0', channel: 'samplesearchchannel' },
-    { videoId: 'ANxg71I37yQ', channel: 'samplewatchnextchannel' },
-  ]);
-  // Selecting inside a captured card keeps that screen for fresh autoplay; other targets read nothing.
-  const inner = root.querySelector(CLEAR_VIEW_CARD_SELECTOR)?.children[0] ?? null;
-  expect(isDiscoveryCard(inner as unknown as Element | null)).toBe(true);
-  expect(isDiscoveryCard(root as unknown as Element)).toBe(false);
-  expect(isDiscoveryCard(null)).toBe(false);
+it("takes suggestions from the client's watch page and never from the page behind it", () => {
+  const shelf = (...names: string[]): string => '<ytlr-shelf-renderer>' +
+    names.map((name) => readFixture(`tile-${name}.html`)).join('') + '</ytlr-shelf-renderer>';
+  const suggested = (html: string): string[] =>
+    suggestedVideos(parseHtmlFragment(html) as unknown as Document).map((video) => video.videoId);
+  const behind = '<ytlr-browse-renderer>' + shelf('home') + '</ytlr-browse-renderer>';
+  expect(suggested(behind)).toEqual([]);
+  expect(suggested(behind + '<ytlr-watch-default>' + shelf('search-mix') + shelf('search-mix', 'watch-next') + shelf('search') +
+    '</ytlr-watch-default>')).toEqual(['ANxg71I37yQ']);
 });
 
 describe('channel playback order', () => {

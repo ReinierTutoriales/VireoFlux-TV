@@ -1,0 +1,700 @@
+diff --git a/cobalt/browser/vireoplay_content_engine/BUILD.gn b/cobalt/browser/vireoplay_content_engine/BUILD.gn
+index ea3c778..e9ccd8f 100644
+--- a/cobalt/browser/vireoplay_content_engine/BUILD.gn
++++ b/cobalt/browser/vireoplay_content_engine/BUILD.gn
+@@ -159,6 +159,8 @@ source_set("vireoplay_content_engine") {
+     "content_engine_service.h",
+     "filtering_url_loader_factory.cc",
+     "filtering_url_loader_factory.h",
++    "media_host_fallback.cc",
++    "media_host_fallback.h",
+   ]
+   public_deps = [
+     "//base",
+diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.cc b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
+index dc54911..41015eb 100644
+--- a/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
++++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
+@@ -595,6 +595,10 @@ void ContentEngineService::RecordStreamWithoutLength() const {
+   Count(ContentEngineCounter::kStreamsWithoutLength);
+ }
+ 
++void ContentEngineService::RecordMediaHostChange() const {
++  Count(ContentEngineCounter::kMediaHostChanges);
++}
++
+ std::string ContentEngineService::GetCountersJson() const {
+   // In ContentEngineCounter order.
+   constexpr std::array<const char*,
+@@ -607,7 +611,8 @@ std::string ContentEngineService::GetCountersJson() const {
+                 "skippedSize",        "skippedUnreadable",
+                 "streamStartsAllowed", "unmarkedForm",
+                 "unmarkedContent",
+-                "streamWaitsCapped",  "streamsWithoutLength"};
++                "streamWaitsCapped",  "streamsWithoutLength",
++                "mediaHostChanges"};
+   base::Value::Dict dict;
+   for (size_t i = 0; i < kNames.size(); ++i) {
+     dict.Set(kNames[i], static_cast<double>(
+diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.h b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
+index 2984285..ef77daa 100644
+--- a/cobalt/browser/vireoplay_content_engine/content_engine_service.h
++++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
+@@ -50,6 +50,8 @@ enum class ContentEngineCounter : size_t {
+   // for one because they declare no length.
+   kStreamWaitsCapped,
+   kStreamsWithoutLength,
++  // Media requests that their first host did not answer and the other one did.
++  kMediaHostChanges,
+   kCount,
+ };
+ 
+@@ -163,6 +165,7 @@ class ContentEngineService {
+ 
+   // Counts a streaming response whose wait was not checked for lack of a length.
+   void RecordStreamWithoutLength() const;
++  void RecordMediaHostChange() const;
+ 
+   // Returns the totals as a JSON object of numbers, with the no-ads request
+   // forms the server rejected under the active rules.
+diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
+index 2978378..6a1e61e 100644
+--- a/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
++++ b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
+@@ -4,6 +4,7 @@
+ #include <memory>
+ #include <optional>
+ #include <string>
++#include <string_view>
+ #include <utility>
+ #include <vector>
+ 
+@@ -19,6 +20,7 @@
+ #include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
+ #include "cobalt/browser/vireoplay_content_engine/default_rules_digest.h"
+ #include "cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h"
++#include "cobalt/browser/vireoplay_content_engine/media_host_fallback.h"
+ #include "cobalt/browser/vireoplay_content_engine/verification_rules_digest.h"
+ #include "content_filter.h"
+ #include "mojo/public/cpp/base/big_buffer.h"
+@@ -162,7 +164,11 @@ class FakeTerminalURLLoaderFactory final
+                              content_length};
+   }
+ 
++  // A request to a host that contains `part` never gets an answer.
++  void SetSilentHost(std::string part) { silent_host_ = std::move(part); }
++
+   int terminal_requests() const { return terminal_requests_; }
++  const GURL& last_url() const { return last_url_; }
+   int follow_redirect_count() const { return follow_redirect_count_; }
+   // The in-memory body of the last request that reached the network.
+   const std::string& last_request_body() const { return last_request_body_; }
+@@ -178,6 +184,7 @@ class FakeTerminalURLLoaderFactory final
+       mojo::PendingRemote<network::mojom::URLLoaderClient> client,
+       const net::MutableNetworkTrafficAnnotationTag&) override {
+     ++terminal_requests_;
++    last_url_ = request.url;
+     last_request_body_.clear();
+     last_content_encoding_ =
+         request.headers.GetHeader("Content-Encoding").value_or("");
+@@ -190,6 +197,11 @@ class FakeTerminalURLLoaderFactory final
+         }
+       }
+     }
++    if (!silent_host_.empty() &&
++        request.url.host_piece().find(silent_host_) != std::string_view::npos) {
++      silent_.emplace_back(std::move(loader), std::move(client));
++      return;
++    }
+     loaders_.push_back(std::make_unique<FakeTerminalURLLoader>(
+         std::move(loader), std::move(client), redirect_target_, response_,
+         &follow_redirect_count_));
+@@ -209,6 +221,11 @@ class FakeTerminalURLLoaderFactory final
+   int follow_redirect_count_ = 0;
+   std::string last_request_body_;
+   std::string last_content_encoding_;
++  GURL last_url_;
++  std::string silent_host_;
++  std::vector<std::pair<mojo::PendingReceiver<network::mojom::URLLoader>,
++                        mojo::PendingRemote<network::mojom::URLLoaderClient>>>
++      silent_;
+ };
+ 
+ class TestURLLoaderClient final : public network::mojom::URLLoaderClient,
+@@ -668,6 +685,54 @@ TEST_F(ContentEngineEndToEndTest,
+             static_cast<int64_t>(original.size()));
+ }
+ 
++TEST_F(ContentEngineEndToEndTest, AsksTheSecondMediaHostOnlyWhenTheFirstFails) {
++  ResetMediaHostsForTesting();
++  const std::string tail =
++      ".googlevideo.com/videoplayback?source=youtube&fvip=5&mn=sn-one%2Csn-two"
++      "&sig=A%3D";
++  const GURL url("https://rr1---sn-one" + tail);
++  const GURL other("https://r5---sn-two" + tail + "&fallback_count=1");
++  EXPECT_EQ(MediaHostFallbackUrl(url), other);
++  EXPECT_FALSE(MediaHostFallbackUrl(other));
++  EXPECT_FALSE(MediaHostFallbackUrl(GURL(url.spec() + "&live=1")));
++
++  using Dest = network::mojom::RequestDestination;
++  const std::string request_body = "state";
++  const std::string media = "media";
++  auto fetch = [&](FakeTerminalURLLoaderFactory& terminal) {
++    terminal.SetResponse("application/vnd.yt-ump", media);
++    auto factory = BuildInterceptedFactory(&terminal);
++    TestURLLoaderClient client;
++    EXPECT_EQ(ExecuteRequest(factory.get(), url, Dest::kEmpty, &client,
++                             kTvOrigin, "POST", /*wait_for_completion=*/true,
++                             &request_body),
++              net::OK);
++    EXPECT_EQ(client.body(), media);
++  };
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    fetch(terminal);
++    EXPECT_EQ(terminal.terminal_requests(), 1);
++    EXPECT_EQ(terminal.last_url(), url);
++  }
++  {
++    FakeTerminalURLLoaderFactory terminal;
++    terminal.SetSilentHost("sn-one");
++    fetch(terminal);
++    EXPECT_EQ(terminal.terminal_requests(), 2);
++    EXPECT_EQ(terminal.last_url(), other);
++    EXPECT_EQ(terminal.last_request_body(), request_body);
++  }
++  {
++    // The host that did not answer is not asked first again.
++    FakeTerminalURLLoaderFactory terminal;
++    fetch(terminal);
++    EXPECT_EQ(terminal.terminal_requests(), 1);
++    EXPECT_EQ(terminal.last_url(), other);
++  }
++  ResetMediaHostsForTesting();
++}
++
+ TEST_F(ContentEngineEndToEndTest, LimitsNetworkFilteringToTheTvServiceOrigin) {
+   FakeTerminalURLLoaderFactory terminal;
+   auto tv_factory = BuildInterceptedFactory(&terminal);
+diff --git a/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
+index 37e3492..02c024a 100644
+--- a/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
++++ b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
+@@ -13,12 +13,16 @@
+ #include "base/functional/bind.h"
+ #include "base/location.h"
+ #include "base/logging.h"
++#include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/task/task_traits.h"
+ #include "base/task/thread_pool.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
+ #include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
++#include "cobalt/browser/vireoplay_content_engine/media_host_fallback.h"
+ #include "content_filter.h"
+ #include "mojo/public/cpp/base/big_buffer.h"
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
+@@ -92,6 +96,19 @@ std::string PruneResponseBody(const std::string& url_spec, std::string body) {
+                                                             std::move(body));
+ }
+ 
++// Sends a media request to its other host: the same request, with a loader and
++// a client of its own.
++using StartOnOtherHost = base::OnceCallback<void(
++    mojo::PendingReceiver<network::mojom::URLLoader>,
++    mojo::PendingRemote<network::mojom::URLLoaderClient>)>;
++
++// The two hosts of a media request, in the order they are asked.
++struct MediaHosts {
++  GURL first;
++  GURL second;
++  StartOnOtherHost start_second;
++};
++
+ // Self-owned per-request proxy instantiated when Content Engine is enabled, or
+ // for the TV Settings request that receives the VireoPlayTV category, once an
+ // HTTP(S) request passed the initial load check, so redirect hops are
+@@ -101,6 +118,11 @@ std::string PruneResponseBody(const std::string& url_spec, std::string body) {
+ // cap up to vireoplay_stream_policy_max_bytes(). Both are rewritten off the
+ // calling sequence and re-served through a new data pipe; every other response
+ // keeps its original pipe.
++//
++// A media request whose host fails, or sends no response head within
++// kMediaHostPatience, is also sent to its other host, once. The first response
++// head decides which of the two goes on, and the other request is cancelled.
++// Nothing is sent twice while the host answers in time.
+ class RedirectFilteringURLLoader final
+     : public network::mojom::URLLoader,
+       public network::mojom::URLLoaderClient {
+@@ -114,11 +136,13 @@ class RedirectFilteringURLLoader final
+       const net::MutableNetworkTrafficAnnotationTag& traffic_annotation,
+       network::mojom::URLLoaderFactory* target_factory,
+       std::string source_url,
+-      std::string resource_type) {
++      std::string resource_type,
++      std::optional<MediaHosts> media_hosts) {
+     new RedirectFilteringURLLoader(
+         std::move(downstream_loader), request_id, options, request,
+         std::move(downstream_client), traffic_annotation, target_factory,
+-        std::move(source_url), std::move(resource_type));
++        std::move(source_url), std::move(resource_type),
++        std::move(media_hosts));
+   }
+ 
+   RedirectFilteringURLLoader(const RedirectFilteringURLLoader&) = delete;
+@@ -135,11 +159,13 @@ class RedirectFilteringURLLoader final
+       const net::MutableNetworkTrafficAnnotationTag& traffic_annotation,
+       network::mojom::URLLoaderFactory* target_factory,
+       std::string source_url,
+-      std::string resource_type)
++      std::string resource_type,
++      std::optional<MediaHosts> media_hosts)
+       : source_url_(std::move(source_url)),
+         resource_type_(std::move(resource_type)),
+         current_url_(request.url),
+         current_method_(request.method),
++        media_hosts_(std::move(media_hosts)),
+         downstream_client_(std::move(downstream_client)) {
+     downstream_client_.set_disconnect_handler(base::BindOnce(
+         &RedirectFilteringURLLoader::DestroySelf, base::Unretained(this)));
+@@ -159,10 +185,143 @@ class RedirectFilteringURLLoader final
+     target_factory->CreateLoaderAndStart(
+         target_loader_.BindNewPipeAndPassReceiver(), request_id, options,
+         request, std::move(upstream_client), traffic_annotation);
++    if (media_hosts_) {
++      patience_timer_.Start(
++          FROM_HERE, kMediaHostPatience,
++          base::BindOnce(&RedirectFilteringURLLoader::AskSecondHost,
++                         base::Unretained(this)));
++    }
+   }
+ 
+   ~RedirectFilteringURLLoader() override = default;
+ 
++  // Receives the answer of the second host. Until its response head arrives it
++  // only listens; from then on it hands every message to the owner.
++  class SecondHost final : public network::mojom::URLLoaderClient {
++   public:
++    SecondHost(RedirectFilteringURLLoader* owner, StartOnOtherHost start)
++        : owner_(owner) {
++      mojo::PendingRemote<network::mojom::URLLoaderClient> client =
++          receiver_.BindNewPipeAndPassRemote();
++      receiver_.set_disconnect_handler(base::BindOnce(
++          &SecondHost::OnDisconnected, base::Unretained(this)));
++      std::move(start).Run(loader_.BindNewPipeAndPassReceiver(),
++                           std::move(client));
++    }
++
++    mojo::Remote<network::mojom::URLLoader> TakeLoader() {
++      return std::move(loader_);
++    }
++
++   private:
++    // network::mojom::URLLoaderClient:
++    void OnReceiveEarlyHints(network::mojom::EarlyHintsPtr) override {}
++
++    void OnReceiveResponse(
++        network::mojom::URLResponseHeadPtr head,
++        mojo::ScopedDataPipeConsumerHandle body,
++        std::optional<mojo_base::BigBuffer> cached_metadata) override {
++      owner_->GoOnWithSecondHost();
++      owner_->OnReceiveResponse(std::move(head), std::move(body),
++                                std::move(cached_metadata));
++    }
++
++    void OnReceiveRedirect(const net::RedirectInfo& redirect_info,
++                           network::mojom::URLResponseHeadPtr head) override {
++      owner_->GoOnWithSecondHost();
++      owner_->OnReceiveRedirect(redirect_info, std::move(head));
++    }
++
++    // The upload is reported once, by the first request.
++    void OnUploadProgress(int64_t,
++                          int64_t,
++                          OnUploadProgressCallback callback) override {
++      std::move(callback).Run();
++    }
++
++    void OnTransferSizeUpdated(int32_t transfer_size_diff) override {
++      if (owner_->head_received_) {
++        owner_->OnTransferSizeUpdated(transfer_size_diff);
++      }
++    }
++
++    // The owner may delete this object in the calls below.
++    void OnComplete(
++        const network::URLLoaderCompletionStatus& status) override {
++      if (owner_->head_received_) {
++        owner_->OnComplete(status);
++      } else {
++        owner_->OnSecondHostFailed();
++      }
++    }
++
++    void OnDisconnected() {
++      if (owner_->head_received_) {
++        owner_->OnUpstreamDisconnected();
++      } else {
++        owner_->OnSecondHostFailed();
++      }
++    }
++
++    const raw_ptr<RedirectFilteringURLLoader> owner_;
++    mojo::Remote<network::mojom::URLLoader> loader_;
++    mojo::Receiver<network::mojom::URLLoaderClient> receiver_{this};
++  };
++
++  void AskSecondHost() {
++    patience_timer_.Stop();
++    second_host_ = std::make_unique<SecondHost>(
++        this, std::move(media_hosts_->start_second));
++  }
++
++  // The second host answered first: it takes the place of the first request.
++  void GoOnWithSecondHost() {
++    if (head_received_) {
++      return;
++    }
++    head_received_ = true;
++    client_receiver_.reset();
++    target_loader_ = second_host_->TakeLoader();
++    first_failure_.reset();
++    NoteMediaHostFailure(media_hosts_->first, media_hosts_->second,
++                         base::TimeTicks::Now());
++    ContentEngineService::GetInstance()->RecordMediaHostChange();
++  }
++
++  void OnSecondHostFailed() {
++    second_host_.reset();
++    if (first_failure_) {
++      CompleteAndDestroy(*first_failure_);
++    }
++  }
++
++  // True when the failed first request leaves its place to the second host.
++  bool LeaveToSecondHost(const network::URLLoaderCompletionStatus& status) {
++    if (!media_hosts_ || head_received_) {
++      return false;
++    }
++    if (!second_host_) {
++      if (!media_hosts_->start_second ||
++          !IsMediaHostFailure(status.error_code)) {
++        return false;
++      }
++      AskSecondHost();
++    }
++    first_failure_ = status;
++    target_loader_.reset();
++    client_receiver_.reset();
++    return true;
++  }
++
++  // The first host answered: the request goes on as if there were no other.
++  void KeepFirstHost() {
++    if (media_hosts_ && !head_received_) {
++      head_received_ = true;
++      patience_timer_.Stop();
++      second_host_.reset();
++    }
++  }
++
+   // network::mojom::URLLoader:
+   void FollowRedirect(
+       const std::vector<std::string>& removed_headers,
+@@ -202,6 +361,7 @@ class RedirectFilteringURLLoader final
+       network::mojom::URLResponseHeadPtr head,
+       mojo::ScopedDataPipeConsumerHandle body,
+       std::optional<mojo_base::BigBuffer> cached_metadata) override {
++    KeepFirstHost();
+     if (!downstream_client_.is_bound()) {
+       return;
+     }
+@@ -234,6 +394,7 @@ class RedirectFilteringURLLoader final
+ 
+   void OnReceiveRedirect(const net::RedirectInfo& redirect_info,
+                          network::mojom::URLResponseHeadPtr head) override {
++    KeepFirstHost();
+     const std::string& next_method = redirect_info.new_method.empty()
+                                          ? current_method_
+                                          : redirect_info.new_method;
+@@ -265,6 +426,9 @@ class RedirectFilteringURLLoader final
+   }
+ 
+   void OnComplete(const network::URLLoaderCompletionStatus& status) override {
++    if (LeaveToSecondHost(status)) {
++      return;
++    }
+     if (body_mode_ == BodyMode::kPassthrough) {
+       CompleteAndDestroy(status);
+       return;
+@@ -547,6 +711,15 @@ class RedirectFilteringURLLoader final
+   std::string current_method_;
+   bool completed_ = false;
+ 
++  // Set for a media request with a second host to ask.
++  std::optional<MediaHosts> media_hosts_;
++  base::OneShotTimer patience_timer_;
++  std::unique_ptr<SecondHost> second_host_;
++  // The first request failed and the second host has not answered yet.
++  std::optional<network::URLLoaderCompletionStatus> first_failure_;
++  // Either host sent its response head; the other request is gone.
++  bool head_received_ = false;
++
+   BodyMode body_mode_ = BodyMode::kPassthrough;
+   size_t buffer_limit_ = 0;
+   network::mojom::URLResponseHeadPtr pending_head_;
+@@ -632,10 +805,53 @@ class FilteringURLLoaderFactory final
+ 
+     std::optional<network::ResourceRequest> marked =
+         MarkPlayerRequest(*service, request);
++    const network::ResourceRequest& allowed = marked ? *marked : request;
++    std::optional<GURL> other = MediaHostFallbackUrl(allowed.url);
++    if (!other || !CanSendTwice(allowed)) {
++      RedirectFilteringURLLoader::Start(
++          std::move(loader), request_id, options, allowed, std::move(client),
++          traffic_annotation, target_factory_.get(), std::move(source_url),
++          std::move(resource_type), std::nullopt);
++      return;
++    }
++
++    // Copies share the body, which is reference counted. The host that failed
++    // lately is asked second; otherwise the request goes out as it came.
++    network::ResourceRequest moved(allowed);
++    moved.url = *std::move(other);
++    const bool swap = IsMediaHostFailing(allowed.url, base::TimeTicks::Now());
++    const network::ResourceRequest& first = swap ? moved : allowed;
++    const network::ResourceRequest& second = swap ? allowed : moved;
++    MediaHosts hosts{first.url, second.url,
++                     base::BindOnce(&FilteringURLLoaderFactory::StartOnTarget,
++                                    weak_factory_.GetWeakPtr(), request_id,
++                                    options, second, traffic_annotation)};
+     RedirectFilteringURLLoader::Start(
+-        std::move(loader), request_id, options, marked ? *marked : request,
+-        std::move(client), traffic_annotation, target_factory_.get(),
+-        std::move(source_url), std::move(resource_type));
++        std::move(loader), request_id, options, first, std::move(client),
++        traffic_annotation, target_factory_.get(), std::move(source_url),
++        std::move(resource_type), std::move(hosts));
++  }
++
++  void StartOnTarget(
++      int32_t request_id,
++      uint32_t options,
++      const network::ResourceRequest& request,
++      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation,
++      mojo::PendingReceiver<network::mojom::URLLoader> loader,
++      mojo::PendingRemote<network::mojom::URLLoaderClient> client) {
++    target_factory_->CreateLoaderAndStart(std::move(loader), request_id,
++                                          options, request, std::move(client),
++                                          traffic_annotation);
++  }
++
++  // Only a body held in memory can be read again.
++  static bool CanSendTwice(const network::ResourceRequest& request) {
++    return !request.request_body ||
++           std::ranges::all_of(
++               *request.request_body->elements(),
++               [](const network::DataElement& element) {
++                 return element.type() == network::DataElement::Tag::kBytes;
++               });
+   }
+ 
+   // A copy of `request` whose player request body is marked as playback
+@@ -693,6 +909,7 @@ class FilteringURLLoaderFactory final
+   mojo::Remote<network::mojom::URLLoaderFactory> target_factory_;
+   const std::string factory_initiator_url_;
+   const bool is_navigation_;
++  base::WeakPtrFactory<FilteringURLLoaderFactory> weak_factory_{this};
+ };
+ 
+ }  // namespace
+diff --git a/cobalt/browser/vireoplay_content_engine/media_host_fallback.cc b/cobalt/browser/vireoplay_content_engine/media_host_fallback.cc
+new file mode 100644
+index 0000000..c2ff036
+--- /dev/null
++++ b/cobalt/browser/vireoplay_content_engine/media_host_fallback.cc
+@@ -0,0 +1,135 @@
++#include "cobalt/browser/vireoplay_content_engine/media_host_fallback.h"
++
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <string>
++#include <string_view>
++#include <utility>
++
++#include "base/no_destructor.h"
++#include "base/synchronization/lock.h"
++#include "net/base/net_errors.h"
++#include "net/base/url_util.h"
++
++namespace cobalt::vireoplay {
++
++namespace {
++
++constexpr std::string_view kMediaDomain = ".googlevideo.com";
++constexpr std::string_view kNetworkSeparator = "---";
++
++bool IsHostLabel(std::string_view label) {
++  return !label.empty() && label.size() <= 63 &&
++         std::ranges::all_of(label, [](char c) {
++           return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
++         });
++}
++
++struct FailingHost {
++  std::string host;
++  base::TimeTicks until;
++};
++
++// A TV is served by a few hosts at a time; the oldest entry gives way.
++struct FailingHosts {
++  base::Lock lock;
++  std::array<FailingHost, 8> hosts;
++  size_t next = 0;
++};
++
++FailingHosts& GetFailingHosts() {
++  static base::NoDestructor<FailingHosts> failing;
++  return *failing;
++}
++
++}  // namespace
++
++std::optional<GURL> MediaHostFallbackUrl(const GURL& url) {
++  const std::string host(url.host_piece());
++  if (!url.SchemeIs("https") || !host.ends_with(kMediaDomain) ||
++      host.find(kNetworkSeparator) == std::string::npos ||
++      (url.path_piece() != "/videoplayback" &&
++       url.path_piece() != "/initplayback")) {
++    return std::nullopt;
++  }
++  std::string source, live, server, networks;
++  if (!net::GetValueForKeyInQuery(url, "source", &source) ||
++      source != "youtube" ||
++      (net::GetValueForKeyInQuery(url, "live", &live) && live != "0") ||
++      !net::GetValueForKeyInQuery(url, "fvip", &server) ||
++      !net::GetValueForKeyInQuery(url, "mn", &networks)) {
++    return std::nullopt;
++  }
++  const size_t comma = networks.find(',');
++  if (comma == std::string::npos) {
++    return std::nullopt;
++  }
++  const std::string network =
++      networks.substr(comma + 1, networks.find(',', comma + 1) - comma - 1);
++  if (!IsHostLabel(server) || !IsHostLabel(network)) {
++    return std::nullopt;
++  }
++  const std::string other = "r" + server + std::string(kNetworkSeparator) +
++                            network + std::string(kMediaDomain);
++  if (other == host) {
++    return std::nullopt;
++  }
++  GURL::Replacements replacements;
++  replacements.SetHostStr(other);
++  GURL moved = net::AppendQueryParameter(url.ReplaceComponents(replacements),
++                                         "fallback_count", "1");
++  return moved.is_valid() ? std::optional<GURL>(std::move(moved))
++                          : std::nullopt;
++}
++
++bool IsMediaHostFailure(int net_error) {
++  switch (net_error) {
++    case net::ERR_ADDRESS_UNREACHABLE:
++    case net::ERR_CONNECTION_CLOSED:
++    case net::ERR_CONNECTION_FAILED:
++    case net::ERR_CONNECTION_REFUSED:
++    case net::ERR_CONNECTION_RESET:
++    case net::ERR_CONNECTION_TIMED_OUT:
++    case net::ERR_EMPTY_RESPONSE:
++    case net::ERR_NAME_NOT_RESOLVED:
++    case net::ERR_TIMED_OUT:
++      return true;
++    default:
++      return false;
++  }
++}
++
++bool IsMediaHostFailing(const GURL& url, base::TimeTicks now) {
++  FailingHosts& failing = GetFailingHosts();
++  base::AutoLock lock(failing.lock);
++  return std::ranges::any_of(failing.hosts, [&](const FailingHost& entry) {
++    return entry.until > now && url.host_piece() == entry.host;
++  });
++}
++
++void NoteMediaHostFailure(const GURL& failed,
++                          const GURL& answered,
++                          base::TimeTicks now) {
++  FailingHosts& failing = GetFailingHosts();
++  base::AutoLock lock(failing.lock);
++  for (FailingHost& entry : failing.hosts) {
++    if (entry.host == answered.host_piece() ||
++        entry.host == failed.host_piece()) {
++      entry = FailingHost();
++    }
++  }
++  failing.hosts[failing.next] =
++      FailingHost{std::string(failed.host_piece()),
++                  now + kMediaHostFailureMemory};
++  failing.next = (failing.next + 1) % failing.hosts.size();
++}
++
++void ResetMediaHostsForTesting() {
++  FailingHosts& failing = GetFailingHosts();
++  base::AutoLock lock(failing.lock);
++  failing.hosts.fill(FailingHost());
++  failing.next = 0;
++}
++
++}  // namespace cobalt::vireoplay
+diff --git a/cobalt/browser/vireoplay_content_engine/media_host_fallback.h b/cobalt/browser/vireoplay_content_engine/media_host_fallback.h
+new file mode 100644
+index 0000000..93dd9b2
+--- /dev/null
++++ b/cobalt/browser/vireoplay_content_engine/media_host_fallback.h
+@@ -0,0 +1,40 @@
++#ifndef COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_MEDIA_HOST_FALLBACK_H_
++#define COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_MEDIA_HOST_FALLBACK_H_
++
++#include <optional>
++
++#include "base/time/time.h"
++#include "url/gurl.h"
++
++namespace cobalt::vireoplay {
++
++// How long a media request may wait for its response head before the same
++// request is also sent to its other host. A host that works answers in tenths
++// of a second.
++inline constexpr base::TimeDelta kMediaHostPatience = base::Seconds(2);
++
++// How long a host that did not answer is asked second.
++inline constexpr base::TimeDelta kMediaHostFailureMemory = base::Minutes(10);
++
++// The same media URL on the second host it names itself in its `mn` and `fvip`
++// parameters, which is where the TV client goes when the first one fails. The
++// host is not part of the URL signature. std::nullopt for any other URL, a live
++// stream (its server may hold a request until the segment exists), a URL
++// without a second host and one already on it.
++std::optional<GURL> MediaHostFallbackUrl(const GURL& url);
++
++// True when the failure concerns the host, not the TV's connection or the
++// request itself.
++bool IsMediaHostFailure(int net_error);
++
++// Remembers in memory, on any thread, the hosts that left a request without an
++// answer that their other host gave.
++bool IsMediaHostFailing(const GURL& url, base::TimeTicks now);
++void NoteMediaHostFailure(const GURL& failed,
++                          const GURL& answered,
++                          base::TimeTicks now);
++void ResetMediaHostsForTesting();
++
++}  // namespace cobalt::vireoplay
++
++#endif  // COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_MEDIA_HOST_FALLBACK_H_

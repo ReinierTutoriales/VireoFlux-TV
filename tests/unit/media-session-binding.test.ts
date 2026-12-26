@@ -1768,6 +1768,49 @@ it('gets the title on screen out of a load that never ends, and leaves ads and p
   }
 });
 
+it('passes over an ad joined to the video with the position the player reports', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
+  const getConfig = ConfigurationStore.prototype.get;
+  const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
+    this: InstanceType<typeof ConfigurationStore>,
+  ) {
+    const current = getConfig.call(this);
+    return { ...current, contentFilter: { ...current.contentFilter, enabled: true } };
+  });
+  const player = {
+    getStatsForNerds: () => ({ debug_info: 'SSAP, AD, 1 of 1' }),
+    getProgressState: () => ({ current: video.currentTime, duration: 15, loaded: 15 }),
+    getPlayerResponse: () => ({ videoDetails: { videoId: 'abcDEF12345', lengthSeconds: '600' } }),
+    classList: { contains: (name: string) => name === 'ad-showing' },
+  };
+  const video: ReturnType<typeof videoFixture> = Object.assign(videoFixture(), {
+    closest: () => player, isConnected: true, parentElement: player, currentTime: 0, duration: 615,
+  });
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible', getElementById: () => player,
+    getElementsByTagName: () => ({ length: 1, item: () => video }), querySelector: () => player,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+  });
+  Object.assign(view, { top: view });
+  vi.useFakeTimers();
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.advanceTimersByTimeAsync(0);
+    for (const time of [0.25, 0.75, 1.75]) {
+      video.currentTime = time;
+      video.dispatchEvent(new Event('timeupdate'));
+    }
+    expect(video.currentTime).toBe(15);
+  } finally {
+    vi.useRealTimers();
+    view.dispatchEvent(new Event('pagehide'));
+    config.mockRestore();
+  }
+});
+
 it('reloads a stuck title with the client command when the player has no load method', async () => {
   const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
   const player = {

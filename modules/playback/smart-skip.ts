@@ -55,7 +55,11 @@ export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 interface VideoMarks {
   readonly segments: readonly RawValidatedSegment[];
   readonly highlight: HighlightMark | null;
+  readonly wholeVideo: WholeVideoLabel | null;
 }
+
+/** What the community says the whole video is, so it has no single part to skip. */
+export type WholeVideoLabel = 'sponsor' | 'selfpromo' | 'exclusive_access';
 
 interface HighlightMark {
   readonly uuid: string;
@@ -85,7 +89,11 @@ const HIGHLIGHT_CATEGORY = 'poi_highlight';
 const MIN_HIGHLIGHT_LEAD_SEC = 10;
 /** Keeps the highlight prompt from replacing a segment prompt that is still on screen. */
 const PROMPT_GAP_MS = 6500;
-const NO_MARKS: VideoMarks = { segments: [], highlight: null };
+const NO_MARKS: VideoMarks = { segments: [], highlight: null, wholeVideo: null };
+/** Each whole-video label follows the choice for its own kind of part. */
+const WHOLE_VIDEO_POLICY: ReadonlyMap<string, SponsorCategory> = new Map<WholeVideoLabel, SponsorCategory>([
+  ['sponsor', 'sponsor'], ['selfpromo', 'selfpromo'], ['exclusive_access', 'sponsor'],
+]);
 
 /**
  * SmartSkip (SponsorBlock) module.
@@ -107,6 +115,7 @@ export class SmartSkipModule implements FeatureModule {
   private readonly onAutoSkip: ((category: SponsorCategory) => void) | undefined;
   private readonly deferForAd: (() => boolean) | undefined;
   private readonly onHighlightPrompt: ((sessionId: number) => void) | undefined;
+  private readonly onWholeVideo: ((label: WholeVideoLabel) => void) | undefined;
   private readonly onMarks: ((marks: readonly BarMark[]) => void) | undefined;
 
   private readonly cache = new Map<string, CacheEntry>();
@@ -116,6 +125,7 @@ export class SmartSkipModule implements FeatureModule {
   private activeSegments: readonly SponsorSegment[] = [];
   private highlight: HighlightMark | null = null;
   private highlightPrompted = false;
+  private wholeVideo: WholeVideoLabel | null = null;
   private lastPromptAtMs = -PROMPT_GAP_MS;
   private activeSessionId = 0;
   private pendingTimer: unknown = null;
@@ -138,6 +148,8 @@ export class SmartSkipModule implements FeatureModule {
     readonly deferForAd?: () => boolean;
     /** Called once per video when it has a highlight ahead. */
     readonly onHighlightPrompt?: (sessionId: number) => void;
+    /** Called once per video that is paid or own promotion from start to end. */
+    readonly onWholeVideo?: (label: WholeVideoLabel) => void;
     /** The parts to draw on the progress bar: those of the open video, or none. */
     readonly onMarks?: (marks: readonly BarMark[]) => void;
   }) {
@@ -152,6 +164,7 @@ export class SmartSkipModule implements FeatureModule {
     this.deferForAd = deps.deferForAd;
     this.onHighlightPrompt = deps.onHighlightPrompt;
     this.onMarks = deps.onMarks;
+    this.onWholeVideo = deps.onWholeVideo;
   }
 
   public initialize(): void {
@@ -304,6 +317,8 @@ export class SmartSkipModule implements FeatureModule {
       const { categoryPolicies: policies, highlight, showOnBar } = this.config.get().smartSkip;
       this.activeSegments = normalizeSegmentsByPolicy(marks.segments, policies, current.durationSec);
       this.highlight = highlight ? marks.highlight : null;
+      const labelled = marks.wholeVideo && WHOLE_VIDEO_POLICY.get(marks.wholeVideo);
+      this.wholeVideo = labelled && policies[labelled] !== 'off' ? marks.wholeVideo : null;
       if (showOnBar) {
         // Each part keeps its own category here; the skip list above joins overlapping ones.
         this.onMarks?.([
@@ -321,6 +336,7 @@ export class SmartSkipModule implements FeatureModule {
     const { apiBaseUrl, categoryPolicies, highlight } = this.config.get().smartSkip;
     const activeCategories: string[] = ALL_SPONSOR_CATEGORIES.filter((category) => categoryPolicies[category] !== 'off');
     if (highlight) activeCategories.push(HIGHLIGHT_CATEGORY);
+    if (categoryPolicies.sponsor !== 'off') activeCategories.push('exclusive_access');
     if (signal.aborted || activeCategories.length === 0) return NO_MARKS;
 
     const categories = JSON.stringify(activeCategories);
@@ -349,7 +365,7 @@ export class SmartSkipModule implements FeatureModule {
       apiBaseUrl,
     );
     endpoint.searchParams.set('categories', categories);
-    endpoint.searchParams.set('actionTypes', highlight ? '["skip","poi"]' : '["skip"]');
+    endpoint.searchParams.set('actionTypes', highlight ? '["skip","full","poi"]' : '["skip","full"]');
 
     try {
       const response = await this.fetchFn(endpoint.toString(), {
@@ -418,7 +434,7 @@ export class SmartSkipModule implements FeatureModule {
   private recomputeSchedule(snapshot: PlaybackSessionSnapshot): void {
     this.clearPendingTimer();
     if (
-      (this.activeSegments.length === 0 && this.highlight === null) ||
+      (this.activeSegments.length === 0 && this.highlight === null && this.wholeVideo === null) ||
       snapshot.phase !== 'playing' ||
       snapshot.sessionId === 0 ||
       snapshot.sessionId !== this.activeSessionId ||
@@ -428,6 +444,11 @@ export class SmartSkipModule implements FeatureModule {
       return;
     }
 
+    if (this.wholeVideo) {
+      const label = this.wholeVideo;
+      this.wholeVideo = null;
+      this.onWholeVideo?.(label);
+    }
     const nowSec = snapshot.currentTimeSec;
     const candidate = this.activeSegments.find(
       (seg) => !this.skippedUuidsInSession.has(seg.uuid) && seg.endSec > nowSec + 0.05,
@@ -545,6 +566,7 @@ export class SmartSkipModule implements FeatureModule {
     this.activeSegments = [];
     this.highlight = null;
     this.highlightPrompted = false;
+    this.wholeVideo = null;
     this.lastPromptAtMs = -PROMPT_GAP_MS;
     this.activeSessionId = 0;
     this.skippedUuidsInSession.clear();
@@ -600,6 +622,7 @@ function extractMatchingVideoMarks(payload: unknown, expectedVideoId: string): V
   }
   const results: RawValidatedSegment[] = [];
   let highlight: HighlightMark | null = null;
+  let wholeVideo: WholeVideoLabel | null = null;
   for (const entry of payload) {
     if (!isRecord(entry) || entry['videoID'] !== expectedVideoId) {
       continue;
@@ -609,7 +632,7 @@ function extractMatchingVideoMarks(payload: unknown, expectedVideoId: string): V
       continue;
     }
     for (const rawSeg of segments) {
-      if (results.length >= 64) return { segments: results, highlight };
+      if (results.length >= 64) return { segments: results, highlight, wholeVideo };
       if (!isRecord(rawSeg)) {
         continue;
       }
@@ -623,6 +646,10 @@ function extractMatchingVideoMarks(payload: unknown, expectedVideoId: string): V
         if (!highlight && uuid.length > 0 && typeof timeSec === 'number' && Number.isFinite(timeSec) && timeSec > 0) {
           highlight = { uuid, timeSec };
         }
+        continue;
+      }
+      if (actionType === 'full') {
+        if (!wholeVideo && WHOLE_VIDEO_POLICY.has(category)) wholeVideo = category as WholeVideoLabel;
         continue;
       }
       if (
@@ -654,5 +681,5 @@ function extractMatchingVideoMarks(payload: unknown, expectedVideoId: string): V
       });
     }
   }
-  return { segments: results, highlight };
+  return { segments: results, highlight, wholeVideo };
 }

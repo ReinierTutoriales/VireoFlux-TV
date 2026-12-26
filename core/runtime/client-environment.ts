@@ -23,6 +23,9 @@
 import { createDocumentStylesheet, type DocumentStylesheet } from './document-stylesheet.js';
 
 const RESIZE_ANIMATION_FLAG = 'supports_player_resize_animation';
+/** Rows left below the focus when the client asks for the next ones; it ships one. */
+const ROWS_AHEAD_FLAG = 'section_list_continuation_threshold';
+const ROWS_AHEAD = 4;
 
 function resizeAnimationFlags(environment: unknown): object | null {
   if (typeof environment !== 'object' || environment === null) return null;
@@ -54,6 +57,10 @@ export function disablePlayerResizeAnimation(
       const flags = resizeAnimationFlags(value);
       const serverFlag: unknown = flags ? Reflect.get(flags, RESIZE_ANIMATION_FLAG) : undefined;
       if (flags && serverFlag === true) Reflect.set(flags, RESIZE_ANIMATION_FLAG, false);
+      // Asked for earlier, the next rows are there when the focus reaches them. A client that does
+      // not send the number keeps its own.
+      const rowsAhead: unknown = flags ? Reflect.get(flags, ROWS_AHEAD_FLAG) : undefined;
+      if (flags && typeof rowsAhead === 'number' && rowsAhead < ROWS_AHEAD) Reflect.set(flags, ROWS_AHEAD_FLAG, ROWS_AHEAD);
       Object.defineProperty(view, 'environment', {
         configurable: true,
         enumerable: true,

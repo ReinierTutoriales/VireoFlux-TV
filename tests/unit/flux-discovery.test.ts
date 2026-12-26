@@ -1,24 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InMemoryStorageAdapter } from '../../core/configuration/configuration-store.js';
 import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
-import * as discoveryModule from '../../modules/interface/flux-discovery.js';
+import * as sequenceModule from '../../core/runtime/channel-sequence.js';
 import { FluxDiscovery } from '../../modules/interface/flux-discovery.js';
 
-const cards = ['a', 'a', 'b', 'c', 'd', 'e', 'f'].map((channel, i) => ({
-  videoId: String(i).repeat(11), channel,
-}));
+const ids = Array.from({ length: 7 }, (_, i) => String(i).repeat(11));
 
 describe('FluxDiscovery', () => {
-  const withRuntime = async (body: (runtime: VireoPlayRuntime, open: ReturnType<typeof vi.fn>) => void | Promise<void>) => {
-    const scan = vi.spyOn(discoveryModule, 'discoveryCards').mockReturnValue(cards);
+  const withRuntime = async (body: (runtime: VireoPlayRuntime, open: ReturnType<typeof vi.fn>) => void | Promise<void>, suggested = ids) => {
+    const read = vi.spyOn(sequenceModule, 'suggestedVideos').mockReturnValue(suggested.map((videoId) => ({ videoId })));
     const open = vi.fn(() => true);
     const runtime = new VireoPlayRuntime({ document: {} as Document, onOpenQueuedVideo: open });
     try {
       await runtime.start();
-      runtime.captureDiscoveryPool();
       await body(runtime, open);
     } finally {
-      scan.mockRestore();
+      read.mockRestore();
       await runtime.dispose();
     }
   };
@@ -27,18 +24,26 @@ describe('FluxDiscovery', () => {
     runtime.playback.startSession({ videoId: to });
   };
 
-  it('replaces an autoplay repeat with a fresh card from another channel and keeps fresh autoplay', async () => {
+  it('replaces an autoplay repeat with the first unplayed suggestion and keeps fresh autoplay', async () => {
     await withRuntime((runtime, open) => {
       runtime.playback.startSession({ videoId: '00000000000' });
       autoplay(runtime, '00000000000', '22222222222');
       expect(open).not.toHaveBeenCalled();
       autoplay(runtime, '22222222222', '00000000000');
-      // 0 and 2 were played; 1 shares channel a with 0, so the first other channel wins.
-      expect(open).toHaveBeenCalledExactlyOnceWith({ videoId: '33333333333' });
+      expect(open).toHaveBeenCalledExactlyOnceWith({ videoId: '11111111111' });
       // The replacement itself is never replaced, so there is no loop.
-      runtime.playback.startSession({ videoId: '33333333333' });
+      runtime.playback.startSession({ videoId: '11111111111' });
       expect(open).toHaveBeenCalledOnce();
     });
+  });
+
+  it("keeps the client's repeat when it suggested nothing else", async () => {
+    await withRuntime((runtime, open) => {
+      runtime.playback.startSession({ videoId: '00000000000' });
+      runtime.playback.startSession({ videoId: '11111111111' });
+      autoplay(runtime, '11111111111', '00000000000');
+      expect(open).not.toHaveBeenCalled();
+    }, []);
   });
 
   it('leaves user choices, pending queues, and late sessions alone', async () => {
@@ -62,15 +67,12 @@ describe('FluxDiscovery', () => {
     });
   });
 
-  it('excludes played, duplicate and invalid IDs and falls back to the kept pool', () => {
+  it('excludes played, named and invalid IDs', () => {
     const discovery = new FluxDiscovery(new InMemoryStorageAdapter());
-    const items = [...cards, ...cards, { videoId: 'bad', channel: 'x' }];
-    expect(discovery.pick(items, ['00000000000'])).toBe('11111111111');
+    expect(discovery.pick(['bad', ...ids], ['00000000000'])).toBe('11111111111');
     discovery.notePlay('11111111111');
-    expect(discovery.pick(items, ['00000000000'])).toBe('22222222222');
+    expect(discovery.pick(ids, ['00000000000'])).toBe('22222222222');
     expect(discovery.pick([], [])).toBeNull();
-    discovery.capturePool(cards.slice(5));
-    expect(discovery.pick([], [])).toBe('55555555555');
   });
 
   it('ignores damaged data and separates unseen, expired and cooling titles', async () => {
@@ -80,10 +82,10 @@ describe('FluxDiscovery', () => {
       writeAtomic: async () => undefined,
     });
     await discovery.load();
-    // Unseen first, then a title played more than a week ago; one played today is a repeat.
-    expect(discovery.pick(cards.slice(0, 3), [])).toBe('22222222222');
-    expect(discovery.pick(cards.slice(0, 2), [])).toBe('00000000000');
-    expect(discovery.pick(cards.slice(1, 2), [])).toBeNull();
+    // One played more than a week ago can return; one played today is a repeat.
+    expect(discovery.pick(ids.slice(0, 3), [])).toBe('00000000000');
+    expect(discovery.pick(ids.slice(1, 3), [])).toBe('22222222222');
+    expect(discovery.pick(ids.slice(1, 2), [])).toBeNull();
   });
 
   it('records plays after 30 seconds without a setting, ignores seeks and keeps them until cleared', async () => {
@@ -105,7 +107,7 @@ describe('FluxDiscovery', () => {
     const restore = async () => {
       const discovery = new FluxDiscovery(storage);
       await discovery.load();
-      return cards.slice(0, 3).filter(({ videoId }) => !discovery.isRepeat(videoId)).map(({ videoId }) => videoId);
+      return ids.slice(0, 3).filter((videoId) => !discovery.isRepeat(videoId));
     };
     expect(await restore()).toEqual(['00000000000', '11111111111']);
     const next = new VireoPlayRuntime({ storage });

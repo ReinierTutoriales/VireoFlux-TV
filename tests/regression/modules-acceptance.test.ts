@@ -461,6 +461,48 @@ describe('SmartSkipModule acceptance', () => {
     expect(seeks).toEqual([8, 0.2]);
   });
 
+  it('names a video that is promotion from start to end, once, by the choice for its kind', async () => {
+    const config = new ConfigurationStore();
+    await config.load();
+    await config.update((s) => ({ ...s, smartSkip: { ...s.smartSkip, enabled: true } }));
+    const playback = new PlaybackStateMachine();
+    const labels: string[] = [];
+    const seeks: number[] = [];
+    let category = 'sponsor';
+    const skip = new SmartSkipModule({
+      config,
+      playback,
+      fetchFn: (url) => {
+        const videoId = playback.getSnapshot().videoId;
+        expect(decodeURIComponent(url)).toContain('exclusive_access');
+        return Promise.resolve(new Response(JSON.stringify([{
+          videoID: videoId, segments: [{ UUID: 'full-1', category, actionType: 'full', segment: [0, 0] }],
+        }]), { status: 200 }));
+      },
+      onSeekTo: (t) => seeks.push(t),
+      onWholeVideo: (label) => labels.push(label),
+    });
+    skip.enable();
+    const play = async (videoId: string): Promise<void> => {
+      const { sessionId } = playback.startSession({ videoId, durationSec: 90 }).snapshot;
+      await new Promise((resolve) => { setTimeout(resolve, 5); });
+      playback.updateSession({ sessionId, phase: 'playing', currentTimeSec: 1 });
+      playback.updateSession({ sessionId, phase: 'playing', currentTimeSec: 2 });
+    };
+    await play('wholeVideo1');
+    category = 'exclusive_access';
+    await play('wholeVideo2');
+    category = 'filler';
+    await play('wholeVideo3');
+    category = 'selfpromo';
+    await config.update((s) => ({
+      ...s, smartSkip: { ...s.smartSkip, categoryPolicies: { ...s.smartSkip.categoryPolicies, selfpromo: 'off' } },
+    }));
+    await play('wholeVideo4');
+    expect(labels).toEqual(['sponsor', 'exclusive_access']);
+    expect(seeks).toEqual([]);
+  });
+
   it('offers the community highlight once, on request only, and can undo the jump', async () => {
     const config = new ConfigurationStore();
     await config.load();
@@ -501,7 +543,7 @@ describe('SmartSkipModule acceptance', () => {
     const first = playback.startSession({ videoId, durationSec: 90 }).snapshot.sessionId;
     play(first, 0.2);
     await vi.waitFor(() => expect(prompts).toEqual(['intro']));
-    expect(urls[0]).toContain('actionTypes=["skip"]');
+    expect(urls[0]).toContain('actionTypes=["skip","full"]');
     expect(urls[0]).not.toContain('poi_highlight');
     expect(skip.canGoToHighlight()).toBe(false);
 
@@ -509,7 +551,7 @@ describe('SmartSkipModule acceptance', () => {
     const { sessionId } = playback.startSession({ videoId, durationSec: 90 }).snapshot;
     play(sessionId, 0.2);
     await vi.waitFor(() => expect(skip.canGoToHighlight()).toBe(true));
-    expect(urls.at(-1)).toContain('actionTypes=["skip","poi"]');
+    expect(urls.at(-1)).toContain('actionTypes=["skip","full","poi"]');
     // The progress bar gets the parts of the categories in use, and none once it is turned off.
     expect(marks.map(({ category, startSec, endSec }) => [category, startSec, endSec]))
       .toEqual([['intro', 0, 8], ['highlight', 60, null]]);

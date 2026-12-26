@@ -23,6 +23,16 @@ describe('disablePlayerResizeAnimation', () => {
     expect(environment.feature_switches).toEqual({ enable_animation: true });
   });
 
+  it('asks for the next rows earlier only where the client sends a smaller number', () => {
+    for (const [sent, expected] of [[1, 4], [3, 4], [4, 4], [9, 9], ['1', '1'], [undefined, undefined]]) {
+      const view: View = {};
+      disablePlayerResizeAnimation(view);
+      const environment = { flags: sent === undefined ? {} : { section_list_continuation_threshold: sent } };
+      view.environment = environment;
+      expect(environment.flags.section_list_continuation_threshold).toBe(expected);
+    }
+  });
+
   it('removes itself after the first assignment', () => {
     const view: View = {};
     disablePlayerResizeAnimation(view);

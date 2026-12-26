@@ -1418,6 +1418,8 @@ Repeated recommendations prompted an opt-in local selection from the current scr
 
 ### Fresh autoplay (2026-12-22)
 
+> Superseded on 2026-12-26: the replacement no longer reads the cards of the screen ([reason](#what-plays-next-in-music-and-channels-2026-12-26)).
+
 The owner reported that random viewing outside channels repeats too often. The owner also asked for discovery inside the client, not in a menu. Fresh autoplay therefore replaces the four manual actions: Play a discovery, Add discoveries, Start a mix and Find new music. Their code is removed, including `FluxPlaybackQueue.startMix`, the mix bookkeeping, `onSearchMusic` and `TvCommandAdapter.dispatchSearch`. Commit `399345f` and earlier hold the removed code if it is needed again.
 
 The repetition comes from the host's autoplay, which VireoPlayTV left unchanged. The old selection worked only on request, needed local history (off by default) and returned the same first card for the same screen. A skipped video was never recorded because only 30 seconds of progress counted.
@@ -1796,9 +1798,9 @@ Release validation requires a gold ARMv7 APK and verification of its signature a
 
 Base `20df62a` includes #238 and #239. The signed rules channel carries generation `1798308291`. The APK build and device checks are pending.
 
-- Build `android-arm` gold `full-apk` from the integrated commit. Patches 0001 and 0026 changed, 0030 to 0032 are new, and the native content filter changed, so the engine must be rebuilt. Verify version 0.1.27 (127), package and signing certificate.
+- Build `android-arm` gold `full-apk` from the integrated commit. Patches 0001 and 0026 changed, 0030 to 0033 are new, and the native content filter changed, so the engine must be rebuilt. Verify version 0.1.27 (127), package and signing certificate.
 - TV checks follow publication. Install over 0.1.26 and check that preferences and sign-in survive, then startup, playback, quality, history, resume point and ad blocking.
-- Then the [closed faults](#open-faults-closed-2026-12-26), the [channel playback](#playback-that-stays-in-the-channel-2026-12-26) and the [telemetry changes](#complete-telemetry-inventory-2026-12-26).
+- Then the [closed faults](#open-faults-closed-2026-12-26), the [channel playback](#playback-that-stays-in-the-channel-2026-12-26), the [telemetry changes](#complete-telemetry-inventory-2026-12-26), [ads joined to the video](#ads-joined-to-the-video-2026-12-26) and the [second media server](#second-media-server-2026-12-26).
 
 ### 0.1.26 release candidate
 
@@ -2410,7 +2412,7 @@ Owner request: solve the faults that kept being listed as pending, after reading
 - **Speed limit.** `MediaSource.isTypeSupported` is asked for each format of the title with its frame rate multiplied by the speed. The fork above measured on an RTD1325 that the answer matches what the TV plays: 2160p up to 60 frames, 1440p up to 150, 1080p up to 240. A change of range reloads the source, measured there at 1.3 to 3 seconds, so nothing changes when the current level fits and a speed must hold for 1.2 seconds.
 - **HDMI.** A loss counts only after a connection to a screen. Televisions report no HDMI output, and a sound bar on the audio return channel can go away with the picture on; neither pauses the video. A TV that keeps its HDMI port alive in standby cannot be told from one that is on.
 - **Loose rule.** With the previous engine the plain `member` rule left `{}` in lists, which a fixture test caught, so the line is `!vf-prune-loose` and installed engines read it as a comment.
-- **Not solved.** Ads joined by the server to the video's own timeline: no client read removes them, and a jump would lose content. The optional muted acceleration remains. A failed media host at the start costs about 5 seconds in the fork's measurements; avoiding it means rewriting the player response, and was left out.
+- **Not solved.** Ads joined by the server to the video's own timeline. The claim made here that nobody passes over them was wrong; see [ads joined to the video](#ads-joined-to-the-video-2026-12-26). A failed media host at the start was left out here; see the [second media server](#second-media-server-2026-12-26).
 - **Not a fault.** Waits in streaming responses above 4,096 bytes: they carry media, and the wait is the normal pace.
 - **Left out.** A video opened from Home or search does not continue with its channel: the owner asked for it on entering a channel.
 - **Tests.** 459 runtime tests, type check, lint and bundle on Node 22 (not the pinned 26.15.1), 99 Rust tests, Clippy with warnings denied, and the native Java, codec and content service tests. The 32 patches apply in order on `bfcce9d`.
@@ -2431,7 +2433,86 @@ Owner request: review all the unnecessary telemetry at once, without touching si
 - **Correction.** This record said that `qoe` was left alone because it affects streaming quality and that no list blocks it in general. No source read supports the first claim, and a reference list does block it.
 - **Left open on purpose.** `playback` and `watchtime` are the history. `atr` is the client check, and blocking it was linked to lower public view counts in 2025. Memory readings, screen size and device name stay available to the page: they configure the client or name the TV when pairing.
 - **Stuck load.** `seekTo` and `loadVideoById` do not appear in the two TV projects read, so the reload no longer depends on them: without `loadVideoById`, the client's own watch command opens the title at the same second. A new test covers a player with neither method.
-- **Not changed.** A media host that does not answer at the start still costs about 5 seconds, after which the client moves to another. Shortening it means changing the address of every video before it starts, with more to lose than those seconds.
+- **Not changed here.** A media host that does not answer at the start. Solved later without changing the address of the videos that load: [second media server](#second-media-server-2026-12-26).
 - **Checks.** 99 Rust tests in debug and release, `fmt`, `clippy`, `npm run check` on Node 22 (not the pinned 26.15.1), the upstream rule check and the native Java, codec and content service tests. Sign-in, device pairing code, client check and Widevine provisioning addresses are asserted as allowed. Patch 0026 applies on `bfcce9d`; no other patch touches the added file. The upstream browser tests that simulate a memory kill would no longer pass.
 - **Not verified.** The Cobalt build and a TV. YouTube is not reachable from this environment, so which of the new addresses the current TV client uses is unknown. On a TV check playback, quality, history, resume point and sign-in.
 
+## Ads joined to the video (2026-12-26)
+
+Owner question: whether really nobody has solved the ads that YouTube joins to the video itself, not even in development work. Base `d2cf46f`.
+
+- **Correction.** The earlier record said that no client passes over them and that nothing public marks where they start and end. The six TV clients read have no answer, but two desktop filter lists do, in active rules: [one](https://github.com/uBlockOrigin/uAssets/blob/335b4885bc2d6722572bcd7e91aa5f0534b3a69c/filters/quick-fixes.txt#L25) reads the player's own report (`SSAP, AD`) and moves to the end of the ad, and [the other](https://github.com/AdguardTeam/AdguardFilters/blob/91f54ed43f0ec68367210843c35979d35b1449b9/BaseFilter/sections/specific.txt#L1075) reads the player's time ranges and moves to the start of the video. [A third project](https://github.com/ajayyy/maze-utils/blob/6ed7bd71b64c14b1c94f634b6669f8be90f06af9/src/injected/document.ts#L397) reads the same ranges to measure the offset.
+- **Now.** With FluxShield on, `passStitchedAd` advances by what is left of the ad when the player declares it with a position and a length, and the source lasts the video plus the ad. No setting, and no page function is replaced. The player is asked only while `ad-showing` is present.
+- **Against losing video.** The start of the ad must match in two readings a second of playback apart, so a report left over from the ad already passed is rejected. A test runs that case with a report 12 updates late. Unknown length, live streams, protected titles and ads longer than 180 seconds are left alone.
+- **Cost of the caution.** About a second of each ad is seen.
+- **Default setting.** "Speed up remaining ads" stays off and unchanged. It did not read the player's report; it acts on `ad-showing` alone.
+- **Checks.** Full unit suite, type check, lint, bundle and document check on Node 22 (not the pinned 26.15.1).
+- **Not verified.** Nothing ran on a TV and no real joined ad was seen: YouTube is not reachable from this environment. Whether the TV player offers `getProgressState` and writes the same mark is unknown; one of the two lists switches itself off on the TV page. Without them the ad plays as before. How the server reacts to the jump was not measured.
+- **Known limit.** While a joined ad is part of the timeline, community segments keep the times of the original video and can be off by the length of the ad.
+
+## Second media server (2026-12-26)
+
+Request: end the wait when a media server does not answer at the start, acting only on that failure. Base `852ebf3`. The owner stopped the 0.1.27 build until this and everything else is finished, so it goes into 0.1.27.
+
+- **Correction.** The earlier notes gave about 5 seconds as what the YouTube client waits. The figure is the connection timeout of another player ([5005 ms](https://github.com/yuliskov/SmartTube/blob/a71c1d78f14c9e8e9ab08a9efc76302b37e11633/exoplayer-amzn-2.10.6/library/sabr/src/main/java/com/google/android/exoplayer2/source/sabr/DefaultSabrChunkSource.java#L1198)). How long the TV client waits was not measured.
+- **Evidence.** The same source records two starts that hung on the first server while the second answered in 92 to 137 ms, and builds the second address from the `mn` and `fvip` parameters of the first. The server is not part of the signature.
+- **Now.** Patch 0033 keeps the request as it is. If the connection fails, or no response head arrives within 2 seconds, the same request also goes to the second server; the first head wins and the other request is cancelled. The server that did not answer is asked second for 10 minutes. Contract: [FLUXSHIELD.md](FLUXSHIELD.md#segundo-servidor-de-vídeo).
+- **Rejected.** Rewriting the address in the player response, which changes every video. Asking both servers from the start, which doubles the requests of healthy videos.
+- **Cost for a healthy video.** One small copy of the request and one timer per media request. Its media is not copied and its messages take no extra step. Not measured on ARMv7.
+- **Checks.** `tooling/test-media-host-fallback.py` compiles the loader and the host selection from the patches against stand-ins for the Chromium types, with a simulated clock and memory checks. It covers a healthy, silent, slow, refused and redirected server, both failing in either order, no network, a cut after the head, a player that leaves, live streams, bodies that cannot be read twice and FluxShield off. Three deliberate faults put into the loader were each caught. A GTest for the Cobalt build was added.
+- **Not verified.** The stand-ins do not prove that the patch compiles in Cobalt; the engine build does. No real server failure was seen on a TV. Whether 2 seconds is the best wait is a judgment: a slow connection can cause a second request, of which only the head would be received twice.
+- **Not covered.** A server that answers and then stops sending. After 12 seconds without progress the stuck-load recovery acts, as before. With FluxShield off nothing changes.
+
+## Features other clients had and this one lacked (2026-12-26)
+
+Owner request: take what already exists elsewhere and is missing here. Read: the current and development branches of five TV clients and one mobile patch set, compared with this menu and code. Base `e9c0161`. Sources: [FLUXSHIELD.md](FLUXSHIELD.md#origen-de-cada-técnica-y-cómo-repetir-la-revisión).
+
+| Change | Default | Delivery |
+|---|---|---|
+| Ad tiles named `TILE_CONTENT_TYPE_VIDEO_AD`, `promoShelfRenderer`, Shorts entries named `REEL_VIDEO_TYPE_AD` | Always, with FluxShield | Rules `1798316243` |
+| Two more shapes of Shorts tiles (`feed.shorts`) | With the existing option | Same rules |
+| Hide live streams (`feed.live`), upcoming premieres (`feed.upcoming`) and extra player buttons (`clarity.player-extras`) | Off | Same rules and APK (patch 0004) |
+| Continue where you left off, repeat this video, page at start, start without the account question, sharper thumbnails | Off | APK |
+| Notice for a video that is promotion from start to end | With Skip marked parts | APK |
+| Next rows asked for four rows ahead instead of one | Always | APK |
+| Connection speed, seconds loaded and frames lost in "Playing video" | Always, on request | APK |
+
+- **Resume.** It acts once per visit, only when playback starts below 5 seconds, on videos of 3 minutes or more whose own metadata gives a length. Live streams, protected titles and ads are left alone. Up to 200 positions, 60 days, in local storage; "Clear playback history" removes them. Nothing is sent.
+- **Checks.** 100 Rust tests, unit suite, types, lint, bundle, documents and the Java option test on Node 22 (not the pinned 26.15.1). The 33 patches apply in order on `bfcce9d`. In Chromium, with the real bundle and a page that imitates the client: resume after reopening, repeat without the page seeing the end, start page and its three exceptions, account record, thumbnail swap, missing size and a reused card.
+- **Not verified.** Nothing ran on a TV or against YouTube. The new names of tiles, badges and buttons come from other projects, not from a capture of ours; if the TV client does not send them, those rules do nothing. The place of the extra buttons in `next` is inferred.
+- **Cost.** Sharper thumbnails use more data and memory, so they are off. Asking for rows earlier brings the same data sooner.
+- **Rejected.** Preloading the focused card (more data, unknown effect on ads); live catch-up speed (conflicts with the chosen speed); removing the client's low-memory look; trimming the media buffer and restarting a frozen decoder (webOS faults); crop zoom (the picture is a separate surface); chapters (the source disabled them); casting, downloads and dislike counts.
+- **On hold.** 16-bit audio for crackling over eARC: [one report](https://github.com/reisxd/TizenTubeCobalt/issues/427) on one TV, and it changes the audio output of the engine without a build to check it.
+- **Possible gap.** Another client opens a panel (`showEngagementPanelEndpoint`) on a long press for some accounts. There, "Play next", "Add to queue" and hidden channels, which rely on the menu, may not act. It needs a check with a signed-in account.
+
+## What plays next in Music and channels (2026-12-26)
+
+Owner report on 0.1.26: in Music, videos of subscriptions that have nothing to do with music play next; in the sections of a music channel playback leaves the channel instead of following the order. Base `123c3cd`.
+
+| Cause | Since | Now |
+|---|---|---|
+| Our own fresh autoplay replaced a repeated song with a card of whatever page was behind the player, and preferred another channel | `4935be3`, 2026-12-22 | Only a video the client itself suggests under the one that ended |
+| A video chosen in Music had no order of its own | Always | The row goes on |
+| A song's card in a channel can carry a hidden mix (`RD…`), which plays other artists | Always | The channel's order wins; a chosen mix still plays as a mix |
+| A repeated song inside a mix was replaced, which ended the mix | `4935be3` | Mixes are left alone |
+| After an album, from its card or its own page, a recommendation followed | Always; rows with their own list were solved in `45ab527` | The channel goes on |
+| The next album of a row played only its first song | `45ab527` | Opened with its list |
+
+- **Why it kept coming back.** The replacement was written for repeats on Home and never asked what page the cards came from. Its tests used invented cards and checked that the pick was from *another channel*, which is the fault reported here. Channels were then fixed one route at a time.
+- **How others choose.** The sources are in [FLUXSHIELD.md](FLUXSHIELD.md#funciones-fuera-del-bloqueo). The clients that run YouTube's own TV page do not replace its choice at all. A native client uses one fixed order: own queue, mix, selected row, related video.
+- **Difference on purpose.** That client also follows the row on Home and in search. Here those pages stay with the related video, because their rows mix subjects.
+- **Method.** The bundles of 0.1.26, of the base and of this change ran in Chromium with the same synthetic page and an imitation of the client that opens its own choice at every end. Videos opened, in order (`m` music row, `sub` another row of the page, `rel` suggested, `a` `b` rows of the channel, `t` album, `other` hidden mix, `random` unrelated):
+
+| Case | 0.1.26 | Now |
+|---|---|---|
+| Music, the client returns to a song already played | m1 rel1 m1 **sub1** rel1 **sub2** | m1 rel1 m1 rel2 |
+| Channel song with a hidden mix | a1 other1 other2 other3 random | a1 a2 a3 b1, stops |
+| Channel row with its own list | z1 z2 random random random | z1 z2 b1 b2, stops |
+| Album from its card | t1 t2 random random random | t1 t2 b1 b2, stops |
+| Album from its own page | t1 t2 random random random | t1 t2 b1 b2, stops |
+
+- **Brief start of the other video.** After a list ends, and on a replaced repeat, the client's choice is in the address for an instant before ours replaces it.
+- **Cost.** The suggestions are read once per automatic end. The scan of the page at every selection is gone.
+- **Checks.** Full unit and regression suite (488 tests), types, lint and bundle on Node 22.
+- **Not verified.** Nothing ran on a TV or against YouTube. The addresses of channel, Music and playlist pages (`browse?c=…`) agree with what another client reads on real TVs; no capture of a music channel is in this repository. If the client keeps the suggestions outside its watch element, a repeat simply stays.
+- **Limit.** A collection card that names no video cannot be opened next, so the order passes to the next videos of the page. Only what the client has loaded is followed.

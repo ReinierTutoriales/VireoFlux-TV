@@ -37,7 +37,7 @@ Las capas actúan en este orden. Cada una cubre lo que se escapa de la anterior:
 | 3. Poda de la respuesta | Los anuncios programados desaparecen antes de que la página los lea. | `player`, `get_watch`, `reel/*` y `navigation/resolve_url`. Las tarjetas, en Inicio, búsqueda, siguiente, guía y Shorts, también cuando ocupan solas un `richItemRenderer`, `richSectionRenderer` o `shelfRenderer`. |
 | 4. Espera SABR | El vídeo no se queda parado por un anuncio que ya no está. | Respuestas de flujo de hasta 4096 bytes. Si no declaran su tamaño, solo las 32 primeras de cada reproducción (desde 0.1.27). |
 | 5. Cosmética | Se ocultan restos visuales de la página. | Ajuste opcional. |
-| 6. Fin del anuncio | Un anuncio que llega a la pantalla con su propia fuente de vídeo se lleva a su final. | Con `ad-showing` y FluxShield activo, sin ajuste aparte (desde 0.1.27). Ver [Anuncios que llegan a la pantalla](#anuncios-que-llegan-a-la-pantalla). |
+| 6. Fin del anuncio | Un anuncio que llega a la pantalla se lleva a su final: con su propia fuente de vídeo, o cosido dentro del vídeo si el reproductor lo declara. | Con `ad-showing` y FluxShield activo, sin ajuste aparte (desde 0.1.27). Ver [Anuncios que llegan a la pantalla](#anuncios-que-llegan-a-la-pantalla). |
 | 7. Aceleración residual | Un anuncio unido al flujo pasa silenciado y acelerado. | Solo con `ad-showing`. Apagada por defecto. |
 
 La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el inventario con la lista empaquetada: si una fuente añade una ruta o alguien retira una regla, falla y obliga a decidir.
@@ -91,16 +91,19 @@ La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el invent
 
 ## Anuncios que llegan a la pantalla
 
-Si un anuncio escapa a las capas de red, hay dos casos y se distinguen por la duración de la fuente que se está reproduciendo:
+Si un anuncio escapa a las capas de red, se distinguen los casos por la duración de la fuente que se está reproduciendo y por lo que declara el reproductor:
 
 | Caso | Cómo se reconoce | Qué se hace |
 |---|---|---|
 | Anuncio con fuente propia | `ad-showing`, fuente de 180 segundos o menos y al menos 5 segundos más corta que el vídeo, según los datos del propio vídeo | Se salta al final del anuncio. Hasta 6 saltos por pausa. |
-| Anuncio cosido por el servidor dentro del vídeo | `ad-showing` y una fuente tan larga como el vídeo, o más | No se salta: se perdería vídeo. Queda la aceleración residual, si está encendida. |
+| Anuncio cosido por el servidor dentro del vídeo | `ad-showing`, el reproductor lo declara (`SSAP, AD`) con su posición y duración, y la fuente dura lo que el vídeo más el anuncio | Tras un segundo de comprobación se avanza justo lo que le queda al anuncio. Hasta 6 saltos por pausa. |
+| Anuncio cosido sin esa declaración | `ad-showing` y falta alguno de esos datos | No se salta: se podría perder vídeo. Queda la aceleración residual, si está encendida. |
 
 No se salta en contenido protegido, en directos ni cuando se desconoce la duración del vídeo. Un anuncio más largo que el vídeo tampoco se salta. El servidor puede contar el salto como anuncio no visto; no se ha medido si reacciona. Código: [stitched-ad-skipper.ts](../modules/playback/stitched-ad-skipper.ts).
 
-**El anuncio cosido no lo resuelve nadie de los revisados** (tabla de origen). El cliente recibe un solo flujo, sin marca pública de dónde empieza y acaba el anuncio.
+**Por qué se espera un segundo en el anuncio cosido.** Tras un salto, el reproductor puede seguir informando del anuncio anterior. Saltar con ese dato quitaría vídeo. Por eso el inicio calculado del anuncio tiene que ser el mismo en dos lecturas separadas por un segundo de reproducción: un dato atrasado se queda quieto mientras el vídeo avanza, y no pasa la comprobación.
+
+**Sin confirmar en TV.** La señal se ha visto usar en la web de escritorio. Si el reproductor de TV no ofrece `getProgressState` o la marca `SSAP, AD`, el anuncio sigue, igual que antes. El salto no evita que el servidor inserte el anuncio.
 
 ## Cierre del inicio combinado
 
@@ -148,18 +151,50 @@ Este es el único sitio donde se nombran las fuentes de esta capa. El código, l
 | `lactMilliseconds` | Morphe, misma referencia (`AD_RULE_INACTIVE_USER`); AdGuard, línea 1119, en la web móvil. Base en TV: [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore/blob/4e0f0f40370836c3388721b7b781da6d5ece173b/youtubeapi/src/test/resources/youtube-requests.http), líneas 515 y 1410, solicitudes de la app de TV de 2021 y 2023 | En web, pone la hora actual en milisegundos. El cliente de TV envía este campo en cada vídeo con su valor real. | Valor fijo de la misma magnitud, en la regla. Cambia el valor de un campo que el servidor ya espera de la TV. |
 | Tarjeta publicitaria suelta | [VAG11TV, vag11.user.js](https://github.com/VAG11/VAG11TV) en `cobalt/`, rama principal | Borra `adSlotRenderer` a cualquier profundidad, también como miembro suelto, en Inicio de una TV real. | `!vf-prune-loose` en las reglas y retirada de la tarjeta completa en el motor nativo. |
 | Anuncio con fuente propia | Diseño propio. [Explicación de los flujos separados](https://iter.ca/post/yt-adblock/) | Describe que anuncio y vídeo van en flujos distintos. | Salto al final según la duración, sin alterar funciones de la página. |
-| Anuncio cosido en el flujo | Sin solución en TizenTube, TizenTube Cobalt, NoTubeTV, VAG11TV, SmartTube ni Morphe | No lo detectan ni lo saltan. [SmartTube](https://github.com/yuliskov/MediaServiceCore) solo respeta la espera del servidor. | Silencio y velocidad mientras dura `ad-showing`, opcional. |
+| Anuncio cosido: marca del reproductor | [uAssets, quick-fixes.txt](https://github.com/uBlockOrigin/uAssets/blob/335b4885bc2d6722572bcd7e91aa5f0534b3a69c/filters/quick-fixes.txt#L25), línea 25 | En escritorio, si `getStatsForNerds().debug_info` empieza por `SSAP, AD`, lleva el reproductor al final del anuncio. Se desactiva en YouTube para TV. | La misma marca, solo durante `ad-showing`. En vez de pedir una posición al reproductor se avanza lo que le queda al anuncio, para que un dato mal interpretado no salte más que eso. |
+| Anuncio cosido: el tiempo del anuncio está dentro del elemento de vídeo | [AdGuard, specific.txt](https://github.com/AdguardTeam/AdguardFilters/blob/91f54ed43f0ec68367210843c35979d35b1449b9/BaseFilter/sections/specific.txt#L1075), línea 1075; [maze-utils](https://github.com/ajayyy/maze-utils/blob/6ed7bd71b64c14b1c94f634b6669f8be90f06af9/src/injected/document.ts#L397), línea 397 | Leen los tramos `ssap` que el reproductor guarda, sustituyendo `Array.prototype.push`. AdGuard salta al inicio del vídeo; maze-utils solo mide el desfase. | Se toma el dato, no el método: se exige que la fuente dure lo que el vídeo más el anuncio. No se altera ninguna función de la página. |
+| Anuncio cosido: protocolo | [googlevideo, SabrStream.ts](https://github.com/LuanRT/googlevideo/blob/407a418cf23d2a17fb82d32ca3b04a8bc0521bb0/src/core/SabrStream.ts), parte `CUEPOINT_LIST` | Su propio reproductor declara al servidor los anuncios como limitados por el cliente. | No incluido: exigiría reescribir las solicitudes de vídeo en curso. |
+| Anuncio cosido: clientes de TV | TizenTube, TizenTube Cobalt, NoTubeTV, VAG11TV, SmartTube y Morphe | No lo detectan ni lo saltan en lo revisado. | Queda además silencio y velocidad mientras dura `ad-showing`, opcional. |
+| Formas nuevas de anuncio, Shorts y directos en las listas | [youtube-webos de NicholasBly, constants.js](https://github.com/NicholasBly/youtube-webos/blob/44e0d6a3d34b58634129b80b6825a2e8462f6934/src/features/adblock/constants.js), rama `test` | Quita en JavaScript las tarjetas con esos nombres. | Reglas de poda en el motor nativo desde la generación 1798316243. Anuncios siempre; Shorts, directos y estrenos según su opción. |
+| Botones de gracias, compras e IA | [TizenTube, customUI.js](https://github.com/reisxd/TizenTube/blob/f99945a84ff767bf14ad8c1146e8e3fd49a3d628/mods/ui/customUI.js), líneas 120 a 145 | Los filtra al dibujar los controles. | Se quitan de la respuesta `next`, con la opción `clarity.player-extras`. |
+
+### Funciones fuera del bloqueo
+
+| Función | Dónde se obtuvo | Qué hace la fuente | Cómo lo hacemos nosotros |
+|---|---|---|---|
+| Seguir donde lo dejaste | [TizenTube, propuesta 781](https://github.com/reisxd/TizenTube/pull/781) | Guarda la posición en la TV. | [flux-resume.ts](../modules/playback/flux-resume.ts): 200 vídeos y 60 días como máximo; una vez por visita y solo si el reproductor empieza de cero. |
+| Página al abrir | [TizenTube, ui.js](https://github.com/reisxd/TizenTube/blob/f99945a84ff767bf14ad8c1146e8e3fd49a3d628/mods/ui/ui.js), línea 233 | Envía una orden al arrancar. | [startup-choices.ts](../core/runtime/startup-choices.ts): cede ante un enlace, un vídeo o una tecla. |
+| Entrar sin preguntar quién eres | [TizenTube, disableWhosWatching.js](https://github.com/reisxd/TizenTube/blob/f99945a84ff767bf14ad8c1146e8e3fd49a3d628/mods/ui/disableWhosWatching.js) | Adelanta la fecha del último aviso. | Mismo archivo: solo cambia registros que ya existen y los devuelve al apagar la opción. |
+| Filas por adelantado | [youtube-webos de NicholasBly, rows-ahead.js](https://github.com/NicholasBly/youtube-webos/blob/44e0d6a3d34b58634129b80b6825a2e8462f6934/src/features/rows-ahead.js) | Sube el umbral con que el cliente pide más filas. | [client-environment.ts](../core/runtime/client-environment.ts): de 1 a 4, solo si el cliente envía un número menor. |
+| Miniaturas más nítidas | [youtube-webos de webOS Brew, thumbnail-quality.ts](https://github.com/webosbrew/youtube-webos/blob/f1b3b72926bb0cc312b5ceddc6a5b8c8ca081914/src/thumbnail-quality.ts) | Cambia cada miniatura por `sddefault`. | [sharp-thumbnails.ts](../modules/interface/sharp-thumbnails.ts): cuatro descargas a la vez y sin repetir las que no existen. |
+| Aviso de vídeo entero | [Interfaz de SponsorBlock](https://wiki.sponsor.ajay.app/w/API_Docs), acción `full` | Publica la etiqueta. | [smart-skip.ts](../modules/playback/smart-skip.ts): en la misma consulta, sin saltar nada. |
+| Orden del siguiente vídeo | [SmartTube, SuggestionsController.java](https://github.com/yuliskov/SmartTube/blob/a71c1d78f14c9e8e9ab08a9efc76302b37e11633/common/src/main/java/com/liskovsoft/smartyoutubetv2/common/app/models/playback/controllers/SuggestionsController.java), `getNext`, y su [corrección de mixes](https://github.com/yuliskov/SmartTube/commit/ad1418b1c4cc45d6235002756bf36aaa24066997) del 2026-10-03 | Cola, mix, fila elegida y, al final, el relacionado de YouTube. TizenTube y las dos versiones de youtube-webos revisadas no sustituyen la elección de YouTube. | [channel-sequence.ts](../core/runtime/channel-sequence.ts): mismo orden; en un canal sigue además el resto de la página, y en Inicio y búsqueda se deja el relacionado. |
+| Repetir vídeo, estado de la conexión | Diseño propio | | Repite sin que el reproductor vea el final. La conexión se lee de lo que ya se descarga, sin pruebas de velocidad. |
 
 **Visto y no incluido.** `params` = `oAEBogYBLg` (uAssets, línea 27): se probó como tercera forma y se retiró el mismo día; es de la web de escritorio y ninguna de las solicitudes de TV revisadas lleva `params`. `eAFgAQ`: AdGuard corrige después un arranque silenciado (línea 1088). `adPlaybackContext.pyv`: Morphe documenta que la web de escritorio responde con un vídeo no reproducible. `clientScreen: CHANNEL`: ambas listas lo limitan al cliente web. [Reabrir el vídeo en una sesión nueva](https://github.com/brave/adblock-lists/blob/da2714a1d53221a6377a8e4c939291646dc26673/brave-unbreak.txt): la regla estaba desactivada en su propia lista y exigiría controlar el reproductor desde la página.
 
 **Secuencia para la próxima revisión.**
 
-1. Abrir cada fuente en su versión actual y compararla con la revisión enlazada. Buscar `isInlinePlaybackNoAd`, `lactMilliseconds`, `params`, `adPlaybackContext` y `clientScreen`.
+1. Abrir cada fuente en su versión actual y compararla con la revisión enlazada. Buscar `SSAP`, `isInlinePlaybackNoAd`, `lactMilliseconds`, `params`, `adPlaybackContext` y `clientScreen`.
 2. Anotar qué forma se añadió, se retiró o cambió de orden. Descartarla si el cliente de TV no envía ese campo y nadie la usa con él.
 3. Leer «Formas de pedir vídeo sin anuncios rechazadas» en Actividad, en una TV real.
 4. Probar la forma candidata la primera en una compilación de desarrollo: que el vídeo abra, suene, conserve sus calidades y guarde el historial.
 5. Cambiar las líneas `!vf-request-fallback` y publicar una generación nueva. Solo hace falta un APK si la forma no es un valor simple.
 6. Actualizar esta tabla con la revisión consultada y [VALIDATION.md](VALIDATION.md) con el resultado.
+
+## Segundo servidor de vídeo
+
+No es bloqueo, pero vive en el mismo paso nativo y solo actúa con FluxShield activo (desde 0.1.27, [parche 0033](../engine/cobalt/patches/0033-second-media-host.patch)). La dirección de cada vídeo nombra dos servidores.
+
+| Situación | Qué ocurre |
+|---|---|
+| El servidor responde en menos de 2 segundos | Se pide una sola vez y sin cambios. |
+| Rechaza la conexión o la corta antes de responder | Se pide enseguida al segundo servidor. |
+| Lleva 2 segundos sin responder | Se pide también al segundo. Sigue el primero que conteste y se cancela el otro. |
+| Fallan los dos | La página recibe el primer error, como antes. |
+| Contestó el segundo | Durante 10 minutos se le pregunta primero a él. Se olvida al cerrar la app. |
+
+Quedan fuera los directos, donde el servidor puede retener la respuesta hasta que exista el fragmento, las direcciones sin segundo servidor y la TV sin red. **Origen:** [SmartTube, GoogleVideoHosts.java](https://github.com/yuliskov/SmartTube/blob/a71c1d78f14c9e8e9ab08a9efc76302b37e11633/exoplayer-amzn-2.10.6/library/sabr/src/main/java/com/google/android/exoplayer2/source/sabr/GoogleVideoHosts.java), que documenta que el servidor no forma parte de la firma y cómo se forma la segunda dirección, y [DefaultSabrChunkSource.java](https://github.com/yuliskov/SmartTube/blob/a71c1d78f14c9e8e9ab08a9efc76302b37e11633/exoplayer-amzn-2.10.6/library/sabr/src/main/java/com/google/android/exoplayer2/source/sabr/DefaultSabrChunkSource.java), línea 1193, que cambia de servidor cuando no llega respuesta. El código es propio.
 
 ## Qué cambiar según el síntoma
 
@@ -186,6 +221,7 @@ Está en FluxShield, bajo «Versión de reglas». Suma lo ocurrido desde que se 
 | Inicios de flujo permitidos | Solicitudes `initplayback` que ninguna regla bloqueó. Pueden llevar la respuesta del reproductor dentro del flujo, donde no llega el filtrado JSON. Si crece al ver un anuncio, la app cierra esa vía por sí sola: ver [Cierre del inicio combinado](#cierre-del-inicio-combinado). |
 | Solicitudes de reproducción con un cuerpo no admitido | El cuerpo supera 256 KiB, no es un único bloque en memoria o va comprimido con gzip y no se pudo abrir. |
 | Solicitudes de reproducción sin nada que cambiar | El cuerpo ya estaba marcado, no trae el contexto de reproducción o no es JSON legible, por ejemplo si va comprimido con otro método. |
+| Servidores de vídeo sustituidos | Veces que el primer servidor no contestó y siguió el segundo. Requiere el parche 0033. |
 | Esperas recortadas | Veces que `!vf-sabr` redujo una espera. Con cero y pantalla negra al empezar, mirar la fila siguiente. |
 | Formas de pedir vídeo sin anuncios rechazadas | Con 1 está en uso la forma 2 y con 2 la forma 3. Con 3 se agotaron y volvió la primera. Si aparece a menudo, anotar el número y revisar el orden de las reglas. |
 | Respuestas de vídeo sin longitud | Respuestas SABR que no declaran su tamaño. Desde 0.1.27 se comprueba la espera en las 32 primeras de cada reproducción; las demás pasan sin comprobar. |
@@ -250,6 +286,7 @@ npm run check
 )
 python3 tooling/test-codec-preference.py
 python3 tooling/test-content-engine-service.py
+python3 tooling/test-media-host-fallback.py
 bash tooling/check-content-filter-android.sh "$ANDROID_NDK_HOME" armeabi-v7a
 ```
 

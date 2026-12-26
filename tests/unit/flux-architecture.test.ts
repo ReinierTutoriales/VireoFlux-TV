@@ -823,6 +823,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
       'contentFilter.enabled',
       'contentFilter.cosmeticFiltering',
       'contentFilter.hidePaidPromotionOverlay',
+      'contentFilter.hidePlayerExtras',
       'contentFilter.fastForwardPlayerAds',
       'page.Activity',
     ]);
@@ -865,7 +866,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     expect(shieldRows[1]?.getAttribute('aria-checked')).toBe('true');
     // Up and Down stop at the ends instead of wrapping.
     for (let i = 0; i < 8; i += 1) await ui.handleKeyDown('ArrowDown');
-    expect(ui.getFocusedIndex()).toBe(4);
+    expect(ui.getFocusedIndex()).toBe(5);
     await ui.handleKeyDown('BrowserBack');
     expect(ui.getView()).toBe('menu');
     expect(ui.getFocusedIndex()).toBe(0);
