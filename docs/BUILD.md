@@ -29,7 +29,7 @@ Use `Pillow==13.0.0` and `resvg_py==0.5.0` in a Python virtual environment. Run 
 
 ## Reproduce menu icons, font, colors and motion
 
-`tooling/build-ui-assets.py` writes `modules/interface/flux-icons.ts` and `modules/interface/flux-font.ts`. Pass `--icons` with `variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf` of google/material-design-icons, its `.codepoints` file beside it, and `--font` with the Google Sans Flex TTF of google/fonts, both at the commits pinned in the script. It refuses a font with another SHA-256. Use `fonttools==4.60.1` and `brotli==1.2.1` in a Python virtual environment. The same input gives the same output.
+`tooling/build-ui-assets.py` writes `modules/interface/flux-icons.ts` and `modules/interface/flux-font.ts`. Pass `--icons` with `variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf` of google/material-design-icons, its `.codepoints` file beside it, and `--font` with the Google Sans Flex TTF of google/fonts, both at the commits pinned in the script. It refuses a font with another SHA-256. Use `fonttools==4.69.1` and `brotli==1.2.1` in a Python virtual environment. The same input gives the same output.
 
 `tooling/build-ui-tokens.mjs` writes `modules/interface/flux-tokens.ts`: colors, springs and the cookie shape. Pass it the unpacked `@material/material-color-utilities` 0.4.0 npm package. It is not a dependency of the project and does not reach the APK.
 

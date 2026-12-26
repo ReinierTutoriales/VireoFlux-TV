@@ -12,7 +12,7 @@ Output:
   modules/interface/flux-icons.ts  The icons in use as a variable font (FILL 0 to 1), base64 WOFF2.
   modules/interface/flux-font.ts   Latin subset, weights 400 to 600, as base64 WOFF2.
 
-Both need fonttools==4.60.1 and brotli==1.2.1 in a Python virtual environment.
+Both need fonttools==4.69.1 and brotli==1.2.1 in a Python virtual environment.
 """
 
 import argparse
