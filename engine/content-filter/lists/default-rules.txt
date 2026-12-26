@@ -37,6 +37,15 @@
 ! Audience panel measurement: device token, registration and playback logging. The client asks for
 ! it only after its eligibility probe fails, and plays without it (client script, 2026-12-23).
 ||userpaneltv-pa.googleapis.com^$xmlhttprequest
+! Google measurement beacons, script error reports, activity log and analytics. `generate_204`, the
+! connection check, stays allowed.
+/client_204?
+/csi_204?
+/gen_204?
+||youtube.com/error_204?
+||play.google.com/log?
+||google-analytics.com^$third-party
+||googletagmanager.com^$third-party
 @@||googlevideo.com^
 @@||accounts.google.com^
 @@||ytimg.com^

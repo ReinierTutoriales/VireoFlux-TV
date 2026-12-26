@@ -23,7 +23,7 @@ Status: accepted. The daily watcher and the signed rules channel are active. The
 - **Known-fix check.** Before designing a solution for a FluxShield failure, check the latest upstream watch, the relevant upstream change history and the pinned Cobalt implementation. If a maintained fix covers the same TV request, response path or renderer, confirm its match on the TV client and adapt the smallest relevant rule or supported platform change. Record the source revision, matching evidence and playback regression check. If the fix is already covered, record that decision and keep one implementation.
 - **Adoption criteria.**
   - Network block or prune-key data only; no scriptlets, no `redirect` resources.
-  - A rule is adopted only when the current TV client requests the target, checked by passive observation or in its scripts. Exception: a host that only serves Google's ad system can be adopted as prevention, with a note, because ad playback has not been observed in full and such a host carries no content.
+  - A rule is adopted only when the current TV client requests the target, checked by passive observation or in its scripts. Exception: a host that only serves Google's ad system can be adopted as prevention, with a note, because ad playback has not been observed in full and such a host carries no content. Since 2026-12-26 the same applies to Google addresses that only collect measurements (`*_204` beacons, the activity log, analytics).
   - Rules that touch `googlevideo` playback, depend on dates, or depend on the interface language need explicit evidence that playback is unaffected.
   - Each adopted rule carries a host test and its source attribution.
 - **Release path.**

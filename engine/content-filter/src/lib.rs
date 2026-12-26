@@ -1140,6 +1140,30 @@ mod tests {
                 c"GET",
                 false,
             ),
+            (
+                c"https://www.youtube.com/generate_204?a=1",
+                c"xmlhttprequest",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://play.google.com/store/apps",
+                c"xmlhttprequest",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://www.youtube.com/api/stats/playback?cpn=a",
+                c"xmlhttprequest",
+                c"GET",
+                false,
+            ),
+            (
+                c"https://www.youtube.com/api/stats/qoe?cpn=a",
+                c"xmlhttprequest",
+                c"GET",
+                false,
+            ),
         ] {
             let blocked = unsafe {
                 vireoplay_content_filter_blocks(
