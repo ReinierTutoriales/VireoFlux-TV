@@ -18,7 +18,7 @@ cargo dalek-cryptography/curve25519-dalek d0d2dd7863decd4db8e05d7c575c16cdca94b8
 cargo dalek-cryptography/subtle 5457b5448b021d1da101ababbb854e6657233943 subtle@2.6.1
 cargo djc/rustc-version-rs eeca449cca83e24150e46739e797aa82e9142809 rustc_version@0.4.1
 cargo dtolnay/itoa 9339ca99a43c550b5ee36e2afe524d1c90413461 itoa@1.0.19
-cargo dtolnay/proc-macro2 ed8a5497669cd63db33bf24646f261b012bbbc4a proc-macro2@1.0.107
+cargo dtolnay/proc-macro2 631264db61e20da6eb311de4167ca690100185f4 proc-macro2@1.0.108
 cargo dtolnay/quote 723dcb47d3f0ddc896e17287c8a8d3f2ea2317d5 quote@1.0.47
 cargo dtolnay/semver 7625c7aa3f0e8ba21e099d1765bcebcb72aa8816 semver@1.0.28
 cargo dtolnay/syn 3295f9e9841785ac88a5e558c884854d5fb7d67f syn@2.0.119
@@ -72,13 +72,13 @@ npm nodejs/undici 21a8e1ed1843e74c3004a2926c12bb0ceaca6b71 undici-types@8.9.0
 npm parcel-bundler/lightningcss 1d680fa14e9a089c92dc0929f869d6757ae91c30 lightningcss@1.33.0
 npm postcss/postcss 7c6320aa2e0b538be78d7a10e1c0668d167df1b8 postcss@8.5.35
 npm rolldown/plugins 90079138069f9a35e4f8024202ad64ca7d6c3b33 @rolldown/pluginutils@1.1.2
-npm rolldown/rolldown c2591e1ce0bcc1ec828fbdbbba338429e0c7b2c7 rolldown@1.5.1
+npm rolldown/rolldown b085a16fbd5c8a9a22c52b11fb94981088dc19a6 rolldown@1.6.0
 npm sapphi-red/napi-windows-process-start-time 81fe30d5f48cee7443b32ffa1e55e73aeaab2169 napi-windows-process-start-time@0.1.0
 npm sxzz/obug 1be5243fa1d578ba5f6ea5ae307840b8b447bc2f obug@3.0.0
 npm thecodrr/fdir 14c678e70e714f32e511cdf24c8d2392ac25ba0f fdir@6.5.0
 npm tinylibs/tinybench d8b9ca1461398ba3ca196356b514efffa1a97103 tinybench@6.2.6
 npm tinylibs/tinyexec f2f1d37069bb50acaa23842799140e0109a8dc9b tinyexec@1.6.0
 npm unjs/std-env 55f056ef2ea475d3536cbb16891c0f77ae164a86 std-env@4.3.0
-npm vitejs/vite 1fe551f1c791a0495f9a32ad041f88d9a4680203 vite@8.4.5
-npm oxc-project/oxc fb1f146b8c52beeda053eca28fc0cf0fb48b7c9d @oxc-project/types@0.163.0
+npm vitejs/vite b7d48ab6fa701064221b49f1fb1c4bd653b5af9b vite@8.4.6
+npm oxc-project/oxc 949033f39bff1314a434fd988df05c039f16fd1a @oxc-project/types@0.164.0
 cargo redox-os/seahash 94b632aeac099031c373599313d5b5f0acbbaec0 seahash@4.1.0
