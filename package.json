@@ -1,6 +1,6 @@
 {
   "name": "vireoplay-tv",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "private": true,
   "license": "GPL-3.0-only",
   "description": "VireoPlayTV core runtime contracts and local functional modules for Cobalt 27.lts.30 Android TV",
