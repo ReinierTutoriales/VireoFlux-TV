@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLUX_ICONS } from '../../modules/interface/flux-icons.js';
+import { FLUX_CATEGORY_COLORS, FLUX_SPRINGS } from '../../modules/interface/flux-tokens.js';
 import { FLUX_SHARE_CSS } from '../../modules/interface/flux-share.js';
 import { FLUX_UI_CSS } from '../../modules/interface/flux-ui.js';
 
@@ -56,11 +56,22 @@ describe('FluxUI stylesheet', () => {
     expect(FLUX_UI_CSS).toMatch(/\.vf-help\{[^}]*height:3em;[^}]*line-height:1\.3;/);
   });
 
-  it('draws every icon from one path', () => {
-    for (const [name, path] of Object.entries(FLUX_ICONS)) {
-      expect(path, name).toMatch(/^[Mm][\d.\- ]/);
-      expect(FLUX_UI_CSS.split(`.vf-icon[data-icon="${name}"]`).length - 1, name).toBe(1);
+  it('draws icons from the bundled Material Symbols, hidden until the font is ready and filled when on', () => {
+    expect(FLUX_UI_CSS).toMatch(/\.vf-icon\{[^}]*visibility:hidden;font:400 1\.25em\/1 "VireoPlay Symbols"/);
+    expect(FLUX_UI_CSS).toContain('html[data-vireoplay-icons] #vireoplay-tv-settings-overlay .vf-icon{visibility:inherit}');
+    expect(FLUX_UI_CSS).toMatch(/\[data-state="on"\] \.vf-row-icon\{font-variation-settings:"FILL" 1\}/);
+  });
+
+  it('moves with the Material 3 expressive springs, only in transforms', () => {
+    // compose-material3 ExpressiveMotionTokens: fast spatial 0.6 / 800, default spatial 0.8 / 380.
+    for (const { easing, ms } of Object.values(FLUX_SPRINGS)) {
+      const points = easing.slice('linear('.length, -1).split(',').map(Number);
+      expect([points[0], points.at(-1)]).toEqual([0, 1]);
+      expect(Math.max(...points)).toBeGreaterThan(1);
+      expect(ms).toBeLessThan(400);
     }
+    for (const [, property] of FLUX_UI_CSS.matchAll(/([a-z-]+) \d+ms var\(--vf-spring\)/g)) expect(property).toBe('transform');
+    expect(FLUX_UI_CSS).toMatch(/\d+ms var\(--vf-spring\)/);
   });
 
   it('embeds SVG masks with only the characters a CSS url string needs escaped', () => {
@@ -121,7 +132,7 @@ describe('FluxUI stylesheet', () => {
     for (const [, size, base, scale] of scaled) {
       expect(base).toBe('max(14px,min(calc(100vw / 60),calc(100vh / 33.75)))');
       expect(nav * Number(scale), size).toBeLessThanOrEqual(33.75 * 0.9);
-      expect(38.4 * Number(scale), size).toBeLessThanOrEqual(60 * 0.9);
+      expect(40 * Number(scale), size).toBeLessThanOrEqual(60 * 0.9);
     }
   });
 
@@ -148,7 +159,7 @@ describe('FluxUI stylesheet', () => {
   });
 
   it('marks the focused row and its chosen option by color and shape, and the skip prompt as a TV button', () => {
-    expect(FLUX_UI_CSS).toContain('.vireoplay-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);border-radius:1.25em}');
+    expect(FLUX_UI_CSS).toContain('.vireoplay-setting-row[data-kind="switch"][data-state="on"]:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.025)}');
     expect(FLUX_UI_CSS).toContain('.vireoplay-setting-row:focus .vf-segment[data-on="true"]{background:var(--vf-on-accent);color:#fff}');
     // Text and chosen options stay readable (WCAG AA, 4.5:1) on every surface they are drawn on.
     const luminance = (hex: string): number => {
@@ -168,15 +179,17 @@ describe('FluxUI stylesheet', () => {
     ] as const) {
       expect(contrast(token(text), token(surface)), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
     }
-    const accents = [...FLUX_UI_CSS.matchAll(/\[data-page="(\w+)"\]\{--vf-accent:(#\w+);--vf-on-accent:(#\w+)\}/g)];
+    const accents = [...FLUX_UI_CSS.matchAll(/\[data-page="(\w+)"\]\{--vf-accent:(#\w+);--vf-on-accent:(#\w+);/g)];
     expect(accents).toHaveLength(6);
     for (const [, page, accent = '', ink = ''] of accents) {
       expect(contrast(accent, ink), page).toBeGreaterThanOrEqual(4.5);
       expect(contrast(accent, token('panel')), page).toBeGreaterThanOrEqual(4.5);
       expect(contrast('#ffffff', ink), page).toBeGreaterThanOrEqual(4.5);
+      const { primaryContainer, onPrimaryContainer } = FLUX_CATEGORY_COLORS[page as keyof typeof FLUX_CATEGORY_COLORS];
+      expect(contrast(primaryContainer, onPrimaryContainer), page).toBeGreaterThanOrEqual(4.5);
     }
     // ButtonDefaults: 1.1 focus scale; surface variant and on surface, slightly translucent, at rest.
-    expect(FLUX_UI_CSS).toMatch(/#vireoplay-skip-toast\{[^}]*background:rgba\(44,59,62,\.85\);color:rgba\(230,238,239,\.9\)/);
+    expect(FLUX_UI_CSS).toMatch(/#vireoplay-skip-toast\{[^}]*background:rgba\(48,54,55,\.88\);color:#dee3e5/);
     expect(FLUX_UI_CSS).toContain('#vireoplay-skip-toast:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.1)}');
     // The system reduce-motion preference also stills the skip prompt.
     expect(FLUX_UI_CSS).toMatch(/@media \(prefers-reduced-motion:reduce\)\{[^{]*#vireoplay-skip-toast\{/);

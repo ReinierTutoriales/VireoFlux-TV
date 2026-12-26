@@ -856,7 +856,8 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.handleKeyDown('Escape', { repeat: true });
     expect(ui.getView()).toBe('Ads');
     // A switch reflects its state in place, and the help line follows the focus.
-    await ui.handleKeyDown('ArrowUp');
+    await ui.handleKeyDown('ArrowLeft');
+    expect(ui.getFocusedIndex()).toBe(1);
     expect(help()).not.toContain('Turn on');
     await ui.handleKeyDown('Enter');
     expect(store.get().contentFilter.cosmeticFiltering).toBe(true);
@@ -873,8 +874,11 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
     await ui.handleKeyDown('ArrowDown');
     await ui.handleKeyDown('ArrowRight');
     expect(ui.getView()).toBe('Home');
+    // Two lines of paired cards come first.
     await ui.handleKeyDown('ArrowDown');
-    const watchedRow = liveRows()[1];
+    await ui.handleKeyDown('ArrowDown');
+    expect(ui.getFocusedIndex()).toBe(4);
+    const watchedRow = liveRows()[4];
     const segments = (row: FakeEl | undefined): (string | undefined)[] =>
       walk(row).filter((c) => c.className === 'vf-segment').map((c) => c.textContent);
     const chosen = (row: FakeEl | undefined): (string | undefined)[] =>
@@ -1061,7 +1065,7 @@ describe('FluxBridge -> CosmeticShield end-to-end', () => {
         expect(rows.length).toBeGreaterThan(0);
         expect(activeElement).toBe(rows[0]);
         for (const row of rows.slice(1)) {
-          expect(ui.routeKey('ArrowDown')).toBe(true);
+          expect(ui.routeKey('Tab')).toBe(true);
           expect(activeElement).toBe(row);
         }
         expect(ui.routeKey('Escape')).toBe(true);

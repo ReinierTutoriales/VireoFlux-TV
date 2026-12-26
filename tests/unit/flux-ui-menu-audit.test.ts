@@ -26,7 +26,7 @@ describe('FluxUI menu audit 2026-12-19', () => {
     // Every value is a selector: Left and Right move over its options and it stores where it stops.
     const choose = async (id: string, value: string): Promise<void> => {
       const position = ui.pageRows(ui.getView()).indexOf(id);
-      while (ui.getFocusedIndex() !== position) ui.routeKey(ui.getFocusedIndex() < position ? 'ArrowDown' : 'ArrowUp');
+      while (ui.getFocusedIndex() !== position) ui.routeKey('Tab');
       const options = ui.choiceOptions(id);
       const from = options.indexOf(ui.choiceValue(id) ?? '');
       const target = options.indexOf(value);
@@ -40,7 +40,6 @@ describe('FluxUI menu audit 2026-12-19', () => {
     expect(store.get().captions.textColor).toBe('#FFFF00');
     await choose('captions.edgeStyle', 'edge-raised');
     expect(store.get().captions.edgeStyle).toBe('raised');
-    expect(ui.openPage('Audio')).toBe(true);
     await choose('captions.backgroundColor', 'bg100');
     expect(store.get().captions.backgroundColor).toBe('rgba(0, 0, 0, 1)');
     const css = captionStyleCss(store.get().captions);

@@ -1,6 +1,6 @@
 # Pending work and implementation plan
 
-Updated 2026-12-24. Source version: `0.1.25`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoPlayTV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
+Updated 2026-12-26. Source version: `0.1.25`. See the [latest published APK](https://github.com/ReinierTutoriales/VireoPlayTV/releases/latest). [VALIDATION.md](VALIDATION.md) records build, host and device evidence. Statements marked **hypothesis** require device evidence before implementation. [FEATURES.md](FEATURES.md) defines the scope, and [ROADMAP.md](ROADMAP.md) tracks progress.
 
 ## 1. Open gates on delivered work
 
@@ -56,6 +56,7 @@ Device gates, in this order:
    - Player request mark (0.1.24 onward): with FluxShield enabled, verify in a devel network log that eligible `youtubei/v1/player` requests carry `"isInlinePlaybackNoAd":true` with residual acceleration both off and on. Check history and resume points. Follow the [blocking contract](FLUXSHIELD.md#prioridad-del-bloqueo).
    - Reduce motion: with the option on, browse every client page and play a video; confirm that no client screen stalls, because the option also stops the client's own transitions and animations.
    - Accessibility: with TalkBack on, check that list rows announce their value and that options announce whether they are selected (for example "Caption size: 125%" and "4K (2160p), selected").
+   - Menu cards ([2026-12-26](VALIDATION.md#fluxui-cards-icons-color-and-motion-from-material-3-2026-12-26)): check that the icons appear, that Left and Right cross between paired cards, that the states read well from the sofa and that moving stays smooth on ARMv7.
    - Menu redesign ([2026-12-24](VALIDATION.md#fluxui-menu-redesign-2026-12-24)): with the remote, check that Left and Right move a selector and Left leaves it only from its first option, that Back never changes a value, that lists open on the stored option, Cancel is focused first in a confirmation, the caption sample follows the selector, the bundled font shows, and disabled rows and the help line read clearly from the couch.
    - Residual ads: with acceleration enabled, check mute and the actual accepted speed only during an ad. Protected playback must keep its own speed. Check restoration and focus after the ad. With acceleration disabled the native filter must still act.
    - Confirm activation at document start.

@@ -2,16 +2,17 @@
 """Generates the FluxUI icon and font modules from pinned official upstream files.
 
 Input (read-only copies, fetched by the caller):
-  --icons  the symbols/web directory of google/material-design-icons at
-           ICONS_COMMIT (Material Symbols, Apache-2.0).
+  --icons  MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf from variablefont of
+           google/material-design-icons at ICONS_COMMIT (Material Symbols, Apache-2.0), with its
+           .codepoints file beside it.
   --font   GoogleSansFlex[ROND,opsz,slnt,wdth,wght].ttf from ofl/googlesansflex of
            google/fonts at FONTS_COMMIT (SIL Open Font License 1.1).
 
 Output:
-  modules/interface/flux-icons.ts  Rounded 24px filled path data.
+  modules/interface/flux-icons.ts  The icons in use as a variable font (FILL 0 to 1), base64 WOFF2.
   modules/interface/flux-font.ts   Latin subset, weights 400 to 600, as base64 WOFF2.
 
-The font needs fonttools==4.60.1 and brotli==1.2.1 in a Python virtual environment.
+Both need fonttools==4.60.1 and brotli==1.2.1 in a Python virtual environment.
 """
 
 import argparse
@@ -19,25 +20,26 @@ import base64
 import hashlib
 import io
 import pathlib
-import re
 import sys
 
 ICONS_COMMIT = "10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7"
+ICONS_SHA256 = "7e74e36533ccee12c2b81e75bfcf3ccf123d3bb7e7e46d65d94445f23db0c97c"
 FONTS_COMMIT = "ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9"
 FONT_SHA256 = "a9ac770798857d5e8ac593ced42b22e40a7c08cec98319f92b0eccc2783a77ba"
 
-# FluxUI icon name -> Material Symbols name.
-ICONS = {
-    "shield": "shield",
-    "home": "home",
-    "quality": "high_quality",
-    "audio": "volume_up",
-    "speed": "speed",
-    "system": "tune",
-    "back": "arrow_back",
-    "check": "check",
-    "chevron": "chevron_right",
-}
+# The Material Symbols FluxUI draws, by their official name.
+ICONS = """
+    accessibility_new account_circle all_inclusive animation arrow_back aspect_ratio bedtime border_color
+    brightness_low bug_report campaign chat_bubble check chevron_right clear_all code contrast dark_mode
+    delete_sweep dialpad display_settings fast_forward favorite format_color_text format_size graphic_eq
+    grid_view group hdr_on high_quality history home how_to_reg image info language last_page linear_scale
+    live_tv memory monitoring more_horiz movie music_note music_off newsmode notifications paid palette
+    pause_circle person_off picture_in_picture_alt play_arrow playlist_play preview qr_code_2
+    record_voice_over refresh restart_alt restore rule schedule sell settings_backup_restore share shield
+    skip_next slow_motion_video speed sports_esports sports_soccer star start storefront subtitles
+    surround_sound swap_horiz text_fields thumb_up title translate tune tv tv_off update verified
+    video_settings visibility_off volume_up waving_hand 60fps_select
+""".split()
 
 # Basic Latin, Latin-1, French and typographic marks. Other scripts use the system fonts.
 FONT_CHARACTERS = [
@@ -48,23 +50,52 @@ FONT_CHARACTERS = [
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
-def icon_path(icons: pathlib.Path, symbol: str) -> str:
-    svg = (icons / symbol / "materialsymbolsrounded" / f"{symbol}_fill1_24px.svg").read_text()
-    if 'viewBox="0 -960 960 960"' not in svg:
-        sys.exit(f"{symbol}: unexpected viewBox")
-    paths = re.findall(r'<path d="([^"]+)"', svg)
-    if len(paths) != 1:
-        sys.exit(f"{symbol}: expected one path")
-    return paths[0]
+def load_font(source: pathlib.Path, sha256: str):
+    from fontTools.ttLib import TTFont
+
+    data = source.read_bytes()
+    if hashlib.sha256(data).hexdigest() != sha256:
+        sys.exit(f"{source.name}: unexpected SHA-256")
+    return TTFont(io.BytesIO(data), recalcTimestamp=False)
 
 
-def write_icons(icons: pathlib.Path) -> None:
+def reduce_font(font, codepoints: list[int], features: list[str], axes: dict) -> str:
+    """Keeps the given characters and axis ranges, and returns the font as base64 WOFF2."""
+    from fontTools import subset
+    from fontTools.varLib import instancer
+
+    options = subset.Options()
+    options.layout_features = features
+    options.hinting = False
+    options.name_IDs = [0, 1, 2, 13, 14]
+    options.notdef_outline = True
+    subsetter = subset.Subsetter(options)
+    subsetter.populate(unicodes=codepoints)
+    subsetter.subset(font)
+    font = instancer.instantiateVariableFont(font, axes)
+    font.flavor = "woff2"
+    out = io.BytesIO()
+    font.save(out)
+    print(f"font {len(out.getvalue())} bytes")
+    return base64.b64encode(out.getvalue()).decode("ascii")
+
+
+def write_icons(source: pathlib.Path) -> None:
+    names = source.with_suffix(".codepoints").read_text().split()
+    codepoints = {name: int(code, 16) for name, code in zip(names[::2], names[1::2])}
+    chosen = {name: codepoints[name] for name in ICONS}
+    encoded = reduce_font(
+        load_font(source, ICONS_SHA256), list(chosen.values()), [],
+        {"FILL": (0, 1), "wght": 500, "GRAD": 0, "opsz": 24})
     lines = [
         "// Generated by tooling/build-ui-assets.py. Do not edit.",
-        f"// Material Symbols Rounded, 24px filled (google/material-design-icons {ICONS_COMMIT}),",
-        "// Apache License 2.0. Paths use the upstream viewBox 0 -960 960 960.",
+        f"// Material Symbols Rounded (google/material-design-icons {ICONS_COMMIT}),",
+        "// Apache License 2.0. Weight 500, with the FILL axis: outlined at 0, filled at 1. WOFF2 as base64.",
+        f"export const FLUX_ICON_FONT_WOFF2 = '{encoded}';",
+        "",
+        "/** Each icon's character in the font. */",
         "export const FLUX_ICONS = {",
-        *(f"  {name}: '{icon_path(icons, symbol)}'," for name, symbol in ICONS.items()),
+        *(f"  {name if name.isidentifier() else repr(name)}: '\\u{{{code:x}}}'," for name, code in chosen.items()),
         "} as const;",
         "",
         "export type FluxIcon = keyof typeof FLUX_ICONS;",
@@ -75,38 +106,19 @@ def write_icons(icons: pathlib.Path) -> None:
 
 
 def write_font(source: pathlib.Path) -> None:
-    from fontTools import subset
-    from fontTools.ttLib import TTFont
-    from fontTools.varLib import instancer
-
-    data = source.read_bytes()
-    if hashlib.sha256(data).hexdigest() != FONT_SHA256:
-        sys.exit("font: unexpected SHA-256")
-    font = TTFont(io.BytesIO(data), recalcTimestamp=False)
-    options = subset.Options()
-    options.layout_features = ["ccmp", "kern", "locl", "mark", "tnum"]
-    options.hinting = False
-    options.name_IDs = [0, 1, 2, 13, 14]
-    options.notdef_outline = True
-    subsetter = subset.Subsetter(options)
-    subsetter.populate(unicodes=FONT_CHARACTERS)
-    subsetter.subset(font)
-    font = instancer.instantiateVariableFont(
-        font, {"wght": (400, 600), "ROND": 0, "opsz": 18, "slnt": 0, "wdth": 100})
-    font.flavor = "woff2"
-    out = io.BytesIO()
-    font.save(out)
-    encoded = base64.b64encode(out.getvalue()).decode("ascii")
+    # ROND 100 is the rounded cut of the Material 3 Expressive type.
+    encoded = reduce_font(
+        load_font(source, FONT_SHA256), FONT_CHARACTERS, ["ccmp", "kern", "locl", "mark", "tnum"],
+        {"wght": (400, 600), "ROND": 100, "opsz": 18, "slnt": 0, "wdth": 100})
     lines = [
         "// Generated by tooling/build-ui-assets.py. Do not edit.",
-        f"// Google Sans Flex, Latin subset with weights 400 to 600 (google/fonts {FONTS_COMMIT}),",
+        f"// Google Sans Flex, Latin subset, rounded, weights 400 to 600 (google/fonts {FONTS_COMMIT}),",
         "// Copyright 2015 The Google Sans Flex Authors (https://github.com/googlefonts/googlesans-flex),",
         "// SIL Open Font License 1.1 (assets/fonts/google-sans-flex/OFL.txt). WOFF2 as base64.",
         f"export const FLUX_FONT_WOFF2 = '{encoded}';",
         "",
     ]
     (ROOT / "modules/interface/flux-font.ts").write_text("\n".join(lines))
-    print(f"font {len(out.getvalue())} bytes")
 
 
 def main() -> None:

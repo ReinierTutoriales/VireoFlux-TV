@@ -27,9 +27,11 @@ The official Android TV source build uses the release and commit in [upstream.lo
 
 Use `Pillow==13.0.0` and `resvg_py==0.5.0` in a Python virtual environment. Run `python3 tooling/build-brand-assets.py --check` to compare the tracked assets with a clean generation. Omit `--check` to refresh the previews, FluxUI mark, Settings thumbnail and Android XML together with the generated resource hunks in patch 0002. The letters are drawn in the generator, so no font is needed.
 
-## Reproduce menu icons and font
+## Reproduce menu icons, font, colors and motion
 
-`tooling/build-ui-assets.py` writes `modules/interface/flux-icons.ts` and `modules/interface/flux-font.ts`. Pass `--icons` with the `symbols/web` directory of google/material-design-icons and `--font` with the Google Sans Flex TTF of google/fonts, both at the commits pinned in the script. It refuses a font with another SHA-256. Use `fonttools==4.60.1` and `brotli==1.2.1` in a Python virtual environment. The same input gives the same output.
+`tooling/build-ui-assets.py` writes `modules/interface/flux-icons.ts` and `modules/interface/flux-font.ts`. Pass `--icons` with `variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf` of google/material-design-icons, its `.codepoints` file beside it, and `--font` with the Google Sans Flex TTF of google/fonts, both at the commits pinned in the script. It refuses a font with another SHA-256. Use `fonttools==4.60.1` and `brotli==1.2.1` in a Python virtual environment. The same input gives the same output.
+
+`tooling/build-ui-tokens.mjs` writes `modules/interface/flux-tokens.ts`: colors, springs and the cookie shape. Pass it the unpacked `@material/material-color-utilities` 0.4.0 npm package. It is not a dependency of the project and does not reach the APK.
 
 ## Owned local module toolchain and CI workflows
 - Node.js `26.15.1` (active LTS), `typescript@7.1.2`, `oxlint@1.99.0` with `oxlint-tsgolint@7.1.2000`, `vitest@5.1.2`, and `esbuild@0.28.2` (`target: chrome138` matching Cobalt 27's Chromium `138.0.7204.311` / V8 `13.8.258.54`).
