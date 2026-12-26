@@ -92,8 +92,10 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     return this.target !== null && this.originalResolve !== null;
   }
 
-  public dispatchWatchVideo(videoId: string): boolean {
-    return VIDEO_ID.test(videoId) && this.navigate({ watchEndpoint: { videoId } });
+  public dispatchWatchVideo(videoId: string, startSeconds = 0): boolean {
+    if (!VIDEO_ID.test(videoId)) return false;
+    const start = Number.isFinite(startSeconds) ? Math.floor(startSeconds) : 0;
+    return this.navigate({ watchEndpoint: start > 0 ? { videoId, startTimeSeconds: start } : { videoId } });
   }
 
   private navigate(command: Record<string, unknown>): boolean {

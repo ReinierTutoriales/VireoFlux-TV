@@ -2381,3 +2381,49 @@ Owner report: after entering a channel, music or creator, to listen to or watch 
 - **Cost.** The page's data is read once, when the row runs out, up to 60,000 values and 500 videos. The 60-video run keeps 42 listeners and the same heap curve, with nothing scheduled at rest.
 - **Tests.** `tests/unit/channel-sequence.test.ts`, the channel cases of `tests/regression/clear-view-tv-dom.test.ts` and `npm run check` on Node 22.
 - **Not verified.** A TV and the live client. That the client keeps the whole page's data on an element above the rows is an assumption; without it, the rows it has rendered are used. The player's next button is told from a chosen card by where OK was pressed. Videos the client has not loaded for the page are not reached. A video opened from Home or search does not start a channel sequence.
+
+## Open faults closed (2026-12-26)
+
+Owner request: solve the faults that kept being listed as pending, after reading how the main clients on the same engine handle them in their development branches, and design our own answer where none exists. Base `45ab527`.
+
+| Fault at the base | Development branches read | Now | Delivery |
+|---|---|---|---|
+| Volume keys turned the picture back on from the black screen | Open in TizenTube; its proposal 816 keeps the screen off | Volume up, down and mute reach the TV and leave a dimmed or black screen as it is | APK |
+| A link that opens the app could be lost when the app shell replaces its first document | TizenTube Cobalt issue 390, open | A document created within 20 seconds of the delivery gets the link again (patch 0030) | APK |
+| The video could go on with the TV off or HDMI lost, except on Shield | Cobalt watches the display on Shield only, and HDMI on another platform only; bbm-tube waits 4 seconds | Display off or HDMI lost for 4 seconds hides the page, which pauses the video (patch 0031) | APK |
+| 4K60 froze at 1.5x and 2x with sound going on | Measured in the TizenTube Cobalt VOT fork: the frame counters show nothing | The level is lowered beforehand when the TV does not decode it at that speed, and returns at normal speed | APK |
+| Uneven motion when the TV changed its rate during a video | Open in all; TizenTube issue 795 | The release times follow the display mode and start again at the change (patch 0032) | APK |
+| A fixed quality was watched for 8 seconds only | bbm-tube watches the whole video | 30-second windows for the whole video; two in a row with over 10% lost frames let the player adapt | APK |
+| A load that never ended had no retry | None on this engine | After 12 seconds without progress it asks for the position again; after 12 more it loads the title again, once | APK |
+| Streaming responses without a length skipped the wait cap | None | The first 32 of each playback are read (patch 0001) | APK |
+| A loose `adSlotRenderer` stayed | VAG11TV removes it on a real TV | Removed; a list item it defines goes whole | Rules `1798306791` and APK |
+| An ad with its own source played in full | None of the clients read skips it | Taken to its end: [contract](FLUXSHIELD.md#anuncios-que-llegan-a-la-pantalla) | APK |
+
+- **Speed limit.** `MediaSource.isTypeSupported` is asked for each format of the title with its frame rate multiplied by the speed. The fork above measured on an RTD1325 that the answer matches what the TV plays: 2160p up to 60 frames, 1440p up to 150, 1080p up to 240. A change of range reloads the source, measured there at 1.3 to 3 seconds, so nothing changes when the current level fits and a speed must hold for 1.2 seconds.
+- **HDMI.** A loss counts only after a connection to a screen. Televisions report no HDMI output, and a sound bar on the audio return channel can go away with the picture on; neither pauses the video. A TV that keeps its HDMI port alive in standby cannot be told from one that is on.
+- **Loose rule.** With the previous engine the plain `member` rule left `{}` in lists, which a fixture test caught, so the line is `!vf-prune-loose` and installed engines read it as a comment.
+- **Not solved.** Ads joined by the server to the video's own timeline: no client read removes them, and a jump would lose content. The optional muted acceleration remains. A failed media host at the start costs about 5 seconds in the fork's measurements; avoiding it means rewriting the player response, and was left out.
+- **Not a fault.** Waits in streaming responses above 4,096 bytes: they carry media, and the wait is the normal pace.
+- **Left out.** A video opened from Home or search does not continue with its channel: the owner asked for it on entering a channel.
+- **Tests.** 459 runtime tests, type check, lint and bundle on Node 22 (not the pinned 26.15.1), 99 Rust tests, Clippy with warnings denied, and the native Java, codec and content service tests. The 32 patches apply in order on `bfcce9d`.
+- **Not verified.** Nothing native was compiled: patches 0001 and 0030 to 0032 and their GTests need the Cobalt build. Nothing ran on a TV. That the TV player offers `seekTo` and `loadVideoById` is an assumption; without them the position is set on the video element and there is no reload.
+
+## Complete telemetry inventory (2026-12-26)
+
+Owner request: review all the unnecessary telemetry at once, without touching sign-in, and close the faults still listed. Base `4a8f6b2`. The full table, with sources, is in [FLUXSHIELD.md](FLUXSHIELD.md#método-de-la-fuente-a-la-tv).
+
+| Layer read | Found open at the base | Now | Delivery |
+|---|---|---|---|
+| Page requests | `api/stats/qoe`, `player_204`, `play.googleapis.com/log`, `log_event` on `youtube.googleapis.com` | Blocked | Rules `1798308291` |
+| Page security policy reports | `csp.withgoogle.com`, `youtube.com/cspreport` | Blocked. The request type reaches the filter as `ping` | Same rules |
+| Cobalt page interfaces (every `.mojom` under `cobalt/browser`) | Whether Android killed the app for memory in the previous session | Always answered as no (patch 0026) | APK |
+| Cobalt and Chromium uploads (every fixed address in the Cobalt, metrics, variations, crash and reliability sources) | None: the metrics address is never contacted, no variations service is created, certificate audits are off and crash uploads were cut by patch 0016 | Unchanged | None |
+| Android and VireoPlayTV's own requests | No usage statistics | Unchanged | None |
+
+- **Correction.** This record said that `qoe` was left alone because it affects streaming quality and that no list blocks it in general. No source read supports the first claim, and a reference list does block it.
+- **Left open on purpose.** `playback` and `watchtime` are the history. `atr` is the client check, and blocking it was linked to lower public view counts in 2025. Memory readings, screen size and device name stay available to the page: they configure the client or name the TV when pairing.
+- **Stuck load.** `seekTo` and `loadVideoById` do not appear in the two TV projects read, so the reload no longer depends on them: without `loadVideoById`, the client's own watch command opens the title at the same second. A new test covers a player with neither method.
+- **Not changed.** A media host that does not answer at the start still costs about 5 seconds, after which the client moves to another. Shortening it means changing the address of every video before it starts, with more to lose than those seconds.
+- **Checks.** 99 Rust tests in debug and release, `fmt`, `clippy`, `npm run check` on Node 22 (not the pinned 26.15.1), the upstream rule check and the native Java, codec and content service tests. Sign-in, device pairing code, client check and Widevine provisioning addresses are asserted as allowed. Patch 0026 applies on `bfcce9d`; no other patch touches the added file. The upstream browser tests that simulate a memory kill would no longer pass.
+- **Not verified.** The Cobalt build and a TV. YouTube is not reachable from this environment, so which of the new addresses the current TV client uses is unknown. On a TV check playback, quality, history, resume point and sign-in.
+

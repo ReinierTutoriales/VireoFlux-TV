@@ -23,6 +23,8 @@ import { encodeResponseOptions } from '../../modules/content/response-options.js
 import { StreamStartGuard } from '../../modules/content/stream-start-guard.js';
 import { effectiveVideoCodec, VireoPlayRuntime } from './vireoplay-runtime.js';
 import { alternateAudioRole, currentAudioTrackId, findPlayerApi, findPlayerWith } from './player-api.js';
+import { speedCeiling } from './speed-quality.js';
+import { StallWatch } from './stall-watch.js';
 import { latestValueSync } from './latest-value-sync.js';
 import {
   disablePlayerResizeAnimation,
@@ -356,7 +358,17 @@ interface PlayerStatsElement extends Element {
   getVideoData?: () => { video_id?: unknown } | undefined;
   getAvailableQualityLevels?: () => unknown;
   setPlaybackQualityRange?: (minQuality: string, maxQuality: string) => void;
+  seekTo?: (seconds: number, allowSeekAhead: boolean) => void;
+  loadVideoById?: (videoId: string, startSeconds: number) => void;
 }
+
+/** A speed held this long is the viewer's choice; steps on the way to it change nothing. */
+const RATE_SETTLE_MS = 1200;
+/** First observation of a fixed level, and the ones that follow it for the rest of the video. */
+const FIRST_FRAME_WINDOW_MS = 8000;
+const FRAME_WINDOW_MS = 30_000;
+/** Long windows in a row that must lose frames: a scene change or a busy moment is not a reason. */
+const LOSSY_WINDOWS = 2;
 
 /** Regular frame intervals averaged when the player reports no frame rate. */
 const FPS_PROBE_FRAMES = 12;
@@ -580,6 +592,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     getBridgeContext: bridgeContext,
     onDiagnosticError: (message) => log('module.error', { message }),
     onAdBreak: () => streamStart.noteAdBreak(),
+    getContentLength: () => contentLength(),
     onOpenQueuedVideo: (item) => {
       channel.noteQueued(item.videoId);
       return openVideo(item);
@@ -680,6 +693,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     fixed: boolean;
     outputGeneration: number;
     ceiling: string | undefined;
+    slowed: boolean;
   }>();
 
   /**
@@ -713,11 +727,35 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     hasStarted: () => currentTitle === null || (runtime.player.getBoundVideo(currentTitle)?.readyState ?? 0) > 0,
     isVisible: () => doc.visibilityState !== 'hidden',
   });
+  const stall = new StallWatch({
+    canRecover: (video) => currentTitle !== null && protectedTitle === null && !video.mediaKeys && video.isConnected &&
+      !video.paused && !video.ended && video.error === null && doc.visibilityState !== 'hidden' &&
+      view.navigator?.onLine !== false && !findAdStateElement(video)?.classList.contains('ad-showing') &&
+      (video.readyState === 0 || runtime.player.getActiveVideo() === video),
+    seek: (video) => {
+      const player = findPlayer(video, 'seekTo');
+      if (player?.seekTo) player.seekTo(video.currentTime, true);
+      else video.currentTime = Number(video.currentTime);
+    },
+    reload: (video) => {
+      if (currentTitle === null) return false;
+      const position = Number.isFinite(video.duration) ? video.currentTime : 0;
+      const player = findPlayer(video, 'loadVideoById');
+      // A player without the method leaves the client's own command, the one a chosen card sends.
+      if (!player?.loadVideoById) return tvAdapter?.dispatchWatchVideo(currentTitle, position) ?? false;
+      player.loadVideoById(currentTitle, position);
+      return true;
+    },
+    onStep: (step) => log('playback.stallRecovery', { step }),
+  });
   let startTimer: ReturnType<typeof setTimeout> | undefined;
+  let rateTimer: ReturnType<typeof setTimeout> | undefined;
   signal.addEventListener('abort', () => {
     cancelRecovery();
     streamStart.cancel();
+    stall.settle();
     clearTimeout(startTimer);
+    clearTimeout(rateTimer);
   }, { once: true });
 
   // Drop only a range we set on this player. Forget it before a possibly reentrant call.
@@ -730,6 +768,27 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       try { last.setter.call(player, 'auto', 'auto'); } catch { /* Leave the player in control. */ }
     }
   }
+
+  /** Seconds of the title on screen, kept because an ad's own response replaces it during the ad. */
+  let knownLength: { readonly title: string; readonly seconds: number } | undefined;
+  function contentLength(): number | undefined {
+    if (currentTitle === null) return undefined;
+    if (knownLength?.title !== currentTitle) {
+      const details = readPlayerMetadata(doc, currentTitle)?.response['videoDetails'];
+      const seconds = isRecord(details) && details['isLive'] !== true ? Number(details['lengthSeconds']) : NaN;
+      if (!(seconds > 0)) return undefined;
+      knownLength = { title: currentTitle, seconds };
+    }
+    return knownLength.seconds;
+  }
+
+  /** The speed the title plays at, or will play at once it starts or its ad ends. */
+  const viewingRate = (video: HTMLVideoElement): number => {
+    if (video.readyState > 0 && !runtime.stitchedAds.isActive()) return video.playbackRate;
+    return runtime.smartSpeed.resolveTargetRate();
+  };
+  const decodes = (type: string): boolean =>
+    (view as Window & { readonly MediaSource?: typeof MediaSource }).MediaSource?.isTypeSupported(type) === true;
 
   // A protected title can replace its media element or temporarily lose its response during retries.
   let protectedTitle: string | null = null;
@@ -744,8 +803,8 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     const { preferredQuality: pref = 'auto', preferHdr, videoFpsLimit = 'auto' } = runtime.config.get().smartSpeed;
     // A native selection may specify a particular format at this level. Leave it in charge
     // for this title and apply only its portable resolution on subsequent titles.
-    if (playerSelection?.title === currentTitle && playerSelection?.level === pref) return;
-    playerSelection = undefined;
+    const chosenInPlayer = playerSelection?.title === currentTitle && playerSelection?.level === pref;
+    if (!chosenInPlayer) playerSelection = undefined;
     const chosen = QUALITY_API_MAP.get(pref);
     let ceiling = chosen ?? autoCeiling;
     let requested: string | undefined;
@@ -769,6 +828,22 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     } catch {
       // Metadata can disappear during transitions. Keep the normal adaptive range.
     }
+    let slowed = false;
+    try {
+      const rate = viewingRate(video);
+      if (rate > 1 && currentTitle !== null) {
+        const streams = (response ?? readPlayerMetadata(doc, currentTitle)?.response)?.['streamingData'];
+        const level = speedCeiling(adaptiveFormats(streams), rate, requested ?? ceiling, decodes);
+        if (level) {
+          slowed = true;
+          ceiling = level;
+          if (requested) requested = level;
+        }
+      }
+    } catch {
+      // No answer from the engine: the range stays as chosen.
+    }
+    if (chosenInPlayer && !slowed && !qualityByPlayer.get(player)?.slowed) return;
     const [min, max] = requested ? [requested, requested] : ceiling ? ['tiny', ceiling] : ['auto', 'auto'];
     const quality = `${min}..${max}`;
     const previous = qualityByPlayer.get(player);
@@ -785,17 +860,19 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     }
     cancelRecovery();
     const fixed = requested !== undefined && min !== 'tiny';
-    qualityByPlayer.set(player, { setter, sessionId, quality, fixed, ceiling, outputGeneration });
+    qualityByPlayer.set(player, { setter, sessionId, quality, fixed, ceiling, outputGeneration, slowed });
     if (fixed) watchFixedRange(video);
-    log('playback.quality', { session: sessionId, preference: pref, range: quality, outputLines });
+    log('playback.quality', { session: sessionId, preference: pref, range: quality, outputLines, ...(slowed ? { rate: viewingRate(video) } : {}) });
   };
 
   function frameCounters(video: HTMLVideoElement): VideoPlaybackQuality | undefined {
     try { return video.getVideoPlaybackQuality?.(); } catch { return undefined; }
   }
 
-  // A single, session-bound observation per fixed request. No polling or stream restart.
-  function watchFixedRange(video: HTMLVideoElement): void {
+  // Session-bound observations of a fixed level: a short one first, then long ones, because a
+  // decoder can fall behind minutes later, when it heats up or the scene gets harder. The player
+  // adapts by itself in any other range. Frame counters move in bursts, so only shares count.
+  function watchFixedRange(video: HTMLVideoElement, lossy?: number): void {
     if (recoveryTimer !== undefined || video.ended || video.paused || video.seeking || doc.visibilityState === 'hidden') return;
     const player = findPlayer(video, 'setPlaybackQualityRange');
     const range = player && qualityByPlayer.get(player);
@@ -811,12 +888,17 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       const now = frameCounters(video);
       const frames = now && start ? now.totalVideoFrames - start.totalVideoFrames : 0;
       const drops = now && start ? now.droppedVideoFrames - start.droppedVideoFrames : 0;
-      const stalled = video.currentTime === time ||
-        (start && now && now.totalVideoFrames === 0 && video.readyState < 3);
-      if (stalled || (frames >= 120 && drops > frames / 10)) {
-        relaxRange(video, stalled ? 'stall' : 'drops');
+      if (lossy === undefined) {
+        const stalled = video.currentTime === time ||
+          (start && now && now.totalVideoFrames === 0 && video.readyState < 3);
+        if (stalled || (frames >= 120 && drops > frames / 10)) relaxRange(video, stalled ? 'stall' : 'drops');
+        else watchFixedRange(video, 0);
+        return;
       }
-    }, 8000);
+      const windows = frames >= 300 && drops > frames / 10 ? lossy + 1 : 0;
+      if (windows >= LOSSY_WINDOWS) relaxRange(video, 'drops');
+      else watchFixedRange(video, windows);
+    }, lossy === undefined ? FIRST_FRAME_WINDOW_MS : FRAME_WINDOW_MS);
   }
 
   function relaxRange(video: HTMLVideoElement, reason: string): void {
@@ -1087,6 +1169,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     if (currentTitle !== id) {
       currentTitle = id;
       streamStart.watch(id);
+      stall.newTitle();
       adaptive = false;
       adaptiveCeiling = undefined;
     }
@@ -1399,7 +1482,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
     }
     doc.addEventListener('loadstart', (event) => {
       const video = event.target as HTMLVideoElement | null;
-      if (video?.tagName === 'VIDEO' && findPlayer(video, 'setPlaybackQualityRange')) watchStart(video);
+      if (video?.tagName === 'VIDEO' && findPlayer(video, 'setPlaybackQualityRange')) {
+        watchStart(video);
+        if (currentTitle !== null) stall.noteWaiting(video);
+      }
     }, { capture: true, signal });
     const handleBuffering = (event: Event): void => {
       const video = runtime.player.getActiveVideo();
@@ -1408,9 +1494,30 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       if (event.type === 'waiting' && video.currentTime > 0) relaxRange(video, 'waiting');
       else watchFixedRange(video);
     };
-    for (const event of ['waiting', 'stalled', 'play', 'ratechange']) {
+    for (const event of ['waiting', 'stalled', 'play', 'playing', 'ratechange']) {
       doc.addEventListener(event, handleBuffering, { capture: true, signal });
     }
+    // The player's own menu and SmartSpeed both end in this event.
+    doc.addEventListener('ratechange', (event) => {
+      if (event.target !== runtime.player.getActiveVideo()) return;
+      clearTimeout(rateTimer);
+      rateTimer = setTimeout(sync, RATE_SETTLE_MS);
+    }, { capture: true, signal });
+    const noteWaiting = (): void => {
+      const video = runtime.player.getActiveVideo();
+      if (video && !video.paused && !video.ended && (video.readyState < 3 || video.seeking)) stall.noteWaiting(video);
+    };
+    for (const event of ['waiting', 'stalled', 'seeking', 'play']) {
+      doc.addEventListener(event, (e) => {
+        if (e.target === runtime.player.getActiveVideo()) noteWaiting();
+      }, { capture: true, signal });
+    }
+    for (const event of ['playing', 'pause', 'ended']) {
+      doc.addEventListener(event, (e) => {
+        if (e.target === runtime.player.getActiveVideo()) stall.settle();
+      }, { capture: true, signal });
+    }
+    view.addEventListener('online', noteWaiting, { signal });
     for (const event of ['pause', 'seeking', 'ended']) {
       doc.addEventListener(event, (e) => {
         if (e.target === runtime.player.getActiveVideo()) cancelRecovery();
@@ -1440,6 +1547,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
           flushSettingsCopy();
         }
         if (doc.visibilityState === 'visible') {
+          noteWaiting();
           const capabilities = readStartupCapabilities(nativeBridge);
           outputLines = capabilities.displayModeLines;
           const ceiling = autoQualityCeiling(outputLines);

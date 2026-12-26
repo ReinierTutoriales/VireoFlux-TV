@@ -182,3 +182,64 @@ describe('StitchedAdSkipper', () => {
     expect(reported).toBe(2);
   });
 });
+
+describe('ads with a source of their own', () => {
+  function player(source: Partial<HTMLVideoElement>, length: number | undefined = 600) {
+    const root = new FakeRoot();
+    let managed = false;
+    const video = {
+      duration: 30, currentTime: 0.2, seeking: false, mediaKeys: null, ...source, closest: () => root,
+    } as unknown as HTMLVideoElement;
+    const skipper = new StitchedAdSkipper({
+      isEnabled: () => false,
+      isCounting: () => true,
+      contentLength: () => length,
+      playerManaged: () => managed,
+      holdSpeed: () => undefined,
+    });
+    skipper.syncVideo(video);
+    root.classes.add('ad-showing');
+    return { root, video, skipper, protect: () => { managed = true; } };
+  }
+
+  it('ends each ad of a break and leaves the video alone afterwards', () => {
+    const h = player({});
+    h.skipper.onTimeUpdate();
+    expect(h.video.currentTime).toBe(30);
+    expect(h.skipper.deferContentActions()).toBe(true);
+    Object.assign(h.video, { duration: 15, currentTime: 0 });
+    h.skipper.onTimeUpdate();
+    expect(h.video.currentTime).toBe(15);
+    expect(h.skipper.adBreaksShown).toBe(1);
+    h.root.classes.delete('ad-showing');
+    Object.assign(h.video, { duration: 600, currentTime: 4 });
+    h.skipper.onTimeUpdate();
+    expect(h.video.currentTime).toBe(4);
+    expect(h.skipper.deferContentActions()).toBe(false);
+  });
+
+  it('never jumps where the source can be the video', () => {
+    const cases: [Partial<HTMLVideoElement>, number | undefined][] = [
+      [{ duration: 600 }, 600], [{ duration: 100 }, 101], [{ duration: 130 }, 100],
+      [{ duration: 30 }, undefined], [{ duration: NaN }, 600], [{ duration: Infinity }, 600], [{ duration: 400 }, 3000],
+      [{ mediaKeys: {} as MediaKeys }, 600], [{ seeking: true }, 600],
+    ];
+    for (const [source, length] of cases) {
+      const h = player(source, length);
+      if (length === undefined) h.protect();
+      h.skipper.onTimeUpdate();
+      expect(h.video.currentTime).toBe(0.2);
+    }
+  });
+
+  it('gives up on a player that returns to its ad', () => {
+    const h = player({});
+    let jumps = 0;
+    for (let i = 0; i < 20; i += 1) {
+      h.video.currentTime = 1;
+      h.skipper.onTimeUpdate();
+      if (h.video.currentTime === 30) jumps += 1;
+    }
+    expect(jumps).toBe(6);
+  });
+});

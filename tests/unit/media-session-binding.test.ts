@@ -1613,3 +1613,196 @@ it.each(['highlight', 'manual', 'expired'])('defers FluxSkip until content resum
     await runtime.dispose();
   }
 });
+
+it('lowers a level the TV cannot decode at the chosen speed and returns to it at normal speed', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const video = Object.assign(videoFixture(), { closest: () => player, isConnected: true });
+  const format = (quality: string, height: number, width: number) =>
+    ({ quality, height, width, fps: 60, mimeType: 'video/webm; codecs="vp9"' });
+  const player = {
+    setPlaybackQualityRange: vi.fn(),
+    getPlayerResponse: () => ({
+      videoDetails: { videoId: 'abcDEF12345' },
+      streamingData: { adaptiveFormats: [format('hd2160', 2160, 3840), format('hd1440', 1440, 2560)] },
+    }),
+  };
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible', getElementById: () => player,
+    getElementsByTagName: () => ({ length: 1, item: () => video }), querySelector: () => player,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+    MediaSource: { isTypeSupported: (type: string) =>
+      Number(/framerate=(\d+)/.exec(type)?.[1]) <= (type.includes('height=2160') ? 60 : 150) },
+    VireoPlayNativeBridge: {
+      getDeviceCapabilitiesJson: () => JSON.stringify({ displayMode: { width: 3840, height: 2160 } }),
+    },
+  });
+  Object.assign(view, { top: view });
+  const calls = player.setPlaybackQualityRange.mock.calls;
+  const setRate = (rate: number): void => {
+    video.playbackRate = rate;
+    doc.dispatchEvent(Object.defineProperty(new Event('ratechange'), 'target', { value: video }));
+  };
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.waitFor(() => expect(calls).toEqual([['tiny', 'hd2160']]));
+    vi.useFakeTimers();
+    setRate(1.25);
+    setRate(2);
+    vi.advanceTimersByTime(1100);
+    expect(calls).toHaveLength(1);
+    vi.advanceTimersByTime(200);
+    expect(calls).toEqual([['tiny', 'hd2160'], ['tiny', 'hd1440']]);
+    setRate(1);
+    vi.advanceTimersByTime(1300);
+    expect(calls.at(-1)).toEqual(['tiny', 'hd2160']);
+    expect(calls).toHaveLength(3);
+  } finally {
+    vi.useRealTimers();
+    view.dispatchEvent(new Event('pagehide'));
+  }
+});
+
+it('keeps watching a fixed level and lets it adapt when frames are lost later in the video', async () => {
+  const { ConfigurationStore } = await import('../../core/configuration/configuration-store.js');
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const get = ConfigurationStore.prototype.get;
+  const config = vi.spyOn(ConfigurationStore.prototype, 'get').mockImplementation(function (
+    this: InstanceType<typeof ConfigurationStore>,
+  ) {
+    const s = get.call(this);
+    return { ...s, smartSpeed: { ...s.smartSpeed, preferredQuality: '2160p' as const } };
+  });
+  const frames = { totalVideoFrames: 0, droppedVideoFrames: 0 };
+  const video = Object.assign(videoFixture(), {
+    closest: () => player, isConnected: true, getVideoPlaybackQuality: () => ({ ...frames }),
+  });
+  const player = {
+    setPlaybackQualityRange: vi.fn(), getAvailableQualityLevels: () => ['hd2160', 'hd1080'],
+    getPlayerResponse: () => ({ videoDetails: { videoId: 'abcDEF12345' } }),
+  };
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible', getElementById: () => player,
+    getElementsByTagName: () => ({ length: 1, item: () => video }), querySelector: () => player,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+  });
+  Object.assign(view, { top: view });
+  const calls = player.setPlaybackQualityRange.mock.calls;
+  const play = (seconds: number, dropped: number): void => {
+    video.currentTime += seconds;
+    frames.totalVideoFrames += seconds * 60;
+    frames.droppedVideoFrames += dropped;
+    vi.advanceTimersByTime(seconds * 1000);
+  };
+  vi.useFakeTimers();
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual([['hd2160', 'hd2160']]);
+    play(8, 0);
+    play(30, 0);
+    play(30, 600); // one bad stretch is not a reason
+    play(30, 0);
+    play(30, 600);
+    expect(calls).toHaveLength(1);
+    play(30, 600);
+    expect(calls).toEqual([['hd2160', 'hd2160'], ['tiny', 'hd2160']]);
+  } finally {
+    vi.useRealTimers();
+    view.dispatchEvent(new Event('pagehide'));
+    config.mockRestore();
+  }
+});
+
+it('gets the title on screen out of a load that never ends, and leaves ads and pauses alone', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const classes = new Set<string>();
+  const player = {
+    seekTo: vi.fn(), loadVideoById: vi.fn(),
+    getPlayerResponse: () => ({ videoDetails: { videoId: 'abcDEF12345' } }),
+    classList: { contains: (name: string) => classes.has(name) },
+  };
+  const video = Object.assign(videoFixture(), {
+    closest: () => player, isConnected: true, parentElement: player, currentTime: 42,
+  });
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible', getElementById: () => player,
+    getElementsByTagName: () => ({ length: 1, item: () => video }), querySelector: () => player,
+  });
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+  });
+  Object.assign(view, { top: view });
+  const send = (name: string): void => {
+    doc.dispatchEvent(Object.defineProperty(new Event(name), 'target', { value: video }));
+  };
+  const state = video as unknown as { readyState: number; paused: boolean };
+  vi.useFakeTimers();
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.advanceTimersByTimeAsync(0);
+    state.readyState = 2;
+    classes.add('ad-showing');
+    send('waiting');
+    vi.advanceTimersByTime(30_000);
+    classes.clear();
+    send('waiting');
+    vi.advanceTimersByTime(5000);
+    state.paused = true;
+    send('pause');
+    vi.advanceTimersByTime(30_000);
+    expect(player.seekTo).not.toHaveBeenCalled();
+    state.paused = false;
+    send('waiting');
+    vi.advanceTimersByTime(12_000);
+    expect(player.seekTo.mock.calls).toEqual([[42, true]]);
+    expect(player.loadVideoById).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(12_000);
+    expect(player.loadVideoById.mock.calls).toEqual([['abcDEF12345', 42]]);
+  } finally {
+    vi.useRealTimers();
+    view.dispatchEvent(new Event('pagehide'));
+  }
+});
+
+it('reloads a stuck title with the client command when the player has no load method', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const player = {
+    getPlayerResponse: () => ({ videoDetails: { videoId: 'abcDEF12345' } }),
+    classList: { contains: () => false },
+  };
+  const seeks: number[] = [];
+  const video = Object.assign(videoFixture(), {
+    closest: () => player, isConnected: true, parentElement: player,
+  });
+  Object.defineProperty(video, 'currentTime', { get: () => 42.7, set: (value: number) => { seeks.push(value); } });
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible', getElementById: () => player,
+    getElementsByTagName: () => ({ length: 1, item: () => video }), querySelector: () => player,
+  });
+  const resolveCommand = vi.fn(() => true);
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+    _yttv: { main: { instance: { resolveCommand } } },
+  });
+  Object.assign(doc, { defaultView: view });
+  Object.assign(view, { top: view });
+  vi.useFakeTimers();
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.advanceTimersByTimeAsync(0);
+    (video as unknown as { readyState: number }).readyState = 2;
+    doc.dispatchEvent(Object.defineProperty(new Event('waiting'), 'target', { value: video }));
+    vi.advanceTimersByTime(12_000);
+    expect(seeks).toEqual([42.7]);
+    expect(resolveCommand).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(12_000);
+    expect(resolveCommand.mock.calls).toEqual([[{ watchEndpoint: { videoId: 'abcDEF12345', startTimeSeconds: 42 } }]]);
+  } finally {
+    vi.useRealTimers();
+    view.dispatchEvent(new Event('pagehide'));
+  }
+});

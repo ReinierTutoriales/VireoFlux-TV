@@ -1224,7 +1224,7 @@ mod tests {
                 c"https://www.youtube.com/api/stats/qoe?cpn=a",
                 c"xmlhttprequest",
                 c"GET",
-                false,
+                true,
             ),
         ] {
             let blocked = unsafe {
@@ -1600,6 +1600,14 @@ mod tests {
             "https://youtubei.googleapis.com/youtubei/v1/log_event",
             "https://youtubei.googleapis.com/youtubei/v1/log_event?alt=json",
             "https://youtubei.googleapis.com/youtubei/v1/player/ad_break?key=1",
+            "https://youtube.googleapis.com/youtubei/v1/log_event?alt=json",
+            "https://play.googleapis.com/log",
+            "https://play.googleapis.com/play/log?format=raw",
+            "https://www.youtube.com/player_204?event=x",
+            "https://www.youtube.com/api/stats/qoe",
+            "https://s.youtube.com/api/stats/qoe?event=streamingstats&fmt=337",
+            "https://csp.withgoogle.com/csp/youtube_tv",
+            "https://www.youtube.com/cspreport",
         ] {
             assert!(page_blocks(handle, url, ""), "{url}");
         }
@@ -1612,6 +1620,14 @@ mod tests {
             "https://youtubei.googleapis.com/youtubei/v1/player",
             "https://youtubei.googleapis.com/youtubei/v1/browse",
             "https://www.youtube.com/api/stats/watchtime?a=1",
+            "https://s.youtube.com/api/stats/playback?a=1",
+            "https://www.youtube.com/api/stats/delayplay?a=1",
+            "https://www.youtube.com/api/stats/atr?a=1",
+            "https://www.youtube.com/youtubei/v1/att/get",
+            "https://jnn-pa.googleapis.com/$rpc/google.internal.waa.v1.Waa/Create",
+            "https://oauth2.googleapis.com/token",
+            "https://www.youtube.com/o/oauth2/device/code",
+            "https://www.googleapis.com/certificateprovisioning/v1/devicecertificates/create",
         ] {
             assert!(!page_blocks(handle, url, ""), "{url}");
         }
@@ -1678,6 +1694,44 @@ mod tests {
             String::from_utf8(out).unwrap(),
             mixed.replace(&format!("{AD},"), "")
         );
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn an_ad_slot_outside_a_list_goes_without_leaving_empty_tiles() {
+        const AD: &str = r#"{"adSlotRenderer":{"slotId":1,"nested":[{"adSlotRenderer":2}]}}"#;
+        let handle = default_handle();
+        let cases = [
+            // Alone in a container, and beside other members.
+            (
+                format!(r#"{{"masthead":{AD},"v":1}}"#),
+                r#"{"masthead":{},"v":1}"#,
+            ),
+            (
+                r#"{"a":1,"adSlotRenderer":{"x":1},"v":2}"#.to_string(),
+                r#"{"a":1,"v":2}"#,
+            ),
+            // In a list the whole tile goes, as before.
+            (
+                format!(r#"{{"contents":[{AD},{{"tileRenderer":1}}]}}"#),
+                r#"{"contents":[{"tileRenderer":1}]}"#,
+            ),
+            (
+                format!(
+                    r#"{{"contents":[{{"richItemRenderer":{{"content":{AD}}}}},{{"tileRenderer":1}}]}}"#
+                ),
+                r#"{"contents":[{"tileRenderer":1}]}"#,
+            ),
+        ];
+        for endpoint in ["browse", "search", "next"] {
+            let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}");
+            for (body, kept) in &cases {
+                let (status, out) = prune(handle, &url, "", body.as_bytes());
+                assert_eq!(status, VireoplayResponseStatus::Pruned, "{endpoint} {body}");
+                assert_eq!(String::from_utf8(out).unwrap(), *kept);
+            }
+        }
         // SAFETY: This is the only owner.
         unsafe { vireoplay_content_filter_destroy(handle) };
     }

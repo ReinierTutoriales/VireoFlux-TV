@@ -35,9 +35,10 @@ Las capas actúan en este orden. Cada una cubre lo que se escapa de la anterior:
 | 1. Red | La petición publicitaria no sale. | `initplayback` con `oad`, `player/ad_break`, `get_midroll_info` y dominios publicitarios. Tras ver un anuncio en pantalla, también el [inicio combinado](#cierre-del-inicio-combinado). |
 | 2. Marca de la solicitud | El servidor recibe que la reproducción va sin anuncios. | `player`, `get_watch` y `reel/reel_item_watch`. Si el servidor rechaza la marca, [cambia de forma](#cambio-de-forma-al-pedir-el-vídeo). |
 | 3. Poda de la respuesta | Los anuncios programados desaparecen antes de que la página los lea. | `player`, `get_watch`, `reel/*` y `navigation/resolve_url`. Las tarjetas, en Inicio, búsqueda, siguiente, guía y Shorts, también cuando ocupan solas un `richItemRenderer`, `richSectionRenderer` o `shelfRenderer`. |
-| 4. Espera SABR | El vídeo no se queda parado por un anuncio que ya no está. | Respuestas de flujo de hasta 4096 bytes. |
+| 4. Espera SABR | El vídeo no se queda parado por un anuncio que ya no está. | Respuestas de flujo de hasta 4096 bytes. Si no declaran su tamaño, solo las 32 primeras de cada reproducción (desde 0.1.27). |
 | 5. Cosmética | Se ocultan restos visuales de la página. | Ajuste opcional. |
-| 6. Aceleración residual | Un anuncio unido al flujo pasa silenciado y acelerado. | Solo con `ad-showing`. Apagada por defecto. |
+| 6. Fin del anuncio | Un anuncio que llega a la pantalla con su propia fuente de vídeo se lleva a su final. | Con `ad-showing` y FluxShield activo, sin ajuste aparte (desde 0.1.27). Ver [Anuncios que llegan a la pantalla](#anuncios-que-llegan-a-la-pantalla). |
+| 7. Aceleración residual | Un anuncio unido al flujo pasa silenciado y acelerado. | Solo con `ad-showing`. Apagada por defecto. |
 
 La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el inventario con la lista empaquetada: si una fuente añade una ruta o alguien retira una regla, falla y obliga a decidir.
 
@@ -57,11 +58,49 @@ La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el invent
 | Librerías de Google Play (mensajes de texto, ubicación y su base común) | El [parche 0028](../engine/cobalt/patches/0028-no-google-play-services.patch) deja de enlazarlas. Requiere APK. |
 | Métricas internas de Cobalt, y registros de fallos y bloqueos que la página puede pedir | El parche 0026 no se los entrega a la página, así que no importa adónde los enviara. Requiere APK. |
 | Nombre del aparato y ámbito de certificación | Permitido: el primero identifica la TV al enlazar el móvil y el segundo forma parte del cliente certificado. |
-| `api/stats/playback`, `watchtime`, `delayplay` | Permitido: mantienen el historial y el punto donde se dejó el vídeo. |
-| `api/stats/qoe`, `api/stats/atr` | Permitido: calidad de la reproducción y comprobación del cliente. Ninguna lista de referencia los bloquea para todos los casos. |
+| `api/stats/qoe` | Bloqueado desde la generación 1798308291. Informa del códec, el ancho de banda, los cortes y los errores de cada vídeo. |
+| `play.googleapis.com/log`, `youtube.com/player_204`, `log_event` en `youtube.googleapis.com` | Bloqueado desde la misma generación. |
+| Avisos de la política de seguridad de la página (`csp.withgoogle.com`, `youtube.com/cspreport`) | Bloqueado desde la misma generación. Van aparte de los informes del navegador y pueden describir elementos añadidos por la app. |
+| Si Android cerró la app por falta de memoria en la sesión anterior | El parche 0026 responde siempre que no. Requiere APK. |
+| `api/stats/playback`, `watchtime` | Permitido: son el historial y el punto donde se dejó el vídeo. Cortarlos los quita. |
+| `api/stats/delayplay` | Permitido: repite el vídeo y la sesión que ya lleva `playback`, así que cortarlo no oculta nada. |
+| `api/stats/atr` | Permitido: es la comprobación del cliente. Dos listas lo bloquearon en 2025, se relacionó con una caída de las visitas contadas a los canales y la regla se retiró. |
+| `att/get`, `jnn-pa.googleapis.com`, `oauth2`, `accounts.google.com`, alta de Widevine en `www.googleapis.com` | Permitido: comprobación del cliente, inicio de sesión y licencias. |
 | Sonda `*-panelresearch.googlevideo.com` | Permitida: su fallo es lo que inicia el registro en el panel, y ese registro sí está bloqueado. |
 
-**Lo que no se hace y por qué.** No se bloquea `initplayback` sin `oad` de entrada: puede ser contenido. Solo se cierra si un anuncio llega a la pantalla. No se retienen respuestas de vídeo sin longitud: obligaría a copiar todo el vídeo en la TV. No se quita `adSlotRenderer` como miembro suelto: dejaría un objeto vacío en la lista y la página puede fallar. No se tocan `daiConfig` ni `adBreakHeartbeatParams`, que no programan por sí solos un anuncio que hayamos observado. Estos casos se reabren con una lectura de «Actividad» o una captura.
+**Lo que envía VireoPlayTV por su cuenta.** Ninguna función envía estadísticas de uso.
+
+| Función | Destino | Qué viaja |
+|---|---|---|
+| FluxSkip y FluxClarity | `sponsor.ajay.app`, `dearrow-thumb.ajay.app` | Sin cookies. Para segmentos y títulos, solo el principio de un resumen del identificador. Para una miniatura, el identificador del vídeo. |
+| Reglas y actualizaciones | `raw.githubusercontent.com`, `api.github.com`, `github.com` | Descarga, sin identificador del aparato. |
+| Copia de ajustes | Copia de seguridad de Android | Los ajustes de la app, si la TV tiene activada la copia. |
+
+**De dónde sale cada decisión** (consultado el 2026-12-26).
+
+| Dato | Fuente |
+|---|---|
+| `qoe` se puede cortar | [AdGuard, specific.txt](https://github.com/AdguardTeam/AdguardFilters/blob/683cb94391c5458c8c581b9acb6051d621570048/SpywareFilter/sections/specific.txt), línea 6321, lo bloquea en `youtube.com`. EasyPrivacy bloquea una de sus formas. [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore/blob/4e0f0f40370836c3388721b7b781da6d5ece173b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/track/TrackingApi.java), usado en Android TV, solo envía `playback` y `watchtime` y mantiene el historial. |
+| `player_204` y `play.googleapis.com/log` | AdGuard, misma revisión: `specific.txt`, línea 6324, y `mobile.txt`, líneas 1276 y 1277. |
+| `playback` mantiene el historial | EasyPrivacy [retiró su regla](https://github.com/easylist/easylist/commit/b3e33b360dce8d4c79fd93879cce4f30cd285075) porque rompía el historial. |
+| `atr` y las visitas | [Análisis de Jeff Geerling](https://www.jeffgeerling.com/blog/2025/digging-deeper-youtubes-view-count-discrepancy). EasyPrivacy conserva la regla comentada. |
+| Avisos de la política de seguridad | Diseño propio. Ninguna lista revisada los nombra para YouTube y no se ha capturado su envío en una TV. |
+| TizenTube y youtube-webos | Su código no corta ningún envío de telemetría: solo quitan anuncios de las respuestas. |
+
+**Lo que no se hace y por qué.** No se bloquea `initplayback` sin `oad` de entrada: puede ser contenido. Solo se cierra si un anuncio llega a la pantalla. No se retienen todas las respuestas de vídeo sin longitud, solo las primeras de cada reproducción: hacerlo siempre obligaría a copiar todo el vídeo en la TV. No se recorta la espera en respuestas de más de 4096 bytes: ya traen vídeo, y ahí la espera es el ritmo normal de descarga, no la de un anuncio retirado. `adSlotRenderer` como miembro suelto se quita desde 0.1.27 con `!vf-prune-loose`: si define una tarjeta de una lista, se va la tarjeta entera. Los motores anteriores dejarían un objeto vacío, por eso leen esa línea como comentario. No se tocan `daiConfig` ni `adBreakHeartbeatParams`, que no programan por sí solos un anuncio que hayamos observado. Estos casos se reabren con una lectura de «Actividad» o una captura.
+
+## Anuncios que llegan a la pantalla
+
+Si un anuncio escapa a las capas de red, hay dos casos y se distinguen por la duración de la fuente que se está reproduciendo:
+
+| Caso | Cómo se reconoce | Qué se hace |
+|---|---|---|
+| Anuncio con fuente propia | `ad-showing`, fuente de 180 segundos o menos y al menos 5 segundos más corta que el vídeo, según los datos del propio vídeo | Se salta al final del anuncio. Hasta 6 saltos por pausa. |
+| Anuncio cosido por el servidor dentro del vídeo | `ad-showing` y una fuente tan larga como el vídeo, o más | No se salta: se perdería vídeo. Queda la aceleración residual, si está encendida. |
+
+No se salta en contenido protegido, en directos ni cuando se desconoce la duración del vídeo. Un anuncio más largo que el vídeo tampoco se salta. El servidor puede contar el salto como anuncio no visto; no se ha medido si reacciona. Código: [stitched-ad-skipper.ts](../modules/playback/stitched-ad-skipper.ts).
+
+**El anuncio cosido no lo resuelve nadie de los revisados** (tabla de origen). El cliente recibe un solo flujo, sin marca pública de dónde empieza y acaba el anuncio.
 
 ## Cierre del inicio combinado
 
@@ -107,6 +146,9 @@ Este es el único sitio donde se nombran las fuentes de esta capa. El código, l
 | Señal de rechazo: anuncios y espera | [Morphe, WebsiteSession.java](https://github.com/MorpheApp/morphe-patches/blob/99002f12e624a9003d5379faf25a22adb9d04aa1/extensions/shared-youtube/library/src/main/java/app/morphe/extension/shared/spoof/WebsiteSession.java), líneas 340 a 396 y 2379 a 2402 | Si el servidor retiene el vídeo por los anuncios, prueba la forma siguiente. | Se exigen las dos señales en el mismo arranque, dos veces, porque en TV no se ha medido cada una. |
 | `isInlinePlaybackNoAd` | [uAssets, quick-fixes.txt](https://github.com/uBlockOrigin/uAssets/blob/5923f050f2111f345b3635afeefaf1c35ec585b2/filters/quick-fixes.txt), línea 98 (ahora comentada); [explicación del mecanismo](https://iter.ca/post/yt-adblock/) | La usó en escritorio y la retiró. | Sigue primera: es la que funciona en TV desde 0.1.24. |
 | `lactMilliseconds` | Morphe, misma referencia (`AD_RULE_INACTIVE_USER`); AdGuard, línea 1119, en la web móvil. Base en TV: [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore/blob/4e0f0f40370836c3388721b7b781da6d5ece173b/youtubeapi/src/test/resources/youtube-requests.http), líneas 515 y 1410, solicitudes de la app de TV de 2021 y 2023 | En web, pone la hora actual en milisegundos. El cliente de TV envía este campo en cada vídeo con su valor real. | Valor fijo de la misma magnitud, en la regla. Cambia el valor de un campo que el servidor ya espera de la TV. |
+| Tarjeta publicitaria suelta | [VAG11TV, vag11.user.js](https://github.com/VAG11/VAG11TV) en `cobalt/`, rama principal | Borra `adSlotRenderer` a cualquier profundidad, también como miembro suelto, en Inicio de una TV real. | `!vf-prune-loose` en las reglas y retirada de la tarjeta completa en el motor nativo. |
+| Anuncio con fuente propia | Diseño propio. [Explicación de los flujos separados](https://iter.ca/post/yt-adblock/) | Describe que anuncio y vídeo van en flujos distintos. | Salto al final según la duración, sin alterar funciones de la página. |
+| Anuncio cosido en el flujo | Sin solución en TizenTube, TizenTube Cobalt, NoTubeTV, VAG11TV, SmartTube ni Morphe | No lo detectan ni lo saltan. [SmartTube](https://github.com/yuliskov/MediaServiceCore) solo respeta la espera del servidor. | Silencio y velocidad mientras dura `ad-showing`, opcional. |
 
 **Visto y no incluido.** `params` = `oAEBogYBLg` (uAssets, línea 27): se probó como tercera forma y se retiró el mismo día; es de la web de escritorio y ninguna de las solicitudes de TV revisadas lleva `params`. `eAFgAQ`: AdGuard corrige después un arranque silenciado (línea 1088). `adPlaybackContext.pyv`: Morphe documenta que la web de escritorio responde con un vídeo no reproducible. `clientScreen: CHANNEL`: ambas listas lo limitan al cliente web. [Reabrir el vídeo en una sesión nueva](https://github.com/brave/adblock-lists/blob/da2714a1d53221a6377a8e4c939291646dc26673/brave-unbreak.txt): la regla estaba desactivada en su propia lista y exigiría controlar el reproductor desde la página.
 
@@ -146,7 +188,7 @@ Está en FluxShield, bajo «Versión de reglas». Suma lo ocurrido desde que se 
 | Solicitudes de reproducción sin nada que cambiar | El cuerpo ya estaba marcado, no trae el contexto de reproducción o no es JSON legible, por ejemplo si va comprimido con otro método. |
 | Esperas recortadas | Veces que `!vf-sabr` redujo una espera. Con cero y pantalla negra al empezar, mirar la fila siguiente. |
 | Formas de pedir vídeo sin anuncios rechazadas | Con 1 está en uso la forma 2 y con 2 la forma 3. Con 3 se agotaron y volvió la primera. Si aparece a menudo, anotar el número y revisar el orden de las reglas. |
-| Respuestas de vídeo sin longitud | Respuestas SABR que no declaran su tamaño: pasan sin comprobar la espera. |
+| Respuestas de vídeo sin longitud | Respuestas SABR que no declaran su tamaño. Desde 0.1.27 se comprueba la espera en las 32 primeras de cada reproducción; las demás pasan sin comprobar. |
 | Pausas publicitarias en pantalla | Veces que el reproductor activó `ad-showing` durante la reproducción, con la aceleración encendida o apagada. Varios anuncios seguidos cuentan como una. Es el dato que confirma que un anuncio escapó. |
 | Excepción antigua de filtrado | Debe valer cero desde 0.1.24. En clientes anteriores indicaba una excepción aplicable a la ruta, sin confirmar que hubiera publicidad. |
 | Con error del servidor, en otro formato, demasiado grandes o ilegibles | Respuestas que una regla nombra y pasaron intactas. El motivo indica la ruta del código que hay que revisar. |
@@ -161,7 +203,7 @@ Decisión del propietario: FluxShield bloquea la publicidad igual en todo el con
 2. El motor evalúa la URL, el origen y el tipo de recurso. La excepción general de Google Video protege el contenido legítimo. La regla específica de inicialización tiene prioridad. Comprueba los seis órdenes de `source=youtube`, `c=TVHTML5` y `oad` con cualquier valor: positivo, cero, vacío, lista o lista codificada. uBlock Origin tampoco mira el valor. Un nombre parecido, como `notoad`, no coincide.
 3. Con FluxShield activo, `!vf-request` intenta marcar `isInlinePlaybackNoAd` en el contexto de reproducción de una solicitud a `player`, `get_watch` o `reel/reel_item_watch`. En las dos últimas el contexto puede ir dentro de `playerRequest`. `!vf-prune` elimina campos como `adPlacements`, `adSlots` y `playerAds` en las rutas configuradas. El analizador calcula los rangos antes de compactar el búfer. Avanza por el texto en palabras de memoria y solo compara las claves cuya longitud coincide con la de alguna regla; las pruebas `word_scan_stops_where_a_byte_scan_does` y `keys_whose_length_shares_a_bit_are_still_compared` fijan que decide lo mismo que byte a byte. Ante datos incompatibles o fuera de presupuesto se conserva la respuesta. Una regla para JSON no cubre automáticamente HTML, otros dominios ni una solicitud con otro cuerpo.
 4. `!vf-sabr` limita determinadas esperas a 500 ms según la regla actual. No identifica anuncios. El filtrado cosmético oculta elementos de la página. FluxSkip gestiona segmentos comunitarios dentro del contenido y tiene su propio interruptor.
-5. **Acelerar anuncios residuales** está apagado por defecto. Desde 0.1.24 solo interviene si el reproductor señala un anuncio con `ad-showing`. Silencia e intenta 4× o 2×, oculta el indicador de velocidad y los avisos de salto propios durante la intervención y restaura el sonido y la velocidad que aún controla. En contenido protegido deja la velocidad al reproductor. El bloqueo sigue activo en ambos casos. FluxSkip espera la primera actualización de posición del contenido antes de ofrecer saltos o momentos destacados que sigan vigentes.
+5. Con FluxShield activo, un anuncio con fuente propia se lleva a su final. **Acelerar anuncios residuales** está apagado por defecto. Desde 0.1.24 solo interviene si el reproductor señala un anuncio con `ad-showing`. Silencia e intenta 4× o 2×, oculta el indicador de velocidad y los avisos de salto propios durante la intervención y restaura el sonido y la velocidad que aún controla. En contenido protegido deja la velocidad al reproductor. El bloqueo sigue activo en ambos casos. FluxSkip espera la primera actualización de posición del contenido antes de ofrecer saltos o momentos destacados que sigan vigentes.
 6. La selección de códec, HDR, calidad y audio sigue una ruta independiente. Conserva los formatos y las licencias protegidas. Una lista larga de formatos no demuestra DRM. No modifiques la gestión de claves ni bloquees el dominio completo de vídeo para corregir una regla.
 
 ## Dependencias y adaptaciones que hay que conservar

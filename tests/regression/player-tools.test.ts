@@ -360,6 +360,32 @@ describe('FluxDim', () => {
     dim.dispose();
   });
 
+  it('changes the volume without waking a dimmed or black screen', () => {
+    vi.useFakeTimers();
+    try {
+      const { doc, view } = fakeDocument();
+      const playback = new PlaybackStateMachine();
+      const dim = new FluxDim({ document: doc, playback, getDimAfterMinutes: () => 5 });
+      const { sessionId } = playback.startSession({ videoId: 'abcDEF12345', durationSec: 600 }).snapshot;
+      playback.updateSession({ sessionId, phase: 'playing' });
+      vi.advanceTimersByTime(5 * 60_000);
+      for (const state of ['dimmed', 'black'] as const) {
+        if (state === 'black') dim.showBlackScreen();
+        for (const name of ['AudioVolumeUp', 'AudioVolumeDown', 'AudioVolumeMute']) {
+          expect(key(view, name).defaultPrevented).toBe(false);
+          expect(dim.getState()).toBe(state);
+        }
+        view.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Unidentified', keyCode: 175 }));
+        expect(dim.getState()).toBe(state);
+      }
+      expect(key(view, 'Enter').defaultPrevented).toBe(true);
+      expect(dim.getState()).toBe('off');
+      dim.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('dims after idle playback, wakes on a consumed key, and follows the playback phase', () => {
     vi.useFakeTimers();
     try {

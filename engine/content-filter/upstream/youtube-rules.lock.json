@@ -438,8 +438,10 @@
     },
     "||youtube.com/api/stats/qoe?*page&ns=yt&fexp=v1%*&event=streamingstats&": {
       "source": "easyprivacy/easyprivacy_specific.txt",
-      "decision": "rejected",
-      "note": "quality-of-experience reporting feeds stream quality decisions; not blocked"
+      "decision": "covered",
+      "note": "||youtube.com/api/stats/qoe^",
+      "as_rule": "||youtube.com/api/stats/qoe^",
+      "sample": "xmlhttprequest\thttps://www.youtube.com/api/stats/qoe?page&ns=yt&fexp=v1%2Ca&event=streamingstats&"
     },
     "||youtube.com/get_video?": {
       "source": "easyprivacy/easyprivacy_specific.txt",
@@ -528,8 +530,9 @@
     },
     "||youtube.googleapis.com/youtubei/v1/log_event?": {
       "source": "easyprivacy/easyprivacy_specific.txt",
-      "decision": "rejected",
-      "note": "host not used by the TV client; its telemetry goes to www.youtube.com and is blocked by the adopted log_event rule"
+      "decision": "adopted",
+      "as": "||youtube.googleapis.com/youtubei/v1/log_event^",
+      "note": "Google measurement; adopted without a TV capture (ADR 0006)"
     },
     "||youtubekids.com/api/stats/ads?": {
       "source": "easyprivacy/easyprivacy_specific.txt",

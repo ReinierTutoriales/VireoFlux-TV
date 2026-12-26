@@ -27,6 +27,10 @@ PIP_PATCH = ROOT / "engine/cobalt/patches/0021-tv-picture-in-picture.patch"
 MODE_PATCH = ROOT / "engine/cobalt/patches/0022-tv-display-mode-switch.patch"
 GUARD_PATCH = ROOT / "engine/cobalt/patches/0023-startup-guard-pause.patch"
 GUARD_TARGET = "cobalt/shell/android/java/src/dev/cobalt/shell/StartupGuard.java"
+OUTPUT_WATCH_PATCH = ROOT / "engine/cobalt/patches/0031-picture-output-watch.patch"
+OUTPUT_WATCH_TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoPlayOutputWatch.java"
+VSYNC_PATCH = ROOT / "engine/cobalt/patches/0032-vsync-after-a-mode-switch.patch"
+VSYNC_TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/media/VideoFrameReleaseTimeHelper.java"
 APK_TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoPlayUpdater.java"
 METHODS = ("sanitizeResponseOptions", "classifyCommunityUrl", "isValidCommunityToken", "isValidEtag", "acceptedImageMime")
 CONSTANTS = (
@@ -876,6 +880,8 @@ def main() -> None:
     run_display_mode_test()
     run_picture_in_picture_test()
     run_startup_guard_test()
+    run_output_watch_test()
+    run_vsync_test()
 
 
 def extract_block(source: str, header: str) -> str:
@@ -1143,6 +1149,146 @@ def run_picture_in_picture_test() -> None:
         "public class PictureInPictureTest extends BaseActivity {\n" + body + PIP_MAIN + "}\n"
     )
     run_java_class("PictureInPictureTest", java, PIP_DOUBLES)
+
+
+
+OUTPUT_WATCH_DOUBLES = {
+    "android/content/BroadcastReceiver.java": "package android.content; public abstract class BroadcastReceiver {"
+    " public abstract void onReceive(Context context, Intent intent); }",
+    "android/content/Context.java": "package android.content; public class Context {"
+    ' public static final String AUDIO_SERVICE = "audio"; public BroadcastReceiver receiver;'
+    " public final android.media.AudioManager audio = new android.media.AudioManager();"
+    " public Intent registerReceiver(BroadcastReceiver r, IntentFilter f) { receiver = r; return null; }"
+    " public void unregisterReceiver(BroadcastReceiver r) {"
+    ' if (receiver != r) throw new AssertionError("not registered"); receiver = null; }'
+    " public Object getSystemService(String name) { return audio; } }",
+    "android/content/Intent.java": "package android.content; public class Intent { final int state;"
+    " public Intent(int state) { this.state = state; }"
+    " public String getAction() { return android.media.AudioManager.ACTION_HDMI_AUDIO_PLUG; }"
+    " public int getIntExtra(String name, int fallback) { return state; } }",
+    "android/content/IntentFilter.java": "package android.content; public class IntentFilter {"
+    " public IntentFilter(String action) {} }",
+    "android/media/AudioDeviceInfo.java": "package android.media; public class AudioDeviceInfo {"
+    " public static final int TYPE_HDMI = 9, TYPE_HDMI_ARC = 10, TYPE_HDMI_EARC = 29; final int type;"
+    " public AudioDeviceInfo(int type) { this.type = type; } public int getType() { return type; } }",
+    "android/media/AudioManager.java": "package android.media; public class AudioManager {"
+    ' public static final String ACTION_HDMI_AUDIO_PLUG = "plug", EXTRA_AUDIO_PLUG_STATE = "state";'
+    " public static final int GET_DEVICES_OUTPUTS = 2; public int[] types = {9};"
+    " public AudioDeviceInfo[] getDevices(int flags) {"
+    " return java.util.Arrays.stream(types).mapToObj(AudioDeviceInfo::new).toArray(AudioDeviceInfo[]::new); } }",
+    "android/os/Build.java": "package android.os; public class Build { public static class VERSION {"
+    " public static int SDK_INT = 34; } public static class VERSION_CODES { public static final int S = 31; } }",
+    "android/os/Looper.java": "package android.os; public class Looper {"
+    " public static Looper getMainLooper() { return null; } }",
+    "android/os/Handler.java": "package android.os; public class Handler { public static Runnable pending; public static long delay;"
+    " public Handler(Looper looper) {}"
+    " public boolean postDelayed(Runnable task, long ms) {"
+    ' if (pending != null) throw new AssertionError("two timers"); pending = task; delay = ms; return true; }'
+    " public void removeCallbacks(Runnable task) { pending = null; }"
+    " public static void run() { Runnable task = pending; pending = null; if (task != null) task.run(); } }",
+}
+
+OUTPUT_WATCH_MAIN = r"""
+import android.content.Context;
+import android.content.Intent;
+import android.os.Handler;
+
+public class OutputWatchTest {
+  static final StringBuilder seen = new StringBuilder();
+  static void expect(String want) {
+    if (!seen.toString().equals(want)) throw new AssertionError(want + " but " + seen);
+    seen.setLength(0);
+  }
+  static void plug(Context context, int state) { context.receiver.onReceive(context, new Intent(state)); }
+  public static void main(String[] args) {
+    var context = new Context();
+    var watch = new VireoPlayOutputWatch(visible -> seen.append(visible ? '+' : '-'));
+
+    // A TV panel reports no HDMI output; that alone is not a loss.
+    watch.start(context, true);
+    plug(context, 0);
+    Handler.run();
+    expect("");
+
+    // A box: a mode change cuts HDMI for a moment, and a TV that is off stays away.
+    plug(context, 1);
+    plug(context, 0);
+    if (Handler.pending == null || Handler.delay != 4000) throw new AssertionError("no wait");
+    plug(context, 1);
+    if (Handler.pending != null) throw new AssertionError("timer left");
+    plug(context, 0);
+    plug(context, 0);
+    Handler.run();
+    expect("-");
+    watch.onDisplay(true);
+    expect("");
+    plug(context, 1);
+    expect("+");
+
+    // A sound bar on the return channel of a TV can go away while the picture stays.
+    context.audio.types = new int[] {2, 10};
+    plug(context, 1);
+    plug(context, 0);
+    Handler.run();
+    expect("");
+
+    // The display, on any device.
+    watch.onDisplay(false);
+    Handler.run();
+    expect("-");
+    watch.onDisplay(true);
+    expect("+");
+    watch.onDisplay(false);
+    watch.stop();
+    Handler.run();
+    expect("");
+    if (context.receiver != null) throw new AssertionError("receiver left");
+    watch.stop();
+    watch.start(context, false);
+    Handler.run();
+    expect("-");
+  }
+}
+"""
+
+
+def run_output_watch_test() -> None:
+    source = added_source((OUTPUT_WATCH_PATCH,), OUTPUT_WATCH_TARGET).replace("package dev.cobalt.coat;", "", 1)
+    doubles = OUTPUT_WATCH_DOUBLES | {"VireoPlayOutputWatch.java": source}
+    run_java_class("OutputWatchTest", OUTPUT_WATCH_MAIN, doubles)
+
+
+def run_vsync_test() -> None:
+    source = added_source((VSYNC_PATCH,), VSYNC_TARGET, ("+", " "))
+    # A listener earlier in the file names the method too.
+    source = source[source.index("  private void updateVsyncDuration") :]
+    run_java_class("VsyncTest", "public class VsyncTest {\n" + extract_method(source, "updateVsyncDuration") + r"""
+  static final long NANOS_PER_SECOND = 1000000000L;
+  static double rate = 60;
+  static class DisplayUtil { static double getDefaultDisplayRefreshRate() { return rate; } }
+  static class Sampler { int samples; void resample() { samples++; } }
+  final Sampler mVsyncSampler = new Sampler();
+  long mVsyncDurationNs = 16666666;
+  boolean mVsyncChanged;
+  void expect(long duration, boolean changed, int samples) {
+    if (mVsyncDurationNs != duration || mVsyncChanged != changed || mVsyncSampler.samples != samples) {
+      throw new AssertionError(mVsyncDurationNs + " " + mVsyncChanged + " " + mVsyncSampler.samples);
+    }
+  }
+  public static void main(String[] args) {
+    var helper = new VsyncTest();
+    helper.updateVsyncDuration();
+    helper.expect(16666666, false, 0);
+    rate = -1;
+    helper.updateVsyncDuration();
+    helper.expect(16666666, false, 0);
+    rate = 24;
+    helper.updateVsyncDuration();
+    helper.updateVsyncDuration();
+    helper.expect(41666666, true, 1);
+  }
+}
+""")
 
 
 if __name__ == "__main__":

@@ -133,6 +133,8 @@ export interface VireoPlayRuntimeOptions {
   };
   /** An ad break reached the screen while FluxShield was on. */
   readonly onAdBreak?: () => void;
+  /** Seconds the requested video lasts, by its own metadata, also while an ad is on screen. */
+  readonly getContentLength?: () => number | undefined;
 }
 
 /**
@@ -259,6 +261,7 @@ export class VireoPlayRuntime {
       isCounting: () => this.config.get().contentFilter.enabled,
       ...(options?.onAdBreak ? { onAdBreak: options.onAdBreak } : {}),
       playerManaged: () => this.smartSpeed.isPlayerManaged,
+      ...(options?.getContentLength ? { contentLength: options.getContentLength } : {}),
       holdSpeed: (held) => {
         this.smartSpeed.setHeld(held);
         if (held) this.ui.clearSkipPrompt();
