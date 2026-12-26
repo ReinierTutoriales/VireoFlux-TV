@@ -21,3 +21,4 @@ cosmetic.vireoplay.invalid#@#.vireoplay-exempted-slot
 !vf-prune browse element shelfRenderer.tvhtml5ShelfRendererType="TVHTML5_SHELF_RENDERER_TYPE_SHORTS" if feed.shorts
 !vf-sabr backoff-max 500
 !vf-request no-ad-playback unless ads.fast-forward
+!vf-request-fallback vireoplayFallback=true

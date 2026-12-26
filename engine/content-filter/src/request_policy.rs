@@ -14,13 +14,21 @@
 //! optionally followed by `unless <option>`, which older engines read as a comment. The body is
 //! copied verbatim except for one member: `isInlinePlaybackNoAd` is inserted as `true`, or a
 //! `false` value is replaced. Any uncertainty (another URL, malformed JSON, excessive size or
-//! depth, no `contentPlaybackContext` object, a repeated or escaped key, a value that is not a
-//! boolean) leaves the request unchanged.
+//! depth, no `contentPlaybackContext` object, a repeated or escaped key, a value of another type)
+//! leaves the request unchanged.
+//!
+//! The server can stop honoring that mark. Lines `!vf-request-fallback <path>=<value>` name other
+//! members that ask for the same, tried in order as [`crate::rotation`] rejects the active one.
+//! The path is relative to the player request. With `?=` a request that already has the member
+//! keeps it and gets the first form instead. Each request carries one form, never several.
 
 use adblock::request::Request;
 use adblock::url_parser::parse_url;
 
-use crate::response::{FAST_FORWARD, Options};
+use std::time::Instant;
+
+use crate::response::{self, FAST_FORWARD, Options};
+use crate::rotation::{PlayerResponse, Rotation};
 
 pub(crate) fn allows_ad_request<'a>(
     request: &Request,
@@ -78,24 +86,80 @@ const COMBINED_URLS: [&str; 2] = [
 ];
 /// Deepest nesting the scanner follows.
 const MAX_DEPTH: usize = 64;
-/// Member inserted into `contentPlaybackContext`.
-const MARK: &[u8] = br#""isInlinePlaybackNoAd":true"#;
-/// Most bytes a rewrite adds: the member and one comma.
-pub(crate) const MAX_GROWTH: usize = MARK.len() + 1;
-/// Keys from the top level of a combined request down to the member. A player request is the
-/// object under the first key.
-const COMBINED_PATH: [&[u8]; 4] = [
-    b"playerRequest",
-    b"playbackContext",
-    b"contentPlaybackContext",
-    b"isInlinePlaybackNoAd",
-];
+/// Most bytes a rewrite adds: the longest member a rule may name and one comma.
+pub(crate) const MAX_GROWTH: usize = 256;
+/// First word of a line that adds a fallback form.
+const FALLBACK_PREFIX: &str = "!vf-request-fallback";
+/// Most forms of a snapshot, the first one included.
+const MAX_FORMS: usize = 8;
+/// Where a combined request can nest the player request.
+const NESTED: &str = "playerRequest";
 
-/// The `!vf-request no-ad-playback` rule of a snapshot.
+/// One way to ask for playback without ads: a member and its value.
 #[derive(Debug, PartialEq, Eq)]
+struct Form {
+    /// Keys down to the member, starting with [`NESTED`]; a player request skips that one.
+    path: Vec<Vec<u8>>,
+    /// `"key":value`, as it is inserted.
+    member: Vec<u8>,
+    /// Offset of the value in `member`.
+    value_at: usize,
+    /// With `?=`, a request that already has the member keeps it.
+    keep_existing: bool,
+}
+
+impl Form {
+    fn new(path: &str, value: &str, keep_existing: bool) -> Option<Self> {
+        let path: Vec<_> = std::iter::once(NESTED)
+            .chain(path.split('.'))
+            .map(|key| key.as_bytes().to_vec())
+            .collect();
+        if path.len() > MAX_DEPTH || !path.iter().all(|key| response::is_token(key)) {
+            return None;
+        }
+        let value = response::parse_literal(value)?;
+        let mut member = Vec::with_capacity(MAX_GROWTH);
+        member.push(b'"');
+        member.extend_from_slice(path.last()?);
+        member.extend_from_slice(b"\":");
+        let value_at = member.len();
+        member.extend_from_slice(&value);
+        (member.len() < MAX_GROWTH).then_some(Self {
+            path,
+            member,
+            value_at,
+            keep_existing,
+        })
+    }
+
+    /// The form of `!vf-request no-ad-playback`.
+    fn no_ad_playback() -> Option<Self> {
+        let path = "playbackContext.contentPlaybackContext.isInlinePlaybackNoAd";
+        Self::new(path, "true", false)
+    }
+
+    /// Reads `<path>=<value>` or `<path>?=<value>`.
+    fn parse(text: &str) -> Option<Self> {
+        let (path, value) = text.split_once('=')?;
+        match path.strip_suffix('?') {
+            Some(path) => Self::new(path, value, true),
+            None => Self::new(path, value, false),
+        }
+    }
+
+    fn value(&self) -> &[u8] {
+        &self.member[self.value_at..]
+    }
+}
+
+/// The `!vf-request` rules of a snapshot.
+#[derive(Debug)]
 pub(crate) struct NoAdPlayback {
     /// With `unless <option>`, the mark applies only while that option is absent.
     unless: Option<String>,
+    /// The mark first, then its fallbacks in order.
+    forms: Vec<Form>,
+    rotation: Rotation,
 }
 
 impl NoAdPlayback {
@@ -103,33 +167,93 @@ impl NoAdPlayback {
     pub(crate) fn active(&self, options: &Options) -> bool {
         self.unless.as_deref().is_none_or(|name| !options.has(name))
     }
+
+    /// The edit that marks a playback request, or `None` when the body must stay unchanged,
+    /// including when it is already marked. A request the active form does not fit gets the first
+    /// one, and its answer then says nothing about the active form.
+    pub(crate) fn mark(&self, url: &str, body: &[u8]) -> Option<Edit<'_>> {
+        let first = &self.forms[0];
+        let active = self.rotation.active();
+        if let Some(edit) = plan(url, body, first, &self.forms[active]) {
+            self.rotation.requested();
+            return Some(edit);
+        }
+        (active != 0).then(|| plan(url, body, first, first))?
+    }
+
+    /// Reads what the answer to a playback request says about the active form.
+    pub(crate) fn observe_response(&self, url: &str, body: &[u8]) {
+        if applies(url)
+            && self.rotation.awaits_response()
+            && let Some(outcome) = response::player_response(body)
+        {
+            self.rotation.responded(outcome, Instant::now());
+        }
+    }
+
+    /// Records that the server answered a playback request with an error.
+    pub(crate) fn observe_error(&self, url: &str) {
+        if applies(url) {
+            self.rotation
+                .responded(PlayerResponse::Refused, Instant::now());
+        }
+    }
+
+    /// Records that a streaming response asked for a wait above the cap.
+    pub(crate) fn observe_wait(&self) {
+        self.rotation.held(Instant::now());
+    }
+
+    /// Forms rejected since these rules loaded.
+    pub(crate) fn rejected_forms(&self) -> usize {
+        self.rotation.rejected()
+    }
 }
 
-/// Reads the optional `!vf-request` line of a verified rule list. Returns `Some(None)` without
-/// such a line, `Some(Some(rule))` with one valid line, and `None` when the line is malformed or
-/// repeated, so a broken release is rejected as a whole.
+/// Reads the optional `!vf-request` line of a verified rule list and its fallbacks. Returns
+/// `Some(None)` without such a line, `Some(Some(rule))` with valid lines, and `None` when one is
+/// malformed, repeated or a fallback without its rule, so a broken release is rejected as a whole.
+/// Engines without fallbacks read their lines as comments.
 pub(crate) fn parse_rule(list: &str) -> Option<Option<NoAdPlayback>> {
-    let mut rule = None;
+    let mut mark = None;
+    let mut fallbacks = Vec::new();
     for line in list.lines() {
         let mut words = line.split_whitespace();
-        if words.next() != Some(RULE_PREFIX) {
-            continue;
-        }
-        let unless = match (words.next(), words.next(), words.next(), words.next()) {
-            (Some("no-ad-playback"), None, None, None) => None,
-            (Some("no-ad-playback"), Some("unless"), Some(name), None)
-                if Options::is_name(name) =>
-            {
-                Some(name.to_owned())
+        match words.next() {
+            Some(RULE_PREFIX) if mark.is_none() => {
+                mark = Some(
+                    match (words.next(), words.next(), words.next(), words.next()) {
+                        (Some("no-ad-playback"), None, None, None) => None,
+                        (Some("no-ad-playback"), Some("unless"), Some(name), None)
+                            if Options::is_name(name) =>
+                        {
+                            Some(name.to_owned())
+                        }
+                        _ => return None,
+                    },
+                );
             }
-            _ => return None,
-        };
-        if rule.is_some() {
-            return None;
+            Some(RULE_PREFIX) => return None,
+            Some(FALLBACK_PREFIX) => match (words.next(), words.next()) {
+                (Some(text), None) => fallbacks.push(Form::parse(text)?),
+                _ => return None,
+            },
+            _ => {}
         }
-        rule = Some(NoAdPlayback { unless });
     }
-    Some(rule)
+    let Some(unless) = mark else {
+        return fallbacks.is_empty().then_some(None);
+    };
+    let mut forms = vec![Form::no_ad_playback()?];
+    forms.append(&mut fallbacks);
+    if forms.len() > MAX_FORMS {
+        return None;
+    }
+    Some(Some(NoAdPlayback {
+        unless,
+        rotation: Rotation::new(forms.len()),
+        forms,
+    }))
 }
 
 /// Whether `url` is `endpoint`, with or without a query.
@@ -147,66 +271,83 @@ pub(crate) fn applies(url: &str) -> bool {
     is_endpoint(url, PLAYER_URL) || is_combined(url)
 }
 
-/// One change to the body.
+/// One change to the body: `start..end` gives way to the member of the form or to its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Edit {
-    /// Insert the member at this offset, just after `{`, with a comma when members follow.
-    Insert { at: usize, comma: bool },
-    /// Replace the `false` value at `start` with `true`.
-    Replace { start: usize },
+pub(crate) struct Edit<'f> {
+    start: usize,
+    end: usize,
+    text: &'f [u8],
+    /// A comma follows an inserted member when others come after it.
+    comma: bool,
 }
 
-impl Edit {
+impl Edit<'_> {
     /// Length of the rewritten body.
-    pub(crate) fn output_len(self, body_len: usize) -> usize {
-        match self {
-            Edit::Insert { comma, .. } => body_len + MARK.len() + usize::from(comma),
-            // `false` becomes `true`.
-            Edit::Replace { .. } => body_len - 1,
-        }
+    pub(crate) fn output_len(&self, body_len: usize) -> usize {
+        body_len - (self.end - self.start) + self.text.len() + usize::from(self.comma)
     }
 
     /// Writes `body` with this edit into `out`, which holds exactly [`Edit::output_len`] bytes.
-    pub(crate) fn write(self, body: &[u8], out: &mut [u8]) {
-        let (head, middle, tail): (&[u8], &[&[u8]], &[u8]) = match self {
-            Edit::Insert { at, comma } => (
-                &body[..at],
-                if comma { &[MARK, b","] } else { &[MARK] },
-                &body[at..],
-            ),
-            Edit::Replace { start } => (&body[..start], &[b"true"], &body[start + 5..]),
-        };
+    pub(crate) fn write(&self, body: &[u8], out: &mut [u8]) {
+        let comma: &[u8] = if self.comma { b"," } else { b"" };
         let mut at = 0;
-        for part in std::iter::once(head)
-            .chain(middle.iter().copied())
-            .chain(std::iter::once(tail))
-        {
+        for part in [&body[..self.start], self.text, comma, &body[self.end..]] {
             out[at..at + part.len()].copy_from_slice(part);
             at += part.len();
         }
     }
 }
 
-/// The edit that marks a playback request, or `None` when the body must stay unchanged, including
-/// when it is already marked.
-pub(crate) fn plan(url: &str, body: &[u8]) -> Option<Edit> {
+/// Plans `form` on the player request of `body`, wherever it is. The path of `mark` finds it: the
+/// playback context sits in the player request, and without one the body is not a playback.
+fn plan<'f>(url: &str, body: &[u8], mark: &Form, form: &'f Form) -> Option<Edit<'f>> {
     if !applies(url) || body.is_empty() || body.len() > MAX_REQUEST_BYTES {
         return None;
     }
-    let top_level = scan(body, &COMBINED_PATH[1..])?;
-    let target = match top_level {
-        Target::Absent if is_combined(url) => scan(body, &COMBINED_PATH)?,
-        found => found,
+    let nested = scan(body, &mark.path[1..])? == Target::Absent;
+    if nested && !is_combined(url) {
+        return None;
+    }
+    let skipped = usize::from(!nested);
+    if nested && scan(body, &mark.path)? == Target::Absent {
+        return None;
+    }
+    let (start, end, text, comma) = match scan(body, &form.path[skipped..])? {
+        Target::Absent => return None,
+        Target::Missing { at, comma } => (at, at, form.member.as_slice(), comma),
+        Target::Present { start, end } => {
+            let current = &body[start..end];
+            if form.keep_existing || current == form.value() {
+                return None;
+            }
+            // Another type means the member no longer is what the rule describes.
+            if kind(current)? != kind(form.value())? {
+                return None;
+            }
+            (start, end, form.value(), false)
+        }
     };
-    match target {
-        Target::Edit(edit) => Some(edit),
-        Target::Absent | Target::Marked => None,
+    Some(Edit {
+        start,
+        end,
+        text,
+        comma,
+    })
+}
+
+/// Type of a scalar JSON token, or `None` for an object, an array or `null`.
+fn kind(token: &[u8]) -> Option<u8> {
+    match token.first()? {
+        b't' | b'f' => Some(b'b'),
+        b'"' => Some(b's'),
+        b'-' | b'0'..=b'9' => Some(b'n'),
+        _ => None,
     }
 }
 
 /// Reads the whole body and reports what is at the end of `path`, or `None` when it is unsafe
 /// to edit.
-fn scan(body: &[u8], path: &[&[u8]]) -> Option<Target> {
+fn scan(body: &[u8], path: &[Vec<u8>]) -> Option<Target> {
     let mut scanner = Scanner {
         path,
         bytes: body,
@@ -222,15 +363,16 @@ fn scan(body: &[u8], path: &[&[u8]]) -> Option<Target> {
 /// What the scanner found at the end of the path.
 #[derive(Clone, Copy, PartialEq)]
 enum Target {
-    /// No `contentPlaybackContext` object, so nothing to mark.
+    /// No object to hold the member.
     Absent,
-    /// The member is already `true`.
-    Marked,
-    Edit(Edit),
+    /// The object lacks the member, which goes at this offset, just after `{`.
+    Missing { at: usize, comma: bool },
+    /// The member has the value in this range.
+    Present { start: usize, end: usize },
 }
 
 struct Scanner<'a> {
-    path: &'a [&'a [u8]],
+    path: &'a [Vec<u8>],
     bytes: &'a [u8],
     pos: usize,
     target: Target,
@@ -272,17 +414,17 @@ impl<'a> Scanner<'a> {
     fn object(&mut self, depth: usize, level: Option<usize>) -> Option<()> {
         self.expect(b'{')?;
         let after_open = self.pos;
-        // The object that receives the member: `contentPlaybackContext`.
+        // The object that receives the member.
         let receiver = level == Some(self.path.len() - 1);
         if receiver {
             // Two such objects would make the target ambiguous.
             if self.target != Target::Absent {
                 return None;
             }
-            self.target = Target::Edit(Edit::Insert {
+            self.target = Target::Missing {
                 at: after_open,
                 comma: false,
-            });
+            };
         }
         self.skip_ws();
         if self.peek()? == b'}' {
@@ -290,10 +432,10 @@ impl<'a> Scanner<'a> {
             return Some(());
         }
         if receiver {
-            self.target = Target::Edit(Edit::Insert {
+            self.target = Target::Missing {
                 at: after_open,
                 comma: true,
-            });
+            };
         }
         let mut seen = false;
         loop {
@@ -301,7 +443,7 @@ impl<'a> Scanner<'a> {
             let key = self.string()?;
             self.skip_ws();
             self.expect(b':')?;
-            let wanted = level.map(|index| self.path[index]);
+            let wanted = level.map(|index| self.path[index].as_slice());
             if let Some(wanted) = wanted {
                 // An escaped key could spell the wanted key without matching it byte for byte.
                 if key.contains(&b'\\') {
@@ -317,16 +459,10 @@ impl<'a> Scanner<'a> {
             if receiver && wanted == Some(key) {
                 self.skip_ws();
                 let start = self.pos;
-                self.target = match self.peek()? {
-                    b't' => {
-                        self.literal(b"true")?;
-                        Target::Marked
-                    }
-                    b'f' => {
-                        self.literal(b"false")?;
-                        Target::Edit(Edit::Replace { start })
-                    }
-                    _ => return None,
+                self.value(depth + 1, None)?;
+                self.target = Target::Present {
+                    start,
+                    end: self.pos,
                 };
             } else {
                 let child = match level {
@@ -428,7 +564,12 @@ mod tests {
     }
 
     fn mark(url: &str, body: &str) -> Option<String> {
-        let edit = plan(url, body.as_bytes())?;
+        mark_with(&Form::no_ad_playback().unwrap(), url, body)
+    }
+
+    fn mark_with(form: &Form, url: &str, body: &str) -> Option<String> {
+        let first = Form::no_ad_playback().unwrap();
+        let edit = plan(url, body.as_bytes(), &first, form)?;
         let mut out = vec![0; edit.output_len(body.len())];
         edit.write(body.as_bytes(), &mut out);
         Some(String::from_utf8(out).unwrap())
@@ -547,24 +688,86 @@ mod tests {
     }
 
     #[test]
-    fn growth_is_bounded() {
-        let body = r#"{"playbackContext":{"contentPlaybackContext":{"a":1}}}"#;
-        let edit = plan(URL, body.as_bytes()).unwrap();
-        assert_eq!(edit.output_len(body.len()), body.len() + MAX_GROWTH);
+    fn fallback_forms_edit_the_player_request_that_holds_the_context() {
+        let idle = Form::parse(
+            r#"playbackContext.contentPlaybackContext.lactMilliseconds="1798000000000""#,
+        )
+        .unwrap();
+        let params = Form::parse(r#"params?="oAEBogYBLg""#).unwrap();
+        let flat = r#"{"videoId":"a","playbackContext":{"contentPlaybackContext":{"lactMilliseconds":"-1","vis":0}}}"#;
+        let nested = format!(r#"{{"playerRequest":{flat},"params":"next"}}"#);
+        let idle_flat = flat.replace(r#""-1""#, r#""1798000000000""#);
+        let params_flat = flat.replacen('{', r#"{"params":"oAEBogYBLg","#, 1);
+        assert_eq!(mark_with(&idle, URL, flat).as_ref(), Some(&idle_flat));
+        assert_eq!(mark_with(&params, URL, flat).as_ref(), Some(&params_flat));
+        for url in COMBINED_URLS {
+            for (form, expected) in [(&idle, &idle_flat), (&params, &params_flat)] {
+                assert_eq!(mark_with(form, url, flat).as_ref(), Some(expected));
+                // The parameters of the outer request are not the ones of the playback.
+                assert_eq!(
+                    mark_with(form, url, &nested),
+                    Some(nested.replace(flat, expected))
+                );
+            }
+        }
+        // A missing member is added; an equal one is left alone.
+        assert_eq!(
+            mark_with(
+                &idle,
+                URL,
+                r#"{"playbackContext":{"contentPlaybackContext":{}}}"#
+            )
+            .as_deref(),
+            Some(
+                r#"{"playbackContext":{"contentPlaybackContext":{"lactMilliseconds":"1798000000000"}}}"#
+            )
+        );
+        assert_eq!(mark_with(&idle, URL, &idle_flat), None);
+        for body in [
+            // Its own parameters say what this playback is.
+            flat.replacen('{', r#"{"params":"8AEB","#, 1),
+            // Not a playback.
+            r#"{"videoId":"a"}"#.to_owned(),
+        ] {
+            assert_eq!(mark_with(&params, URL, &body), None, "{body}");
+        }
+        for other in ["-1", "null", "[]", "{}", "true"] {
+            let body = flat.replace(r#""-1""#, other);
+            assert_eq!(mark_with(&idle, URL, &body), None, "{body}");
+        }
     }
 
     #[test]
-    fn parses_the_rule_line() {
-        assert_eq!(parse_rule("! comment\n||ads.example^"), Some(None));
+    fn growth_is_bounded() {
+        let body = r#"{"playbackContext":{"contentPlaybackContext":{"a":1}}}"#;
+        let longest = MAX_GROWTH - r#""":"","#.len();
+        let form = |length: usize| {
+            let key = "k".repeat(128);
+            Form::parse(&format!(r#"{key}="{}""#, "v".repeat(length - key.len())))
+        };
+        let first = Form::no_ad_playback().unwrap();
+        let form_at_limit = form(longest).unwrap();
+        let edit = plan(URL, body.as_bytes(), &first, &form_at_limit).unwrap();
+        assert_eq!(edit.output_len(body.len()), body.len() + MAX_GROWTH);
+        assert!(form(longest + 1).is_none());
+    }
+
+    #[test]
+    fn parses_the_rule_lines() {
+        let parse = |list: &str| {
+            parse_rule(list).map(|rule| rule.map(|rule| (rule.unless, rule.forms.len())))
+        };
+        assert_eq!(parse("! comment\n||ads.example^"), Some(None));
+        assert_eq!(parse("!vf-request no-ad-playback"), Some(Some((None, 1))));
         assert_eq!(
-            parse_rule("!vf-request no-ad-playback"),
-            Some(Some(NoAdPlayback { unless: None }))
+            parse("  !vf-request no-ad-playback unless ads.fast-forward  "),
+            Some(Some((Some("ads.fast-forward".to_owned()), 1)))
         );
+        let fallback = r#"!vf-request-fallback params?="a-b_1""#;
+        let rule = "!vf-request no-ad-playback";
         assert_eq!(
-            parse_rule("  !vf-request no-ad-playback unless ads.fast-forward  "),
-            Some(Some(NoAdPlayback {
-                unless: Some("ads.fast-forward".to_owned())
-            }))
+            parse(&format!("{fallback}\n{rule}\n{fallback}")),
+            Some(Some((None, 3)))
         );
         for bad in [
             "!vf-request",
@@ -574,9 +777,29 @@ mod tests {
             "!vf-request no-ad-playback unless a b",
             "!vf-request no-ad-playback extra",
             "!vf-request no-ad-playback\n!vf-request no-ad-playback",
+            fallback,
         ] {
-            assert_eq!(parse_rule(bad), None, "{bad}");
+            assert!(parse_rule(bad).is_none(), "{bad}");
         }
+        for bad in [
+            "",
+            "params",
+            "params=",
+            "=true",
+            "?=true",
+            "a..b=true",
+            "a.[]=true",
+            "a=b",
+            "a={}",
+            r#"a="b"c"#,
+            r#"a="\u0041""#,
+            "a=true b",
+        ] {
+            let list = format!("{rule}\n!vf-request-fallback {bad}");
+            assert!(parse_rule(&list).is_none(), "{bad}");
+        }
+        let many = format!("{rule}{}", format!("\n{fallback}").repeat(MAX_FORMS));
+        assert!(parse_rule(&many).is_none());
     }
 
     #[test]

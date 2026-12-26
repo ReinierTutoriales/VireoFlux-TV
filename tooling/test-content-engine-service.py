@@ -114,6 +114,7 @@ using enum ContentEngineCounter;
 std::mutex mutex;
 std::condition_variable changed;
 bool hold = false, reading = false, released = false, marks = true;
+size_t rejected = 0;
 VireoplayResponseStatus next_status = VIREOPLAY_RESPONSE_UNCHANGED;
 
 namespace base {
@@ -160,6 +161,8 @@ VireoplayResponseStatus vireoplay_content_filter_rewrite_request(const Vireoplay
 VireoplayResponseStatus vireoplay_content_filter_prune_response(const VireoplayContentFilter*, const char*, const char*, const uint8_t*, size_t, uint8_t*, size_t, size_t* n) {
   *n = 1; return next_status;
 }
+void vireoplay_content_filter_request_failed(const VireoplayContentFilter*, const char* url) { rejected += !!std::strstr(url, "/player"); }
+size_t vireoplay_content_filter_rejected_forms(const VireoplayContentFilter* filter) { return filter ? rejected : 0; }
 VireoplayResponseStatus vireoplay_settings_entry_insert(const char*, const char*, const uint8_t*, size_t, uint8_t*, size_t, size_t*) {
   return VIREOPLAY_RESPONSE_UNCHANGED;
 }
@@ -219,7 +222,7 @@ int main() {
   service->RecordSkippedResponse(GURL(api + "browse"), kSkippedType);
   service->RecordSkippedResponse(GURL("https://a.googlevideo.com/videoplayback?u=/player"), kSkippedType);
   const std::string expected =
-      "keptByOption=1 playerResponsesCleaned=1 requestsBeforeRules=1 requestsBlocked=1 "
+      "keptByOption=1 playerResponsesCleaned=1 requestFormsRejected=1 requestsBeforeRules=1 requestsBlocked=1 "
       "requestsExamined=2 requestsMarked=1 responsesCleaned=2 responsesUnmatched=1 "
       "skippedSize=1 skippedStatus=1 skippedType=1 skippedUnreadable=1 ";
   assert(service->GetCountersJson() == expected);

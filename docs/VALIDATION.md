@@ -2317,3 +2317,15 @@ Follow-up to the review above, one library at a time, read in the pinned source.
 - **Undetermined.** The source does not say what YouTube decides from these headers. They describe a certified device, so their values are unchanged for YouTube.
 - **Checks.** Both patches come from the pinned files, and no other patch changes those files. The new location factory compiles against stand-ins. No other reference to the removed classes remains in the Java sources of `content` outside tests.
 - **Not verified.** The `android-arm` build, the final list of libraries in the APK and a TV. Upstream tests for the removed providers would no longer build. On a TV check sign-in, phone pairing, voice search and playback.
+
+## Fallback forms of the no-ads request (2026-12-26)
+
+Owner request: stop depending on one way of asking for playback without ads, integrated in FluxShield, documented and without breaking what works. Base `daf43f8`.
+
+- **Sources read.** uBlock Origin quick fixes `5923f05` and AdGuard filters `6e20348` try several request forms in turn on desktop and change when a video is refused; uBlock Origin no longer uses `isInlinePlaybackNoAd` there. Both exclude the TV client from that rotation. No source was found that rotates forms on TV, so the fallbacks are not proven there.
+- **Change.** `request_policy.rs` edits one member named by a rule instead of one fixed member. `rotation.rs` decides when to move on. The contract is in [FLUXSHIELD.md](FLUXSHIELD.md#cambio-de-forma-al-pedir-el-vídeo) and [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md). Rules generation 1798293683, grammar 3, 9,971 bytes. It needs an APK; 0.1.26 and earlier ignore the new lines.
+- **Before and after.** 300,000 generated requests to six endpoints, valid and damaged, went through the 0.1.26 engine and the new one: same status and same bytes in all, 52,935 of them marked. The 0.1.26 engine loads the new list and gives the same result.
+- **Cost.** Callgrind, x86-64: a marked request goes from 43,781 to 82,677 instructions, and the start of a video with a 198 KB player response adds about 0.95 million in total, once per playback. The rest of the traffic adds nothing except one check. The module grows 16,616 bytes (0.4 %).
+- **Tests.** 93 Rust tests in debug and release, `fmt` and `clippy` with Rust 1.101.0. They cover each form, a request nested in a combined one, a single sign, late waits, a refused video, exhausted forms and the whole path through the C ABI. `npm run check` (430 tests, Node 22), the module ABI check on x86-64, the upstream rule check and every `tooling/test-*.py` passed.
+- **Not verified.** The Cobalt build, the new GTest `ChangesTheRequestFormTheServerRejects`, ARMv7 and a TV. YouTube is not reachable from this environment. No independent native review was available.
+- **Known limits.** The first video after a fallback fails shows its error; the next start uses another form. A streaming response without a declared length gives no signal. Ads joined to the video by the server are out of reach of this layer.

@@ -9,6 +9,8 @@
 //! Any uncertainty (malformed JSON, excessive depth or size, unexpected URL) leaves the
 //! response unchanged: pruning fails open and never blocks playback.
 
+use crate::rotation::PlayerResponse;
+
 /// Largest response body that is inspected. Larger bodies pass through unchanged.
 pub(crate) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 /// Deepest nesting that is inspected. Deeper documents pass through unchanged.
@@ -171,7 +173,7 @@ fn is_option_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
 }
 
-fn is_token(bytes: &[u8]) -> bool {
+pub(crate) fn is_token(bytes: &[u8]) -> bool {
     !bytes.is_empty()
         && bytes.len() <= MAX_TOKEN_BYTES
         && bytes
@@ -510,7 +512,7 @@ fn parse_path(text: &str) -> Option<Vec<Step>> {
 
 /// Accepts `true`, `false`, `null`, a plain decimal number or a quoted string without
 /// escapes, kept as the exact raw token to compare.
-fn parse_literal(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn parse_literal(text: &str) -> Option<Vec<u8>> {
     let bytes = text.as_bytes();
     let ok = match bytes {
         b"true" | b"false" | b"null" => true,
@@ -529,6 +531,80 @@ fn parse_literal(text: &str) -> Option<Vec<u8>> {
         }
     };
     ok.then(|| bytes.to_vec())
+}
+
+/// What a player response says: refused, or playable with or without an ad schedule. Looks at the
+/// top level, in `playerResponse` and in the elements of a combined response. `None` when the body
+/// holds no player response or cannot be read.
+pub(crate) fn player_response(body: &[u8]) -> Option<PlayerResponse> {
+    let mut status = None;
+    let mut ads = false;
+    let mut inner = None;
+    items(body.trim_ascii(), |key, value| match key {
+        b"adPlacements" | b"adSlots" | b"playerAds" => ads |= !is_empty_array(value),
+        b"playabilityStatus" => status = Some(value),
+        // An array element has no key.
+        b"" | b"playerResponse" if inner.is_none() => inner = player_response(value),
+        _ => {}
+    })?;
+    let Some(status) = status else {
+        return inner;
+    };
+    let mut refused = false;
+    items(status, |key, value| {
+        refused |= key == b"status" && matches!(value, br#""UNPLAYABLE""# | br#""ERROR""#);
+    })?;
+    Some(if refused {
+        PlayerResponse::Refused
+    } else if ads {
+        PlayerResponse::WithAds
+    } else {
+        PlayerResponse::WithoutAds
+    })
+}
+
+fn is_empty_array(value: &[u8]) -> bool {
+    value
+        .strip_prefix(b"[")
+        .is_some_and(|rest| rest.trim_ascii_start() == b"]")
+}
+
+/// Calls `visit` with the key and raw value of each member of an object, or with an empty key and
+/// the value of each element of an array.
+fn items<'a>(container: &'a [u8], mut visit: impl FnMut(&'a [u8], &'a [u8])) -> Option<()> {
+    let mut scanner = Scanner::new(container, Vec::new(), Vec::new());
+    let close = match scanner.peek()? {
+        b'{' => b'}',
+        b'[' => b']',
+        _ => return None,
+    };
+    scanner.pos += 1;
+    scanner.skip_ws();
+    if scanner.peek()? == close {
+        scanner.pos += 1;
+    } else {
+        loop {
+            let mut key: &[u8] = b"";
+            if close == b'}' {
+                key = scanner.string()?;
+                scanner.skip_ws();
+                scanner.expect(b':')?;
+                scanner.skip_ws();
+            }
+            let start = scanner.pos;
+            scanner.value(1, false)?;
+            visit(key, &container[start..scanner.pos]);
+            scanner.skip_ws();
+            let next = scanner.peek()?;
+            scanner.pos += 1;
+            match next {
+                b',' => scanner.skip_ws(),
+                _ if next == close => break,
+                _ => return None,
+            }
+        }
+    }
+    (scanner.pos == container.len()).then_some(())
 }
 
 struct ElementTest<'r> {
@@ -907,6 +983,55 @@ impl<'a, 'r> Scanner<'a, 'r> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_what_a_player_response_says() {
+        use PlayerResponse::{Refused, WithAds, WithoutAds};
+        let ok = r#""playabilityStatus":{"status":"OK","playableInEmbed":true}"#;
+        for (body, expected) in [
+            (format!("{{{ok}}}"), Some(WithoutAds)),
+            (
+                format!(r#" {{ {ok} , "adSlots" : [ ] , "adPlacements":[]}} "#),
+                Some(WithoutAds),
+            ),
+            (format!(r#"{{"adPlacements":[{{}}],{ok}}}"#), Some(WithAds)),
+            (format!(r#"{{{ok},"playerAds":[1]}}"#), Some(WithAds)),
+            (
+                format!(r#"{{"playerResponse":{{{ok},"adSlots":[1]}},"adSlots":[]}}"#),
+                Some(WithAds),
+            ),
+            (
+                format!(r#"[{{"watchNextResponse":{{}}}},{{"playerResponse":{{{ok}}}}}]"#),
+                Some(WithoutAds),
+            ),
+            (
+                r#"{"playabilityStatus":{"reason":"x","status":"UNPLAYABLE"},"adSlots":[1]}"#
+                    .into(),
+                Some(Refused),
+            ),
+            (
+                r#"{"playabilityStatus":{"status":"ERROR"}}"#.into(),
+                Some(Refused),
+            ),
+            // Signing in or a check solves these; the request form has no part in them.
+            (
+                r#"{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}"#.into(),
+                Some(WithoutAds),
+            ),
+            (r#"{"adPlacements":[1]}"#.into(), None),
+            (
+                r#"{"a":{"playabilityStatus":{"status":"ERROR"}}}"#.into(),
+                None,
+            ),
+            (format!("{{{ok}"), None),
+            (format!("{{{ok}}} x"), None),
+            ("[]".into(), None),
+            (String::new(), None),
+            ("1".into(), None),
+        ] {
+            assert_eq!(player_response(body.as_bytes()), expected, "{body}");
+        }
+    }
 
     #[test]
     fn compacts_in_place_and_refuses_ranges_that_do_not_fit_before_writing() {

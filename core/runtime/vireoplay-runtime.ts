@@ -71,6 +71,7 @@ const SKIP_REASONS = [
   'unmarkedForm',
   'unmarkedContent',
   'streamsWithoutLength',
+  'requestFormsRejected',
 ] as const;
 
 /** Reads the native counters; null when this build has none or the text is not an object. */

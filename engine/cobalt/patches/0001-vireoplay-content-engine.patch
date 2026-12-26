@@ -894,10 +894,10 @@ index 7326022..0c1cb4c 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoplay_content_engine/BUILD.gn b/cobalt/browser/vireoplay_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..4174966
+index 0000000..121e28f
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/BUILD.gn
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,207 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -932,7 +932,9 @@ index 0000000..4174966
 +  "vireoplay_content_filter_generation",
 +  "vireoplay_content_filter_replace",
 +  "vireoplay_content_filter_prune_response",
++  "vireoplay_content_filter_rejected_forms",
 +  "vireoplay_content_filter_request_applies",
++  "vireoplay_content_filter_request_failed",
 +  "vireoplay_content_filter_response_applies",
 +  "vireoplay_content_filter_rewrite_request",
 +  "vireoplay_content_filter_stream_applies",
@@ -1105,10 +1107,10 @@ index 0000000..4174966
 +}
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.cc b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..f5e4838
+index 0000000..e94a86a
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
-@@ -0,0 +1,672 @@
+@@ -0,0 +1,692 @@
 +#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
 +
 +#include <array>
@@ -1642,8 +1644,20 @@ index 0000000..f5e4838
 +void ContentEngineService::RecordSkippedResponse(
 +    const GURL& url,
 +    ContentEngineCounter reason) const {
-+  if (PruneRulesApply(url)) {
-+    Count(reason);
++  if (!PruneRulesApply(url)) {
++    return;
++  }
++  Count(reason);
++  if (reason != ContentEngineCounter::kSkippedStatus) {
++    return;
++  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++  }
++  if (handle) {
++    vireoplay_content_filter_request_failed(handle->get(), url.spec().c_str());
 +  }
 +}
 +
@@ -1689,6 +1703,14 @@ index 0000000..f5e4838
 +    dict.Set(kNames[i], static_cast<double>(
 +                            counters_[i].load(std::memory_order_relaxed)));
 +  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++  }
++  dict.Set("requestFormsRejected",
++           static_cast<double>(vireoplay_content_filter_rejected_forms(
++               handle ? handle->get() : nullptr)));
 +  return base::WriteJson(dict).value_or("{}");
 +}
 +
@@ -1783,10 +1805,10 @@ index 0000000..f5e4838
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.h b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..dfd414c
+index 0000000..b4b5f3f
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,213 @@
 +#ifndef COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1939,7 +1961,8 @@ index 0000000..dfd414c
 +  std::string PruneResponse(const std::string& url, std::string body) const;
 +
 +  // Counts a response that passes through without being read, when a prune rule
-+  // names its endpoint. Other responses, media included, are not counted.
++  // names its endpoint. Other responses, media included, are not counted. An
++  // error status also tells the filter that its request form may be at fault.
 +  void RecordSkippedResponse(const GURL& url, ContentEngineCounter reason) const;
 +
 +  // Counts a request sent without the no-ads mark, when the active rules mark
@@ -1950,7 +1973,8 @@ index 0000000..dfd414c
 +  // Counts a streaming response whose wait was not checked for lack of a length.
 +  void RecordStreamWithoutLength() const;
 +
-+  // Returns the totals as a JSON object of numbers.
++  // Returns the totals as a JSON object of numbers, with the no-ads request
++  // forms the server rejected under the active rules.
 +  std::string GetCountersJson() const;
 +
 +  // Adds the VireoPlayTV category, in the language of `locale` (a system
@@ -2017,10 +2041,10 @@ index 0000000..641def6
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..e0f01e4
+index 0000000..dfb19c2
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,1003 @@
+@@ -0,0 +1,1038 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -2496,6 +2520,41 @@ index 0000000..e0f01e4
 +  service->SetEnabled(false);
 +  EXPECT_EQ(send(kPlayerUrl), original);
 +  service->SetEnabled(true);
++}
++
++TEST_F(ContentEngineEndToEndTest, ChangesTheRequestFormTheServerRejects) {
++  const std::string request =
++      R"({"playbackContext":{"contentPlaybackContext":{"vis":0}}})";
++  auto* service = ContentEngineService::GetInstance();
++  service->ResetForTesting();
++  ASSERT_TRUE(service->EnsureBundledRulesLoaded());
++  const GURL player(kPlayerUrl);
++  auto marked = [&](const std::string& member) {
++    const std::optional<std::vector<uint8_t>> body =
++        service->MarkPlayerRequest(player, base::as_byte_span(request));
++    return body && std::string(body->begin(), body->end()).find(member) !=
++                       std::string::npos;
++  };
++  auto rejected = [service] {
++    const auto json = base::JSONReader::ReadDict(service->GetCountersJson());
++    return json ? json->FindDouble("requestFormsRejected").value_or(-1) : -1;
++  };
++  for (int i = 0; i < 2; ++i) {
++    EXPECT_EQ(rejected(), 0);
++    EXPECT_TRUE(marked("isInlinePlaybackNoAd"));
++    service->PruneResponse(
++        kPlayerUrl,
++        R"({"playabilityStatus":{"status":"OK"},"adSlots":[1]})");
++    service->PruneResponse(
++        "https://rr1---sn-x.googlevideo.com/videoplayback?sabr=1",
++        std::string("\x23\x03\x20\xe0\x5d", 5));
++  }
++  EXPECT_EQ(rejected(), 1);
++  EXPECT_TRUE(marked("vireoplayFallback"));
++  // An error answer drops the fallback; the first form returns.
++  service->RecordSkippedResponse(player, ContentEngineCounter::kSkippedStatus);
++  EXPECT_EQ(rejected(), 2);
++  EXPECT_TRUE(marked("isInlinePlaybackNoAd"));
 +}
 +
 +TEST_F(ContentEngineEndToEndTest, CountsPlaybackThatTheRulesDoNotReach) {
