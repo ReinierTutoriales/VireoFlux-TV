@@ -2275,3 +2275,17 @@ Owner request: let nothing escape, improve privacy and cut Google telemetry as f
 - **Ads that can still pass.** Unchanged: `initplayback` without `oad`, ads joined to the video by the server, compressed or oversized player requests, and streaming responses without a length. Each needs a TV capture before a rule, because the same traffic carries content.
 - **Checks.** 86 Rust tests, formatting and Clippy with Rust 1.101.0, `npm run check` (430 tests, Node 22), the upstream check on lists downloaded today and every `tooling/test-*` passed. The new `AdvertisingId.java` compiles. No other patch changes the three files of patch 0026.
 - **Not verified.** The Cobalt build and a TV. Upstream browser tests that expect metrics to be on, if run, will differ by design. On a TV check start, sign-in, phone pairing and playback.
+
+## Dependencies reviewed for blocking and privacy (2026-12-26)
+
+Owner request: check whether the dependencies improve blocking and privacy. The review earlier the same day looked for fixes and versions, not for what each library can send. Base `cd9ec40`.
+
+- **Google libraries in the APK.** `cobalt_main_java` links the Play services advertising identifier library and its base library. `AdvertisingId.java` was their only caller in Cobalt's own code, so patch 0026 now drops both dependencies. Chromium still links other Play services libraries through its own targets; those were not changed.
+- **Browser reports (patch 0027).** Cobalt's development branch leaves out the Reporting API and Network Error Logging ([#14766](https://github.com/youtube/cobalt/pull/14766)) and measured about 80 KB less APK on `android-arm`. The pin denied the uploads but still kept the policies and the reports. The same `enable_reporting = false` is now set here. The pin already builds its tvOS version without it.
+- **Already absent.** The pin leaves out Chromium's advertising interfaces (Topics, Protected Audience, attribution reports, Shared Storage and private aggregation) with `enable_privacy_sandbox_apis = false`. The storage partition creates none of their managers.
+- **Already carried.** The eight compromised certificate authorities ([#13797](https://github.com/youtube/cobalt/pull/13797)) are patch 0020.
+- **Matcher.** adblock-rust 0.14.0 is the latest release and includes the hostname boundary fix ([#780](https://github.com/brave/adblock-rust/pull/780)). Open proposals [#781](https://github.com/brave/adblock-rust/pull/781), [#782](https://github.com/brave/adblock-rust/pull/782) and [#795](https://github.com/brave/adblock-rust/pull/795) cover hash collisions and `$redirect-rule`, which our list does not use. None blocks more YouTube ads.
+- **Versions.** 73 Rust crates checked, none withdrawn. `flatbuffers`, `itertools`, `smallvec`, `syn` and `thiserror` have a newer major version that their parent crates do not use. npm has nothing newer and no advisory. No npm package reaches the APK as a separate library.
+- **Waiting.** [#14709](https://github.com/youtube/cobalt/pull/14709) removes a trace converter and about 576 KB. It changes tracing sources for a newer Chromium and sends nothing, so it waits for the next pin.
+- **Checks.** The changed files take every patch that touches them, in order. Typecheck, lint, tests, tooling and documentation checks passed.
+- **Not verified.** The `android-arm` build with both changes, the resulting APK size and a TV.

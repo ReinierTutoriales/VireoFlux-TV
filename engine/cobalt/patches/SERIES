@@ -171,7 +171,14 @@
 
 # Purpose: Keep the advertising ID, the engine metrics and the crash and hang records from the page:
 #          a zeroed ID with tracking limited on every Android version, no metrics listener,
-#          histograms or metrics consent, and no pending stability reports.
+#          histograms or metrics consent, and no pending stability reports. The Play services
+#          identifier library leaves the app with its only caller.
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
 # Removal condition: Upstream lets the embedder turn off each of them.
 0026-no-engine-telemetry.patch
+
+# Purpose: Leave the W3C Reporting API and Network Error Logging out of the build, as upstream does on
+#          its development branch (Cobalt #14766). Uploads were already denied without a permission delegate.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Pinned Cobalt includes #14766 or equivalent.
+0027-no-reporting-api.patch

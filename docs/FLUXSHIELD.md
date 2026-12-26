@@ -51,6 +51,8 @@ La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el invent
 | Identificador publicitario de Android | La página recibe un identificador a cero y el seguimiento limitado ([parche 0026](../engine/cobalt/patches/0026-no-engine-telemetry.patch)). Quitar el permiso solo bastaba desde Android 13: en versiones anteriores se entregaba el real. Requiere APK. |
 | Informes de fallos de Cobalt a `clients2.google.com/cr/report` | No pasan por FluxShield: los envía un proceso nativo. El [parche 0016](../engine/cobalt/patches/0016-local-crash-reports.patch) los deja en el aparato. Requiere APK. |
 | Informes de error de red del navegador (`gvt2.com` y similares) | Cobalt ya deniega su envío: no tiene gestor de permisos y Chromium los rechaza. Sin cambios. |
+| Informes del navegador que piden los servidores (Reporting API y Network Error Logging) | Ya se denegaba su envío. El [parche 0027](../engine/cobalt/patches/0027-no-reporting-api.patch) los deja fuera del motor. Requiere APK. |
+| Versión de los servicios de Google Play instalados | Permitido: va en las cabeceras que describen el aparato. No se ha medido qué cambia si falta. |
 | Métricas internas de Cobalt, y registros de fallos y bloqueos que la página puede pedir | El parche 0026 no se los entrega a la página, así que no importa adónde los enviara. Requiere APK. |
 | Nombre del aparato y ámbito de certificación | Permitido: el primero identifica la TV al enlazar el móvil y el segundo forma parte del cliente certificado. |
 | `api/stats/playback`, `watchtime`, `delayplay` | Permitido: mantienen el historial y el punto donde se dejó el vídeo. |
