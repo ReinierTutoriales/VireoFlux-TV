@@ -1,0 +1,12 @@
+diff --git a/cobalt/build/configs/common.gn b/cobalt/build/configs/common.gn
+index 6fcf0ca..50709f2 100644
+--- a/cobalt/build/configs/common.gn
++++ b/cobalt/build/configs/common.gn
+@@ -102,3 +102,7 @@ enable_vectorized_html_scanning = false
+ # Disable Media Remoting (Casting / Remoter Mojo endpoints) for Cobalt.
+ enable_media_remoting = false
+ enable_media_remoting_rpc = false
++
++# No W3C Reporting API or Network Error Logging: servers cannot ask the browser
++# to collect errors and send them (net/features.gni, already off on tvOS).
++enable_reporting = false

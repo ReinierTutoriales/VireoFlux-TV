@@ -5,6 +5,7 @@ import {
 } from '../../core/runtime/document-stylesheet.js';
 import { keyRepeatTracker, type KeyRepeatTracker } from '../../core/runtime/key-repeat.js';
 import { encodeQr, QR_MAX_BYTES } from './flux-qr.js';
+import { FLUX_CATEGORY_COLORS, FLUX_SURFACES } from './flux-tokens.js';
 
 const OVERLAY_ID = 'vireoplay-share-overlay';
 const STYLE_ID = 'vireoplay-share-styles';
@@ -15,17 +16,17 @@ const AUTO_CLOSE_MS = 60_000;
 // same at 720p, 1080p and 4K. The fallback repeats FluxUI's definition for a page without its sheet.
 export const FLUX_SHARE_CSS =
   `#${OVERLAY_ID}{position:fixed;inset:0;z-index:2147483646;display:flex;` +
-  'align-items:center;justify-content:center;background:rgba(0,0,0,.85);color:#e6eeef;' +
+  'align-items:center;justify-content:center;background:rgba(0,0,0,.85);color:' + FLUX_SURFACES.onSurface + ';' +
   'font:500 var(--vf-base,max(14px,min(calc(100vw / 60),calc(100vh / 33.75))))/1.3 var(--vf-font,Roboto,"Noto Sans",sans-serif);' +
   'text-align:start}' +
   `#${OVERLAY_ID} .vf-share-card{display:flex;align-items:center;gap:1.75em;max-width:90vw;box-sizing:border-box;` +
-  'padding:1.5em 2em 1.5em 1.5em;border-radius:1.5em;background:#0f1617}' +
+  `padding:1.5em 2em 1.5em 1.5em;border-radius:1.75em;background:${FLUX_SURFACES.surface}}` +
   `#${OVERLAY_ID} canvas{width:min(12em,50vh);height:auto;border-radius:.75em;flex-shrink:0;image-rendering:pixelated}` +
   `#${OVERLAY_ID} .vf-share-text{display:flex;flex-direction:column;gap:.75em;width:19em;min-width:0}` +
   `#${OVERLAY_ID} .vf-share-title{font-size:1.4375em;font-weight:600;line-height:1.15}` +
   `#${OVERLAY_ID} .vf-share-body{font-weight:400}` +
-  `#${OVERLAY_ID} .vf-share-link{font-size:.8125em;color:#7fd8e6;overflow-wrap:anywhere}` +
-  `#${OVERLAY_ID} .vf-share-hint{font-size:.78125em;font-weight:400;color:#b4c4c7}`;
+  `#${OVERLAY_ID} .vf-share-link{font-size:.8125em;color:${FLUX_CATEGORY_COLORS.Ads.primary};overflow-wrap:anywhere}` +
+  `#${OVERLAY_ID} .vf-share-hint{font-size:.78125em;font-weight:400;color:${FLUX_SURFACES.onSurfaceVariant}}`;
 
 /** Owner donation page (PayPal.Me), shown as given by the owner. */
 export const SUPPORT_URL = 'https://www.paypal.com/paypalme/ReinierTutoriales';

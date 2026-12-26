@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewed": "2026-12-24",
+  "reviewed": "2026-12-26",
   "rules": {
     "*_ad_$media,domain=youtube.com,3p": {
       "source": "ubo/filters.txt",
@@ -16,6 +16,24 @@
       "source": "ubo/quick-fixes.txt",
       "decision": "rejected",
       "note": "bound to a timestamp range; would block every stream once expire reaches 1.8e9 (January 2027)"
+    },
+    "/client_204?$image,other,ping,script": {
+      "source": "easyprivacy/easyprivacy_general.txt",
+      "decision": "adopted",
+      "as": "/client_204?",
+      "note": "Google measurement; adopted without a TV capture (ADR 0006)"
+    },
+    "/csi_204?$image,other,ping,script": {
+      "source": "easyprivacy/easyprivacy_general.txt",
+      "decision": "adopted",
+      "as": "/csi_204?",
+      "note": "Google measurement; adopted without a TV capture (ADR 0006)"
+    },
+    "/gen_204?$image,other,ping,script": {
+      "source": "easyprivacy/easyprivacy_general.txt",
+      "decision": "adopted",
+      "as": "/gen_204?",
+      "note": "Google measurement; adopted without a TV capture (ADR 0006)"
     },
     "://youtube.com/@*?si=$doc,removeparam=si": {
       "source": "ubo/privacy.txt",
@@ -111,11 +129,45 @@
       "as_rule": "||doubleclick.net^$third-party",
       "sample": "script\thttps://g.doubleclick.net/a"
     },
+    "||google-analytics.com/analytics.js$script,xhr,redirect=google-analytics_analytics.js:5": {
+      "source": "ubo/privacy.txt",
+      "decision": "covered",
+      "note": "||google-analytics.com^$third-party",
+      "as_rule": "||google-analytics.com^$third-party",
+      "sample": "script\thttps://www.google-analytics.com/analytics.js"
+    },
+    "||google-analytics.com/cx/api.js$script,redirect=google-analytics.com/cx/api.js:5": {
+      "source": "ubo/privacy.txt",
+      "decision": "covered",
+      "note": "||google-analytics.com^$third-party",
+      "as_rule": "||google-analytics.com^$third-party",
+      "sample": "script\thttps://www.google-analytics.com/cx/api.js"
+    },
+    "||google-analytics.com/ga.js$script,redirect=google-analytics.com/ga.js:5": {
+      "source": "ubo/privacy.txt",
+      "decision": "covered",
+      "note": "||google-analytics.com^$third-party",
+      "as_rule": "||google-analytics.com^$third-party",
+      "sample": "script\thttps://www.google-analytics.com/ga.js"
+    },
+    "||google-analytics.com^$script,third-party,xmlhttprequest": {
+      "source": "easyprivacy/easyprivacy_trackingservers_thirdparty.txt",
+      "decision": "adopted",
+      "as": "||google-analytics.com^$third-party",
+      "note": "Google measurement; adopted without a TV capture (ADR 0006)"
+    },
     "||google.*/pagead/lvz?": {
       "source": "easylist/easylist_thirdparty.txt",
       "decision": "adopted",
       "as": "||google.*/pagead/$third-party",
       "note": "Ad-system host; adopted without a TV capture (ADR 0006)"
+    },
+    "||google.com/gen_204?": {
+      "source": "easyprivacy/easyprivacy_general.txt",
+      "decision": "covered",
+      "note": "/gen_204?",
+      "as_rule": "/gen_204?",
+      "sample": "image\thttps://www.google.com/gen_204?a=1"
     },
     "||google.com/pagead/1p-conversion/": {
       "source": "easyprivacy/easyprivacy_specific.txt",
@@ -166,6 +218,13 @@
       "as_rule": "||googleadservices.com^$third-party",
       "sample": "script\thttps://googleadservices.com/a"
     },
+    "||googleapis.com^*/gen_204?": {
+      "source": "easyprivacy/easyprivacy_general.txt",
+      "decision": "covered",
+      "note": "/gen_204?",
+      "as_rule": "/gen_204?",
+      "sample": "image\thttps://imasdk.googleapis.com/x/gen_204?a=1"
+    },
     "||googlesyndication.com/pagead/": {
       "source": "easylist/easylist_thirdparty.txt",
       "decision": "covered",
@@ -187,6 +246,30 @@
       "as_rule": "||googlesyndication.com^$third-party",
       "sample": "script\thttps://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"
     },
+    "||googletagmanager.com/gtag/js$script,xhr,redirect=googletagmanager_gtm.js:5": {
+      "source": "ubo/privacy.txt",
+      "decision": "covered",
+      "note": "||googletagmanager.com^$third-party",
+      "as_rule": "||googletagmanager.com^$third-party",
+      "sample": "script\thttps://www.googletagmanager.com/gtag/js"
+    },
+    "||googletagmanager.com/gtag/js?id=$removeparam=cx": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "edits the address of a script that our googletagmanager rule blocks"
+    },
+    "||googletagmanager.com/gtag/js?id=$removeparam=gtm": {
+      "source": "ubo/privacy.txt",
+      "decision": "rejected",
+      "note": "edits the address of a script that our googletagmanager rule blocks"
+    },
+    "||googletagmanager.com/gtm.js$script,redirect=googletagmanager_gtm.js:5,domain=~nerc.com": {
+      "source": "ubo/privacy.txt",
+      "decision": "covered",
+      "note": "||googletagmanager.com^$third-party",
+      "as_rule": "||googletagmanager.com^$third-party",
+      "sample": "script\thttps://www.googletagmanager.com/gtm.js"
+    },
     "||googletagservices.com/tag/js/gpt.js$script,xhr,redirect=googletagservices.com/gpt.js:5": {
       "source": "ubo/privacy.txt",
       "decision": "covered",
@@ -205,6 +288,13 @@
       "source": "ubo/filters.txt",
       "decision": "adopted",
       "as": "/^https?:\\/\\/(?:[a-z0-9-]+\\.)*googlevideo\\.com\\/initplayback\\?(?:[^&#]*&)*(?:source=youtube&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*oad=[^&#]*|source=youtube&(?:[^&#]*&)*oad=[^&#]*&(?:[^&#]*&)*c=TVHTML5|c=TVHTML5&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*oad=[^&#]*|c=TVHTML5&(?:[^&#]*&)*oad=[^&#]*&(?:[^&#]*&)*source=youtube|oad=[^&#]*&(?:[^&#]*&)*source=youtube&(?:[^&#]*&)*c=TVHTML5|oad=[^&#]*&(?:[^&#]*&)*c=TVHTML5&(?:[^&#]*&)*source=youtube)(?:[&#]|$)/$xmlhttprequest,important,domain=youtube.com"
+    },
+    "||gstatic.com/gen_204?": {
+      "source": "easyprivacy/easyprivacy_general.txt",
+      "decision": "covered",
+      "note": "/gen_204?",
+      "as_rule": "/gen_204?",
+      "sample": "image\thttps://www.gstatic.com/gen_204?a=1"
     },
     "||gvt2.com^": {
       "source": "easylist/easylist_adservers.txt",

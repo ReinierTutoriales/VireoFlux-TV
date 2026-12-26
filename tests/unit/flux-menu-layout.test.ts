@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigurationStore, InMemoryStorageAdapter } from '../../core/configuration/configuration-store.js';
 import { VireoPlayRuntime } from '../../core/runtime/vireoplay-runtime.js';
-import { actionItem, FluxUIModule, MENU_ROW_IDS } from '../../modules/interface/flux-ui.js';
+import { FLUX_ICONS } from '../../modules/interface/flux-icons.js';
+import { actionItem, FluxUIModule, MENU_ROW_IDS, ROW_ICONS } from '../../modules/interface/flux-ui.js';
 
 /** Menu redesign 2026-12-24: six categories always in view, selectors changed in place. */
 
@@ -71,7 +72,8 @@ const press = async (ui: FluxUIModule, ...keys: string[]): Promise<void> => {
 function focusRow(ui: FluxUIModule, id: string): void {
   const position = ui.pageRows(ui.getView()).indexOf(id);
   expect(position, id).toBeGreaterThanOrEqual(0);
-  while (ui.getFocusedIndex() !== position) ui.routeKey(ui.getFocusedIndex() < position ? 'ArrowDown' : 'ArrowUp');
+  // Tab walks every card in order, also the ones that share a line.
+  while (ui.getFocusedIndex() !== position) ui.routeKey('Tab');
 }
 
 function panelRows(body: FakeEl): FakeEl[] {
@@ -110,6 +112,74 @@ describe('FluxUI menu layout', () => {
     for (const page of CATEGORIES) expect(ui.pageRows(page).length, page).toBeLessThanOrEqual(7);
     ui.dispose();
     await runtime.dispose();
+  });
+
+  it('draws an icon on every card, one that exists in the bundled font', () => {
+    expect(Object.keys(ROW_ICONS).sort()).toEqual([...MENU_ROW_IDS].sort());
+    const used = new Set<string>(Object.values(ROW_ICONS));
+    for (const icon of used) expect(Object.keys(FLUX_ICONS)).toContain(icon);
+    // The font carries nothing that is not drawn.
+    const frame = ['shield', 'home', 'high_quality', 'volume_up', 'speed', 'tune', 'arrow_back', 'check', 'chevron_right'];
+    expect(Object.keys(FLUX_ICONS).filter((icon) => !used.has(icon) && !frame.includes(icon))).toEqual([]);
+  });
+
+  it('reaches every card with the arrows, and moves between the two of a line', async () => {
+    const { doc, body } = fakeDocument();
+    const runtime = new VireoPlayRuntime({ document: doc, hardwareVideoCodecs: ['vp9'] });
+    const { ui } = runtime;
+    ui.enable();
+    ui.open();
+    for (const page of PAGES) {
+      ui.openPage(page);
+      const sides = panelRows(body).map((row) => row.dataset['side']);
+      const reached = new Set([0]);
+      for (let presses = 0; presses < 40; presses += 1) {
+        const from = ui.getFocusedIndex();
+        reached.add(from);
+        // A card on the left hands focus to the one on its right, and Left brings it back.
+        if (sides[from] === 'start' && sides[from + 1] === 'end') {
+          ui.routeKey('ArrowRight');
+          expect(ui.getFocusedIndex(), page).toBe(from + 1);
+          reached.add(from + 1);
+          ui.routeKey('ArrowLeft');
+          expect(ui.getFocusedIndex(), page).toBe(from);
+        }
+        ui.routeKey('ArrowDown');
+      }
+      expect(reached.size, page).toBe(sides.length);
+      expect(ui.getView()).toBe(page);
+      // Selectors and information never share a line.
+      for (const row of panelRows(body)) {
+        if (row.getAttribute('role') === 'slider' || row.dataset['kind'] === 'info') expect(row.dataset['side']).toBe('full');
+      }
+    }
+    // Up and Down keep to their side across a full-width card.
+    ui.openPage('Video');
+    const hdr = ui.pageRows('Video').indexOf('smartSpeed.preferHdr');
+    while (ui.getFocusedIndex() !== hdr) ui.routeKey('ArrowDown');
+    ui.routeKey('ArrowRight');
+    ui.routeKey('ArrowDown');
+    ui.routeKey('ArrowUp');
+    expect(ui.getFocusedIndex()).toBe(hdr + 1);
+    // A held key does not cross, and Left from the left card leaves the page.
+    ui.routeKey('ArrowLeft', { repeat: true });
+    expect(ui.getFocusedIndex()).toBe(hdr + 1);
+    await press(ui, 'ArrowLeft', 'ArrowLeft');
+    expect(ui.getView()).toBe('menu');
+    ui.dispose();
+    await runtime.dispose();
+  });
+
+  it('names what a hiding switch does to its content, on the card and in speech', async () => {
+    const { ui, store, body } = await openUi();
+    await store.update((s) => ({ ...s, contentFilter: { ...s.contentFilter, enabled: true, hideShorts: false } }));
+    ui.openPage('Home');
+    const state = () => walk(panelRows(body).find((row) => row.dataset['id'] === 'contentFilter.hideShorts'))
+      .find((c) => c.className === 'vf-row-state')?.textContent;
+    expect(state()).toBe('Shown');
+    await press(ui, 'Enter');
+    expect(state()).toBe('Hidden');
+    ui.dispose();
   });
 
   it('asks before an action replaces settings, focused on Cancel', async () => {
@@ -341,7 +411,9 @@ describe('FluxUI menu layout', () => {
     await store.load();
     const { doc } = fakeDocument();
     const fonts = new Set<unknown>();
+    let ready: () => void = () => undefined;
     class Face {
+      load(): Promise<void> { return new Promise((resolve) => { ready = resolve; }); }
       constructor(readonly family: string, readonly source: Uint8Array, readonly descriptors: { weight: string }) {}
     }
     Object.assign(doc, { fonts, defaultView: { FontFace: Face, addEventListener: () => undefined } });
@@ -351,10 +423,17 @@ describe('FluxUI menu layout', () => {
     ui.open();
     ui.close();
     ui.open();
-    expect(fonts.size).toBe(1);
-    const [face] = [...fonts] as [Face];
+    expect(fonts.size).toBe(2);
+    const [icons, face] = [...fonts] as [Face, Face];
     expect(face.family).toBe('VireoPlay Sans');
     expect(face.descriptors.weight).toBe('400 600');
+    // Icons stay hidden until their font can draw them: their characters mean nothing in another.
+    expect(icons.family).toBe('VireoPlay Symbols');
+    expect(String.fromCharCode(...icons.source.slice(0, 4))).toBe('wOF2');
+    expect(doc.documentElement.getAttribute('data-vireoplay-icons')).toBeNull();
+    ready();
+    await Promise.resolve();
+    expect(doc.documentElement.getAttribute('data-vireoplay-icons')).toBe('');
     // WOFF2 signature: the page's font-src refuses data: URLs, so the bytes go in directly.
     expect(String.fromCharCode(...face.source.slice(0, 4))).toBe('wOF2');
     ui.disable();

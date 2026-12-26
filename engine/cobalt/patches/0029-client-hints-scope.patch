@@ -1,0 +1,33 @@
+diff --git a/services/network/network_service_network_delegate.cc b/services/network/network_service_network_delegate.cc
+index 907bd27..21d424b 100644
+--- a/services/network/network_service_network_delegate.cc
++++ b/services/network/network_service_network_delegate.cc
+@@ -52,6 +52,16 @@ base::optional_ref<const network::PermissionsPolicy> GetPermissionsPolicy(
+   const auto* const loader = URLLoader::ForRequest(request);
+   return loader ? loader->GetPermissionsPolicy() : std::nullopt;
+ }
++
++#if BUILDFLAG(IS_COBALT)
++// Whether `url` belongs to the services that run the client. The Cobalt client
++// hints carry the build fingerprint and the Google Play services version, so
++// no other host gets them.
++bool ShouldSendCobaltClientHints(const GURL& url) {
++  return url.DomainIs("youtube.com") || url.DomainIs("googleapis.com") ||
++         url.DomainIs("googlevideo.com") || url.DomainIs("google.com");
++}
++#endif  // BUILDFLAG(IS_COBALT)
+ }  // namespace
+ 
+ NetworkServiceNetworkDelegate::NetworkServiceNetworkDelegate(
+@@ -123,8 +133,9 @@ int NetworkServiceNetworkDelegate::OnBeforeURLRequest(
+   // `if (!loader) return net::OK;` guard above.
+   if (const auto* headers = network_context_->cobalt_extra_request_headers();
+       loader && headers && !headers->empty()) {
+-    if (effective_url->SchemeIsCryptographic() ||
+-        IsUrlPotentiallyTrustworthy(*effective_url)) {
++    if (ShouldSendCobaltClientHints(*effective_url) &&
++        (effective_url->SchemeIsCryptographic() ||
++         IsUrlPotentiallyTrustworthy(*effective_url))) {
+       for (const auto& [name, value] : *headers) {
+         request->SetExtraRequestHeaderByName(name, value, /*overwrite=*/true);
+       }

@@ -39,3 +39,17 @@ script	https://static.doubleclick.net/a
 script	https://td.doubleclick.net/a
 script	https://tpc.googlesyndication.com/a
 script	https://video-ad-stats.googlesyndication.com/a
+ping	https://www.youtube.com/client_204?a=1
+ping	https://www.youtube.com/csi_204?a=1
+ping	https://www.youtube.com/gen_204?a=1
+script	https://www.google-analytics.com/analytics.js
+script	https://www.google-analytics.com/cx/api.js
+script	https://www.google-analytics.com/ga.js
+xmlhttprequest	https://www.google-analytics.com/g/collect?v=2
+image	https://www.google.com/gen_204?a=1
+image	https://imasdk.googleapis.com/x/gen_204?a=1
+script	https://www.googletagmanager.com/gtag/js
+script	https://www.googletagmanager.com/gtm.js
+image	https://www.gstatic.com/gen_204?a=1
+xmlhttprequest	https://play.google.com/log?format=json
+xmlhttprequest	https://www.youtube.com/error_204?t=jserror

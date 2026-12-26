@@ -27,9 +27,11 @@ The official Android TV source build uses the release and commit in [upstream.lo
 
 Use `Pillow==13.0.0` and `resvg_py==0.5.0` in a Python virtual environment. Run `python3 tooling/build-brand-assets.py --check` to compare the tracked assets with a clean generation. Omit `--check` to refresh the previews, FluxUI mark, Settings thumbnail and Android XML together with the generated resource hunks in patch 0002. The letters are drawn in the generator, so no font is needed.
 
-## Reproduce menu icons and font
+## Reproduce menu icons, font, colors and motion
 
-`tooling/build-ui-assets.py` writes `modules/interface/flux-icons.ts` and `modules/interface/flux-font.ts`. Pass `--icons` with the `symbols/web` directory of google/material-design-icons and `--font` with the Google Sans Flex TTF of google/fonts, both at the commits pinned in the script. It refuses a font with another SHA-256. Use `fonttools==4.60.1` and `brotli==1.2.1` in a Python virtual environment. The same input gives the same output.
+`tooling/build-ui-assets.py` writes `modules/interface/flux-icons.ts` and `modules/interface/flux-font.ts`. Pass `--icons` with `variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf` of google/material-design-icons, its `.codepoints` file beside it, and `--font` with the Google Sans Flex TTF of google/fonts, both at the commits pinned in the script. It refuses a font with another SHA-256. Use `fonttools==4.69.1` and `brotli==1.2.1` in a Python virtual environment. The same input gives the same output.
+
+`tooling/build-ui-tokens.mjs` writes `modules/interface/flux-tokens.ts`: colors, springs and the cookie shape. Pass it the unpacked `@material/material-color-utilities` 0.4.0 npm package. It is not a dependency of the project and does not reach the APK.
 
 ## Owned local module toolchain and CI workflows
 - Node.js `26.15.1` (active LTS), `typescript@7.1.2`, `oxlint@1.99.0` with `oxlint-tsgolint@7.1.2000`, `vitest@5.1.2`, and `esbuild@0.28.2` (`target: chrome138` matching Cobalt 27's Chromium `138.0.7204.311` / V8 `13.8.258.54`).
@@ -96,7 +98,7 @@ Releases hold published app versions only. The signed FluxShield rule channel is
 
 ## Native Content Engine library and Cobalt GN integration
 
-`engine/content-filter` builds a static library with a C ABI around the `adblock` crate (adblock-rust) 0.14.0, packaged as its own shared module, with Rust 1.100.1 and a locked dependency graph (`adblock = "=0.14.0"`, `sha2 = "=0.11.3"`). Cargo resolves the matcher from `engine/content-filter/vendor/adblock` using a local override. Include that directory in source builds. The freshness check still checks its upstream version for withdrawals. See [source provenance](../THIRD_PARTY_NOTICES.md). The matcher verifies UTF-8 rule text against a trusted 32-byte SHA-256 digest and evaluates network requests with the initiator URL, ABP resource type, and HTTP method.
+`engine/content-filter` builds a static library with a C ABI around the `adblock` crate (adblock-rust) 0.14.0, packaged as its own shared module, with Rust 1.101.0 and a locked dependency graph (`adblock = "=0.14.0"`, `sha2 = "=0.11.3"`). Cargo resolves the matcher from `engine/content-filter/vendor/adblock` using a local override. Include that directory in source builds. The freshness check still checks its upstream version for withdrawals. See [source provenance](../THIRD_PARTY_NOTICES.md). The matcher verifies UTF-8 rule text against a trusted 32-byte SHA-256 digest and evaluates network requests with the initiator URL, ABP resource type, and HTTP method.
 
 To reproduce the standalone Android NDK r28 link check on Linux x86-64, run `bash tooling/check-content-filter-android.sh /path/to/android-ndk-r28 [arm64-v8a|armeabi-v7a]`. The default is `arm64-v8a`. Install the corresponding Rust target (`aarch64-linux-android` or `armv7-linux-androideabi`). The NDK (`28.0.13004108`) links `libvireoplay_content_filter.so` and an API 24 `network_smoke` executable against it in `engine/content-filter/target/<rust-target>/release/module`, and checks that the module exports exactly the functions in `content_filter.h` ([ADR 0003](adr/0003-fluxshield-shared-module.md)). The same check runs on the host with `bash tooling/check-content-filter-module.sh c++ nm target/release/libvireoplay_content_filter.a target/module x86_64 1 -pthread` from `engine/content-filter`. Full integration into `libchrobalt.so` and device execution are separate validation gates.
 

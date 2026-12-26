@@ -57,7 +57,7 @@ it('follows a pointer in the page, and never changes page or scrolls the TV clie
   fire(overlay, 'wheel', wheel);
   expect(wheel.stopped).toBe(2);
   expect(ui.getFocusedIndex()).toBe(1);
-  const track = (): Node & { style: Record<string, string> } => last((node) => node.className === 'vf-track') as never;
+  const track = (): Node & { style: Record<string, string> } => last((node) => node.className.split(' ').includes('vf-track')) as never;
   expect(track().style['transform']).toBe('translateY(-200px)');
   fire(overlay, 'wheel', { ...wheel, deltaY: 9000 });
   expect(track().style['transform']).toBe('translateY(-700px)');

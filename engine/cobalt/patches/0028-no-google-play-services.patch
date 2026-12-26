@@ -1,0 +1,155 @@
+diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
+index 1217450..066c153 100644
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -3426,8 +3426,6 @@ source_set("browser") {
+       "renderer_host/screen_state.h",
+       "screen_orientation/screen_orientation_delegate_android.cc",
+       "screen_orientation/screen_orientation_delegate_android.h",
+-      "sms/sms_provider_gms.cc",
+-      "sms/sms_provider_gms.h",
+       "speech/speech_recognizer_impl_android.cc",
+       "speech/speech_recognizer_impl_android.h",
+       "speech/tts_android.cc",
+diff --git a/content/browser/sms/sms_provider.cc b/content/browser/sms/sms_provider.cc
+index a424469..e8ade39 100644
+--- a/content/browser/sms/sms_provider.cc
++++ b/content/browser/sms/sms_provider.cc
+@@ -12,10 +12,6 @@
+ #include "content/public/common/content_switches.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+-#if BUILDFLAG(IS_ANDROID)
+-#include "content/browser/sms/sms_provider_gms.h"
+-#endif
+-
+ namespace content {
+ 
+ SmsProvider::SmsProvider() = default;
+@@ -23,11 +19,9 @@ SmsProvider::~SmsProvider() = default;
+ 
+ // static
+ std::unique_ptr<SmsProvider> SmsProvider::Create() {
+-#if BUILDFLAG(IS_ANDROID)
+-  return std::make_unique<SmsProviderGms>();
+-#else
++  // A TV receives no text messages, and the Android provider needs Google Play
++  // services. Callers accept no provider, as on desktop.
+   return nullptr;
+-#endif
+ }
+ 
+ void SmsProvider::AddObserver(Observer* observer) {
+diff --git a/content/public/android/BUILD.gn b/content/public/android/BUILD.gn
+index cc88498..7a6ef75 100644
+--- a/content/public/android/BUILD.gn
++++ b/content/public/android/BUILD.gn
+@@ -162,10 +162,6 @@ android_library("content_full_java") {
+     ":content_java_resources",
+     ":content_main_dex_java",
+     ":content_util_java",
+-    "$google_play_services_package:google_play_services_auth_api_phone_java",
+-    "$google_play_services_package:google_play_services_base_java",
+-    "$google_play_services_package:google_play_services_basement_java",
+-    "$google_play_services_package:google_play_services_tasks_java",
+     "//base:base_java",
+     "//base:process_launcher_java",
+     "//base:service_loader_java",
+@@ -241,7 +237,6 @@ android_library("content_full_java") {
+     ":is_ready_to_pay_service_aidl",
+     "//content/browser:client_data_json_generated_enum",
+     "//content/browser/accessibility:content_browser_accessibility_java_enums_srcjar",
+-    "//content/browser/sms:sms_provider_gms_backend_enum",
+     "//content/public/browser:bluetooth_chooser_event_javagen",
+     "//content/public/browser:digital_identity_enum",
+     "//content/public/browser:transfer_input_to_viz_result_enum",
+@@ -369,10 +364,6 @@ android_library("content_full_java") {
+     "java/src/org/chromium/content/browser/selection/SmartSelectionClient.java",
+     "java/src/org/chromium/content/browser/selection/SmartSelectionEventProcessor.java",
+     "java/src/org/chromium/content/browser/selection/SmartSelectionProvider.java",
+-    "java/src/org/chromium/content/browser/sms/SmsProviderGms.java",
+-    "java/src/org/chromium/content/browser/sms/SmsUserConsentReceiver.java",
+-    "java/src/org/chromium/content/browser/sms/SmsVerificationReceiver.java",
+-    "java/src/org/chromium/content/browser/sms/Wrappers.java",
+     "java/src/org/chromium/content/browser/webcontents/EmptyInternalAccessDelegate.java",
+     "java/src/org/chromium/content/browser/webcontents/WebContentsImpl.java",
+     "java/src/org/chromium/content/browser/webcontents/WebContentsObserverProxy.java",
+@@ -544,7 +535,6 @@ generate_jni("content_jni_headers") {
+     "java/src/org/chromium/content/browser/selection/MagnifierSurfaceControl.java",
+     "java/src/org/chromium/content/browser/selection/SelectionPopupControllerImpl.java",
+     "java/src/org/chromium/content/browser/selection/SmartSelectionClient.java",
+-    "java/src/org/chromium/content/browser/sms/SmsProviderGms.java",
+     "java/src/org/chromium/content/browser/webcontents/WebContentsImpl.java",
+     "java/src/org/chromium/content/browser/webcontents/WebContentsObserverProxy.java",
+     "java/src/org/chromium/content_public/browser/ContentFeatureMap.java",
+diff --git a/services/device/geolocation/BUILD.gn b/services/device/geolocation/BUILD.gn
+index 871fb1a..aff1262 100644
+--- a/services/device/geolocation/BUILD.gn
++++ b/services/device/geolocation/BUILD.gn
+@@ -152,21 +152,15 @@ if (is_android) {
+       "android/java/src/org/chromium/device/geolocation/LocationProviderAdapter.java",
+       "android/java/src/org/chromium/device/geolocation/LocationProviderAndroid.java",
+       "android/java/src/org/chromium/device/geolocation/LocationProviderFactory.java",
+-      "android/java/src/org/chromium/device/geolocation/LocationProviderGmsCore.java",
+     ]
+ 
+     deps = [
+       ":geolocation_jni_headers",
+-      "$google_play_services_package:google_play_services_base_java",
+-      "$google_play_services_package:google_play_services_basement_java",
+-      "$google_play_services_package:google_play_services_location_java",
+-      "$google_play_services_package:google_play_services_tasks_java",
+       "//base:base_java",
+       "//build/android:build_java",
+       "//components/location/android:location_java",
+       "//services/device/public/java:device_feature_list_java",
+       "//services/device/public/java:geolocation_java",
+-      "//third_party/android_deps:chromium_play_services_availability_java",
+       "//third_party/androidx:androidx_annotation_annotation_java",
+       "//third_party/jni_zero:jni_zero_java",
+     ]
+diff --git a/services/device/geolocation/android/java/src/org/chromium/device/geolocation/LocationProviderFactory.java b/services/device/geolocation/android/java/src/org/chromium/device/geolocation/LocationProviderFactory.java
+index 1089be9..b6dfe03 100644
+--- a/services/device/geolocation/android/java/src/org/chromium/device/geolocation/LocationProviderFactory.java
++++ b/services/device/geolocation/android/java/src/org/chromium/device/geolocation/LocationProviderFactory.java
+@@ -9,7 +9,6 @@ import androidx.annotation.VisibleForTesting;
+ import org.jni_zero.CalledByNative;
+ import org.jni_zero.JNINamespace;
+ 
+-import org.chromium.base.ContextUtils;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ 
+@@ -18,7 +17,6 @@ import org.chromium.build.annotations.Nullable;
+ @NullMarked
+ public class LocationProviderFactory {
+     private static @Nullable LocationProvider sProviderImpl;
+-    private static boolean sUseGmsCoreLocationProvider;
+ 
+     private LocationProviderFactory() {}
+ 
+@@ -27,21 +25,14 @@ public class LocationProviderFactory {
+         sProviderImpl = provider;
+     }
+ 
++    /** Google Play services is not linked, so the platform provider is always used. */
+     @CalledByNative
+-    public static void useGmsCoreLocationProvider() {
+-        sUseGmsCoreLocationProvider = true;
+-    }
++    public static void useGmsCoreLocationProvider() {}
+ 
+     public static LocationProvider create() {
+         if (sProviderImpl != null) return sProviderImpl;
+ 
+-        if (sUseGmsCoreLocationProvider
+-                && LocationProviderGmsCore.isGooglePlayServicesAvailable(
+-                        ContextUtils.getApplicationContext())) {
+-            sProviderImpl = new LocationProviderGmsCore(ContextUtils.getApplicationContext());
+-        } else {
+-            sProviderImpl = new LocationProviderAndroid();
+-        }
++        sProviderImpl = new LocationProviderAndroid();
+         return sProviderImpl;
+     }
+ }

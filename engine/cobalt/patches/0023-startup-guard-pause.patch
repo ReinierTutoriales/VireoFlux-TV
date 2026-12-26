@@ -1,0 +1,414 @@
+diff --git a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+index 53e2d85918fa2275a119cfe0c2045b035e07999f..305f14570706abe7c93b8fcb0c6257f491aa86e9 100644
+--- a/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
++++ b/cobalt/android/apk/app/src/main/java/dev/cobalt/coat/CobaltActivity.java
+@@ -61,6 +61,7 @@ import dev.cobalt.util.Log;
+ import java.io.ByteArrayOutputStream;
+ import java.io.IOException;
+ import java.io.InputStream;
++import java.lang.ref.WeakReference;
+ import java.net.HttpURLConnection;
+ import java.net.URI;
+ import java.net.URISyntaxException;
+@@ -285,6 +286,18 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+       };
+   private boolean mWasDisplayOn = true;
+   private static boolean sIsMemoryPressureInitialized = false;
++  // Tracks which singleTask CobaltActivity owns the process-wide StartupGuard timer, so an
++  // older stopping/destroying instance cannot pause or disarm a newer one. UI thread only.
++  private static @Nullable WeakReference<CobaltActivity> sStartupGuardOwner;
++
++  private boolean isStartupGuardOwner() {
++    return sStartupGuardOwner != null && sStartupGuardOwner.get() == this;
++  }
++
++  @VisibleForTesting
++  static void resetStartupGuardOwnerForTesting() {
++    sStartupGuardOwner = null;
++  }
+ 
+   @VisibleForTesting
+   static void appendMetaDataArgs(@NonNull List<String> args, @Nullable Bundle metaData) {
+@@ -626,6 +639,7 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+         Log.w(TAG, "Invalid StartupGuard interval string: " + intervalStr);
+       }
+     }
++    sStartupGuardOwner = new WeakReference<>(this);
+     Log.i(TAG, "Arming StartupGuard with " + timeout + " second timeout.");
+     StartupGuard.getInstance()
+         .setPreCrashHook(
+@@ -633,7 +647,8 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+                 CobaltProcessStateSummary.setStartupGuardTriggeredKill(
+                     StartupGuard.getInstance().getStartupStatus(),
+                     StartupGuard.getInstance().getHighestMilestone()));
+-    StartupGuard.getInstance().scheduleCrash(timeout);
++    // The timer runs only while this Activity is started: see onStart() and onStop().
++    StartupGuard.getInstance().scheduleCrashPaused(timeout);
+   }
+ 
+   @Override
+@@ -2004,6 +2019,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+ 
+   @Override
+   protected void onStart() {
++    if (isStartupGuardOwner()) {
++      StartupGuard.getInstance().resume();
++    }
+     StartupGuard.getInstance().setStartupMilestone(StartupGuard.ACTIVITY_ON_RESUME);
+     if (isDevelopmentBuild()) {
+       getStarboardBridge().getAudioOutputManager().dumpAllOutputDevices();
+@@ -2061,6 +2079,9 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+ 
+   @Override
+   protected void onStop() {
++    if (isStartupGuardOwner()) {
++      StartupGuard.getInstance().pause();
++    }
+     long stopTimestamp = System.nanoTime() / 1000L;
+     if (isNvidiaShield()) {
+       unregisterDisplayListener();
+@@ -2124,6 +2145,12 @@ public abstract class CobaltActivity extends BaseCobaltActivity {
+ 
+   @Override
+   protected void onDestroy() {
++    if (isStartupGuardOwner()) {
++      if (isFinishing()) {
++        StartupGuard.getInstance().disarm();
++      }
++      sStartupGuardOwner = null;
++    }
+     unregisterNetworkRecoveryObserver();
+     if (isNvidiaShield()) {
+       unregisterDisplayListener();
+diff --git a/cobalt/android/apk/app/src/test/java/dev/cobalt/coat/CobaltActivityTest.java b/cobalt/android/apk/app/src/test/java/dev/cobalt/coat/CobaltActivityTest.java
+index caf501fc25a2cd2c61ae74c96b4ccd65bb4ead76..6a74c5d6f656e40340a5e8fe85245bc358766b72 100644
+--- a/cobalt/android/apk/app/src/test/java/dev/cobalt/coat/CobaltActivityTest.java
++++ b/cobalt/android/apk/app/src/test/java/dev/cobalt/coat/CobaltActivityTest.java
+@@ -393,13 +393,15 @@ public class CobaltActivityTest {
+     ContextUtils.initApplicationContextForTests(RuntimeEnvironment.getApplication());
+     ApplicationStatus.initialize(RuntimeEnvironment.getApplication());
+     AppEventBridgeJni.setInstanceForTesting(mock(AppEventBridge.Natives.class));
+-    StartupGuard.getInstance().disarm();
++    StartupGuard.getInstance().resetForTesting();
++    CobaltActivity.resetStartupGuardOwnerForTesting();
+     NetworkChangeNotifier.resetInstanceForTests();
+   }
+ 
+   @After
+   public void tearDown() {
+-    StartupGuard.getInstance().disarm();
++    StartupGuard.getInstance().resetForTesting();
++    CobaltActivity.resetStartupGuardOwnerForTesting();
+     NetworkChangeNotifier.resetInstanceForTests();
+     CobaltContentBrowserClientJni.setInstanceForTesting(null);
+     JavaSwitches.setOverrideForTesting(null);
+@@ -450,6 +452,11 @@ public class CobaltActivityTest {
+         "StartupGuard should be armed", StartupGuard.getInstance().isArmed());
+ 
+     ShadowLooper shadowLooper = ShadowLooper.shadowMainLooper();
++    org.junit.Assert.assertEquals(
++        "StartupGuard timer must stay paused until onStart()",
++        Duration.ZERO,
++        shadowLooper.getNextScheduledTaskTime());
++    StartupGuard.getInstance().resume();
+     Duration nextTaskDelay =
+         shadowLooper
+             .getNextScheduledTaskTime()
+@@ -470,6 +477,11 @@ public class CobaltActivityTest {
+         "StartupGuard should be armed", StartupGuard.getInstance().isArmed());
+ 
+     ShadowLooper shadowLooper = ShadowLooper.shadowMainLooper();
++    org.junit.Assert.assertEquals(
++        "StartupGuard timer must stay paused until onStart()",
++        Duration.ZERO,
++        shadowLooper.getNextScheduledTaskTime());
++    StartupGuard.getInstance().resume();
+     Duration nextTaskDelay =
+         shadowLooper
+             .getNextScheduledTaskTime()
+@@ -489,6 +501,11 @@ public class CobaltActivityTest {
+         "StartupGuard should be armed", StartupGuard.getInstance().isArmed());
+ 
+     ShadowLooper shadowLooper = ShadowLooper.shadowMainLooper();
++    org.junit.Assert.assertEquals(
++        "StartupGuard timer must stay paused until onStart()",
++        Duration.ZERO,
++        shadowLooper.getNextScheduledTaskTime());
++    StartupGuard.getInstance().resume();
+     Duration nextTaskDelay =
+         shadowLooper
+             .getNextScheduledTaskTime()
+@@ -511,6 +528,11 @@ public class CobaltActivityTest {
+         "StartupGuard should be armed", StartupGuard.getInstance().isArmed());
+ 
+     ShadowLooper shadowLooper = ShadowLooper.shadowMainLooper();
++    org.junit.Assert.assertEquals(
++        "StartupGuard timer must stay paused until onStart()",
++        Duration.ZERO,
++        shadowLooper.getNextScheduledTaskTime());
++    StartupGuard.getInstance().resume();
+     Duration nextTaskDelay =
+         shadowLooper
+             .getNextScheduledTaskTime()
+diff --git a/cobalt/android/apk/app/src/test/java/dev/cobalt/util/StartupGuardTest.java b/cobalt/android/apk/app/src/test/java/dev/cobalt/util/StartupGuardTest.java
+index f90badd721a8ef468d25a5ae1293e88a39698443..bf81d86c5989fd38a0971926484b54a876ddc3eb 100644
+--- a/cobalt/android/apk/app/src/test/java/dev/cobalt/util/StartupGuardTest.java
++++ b/cobalt/android/apk/app/src/test/java/dev/cobalt/util/StartupGuardTest.java
+@@ -2,6 +2,7 @@ package dev.cobalt.util;
+ 
+ import static org.junit.Assert.assertEquals;
+ import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertThrows;
+ import static org.junit.Assert.assertTrue;
+ import static org.junit.Assert.fail;
+ 
+@@ -88,6 +89,108 @@ public class StartupGuardTest {
+     assertFalse("Handler should NOT have the crash runnable after disarm", mStartupGuard.isArmed());
+   }
+ 
++  @Test
++  public void scheduleCrashPaused_armsWithoutStartingTimer_andResumeStartsDelay() {
++    mStartupGuard.scheduleCrashPaused(120);
++    assertTrue("A paused guard should be armed", mStartupGuard.isArmed());
++
++    ShadowLooper.idleMainLooper(1000, TimeUnit.SECONDS);
++    assertTrue("A paused guard should not fire while paused", mStartupGuard.isArmed());
++
++    mStartupGuard.resume();
++    ShadowLooper.idleMainLooper(119, TimeUnit.SECONDS);
++    RuntimeException crash =
++        assertThrows(
++            RuntimeException.class, () -> ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS));
++    assertTrue(crash.getMessage().contains("StartupGuard"));
++  }
++
++  @Test
++  public void pause_stopsTimer_andResumeStartsFullDelay() {
++    mStartupGuard.scheduleCrash(120);
++    ShadowLooper.idleMainLooper(119, TimeUnit.SECONDS);
++
++    mStartupGuard.pause();
++    ShadowLooper.idleMainLooper(1000, TimeUnit.SECONDS);
++    assertTrue("A paused guard stays armed", mStartupGuard.isArmed());
++
++    mStartupGuard.resume();
++    ShadowLooper.idleMainLooper(119, TimeUnit.SECONDS);
++    assertThrows(RuntimeException.class, () -> ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS));
++  }
++
++  @Test
++  public void pause_andResume_whenDisarmed_areNoOps() {
++    assertFalse(mStartupGuard.isArmed());
++    mStartupGuard.pause();
++    mStartupGuard.resume();
++
++    assertFalse(mStartupGuard.isArmed());
++    ShadowLooper.idleMainLooper(1000, TimeUnit.SECONDS);
++  }
++
++  @Test
++  public void resume_whileRunning_doesNotExtendDelay() {
++    mStartupGuard.scheduleCrash(120);
++    ShadowLooper.idleMainLooper(119, TimeUnit.SECONDS);
++
++    mStartupGuard.resume();
++
++    assertThrows(RuntimeException.class, () -> ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS));
++  }
++
++  @Test
++  public void disarm_whilePaused_resumeDoesNotRestart() {
++    mStartupGuard.scheduleCrashPaused(120);
++    mStartupGuard.disarm();
++
++    mStartupGuard.resume();
++    mStartupGuard.pause();
++    mStartupGuard.resume();
++
++    assertFalse(mStartupGuard.isArmed());
++    ShadowLooper.idleMainLooper(1000, TimeUnit.SECONDS);
++  }
++
++  @Test
++  public void disarm_whileRunning_resumeDoesNotRestart() {
++    mStartupGuard.scheduleCrashPaused(120);
++    mStartupGuard.resume();
++    ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS);
++
++    mStartupGuard.disarm();
++    mStartupGuard.resume();
++
++    assertFalse(mStartupGuard.isArmed());
++    ShadowLooper.idleMainLooper(1000, TimeUnit.SECONDS);
++  }
++
++  @Test
++  public void scheduleCrashPaused_overRunningGuard_stopsTimerAndTakesNewDelay() {
++    mStartupGuard.scheduleCrash(120);
++
++    mStartupGuard.scheduleCrashPaused(10);
++    ShadowLooper.idleMainLooper(1000, TimeUnit.SECONDS);
++    assertTrue(mStartupGuard.isArmed());
++
++    mStartupGuard.resume();
++    ShadowLooper.idleMainLooper(9, TimeUnit.SECONDS);
++    assertThrows(RuntimeException.class, () -> ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS));
++  }
++
++  @Test
++  public void scheduleCrash_whilePaused_doesNotStartOrReplaceDelay() {
++    mStartupGuard.scheduleCrashPaused(120);
++    mStartupGuard.scheduleCrash(10);
++
++    ShadowLooper.idleMainLooper(1000, TimeUnit.SECONDS);
++    assertTrue("Guard should stay paused when scheduleCrash is ignored", mStartupGuard.isArmed());
++
++    mStartupGuard.resume();
++    ShadowLooper.idleMainLooper(119, TimeUnit.SECONDS);
++    assertThrows(RuntimeException.class, () -> ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS));
++  }
++
+   @Test(expected = RuntimeException.class)
+   public void crashRunnable_throwsRuntimeException_whenExecuted() {
+     // Act
+diff --git a/cobalt/shell/android/java/src/dev/cobalt/shell/StartupGuard.java b/cobalt/shell/android/java/src/dev/cobalt/shell/StartupGuard.java
+index c29a0d8ffd0664a3fb4d58088d997a32727e69a2..c29604e7ec6c6f91c2f430dbd1aaf020148c339a 100644
+--- a/cobalt/shell/android/java/src/dev/cobalt/shell/StartupGuard.java
++++ b/cobalt/shell/android/java/src/dev/cobalt/shell/StartupGuard.java
+@@ -6,6 +6,7 @@ import android.os.Handler;
+ import android.os.Looper;
+ import android.os.SystemClock;
+ import android.util.Log;
++import androidx.annotation.GuardedBy;
+ import androidx.annotation.IntDef;
+ import androidx.annotation.VisibleForTesting;
+ import java.lang.annotation.Retention;
+@@ -155,6 +156,15 @@ public class StartupGuard {
+   private final AtomicLong mStartupStatus = new AtomicLong(0L);
+   private final Map<String, String> mDiagnosisInfo = new HashMap<>();
+   private final AtomicBoolean mIsArmed = new AtomicBoolean(false);
++  // Orders arming, pausing, resuming and disarming, which can come from different threads.
++  private final Object mTimerLock = new Object();
++
++  @GuardedBy("mTimerLock")
++  private boolean mIsPaused;
++
++  @GuardedBy("mTimerLock")
++  private long mDelaySeconds;
++
+   private final AtomicLong mLastMilestoneTimestampMs =
+       new AtomicLong(SystemClock.elapsedRealtime());
+   private volatile Runnable mPreCrashHook;
+@@ -172,7 +182,10 @@ public class StartupGuard {
+         new Runnable() {
+           @Override
+           public void run() {
+-            mIsArmed.set(false);
++            synchronized (mTimerLock) {
++              mIsArmed.set(false);
++              mIsPaused = false;
++            }
+             Runnable hook = mPreCrashHook;
+             if (hook != null) {
+               try {
+@@ -280,26 +293,77 @@ public class StartupGuard {
+    * @param delaySeconds The delay in seconds before the crash is triggered.
+    */
+   public void scheduleCrash(long delaySeconds) {
+-    if (mIsArmed.compareAndSet(/* expect= */ false, /* update= */ true)) {
+-      mHandler.postDelayed(mCrashRunnable, delaySeconds * 1000);
+-      Log.i(TAG, "StartupGuard scheduled crash in " + delaySeconds + " seconds.");
+-    } else {
+-      Log.w(
+-          TAG,
+-          "StartupGuard fail to schedule crash, because there is already a pending crash"
+-              + " scheduled.");
++    synchronized (mTimerLock) {
++      if (mIsArmed.compareAndSet(/* expect= */ false, /* update= */ true)) {
++        mDelaySeconds = delaySeconds;
++        mIsPaused = false;
++        mHandler.postDelayed(mCrashRunnable, delaySeconds * 1000);
++        Log.i(TAG, "StartupGuard scheduled crash in " + delaySeconds + " seconds.");
++      } else {
++        Log.w(
++            TAG,
++            "StartupGuard fail to schedule crash, because there is already a pending crash"
++                + " scheduled.");
++      }
++    }
++  }
++
++  /**
++   * Arms the guard without starting its timer; {@link #resume()} starts it. If the guard is already
++   * armed, for example by an earlier Activity, stops its timer and takes over with the new delay.
++   *
++   * @param delaySeconds The delay in seconds between {@link #resume()} and the crash.
++   */
++  public void scheduleCrashPaused(long delaySeconds) {
++    synchronized (mTimerLock) {
++      mIsArmed.set(true);
++      mIsPaused = true;
++      mDelaySeconds = delaySeconds;
++      mHandler.removeCallbacks(mCrashRunnable);
+     }
+   }
+ 
+-  /** Cancels the pending crash job. */
++  /**
++   * Stops the timer while the app is hidden: startup may not make progress then, which is not a
++   * hang. The guard stays armed. Does nothing if it is disarmed or already paused.
++   */
++  public void pause() {
++    synchronized (mTimerLock) {
++      if (!mIsArmed.get() || mIsPaused) {
++        return;
++      }
++      mIsPaused = true;
++      mHandler.removeCallbacks(mCrashRunnable);
++    }
++  }
++
++  /**
++   * Starts a full delay for a paused guard. Does nothing if it is disarmed or already running, so a
++   * late call can't restart the timer of an app that has finished startup.
++   */
++  public void resume() {
++    synchronized (mTimerLock) {
++      if (!mIsArmed.get() || !mIsPaused) {
++        return;
++      }
++      mIsPaused = false;
++      mHandler.postDelayed(mCrashRunnable, mDelaySeconds * 1000);
++    }
++  }
++
++  /** Cancels the pending crash job, whether its timer is running or paused. */
+   public void disarm() {
+-    if (mIsArmed.compareAndSet(/* expect= */ true, /* update= */ false)) {
++    synchronized (mTimerLock) {
++      if (!mIsArmed.compareAndSet(/* expect= */ true, /* update= */ false)) {
++        return;
++      }
++      mIsPaused = false;
+       mHandler.removeCallbacks(mCrashRunnable);
+-      Log.i(TAG, "StartupGuard cancelled crash. " + getStartupStatusAndDiagnosisInfo());
+     }
++    Log.i(TAG, "StartupGuard cancelled crash. " + getStartupStatusAndDiagnosisInfo());
+   }
+ 
+-  /** Checks if the forced crash is currently scheduled. */
++  /** Checks if the guard is armed, with its timer running or paused. */
+   @VisibleForTesting
+   public boolean isArmed() {
+     return mIsArmed.get();
+@@ -315,6 +379,10 @@ public class StartupGuard {
+   @VisibleForTesting
+   public void resetForTesting() {
+     disarm();
++    synchronized (mTimerLock) {
++      mIsPaused = false;
++      mDelaySeconds = 0;
++    }
+     mStartupStatus.set(0L);
+     synchronized (mDiagnosisInfo) {
+       mDiagnosisInfo.clear();

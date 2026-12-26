@@ -43,7 +43,8 @@ const YT_RESOURCE = /(?:^|[|./:*])(?:youtube\.com|youtube-nocookie\.com|youtubek
 /** Hosts of the ad and measurement systems that serve YouTube. Rules for them often name no site. */
 const AD_RESOURCE = new RegExp(String.raw`^\|\|(?:(?:[a-z0-9-]+\.)*(?:doubleclick\.net|googlesyndication\.com|`
   + String.raw`googleadservices\.com|googletagservices\.com|2mdn\.net|gvt2\.com|adtrafficquality\.google|`
-  + String.raw`(?:imasdk|ogads-pa)\.googleapis\.com|csi\.gstatic\.com)|(?:adservice|fcmatch)\.google\.|google\.(?:com|\*)/pagead)`);
+  + String.raw`(?:imasdk|ogads-pa)\.googleapis\.com|csi\.gstatic\.com|google-analytics\.com|googletagmanager\.com)|(?:adservice|fcmatch)\.google\.|`
+  + String.raw`google\.(?:com|\*)/pagead|(?:google|googleapis|gstatic)\.com[^/]*/gen_204|play\.google\.com/log)|^/(?:client|csi|gen)_204\?`);
 const DECISIONS = new Set(['adopted', 'covered', 'rejected']);
 const PRUNE_SCRIPTLETS = new Set(['json-prune', 'json-prune-fetch-response', 'json-prune-xhr-response']);
 const SET_SCRIPTLETS = new Set(['set', 'set-constant']);

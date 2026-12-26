@@ -1,0 +1,36 @@
+diff --git a/components/discardable_memory/client/client_discardable_shared_memory_manager.cc b/components/discardable_memory/client/client_discardable_shared_memory_manager.cc
+index 90dbd1d4bc731bb541cd32c9f6f518331ad773a7..da55fd70a8f9c4eeca57f6920666c7d20e16160d 100644
+--- a/components/discardable_memory/client/client_discardable_shared_memory_manager.cc
++++ b/components/discardable_memory/client/client_discardable_shared_memory_manager.cc
+@@ -591,6 +591,9 @@ ClientDiscardableSharedMemoryManager::AllocateLockedDiscardableSharedMemory(
+   if (!memory->Map(size)) {
+     discardable_memory_ipc_error_cause.Set("client side");
+     discardable_memory_ipc_requested_size.Set(base::NumberToString(size));
++    // The browser side already recorded the segment as allocated and locked;
++    // without this it would never be purged or released.
++    DeletedDiscardableSharedMemory(id);
+     return nullptr;
+   }
+ 
+diff --git a/components/discardable_memory/service/discardable_shared_memory_manager.cc b/components/discardable_memory/service/discardable_shared_memory_manager.cc
+index 2372f3e3f5abd0a202671b78624452268a968641..5733fe71ce942dccad2c53707237ff1b4d137e87 100644
+--- a/components/discardable_memory/service/discardable_shared_memory_manager.cc
++++ b/components/discardable_memory/service/discardable_shared_memory_manager.cc
+@@ -498,10 +498,16 @@ void DiscardableSharedMemoryManager::AllocateLockedDiscardableSharedMemory(
+     return;
+   }
+ 
++  // Duplicate first. If dup() fails (out of descriptors), return an invalid
++  // region without recording a segment the client will never see.
++  *shared_memory_region = memory->DuplicateRegion();
++  if (!shared_memory_region->IsValid()) {
++    return;
++  }
++
+   bytes_allocated_ = checked_bytes_allocated.ValueOrDie();
+   BytesAllocatedChanged(bytes_allocated_);
+ 
+-  *shared_memory_region = memory->DuplicateRegion();
+   // Close file descriptor to avoid running out.
+   memory->Close();
+ 

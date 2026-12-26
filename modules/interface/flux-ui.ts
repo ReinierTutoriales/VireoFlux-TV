@@ -25,7 +25,8 @@ import { keyRepeatTracker, type KeyRepeatTracker } from '../../core/runtime/key-
 import type { FluxBridgeClient } from '../../core/security/flux-bridge.js';
 import { FLUX_EMBLEM_RING, FLUX_EMBLEM_V } from './flux-brand.js';
 import { FLUX_FONT_WOFF2 } from './flux-font.js';
-import { FLUX_ICONS, type FluxIcon } from './flux-icons.js';
+import { FLUX_ICON_FONT_WOFF2, FLUX_ICONS, type FluxIcon } from './flux-icons.js';
+import { FLUX_CATEGORY_COLORS, FLUX_COOKIE, FLUX_SPRINGS, FLUX_SURFACES } from './flux-tokens.js';
 import { edgeStyleToCss } from '../playback/flux-captions.js';
 import {
   formatMessage,
@@ -904,6 +905,9 @@ const ACTION_TOAST_ID = 'vireoplay-action-toast';
 const SKIP_TOAST_ID = 'vireoplay-skip-toast';
 const STYLE_ID = 'vireoplay-tv-ui-styles';
 const FONT_FAMILY = 'VireoPlay Sans';
+const ICON_FAMILY = 'VireoPlay Symbols';
+/** On the page root once the icon font can draw; until then icons keep their space, empty. */
+const ICONS_READY = 'data-vireoplay-icons';
 
 const CLOSE_KEYS = new Set(['Escape', 'Backspace', 'GoBack', 'BrowserBack']);
 const ACTIVATE_KEYS = new Set(['Enter', ' ', 'Select']);
@@ -951,37 +955,37 @@ const CATEGORIES: readonly FluxUICategoryLayout[] = [
   {
     id: 'Home', icon: 'home', brand: 'FluxClarity',
     sections: [
-      { title: 'section.hide', rows: ['contentFilter.hideShorts', 'contentFilter.hideWatchedAtPercent', 'contentFilter.hideEndScreens', 'contentFilter.hideSignInReminders', 'page.Hidden'] },
+      { title: 'section.hide', rows: ['contentFilter.hideShorts', 'contentFilter.hideEndScreens', 'contentFilter.hideSignInReminders', 'page.Hidden', 'contentFilter.hideWatchedAtPercent'] },
       { title: 'section.clarity', rows: ['clearView.replaceTitles', 'clearView.replaceThumbnails'] },
     ],
   },
   {
-    id: 'Video', icon: 'quality', brand: 'FluxVideo  ·  FluxDisplay',
+    id: 'Video', icon: 'high_quality', brand: 'FluxVideo  ·  FluxDisplay',
     sections: [
-      { title: 'section.quality', rows: ['smartSpeed.preferredQuality', 'smartSpeed.preferHdr', 'smartSpeed.videoFpsLimit'] },
-      { title: 'section.screen', rows: ['display.autoFrameRate', 'display.dimAfterMinutes', 'page.VideoMore'] },
+      { title: 'section.quality', rows: ['smartSpeed.preferredQuality', 'smartSpeed.videoFpsLimit', 'smartSpeed.preferHdr', 'display.autoFrameRate'] },
+      { title: null, rows: ['display.dimAfterMinutes', 'page.VideoMore'] },
     ],
   },
   {
-    id: 'Audio', icon: 'audio', brand: 'FluxAudio  ·  FluxCaptions',
+    id: 'Audio', icon: 'volume_up', brand: 'FluxAudio  ·  FluxCaptions',
     sections: [
       { title: 'section.audio', rows: ['smartSpeed.audioFormat', 'smartSpeed.audioLanguage', 'smartSpeed.preferOriginalAudio', 'page.AudioMore'] },
-      { title: 'section.captions', rows: ['captions.fontSizePercent', 'captions.backgroundColor', 'page.CaptionStyle'] },
+      { title: 'section.captions', rows: ['captions.fontSizePercent', 'page.CaptionStyle'] },
     ],
   },
   {
     id: 'Playback', icon: 'speed', brand: 'FluxPlayback  ·  FluxSkip',
     sections: [
       { title: 'section.speed', rows: ['smartSpeed.defaultRate'] },
-      { title: 'section.skip', rows: ['smartSkip.enabled', ...MAIN_SKIP_CATEGORIES.map((category) => `smartSkip.policy.${category}`), 'page.SkipMore'] },
+      { title: 'section.skip', rows: ['smartSkip.enabled', 'page.SkipMore', ...MAIN_SKIP_CATEGORIES.map((category) => `smartSkip.policy.${category}`)] },
       { title: null, rows: ['page.PlaybackMore'] },
     ],
   },
   {
-    id: 'System', icon: 'system', brand: 'FluxUI  ·  FluxUpdate',
+    id: 'System', icon: 'tune', brand: 'FluxUI  ·  FluxUpdate',
     sections: [
-      { title: 'section.look', rows: ['ui.theme', 'ui.locale', 'ui.clock', 'page.Accessibility'] },
-      { title: 'section.app', rows: ['page.Updates', 'page.Backup', 'page.Support'] },
+      { title: 'section.look', rows: ['ui.theme', 'ui.locale', 'ui.clock'] },
+      { title: 'section.app', rows: ['page.Accessibility', 'page.Updates', 'page.Backup', 'page.Support'] },
     ],
   },
 ];
@@ -1003,7 +1007,7 @@ const SUBPAGES: readonly FluxUISubpageLayout[] = [
     ],
   },
   { id: 'AudioMore', parent: 'Audio', sections: [{ title: null, rows: ['ui.showAudio', 'playback.audioInfo'] }] },
-  { id: 'CaptionStyle', parent: 'Audio', sections: [{ title: null, rows: ['captions.textColor', 'captions.edgeStyle'] }] },
+  { id: 'CaptionStyle', parent: 'Audio', sections: [{ title: null, rows: ['captions.textColor', 'captions.backgroundColor', 'captions.edgeStyle'] }] },
   {
     id: 'SkipMore', parent: 'Playback',
     sections: [
@@ -1038,6 +1042,113 @@ const SUBPAGES: readonly FluxUISubpageLayout[] = [
 
 const LAYOUTS = [...CATEGORIES, ...SUBPAGES];
 
+/** Each row's Material Symbol. */
+export const ROW_ICONS: Readonly<Record<string, FluxIcon>> = {
+  'contentFilter.enabled': 'shield',
+  'contentFilter.cosmeticFiltering': 'campaign',
+  'contentFilter.hidePaidPromotionOverlay': 'sell',
+  'contentFilter.fastForwardPlayerAds': 'fast_forward',
+  'page.Activity': 'monitoring',
+  'contentFilter.activity': 'monitoring',
+  'contentFilter.ruleVersion': 'rule',
+  'contentFilter.hideShorts': 'movie',
+  'contentFilter.hideWatchedAtPercent': 'history',
+  'contentFilter.hideEndScreens': 'grid_view',
+  'contentFilter.hideSignInReminders': 'account_circle',
+  'page.Hidden': 'visibility_off',
+  'contentFilter.guide.music': 'music_note',
+  'contentFilter.guide.live': 'live_tv',
+  'contentFilter.guide.gaming': 'sports_esports',
+  'contentFilter.guide.news': 'newsmode',
+  'contentFilter.guide.sports': 'sports_soccer',
+  'contentFilter.hideChannel': 'person_off',
+  'contentFilter.showHiddenChannels': 'group',
+  'clearView.replaceTitles': 'title',
+  'clearView.replaceThumbnails': 'image',
+  'smartSpeed.preferredQuality': 'high_quality',
+  'smartSpeed.videoFpsLimit': '60fps_select',
+  'smartSpeed.preferHdr': 'hdr_on',
+  'display.autoFrameRate': 'display_settings',
+  'display.dimAfterMinutes': 'brightness_low',
+  'page.VideoMore': 'video_settings',
+  'smartSpeed.preferredCodec': 'memory',
+  'display.seamlessOnly': 'swap_horiz',
+  'display.switchHoldMs': 'pause_circle',
+  'ui.showResolution': 'aspect_ratio',
+  'playback.videoState': 'info',
+  'smartSpeed.audioFormat': 'surround_sound',
+  'smartSpeed.audioLanguage': 'translate',
+  'smartSpeed.preferOriginalAudio': 'record_voice_over',
+  'page.AudioMore': 'graphic_eq',
+  'ui.showAudio': 'graphic_eq',
+  'playback.audioInfo': 'info',
+  'captions.fontSizePercent': 'format_size',
+  'page.CaptionStyle': 'format_color_text',
+  'captions.textColor': 'palette',
+  'captions.backgroundColor': 'subtitles',
+  'captions.edgeStyle': 'border_color',
+  'smartSpeed.defaultRate': 'speed',
+  'smartSkip.enabled': 'skip_next',
+  'page.SkipMore': 'more_horiz',
+  'smartSkip.showOnBar': 'linear_scale',
+  'smartSkip.highlight': 'star',
+  'smartSkip.channelExemption': 'how_to_reg',
+  'smartSkip.policy.sponsor': 'paid',
+  'smartSkip.policy.selfpromo': 'storefront',
+  'smartSkip.policy.interaction': 'thumb_up',
+  'smartSkip.policy.intro': 'start',
+  'smartSkip.policy.outro': 'last_page',
+  'smartSkip.policy.preview': 'preview',
+  'smartSkip.policy.hook': 'waving_hand',
+  'smartSkip.policy.music_offtopic': 'music_off',
+  'smartSkip.policy.filler': 'chat_bubble',
+  'page.PlaybackMore': 'more_horiz',
+  'playback.share': 'qr_code_2',
+  'display.pictureInPicture': 'picture_in_picture_alt',
+  'display.blackScreen': 'tv_off',
+  'smartSpeed.channelRate': 'slow_motion_video',
+  'playback.sleep': 'bedtime',
+  'playback.queue': 'playlist_play',
+  'playback.playQueue': 'play_arrow',
+  'playback.clearQueue': 'clear_all',
+  'contentFilter.suppressStillWatching': 'all_inclusive',
+  'ui.numberKeySeek': 'dialpad',
+  'ui.theme': 'dark_mode',
+  'ui.locale': 'language',
+  'ui.clock': 'schedule',
+  'page.Accessibility': 'accessibility_new',
+  'ui.menuSize': 'text_fields',
+  'ui.highContrast': 'contrast',
+  'ui.reduceMotion': 'animation',
+  'page.Updates': 'update',
+  'update.status': 'verified',
+  'update.checkNow': 'refresh',
+  'update.autoCheck': 'notifications',
+  'page.Backup': 'settings_backup_restore',
+  'ui.restoreSettings': 'restore',
+  'ui.resetSettings': 'restart_alt',
+  'discover.clear': 'delete_sweep',
+  'page.Support': 'favorite',
+  'support.report': 'bug_report',
+  'support.device': 'tv',
+  'support.donate': 'favorite',
+  'support.recommend': 'share',
+  'support.repository': 'code',
+};
+
+/** Switches named after what they take away: their state is what happens to it, not On or Off. */
+const HIDING_ROWS: ReadonlySet<string> = new Set([
+  'contentFilter.cosmeticFiltering',
+  'contentFilter.hidePaidPromotionOverlay',
+  'contentFilter.hideShorts',
+  'contentFilter.hideEndScreens',
+  'contentFilter.hideSignInReminders',
+  ...GUIDE_ENTRIES.map((entry) => `contentFilter.guide.${entry}`),
+]);
+
+/** The switch that decides what its page does: drawn as the page's main card. */
+const MAIN_CARD = 'contentFilter.enabled';
+
 /** Every row id the menu layout places, for checks that each defined row has a place. */
 export const MENU_ROW_IDS: readonly string[] = LAYOUTS.flatMap((page) => page.sections.flatMap((section) => section.rows));
 
@@ -1050,6 +1161,8 @@ interface FluxUIPage {
   readonly itemIndexes: readonly number[];
   /** Positions where a group starts, with its header if it has one. */
   readonly groups: ReadonlyMap<number, FluxMessageKey | null>;
+  /** Row positions by line on screen: one for a full-width card, two for a pair of cards. */
+  readonly lines: readonly (readonly number[])[];
 }
 
 /** Cobalt's `window.h5vcc.accessibility` (27.lts `h_5_vcc_accessibility.idl`) and Web Speech. */
@@ -1068,6 +1181,8 @@ interface RowView {
   readonly value: HTMLElement | null;
   /** The text under the label: only information rows have one. */
   readonly detail: HTMLElement | null;
+  /** The state named under a switch that shares its line, instead of the switch itself. */
+  readonly state?: HTMLElement | null;
   /** The options drawn in the row, by value. */
   segments: readonly { readonly value: string; readonly el: HTMLElement }[];
   readonly segmentBox: HTMLElement | null;
@@ -1099,9 +1214,9 @@ function setAttr(el: Element, name: string, value: string): void {
  *   the focused one is shown on the right. Each category has its color. The focused row is
  *   inverted for 10-foot legibility, and one line at the bottom explains it.
  * - D-pad: Up/Down move. OK or Right enters a category, a page or a list. Left and Right change a
- *   selector in place; Left on its first option, or on any other row, returns one level, as Back
- *   does without changing anything (list, page, categories). Back on the categories closes and
- *   restores the previous focus.
+ *   selector in place, and move between two cards on one line; Left on its first option, or on
+ *   any other row, returns one level, as Back does without changing anything (list, page,
+ *   categories). Back on the categories closes and restores the previous focus.
  * - Opened from the remote Menu key (native hand-off) or the in-player VireoPlayTV entry; there is
  *   no permanently visible button. A list opened by the player shows only that list.
  * - Text follows the TV language (English or Spanish) unless `ui.locale` pins one. The AMOLED
@@ -1136,6 +1251,8 @@ export class FluxUIModule implements FeatureModule {
   private choiceDirect = false;
   private choiceIndex: number | null = null;
   private cursor = 0;
+  /** The side Up and Down keep to where cards share a line. */
+  private column = 0;
   private previousFocus: Element | null = null;
   /** A selector option chosen but not stored yet. */
   private pending: { readonly item: FluxUISettingItem; readonly choice: FluxChoice } | null = null;
@@ -1158,7 +1275,7 @@ export class FluxUIModule implements FeatureModule {
   private hudEl: HTMLElement | null = null;
   private actionToastEl: HTMLElement | null = null;
   private sheet: DocumentStylesheet | null = null;
-  private font: FontFace | null = null;
+  private fonts: readonly FontFace[] = [];
   private toastEl: HTMLButtonElement | null = null;
   private keyController: AbortController | null = null;
   private keyRepeat: KeyRepeatTracker | null = null;
@@ -1625,10 +1742,12 @@ export class FluxUIModule implements FeatureModule {
     const item = itemIndex === undefined ? undefined : this.items[itemIndex];
     const usable = item !== undefined && !this.unavailable(item, this.config.get());
     if (key === 'ArrowLeft') {
+      if (this.moveAcross(-1)) return true;
       if (!usable || !item.segments || !this.stepSegment(item, -1)) this.leavePage();
       return true;
     }
     if (key === 'ArrowRight') {
+      if (this.moveAcross(1)) return true;
       if (usable && item.segments) this.stepSegment(item, 1);
       else if (usable && (item.kind === 'choice' || item.kind === 'page')) this.trackWork(this.activateRow(itemIndex ?? -1));
       return true;
@@ -1819,7 +1938,7 @@ export class FluxUIModule implements FeatureModule {
     const length = this.onCategories ? CATEGORIES.length : this.rows.length || this.viewLength();
     if (length === 0) return;
     const from = this.getFocusedIndex();
-    const next = wrap ? (from + delta + length) % length : Math.max(0, Math.min(length - 1, from + delta));
+    const next = wrap ? (from + delta + length) % length : this.nextLine(from, delta, length);
     if (next === from) {
       const row = this.focusedRow();
       if (row && this.doc?.activeElement !== row) row.focus({ preventScroll: true });
@@ -1831,7 +1950,39 @@ export class FluxUIModule implements FeatureModule {
     }
     this.commitPending();
     this.cursor = next;
+    if (wrap) this.syncColumn();
     this.focusCursor(glide);
+  }
+
+  /** The lines of the page on screen; none for the categories or an open list, which have one column. */
+  private currentLines(): readonly (readonly number[])[] {
+    return this.onCategories || this.choiceIndex !== null ? [] : this.pages[this.pageIndex]?.lines ?? [];
+  }
+
+  /** The position one line up or down, on the same side where that line has two cards. */
+  private nextLine(from: number, delta: 1 | -1, length: number): number {
+    const lines = this.currentLines();
+    if (lines.length === 0) return Math.max(0, Math.min(length - 1, from + delta));
+    const line = lines[lines.findIndex((entry) => entry.includes(from)) + delta];
+    return line ? line[Math.min(this.column, line.length - 1)] ?? from : from;
+  }
+
+  /** Remembers the side of the focused card; a full-width card has none and keeps the last one. */
+  private syncColumn(): void {
+    const line = this.currentLines().find((entry) => entry.includes(this.cursor));
+    if (line && line.length > 1) this.column = line.indexOf(this.cursor);
+  }
+
+  /** Moves to the card beside the focused one; false when there is none on that side. */
+  private moveAcross(delta: 1 | -1): boolean {
+    const line = this.currentLines().find((entry) => entry.includes(this.cursor));
+    const next = line?.[line.indexOf(this.cursor) + delta];
+    if (next === undefined) return false;
+    this.commitPending();
+    this.cursor = next;
+    this.syncColumn();
+    this.focusCursor(true);
+    return true;
   }
 
   /** Rows in the page or list, also without a document. */
@@ -1867,6 +2018,8 @@ export class FluxUIModule implements FeatureModule {
     } else if (item) {
       const reason = open ? null : this.unavailable(item, this.config.get());
       text = reason ? formatMessage(locale, reason) : itemCopy(locale, item).description;
+      // The main card already carries its description.
+      if (item.id === MAIN_CARD && !reason) text = '';
       if (!open && !reason && typeof item.segments === 'function') text += `. ${formatMessage(locale, 'help.fullList')}`;
     }
     setText(this.helpEl, text);
@@ -1922,7 +2075,8 @@ export class FluxUIModule implements FeatureModule {
     let next = 0;
     if (content > view) {
       // A section header above the row comes into view with it.
-      const header = row.previousElementSibling as HTMLElement | null;
+      const before = row.dataset?.['side'] === 'end' ? row.previousElementSibling : row;
+      const header = before?.previousElementSibling as HTMLElement | null | undefined;
       const top = header?.classList?.contains('vf-section') ? header.offsetTop : row.offsetTop;
       const height = row.offsetTop + row.offsetHeight - top;
       if (!Number.isFinite(top) || !Number.isFinite(height)) return;
@@ -1947,9 +2101,9 @@ export class FluxUIModule implements FeatureModule {
   ): void {
     // Focus may still scroll a clipped container on some engines; the track transform is the only scroll.
     if (list.scrollTop !== 0) list.scrollTop = 0;
+    // Set before the transform so this move, and the focus of its row, take or drop the transition.
+    setAttr(list, 'data-glide', String(glide));
     if (next !== this.scrollOffset) {
-      // Set before the transform so this move takes (or drops) the transition.
-      setAttr(list, 'data-glide', String(glide));
       this.scrollOffset = next;
       track.style.transform = next > 0 ? `translateY(${-next}px)` : '';
     }
@@ -2002,6 +2156,8 @@ export class FluxUIModule implements FeatureModule {
     this.pageIndex = index;
     this.cursor = Math.max(0, cursor);
     this.onCategories = onCategories;
+    this.column = 0;
+    this.syncColumn();
     this.renderPane(animate);
   }
 
@@ -2009,6 +2165,7 @@ export class FluxUIModule implements FeatureModule {
   private enterPage(): void {
     this.onCategories = false;
     this.cursor = 0;
+    this.column = 0;
     this.syncCategories();
     this.focusCursor();
   }
@@ -2059,6 +2216,7 @@ export class FluxUIModule implements FeatureModule {
     root.removeAttribute('data-vireoplay-reduce-motion');
     root.removeAttribute('data-vireoplay-size');
     root.removeAttribute('data-vireoplay-contrast');
+    root.removeAttribute(ICONS_READY);
   }
 
   private span(doc: Document, className: string, text = ''): HTMLElement {
@@ -2071,6 +2229,7 @@ export class FluxUIModule implements FeatureModule {
   private icon(doc: Document, icon: FluxIcon, extraClass: string): HTMLElement {
     const el = this.span(doc, `vf-icon ${extraClass}`);
     el.dataset['icon'] = icon;
+    el.textContent = FLUX_ICONS[icon];
     el.setAttribute('aria-hidden', 'true');
     return el;
   }
@@ -2205,7 +2364,7 @@ export class FluxUIModule implements FeatureModule {
     const link = this.items[this.getItemIndex(`page.${layout.id}`)];
     const titled = choiceItem ?? (layout.parent ? link : undefined);
     if (titled) {
-      header.appendChild(this.icon(doc, 'back', 'vf-back'));
+      header.appendChild(this.icon(doc, 'arrow_back', 'vf-back'));
       // For a pointer: the title goes back one level, like Back.
       header.className += ' vf-return';
       header.addEventListener('click', () => this.routeKey('Escape'));
@@ -2229,6 +2388,7 @@ export class FluxUIModule implements FeatureModule {
     thumb.className = 'vf-scroll-thumb';
     scroll.appendChild(thumb);
     list.appendChild(scroll);
+    if (!choiceItem) track.className = 'vf-track vf-cards';
     pane.appendChild(list);
     this.listEl = list;
     this.trackEl = track;
@@ -2247,10 +2407,9 @@ export class FluxUIModule implements FeatureModule {
           heading.setAttribute('aria-level', '2');
           track.appendChild(heading);
         }
-        const starts = page.groups.has(position);
-        const ends = position + 1 === page.itemIndexes.length || page.groups.has(position + 1);
-        const place = starts ? (ends ? 'only' : 'first') : ends ? 'last' : 'middle';
-        return this.buildItemRow(doc, track, locale, itemIndex, place, title === null && position > 0);
+        const line = page.lines.find((entry) => entry.includes(position));
+        const side = !line || line.length < 2 ? 'full' : line[0] === position ? 'start' : 'end';
+        return this.buildItemRow(doc, track, locale, itemIndex, side, title === null && position > 0);
       });
 
     const help = doc.createElement('div');
@@ -2307,19 +2466,19 @@ export class FluxUIModule implements FeatureModule {
     return row;
   }
 
-  private createListRow(doc: Document, place: RowPlace): HTMLButtonElement {
+  private createListRow(doc: Document): HTMLButtonElement {
     const row = this.createRow(doc, 'vireoplay-setting-row', () => {
       const position = this.rows.findIndex((view) => view.row === row);
       if (position < 0) return;
       this.commitPending();
       this.onCategories = false;
       this.cursor = position;
+      this.syncColumn();
       this.syncCategories();
       this.keepRowVisible();
       this.syncHelp();
       this.announceFocused();
     });
-    row.dataset['place'] = place;
     return row;
   }
 
@@ -2328,29 +2487,48 @@ export class FluxUIModule implements FeatureModule {
     list: HTMLElement,
     locale: FluxLocale,
     itemIndex: number,
-    place: RowPlace,
+    side: CardSide,
     spaced: boolean,
   ): RowView {
     const item = this.items[itemIndex] as FluxUISettingItem;
     // An action that switches something for the current channel is drawn and announced as a switch.
     const kind = item.kind === 'action' && item.getSwitch ? 'switch' : (item.kind ?? 'switch');
-    const row = this.createListRow(doc, place);
+    const main = item.id === MAIN_CARD;
+    const row = this.createListRow(doc);
+    row.dataset['side'] = side;
     if (spaced) row.className += ' vf-spaced';
+    if (main) row.className += ' vf-main';
     if (item.wide) row.className += ' vf-wide';
     row.dataset['id'] = item.id;
     row.dataset['kind'] = kind;
     row.setAttribute('role', kind === 'switch' ? 'switch' : kind === 'info' ? 'note' : item.segments ? 'slider' : 'button');
     if ((kind === 'choice' && item.segments !== 'all') || item.confirm) row.setAttribute('aria-haspopup', 'listbox');
+    const icon = ROW_ICONS[item.id];
+    if (icon) {
+      const chip = this.span(doc, 'vf-icon-chip');
+      chip.appendChild(this.icon(doc, icon, 'vf-row-icon'));
+      row.appendChild(chip);
+    }
     const textBox = this.span(doc, 'vf-row-text');
     const label = this.span(doc, 'vf-row-label', itemCopy(locale, item).label);
     textBox.appendChild(label);
     const detail = kind === 'info' ? this.span(doc, 'vf-row-desc') : null;
     if (detail) textBox.appendChild(detail);
+    if (main) textBox.appendChild(this.span(doc, 'vf-row-desc', itemCopy(locale, item).description));
     row.appendChild(textBox);
 
+    // A card that shares its line names its state or value under its label.
+    const compact = side !== 'full';
     let value: HTMLElement | null = null;
+    let state: HTMLElement | null = null;
     let segmentBox: HTMLElement | null = null;
-    if (kind !== 'info') {
+    if (compact && (kind === 'switch' || item.getDisplayValue)) {
+      const below = this.span(doc, 'vf-row-state');
+      below.setAttribute('aria-hidden', 'true');
+      textBox.appendChild(below);
+      if (kind === 'switch') state = below;
+      else value = below;
+    } else if (kind !== 'info' && !compact) {
       const control = this.span(doc, item.segments ? 'vf-control vf-segments' : 'vf-control');
       control.setAttribute('aria-hidden', 'true');
       if (item.segments) {
@@ -2367,11 +2545,11 @@ export class FluxUIModule implements FeatureModule {
           value = this.span(doc, 'vf-value');
           control.appendChild(value);
         }
-        control.appendChild(this.icon(doc, 'chevron', 'vf-chevron'));
+        control.appendChild(this.icon(doc, 'chevron_right', 'vf-chevron'));
       }
       row.appendChild(control);
     }
-    const view: RowView = { row, label, itemIndex, value, detail, segments: [], segmentBox };
+    const view: RowView = { row, label, itemIndex, value, state, detail, segments: [], segmentBox };
     row.addEventListener('click', (event) => {
       if (row.isConnected === false) return;
       if (this.doc?.activeElement !== row) row.focus({ preventScroll: true });
@@ -2419,7 +2597,8 @@ export class FluxUIModule implements FeatureModule {
     item: FluxUISettingItem,
     place: RowPlace,
   ): RowView {
-    const row = this.createListRow(doc, place);
+    const row = this.createListRow(doc);
+    row.dataset['place'] = place;
     row.className += ' vf-choice-row';
     row.dataset['value'] = choice.value;
     row.setAttribute('role', 'option');
@@ -2501,6 +2680,10 @@ export class FluxUIModule implements FeatureModule {
         setText(view.value, view.spoken);
       } else if (view.row.dataset['kind'] === 'switch') {
         setAttr(view.row, 'aria-checked', String(on));
+        const hides = HIDING_ROWS.has(item.id);
+        const state = formatMessage(locale, on ? (hides ? 'status.hidden' : 'status.on') : (hides ? 'status.shown' : 'status.off'));
+        if (hides) view.spoken = state;
+        if (view.state) setText(view.state, state);
       }
     }
     this.refreshSample(settings);
@@ -2604,20 +2787,28 @@ export class FluxUIModule implements FeatureModule {
   }
 
   /**
-   * Adds the bundled font the first time a surface shows text. The page's `font-src` refuses `data:`
-   * URLs, so it goes in as bytes; until it is ready, and without it, text uses the system font.
+   * Adds the bundled fonts the first time a surface shows text. The page's `font-src` refuses `data:`
+   * URLs, so they go in as bytes; until it is ready, and without it, text uses the system font.
    */
   private ensureFont(doc: Document): void {
     const Face = (doc.defaultView as (Window & { FontFace?: typeof FontFace }) | null | undefined)?.FontFace;
-    if (this.font || !Face || !doc.fonts) return;
-    const bytes = Uint8Array.from(atob(FLUX_FONT_WOFF2), (char) => char.charCodeAt(0));
-    this.font = new Face(FONT_FAMILY, bytes, { weight: '400 600' });
-    doc.fonts.add(this.font);
+    if (this.fonts.length > 0 || !Face || !doc.fonts) return;
+    const add = (family: string, woff2: string, weight: string): FontFace => {
+      const face = new Face(family, Uint8Array.from(atob(woff2), (char) => char.charCodeAt(0)), { weight });
+      doc.fonts.add(face);
+      return face;
+    };
+    const icons = add(ICON_FAMILY, FLUX_ICON_FONT_WOFF2, '400');
+    this.fonts = [add(FONT_FAMILY, FLUX_FONT_WOFF2, '400 600'), icons];
+    // The icons' characters mean nothing in another font, so they stay hidden without this one.
+    icons.load().then(() => {
+      if (this.fonts.includes(icons)) doc.documentElement.setAttribute(ICONS_READY, '');
+    }, () => undefined);
   }
 
   private unmountDom(): void {
-    if (this.font) this.doc?.fonts?.delete(this.font);
-    this.font = null;
+    for (const face of this.fonts) this.doc?.fonts?.delete(face);
+    this.fonts = [];
     this.clearSkipPrompt();
     this.clearActionToast();
     this.clearClockTimer();
@@ -2630,7 +2821,31 @@ export class FluxUIModule implements FeatureModule {
   }
 }
 
-/** Where a row sits in its group, for its corners. */
+/** The part of its line a card takes. */
+type CardSide = 'full' | 'start' | 'end';
+
+/**
+ * Lays a section's rows out in lines. Selectors and information take a whole line; the others pair
+ * up in order, and one left without a pair takes the line.
+ */
+function cardLines(rows: readonly { readonly position: number; readonly item: FluxUISettingItem | undefined }[]): number[][] {
+  const lines: number[][] = [];
+  let open: number[] | null = null;
+  for (const { position, item } of rows) {
+    const whole = !item || item.segments !== undefined || item.kind === 'info' || item.id === MAIN_CARD;
+    if (open && !whole) {
+      open.push(position);
+      open = null;
+    } else {
+      const line = [position];
+      lines.push(line);
+      open = whole ? null : line;
+    }
+  }
+  return lines;
+}
+
+/** Where an option sits in its list, for its corners. */
 type RowPlace = 'first' | 'middle' | 'last' | 'only';
 
 function groupPosition(position: number, length: number): RowPlace {
@@ -2652,7 +2867,10 @@ function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
     }
     itemIndexes.push(...items.flatMap((item, index) => (item.page === layout.id && !listed.has(item.id) ? [index] : [])));
     const categoryIndex = layout.parent ? CATEGORIES.findIndex(({ id }) => id === layout.parent) : position;
-    return { layout, categoryIndex, itemIndexes, groups };
+    const starts = [...groups.keys()];
+    const rows = itemIndexes.map((index, at) => ({ position: at, item: items[index] }));
+    const lines = starts.flatMap((start, at) => cardLines(rows.slice(start, starts[at + 1])));
+    return { layout, categoryIndex, itemIndexes, groups, lines };
   });
 }
 
@@ -2663,11 +2881,6 @@ function buildPages(items: readonly FluxUISettingItem[]): FluxUIPage[] {
  */
 function svgUrl(svg: string): string {
   return `url("data:image/svg+xml,${svg.replace(/[%#"<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}")`;
-}
-
-/** Material Symbols Rounded paths as CSS masks, drawn in the current text color. */
-function iconMask(path: string): string {
-  return svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'><path d='${path}'/></svg>`);
 }
 
 function brandMask(): string {
@@ -2683,31 +2896,26 @@ const BASE = 'max(14px,min(calc(100vw / 60),calc(100vh / 33.75)))';
 const SIZE_SCALE: Readonly<Record<Exclude<MenuSize, 'normal'>, number>> = { large: 1.12, larger: 1.25 };
 const LARGE = 'html[data-vireoplay-size]';
 
-/** Each category's color: its icon, headers and chosen options; then the ink drawn on it. */
-const CATEGORY_COLORS: Readonly<Record<string, readonly [string, string]>> = {
-  Ads: ['#7fd8e6', '#04363d'],
-  Home: ['#ffc48a', '#4a2800'],
-  Video: ['#a9c7ff', '#0c305f'],
-  Audio: ['#d9b8ff', '#42196b'],
-  Playback: ['#9fe0a8', '#0c3a18'],
-  System: ['#ffb3b8', '#5a1620'],
-};
+const SURFACE = FLUX_SURFACES;
+/** A spatial spring as an easing and its duration, for transforms only. */
+const FAST_SPRING = `${FLUX_SPRINGS.fastSpatial.ms}ms var(--vf-spring)`;
 
 /**
  * Only VireoPlayTV elements are styled; AMOLED only changes VireoPlayTV surface colors. Sizes derive
  * from one viewport-relative base: 1em is 16dp of the 960 x 540 dp Android TV layout (32px at
  * 1920 x 1080, 64px at 3840 x 2160), so 720p, 1080p and 4K keep the same proportions. Surfaces sit
  * inside the 5% overscan margins of the Android TV layout guide (48dp sides, 27dp top and bottom).
- * Text is Google Sans Flex (weights 400 to 600, bundled) over the system typeface, icons are filled
- * Material Symbols Rounded, and switches and radio buttons keep the androidx tv-material token
- * sizes. Groups of rows and selectors share their outer corners, and the focused row and chosen
- * option become full pills, after the connected groups of Material 3 Expressive.
+ * Text is Google Sans Flex in its rounded cut over the system typeface, and switches and radio
+ * buttons keep the androidx tv-material token sizes. Icons are Material Symbols Rounded, outlined,
+ * and filled where the setting is on. Settings are Material 3 cards: two on a line where they fit,
+ * tonal in the category's color while on, inverted and slightly larger with focus. Colors and
+ * springs come from flux-tokens.ts; springs only move transforms.
  */
 export const FLUX_UI_CSS = [
-  `:root{--vf-base:${BASE};--vf-font:"${FONT_FAMILY}",Roboto,"Noto Sans",sans-serif;--vf-panel:#0f1617;--vf-nav:#162022;--vf-row:#1d292b;--vf-raised:#2c3b3e;--vf-track:#2f3637;--vf-outline:#8da0a3;--vf-text:#e6eeef;--vf-muted:#b4c4c7;--vf-focus-bg:#e6eeef;--vf-focus-text:#152022;--vf-focus-muted:#4a5a5d;--vf-focus-raised:#cbd7d9;--vf-accent:#7fd8e6;--vf-on-accent:#04363d;--vf-ease:cubic-bezier(.2,0,0,1);--vf-safe-x:5vw;--vf-safe-y:5vh}`,
+  `:root{--vf-base:${BASE};--vf-font:"${FONT_FAMILY}",Roboto,"Noto Sans",sans-serif;--vf-panel:${SURFACE.surface};--vf-nav:${SURFACE.surfaceContainerLowest};--vf-row:${SURFACE.surfaceContainer};--vf-raised:${SURFACE.surfaceContainerHighest};--vf-track:${SURFACE.surfaceContainerHighest};--vf-outline:${SURFACE.outline};--vf-text:${SURFACE.onSurface};--vf-muted:${SURFACE.onSurfaceVariant};--vf-focus-bg:${SURFACE.inverseSurface};--vf-focus-text:${SURFACE.surface};--vf-focus-muted:#40484b;--vf-focus-raised:#c5cccf;--vf-accent:${FLUX_CATEGORY_COLORS.Ads.primary};--vf-on-accent:${FLUX_CATEGORY_COLORS.Ads.onPrimary};--vf-ease:cubic-bezier(.2,0,0,1);--vf-spring:${FLUX_SPRINGS.fastSpatial.easing};--vf-safe-x:5vw;--vf-safe-y:5vh}`,
   // AMOLED: pure black VireoPlayTV surfaces only. TV client surfaces are never painted: the engine
   // shows video on a punch-through surface behind the page, so an opaque client layer hides it.
-  `html[data-vireoplay-theme="amoled"]{--vf-panel:#000;--vf-nav:#0b1011;--vf-row:#151d1e;--vf-raised:#263335;--vf-track:#252b2c}`,
+  `html[data-vireoplay-theme="amoled"]{--vf-panel:#000;--vf-nav:${SURFACE.surfaceContainerLowest};--vf-row:${SURFACE.surfaceContainerLow};--vf-raised:${SURFACE.surfaceContainerHigh};--vf-track:${SURFACE.surfaceContainerHigh}}`,
   ...Object.entries(SIZE_SCALE).map(([size, scale]) => `html[data-vireoplay-size="${size}"]{--vf-base:calc(${BASE}*${scale})}`),
   `${HIGH}{--vf-text:#fff;--vf-muted:#f0f5f6;--vf-outline:#fff;--vf-focus-bg:#fff;--vf-focus-muted:#152022}`,
   // CSS containment keeps layout and paint of VireoPlayTV surfaces from invalidating the TV page.
@@ -2715,14 +2923,14 @@ export const FLUX_UI_CSS = [
   // overflow clipping under rounded corners (the categories round their own), no opacity animation
   // of a subtree (it needs an offscreen surface), no shadows.
   `${O}{position:fixed;inset:0;z-index:2147483647;font-family:var(--vf-font);font-size:var(--vf-base);color:var(--vf-text);pointer-events:auto;contain:strict}`,
-  ...Object.entries(CATEGORY_COLORS).map(([page, [accent, ink]]) =>
-    `${O} [data-page="${page}"]{--vf-accent:${accent};--vf-on-accent:${ink}}`),
-  `${O} .vf-panel{position:absolute;inset-block:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);width:min(38.4em,90vw);display:flex;background:var(--vf-panel);border-radius:1.5em}`,
+  ...Object.entries(FLUX_CATEGORY_COLORS).map(([page, color]) =>
+    `${O} [data-page="${page}"]{--vf-accent:${color.primary};--vf-on-accent:${color.onPrimary};--vf-tone:${color.primaryContainer};--vf-on-tone:${color.onPrimaryContainer}}`),
+  `${O} .vf-panel{position:absolute;inset-block:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);width:min(40em,90vw);display:flex;background:var(--vf-panel);border-radius:1.75em}`,
   `${O} .vf-panel.vf-alone{width:min(25.9em,90vw)}`,
-  `${O} .vf-enter{animation:vf-panel-in .24s var(--vf-ease)}`,
+  `${O} .vf-enter{animation:vf-panel-in ${FLUX_SPRINGS.defaultSpatial.ms}ms ${FLUX_SPRINGS.defaultSpatial.easing}}`,
   `@keyframes vf-panel-in{from{transform:translateX(1.5em)}to{transform:none}}`,
   // Categories: always in view, one tap of Up or Down from each other.
-  `${O} .vf-nav{display:flex;flex-direction:column;flex-shrink:0;gap:.25em;box-sizing:border-box;width:12.5em;padding:1.25em .625em;background:var(--vf-nav);border-start-start-radius:1.5em;border-end-start-radius:1.5em}`,
+  `${O} .vf-nav{display:flex;flex-direction:column;flex-shrink:0;gap:.25em;box-sizing:border-box;width:12em;padding:1.25em .625em;background:var(--vf-nav);border-start-start-radius:1.75em;border-end-start-radius:1.75em}`,
   `${O} .vf-brand{display:flex;align-items:center;gap:.5em;padding:0 .625em .875em}`,
   // The VireoPlayTV emblem (tooling/build-brand-assets.py) in the logo's cyan.
   `${O} .vf-mark{flex-shrink:0;width:1.5em;height:1.5em;background:#05f1f5;mask:${brandMask()} center/contain no-repeat}`,
@@ -2730,18 +2938,24 @@ export const FLUX_UI_CSS = [
   `${O} .vf-nav-row,${O} .vireoplay-setting-row{display:flex;align-items:center;flex-shrink:0;width:100%;margin:0;border:0;color:inherit;font:inherit;text-align:start;outline:none;cursor:pointer}`,
   `${O} .vf-nav-row{gap:.625em;min-height:2.875em;padding:0 .625em;border-radius:1.4375em;background:transparent}`,
   `${O} .vf-nav-label{min-width:0;font-size:.9375em;font-weight:500;line-height:1.1}`,
-  `${O} .vf-nav-row[aria-selected="true"],${O} .vf-nav-row:hover:not(:focus){background:var(--vf-raised)}`,
+  `${O} .vf-nav-row:hover:not(:focus){background:var(--vf-row)}`,
+  `${O} .vf-nav-row[aria-selected="true"]:not(:focus){background:var(--vf-tone);color:var(--vf-on-tone)}`,
   `${O} .vf-nav-row[aria-selected="true"] .vf-nav-label{font-weight:600}`,
   `${O} .vf-nav-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text)}`,
-  `${O} .vf-icon-chip{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:1.75em;height:1.75em;border-radius:50%;background:var(--vf-accent);color:var(--vf-on-accent)}`,
+  // An icon's container is a circle. It takes the expressive cookie shape in the open category and
+  // in the page's main card.
+  `${O} .vf-icon-chip{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:2.125em;height:2.125em;border-radius:50%;background:var(--vf-raised);color:var(--vf-muted)}`,
+  `${O} .vf-nav-row .vf-icon-chip{background:var(--vf-accent);color:var(--vf-on-accent)}`,
+  `${O} .vf-nav-row[aria-selected="true"] .vf-icon-chip,${O} .vf-main .vf-icon-chip{border-radius:0;clip-path:${FLUX_COOKIE}}`,
   `${O} .vf-nav-row:focus .vf-icon-chip{background:var(--vf-on-accent);color:#fff}`,
-  `${O} .vf-icon{display:inline-block;flex-shrink:0;width:1.0625em;height:1.0625em;background:currentColor;mask:var(--vf-icon) center/contain no-repeat}`,
-  ...Object.entries(FLUX_ICONS).map(([name, path]) => `.vf-icon[data-icon="${name}"]{--vf-icon:${iconMask(path)}}`),
+  `${O} .vf-icon{display:block;flex-shrink:0;width:1em;height:1em;overflow:hidden;visibility:hidden;font:400 1.25em/1 "${ICON_FAMILY}";font-variation-settings:"FILL" 0;-webkit-font-smoothing:antialiased;user-select:none}`,
+  `html[${ICONS_READY}] ${O} .vf-icon{visibility:inherit}`,
+  `${O} .vf-nav-icon,${O} .vireoplay-setting-row[data-state="on"] .vf-row-icon{font-variation-settings:"FILL" 1}`,
   `${O} .vf-pane{display:flex;flex-direction:column;flex:1;min-width:0;padding-block:1.25em .75em}`,
-  `${O} .vf-header{display:flex;align-items:center;gap:.5em;padding:0 1.5em .5em}`,
+  `${O} .vf-header{display:flex;align-items:center;gap:.5em;padding:0 1.375em .625em}`,
   `${O} .vf-back{color:var(--vf-muted)}`,
   `${O} .vf-return{cursor:pointer}`,
-  `${O} .vf-title{flex:1;min-width:0;font-size:1.4375em;font-weight:600;line-height:1.15}`,
+  `${O} .vf-title{flex:1;min-width:0;font-size:1.5em;font-weight:600;line-height:1.15}`,
   `${O} .vf-module{font-size:.75em;line-height:1.33;color:var(--vf-muted);white-space:nowrap}`,
   // Track and thumb move together. A single press glides; a held key snaps so the list never trails input.
   `${O} .vf-list{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}`,
@@ -2749,30 +2963,52 @@ export const FLUX_UI_CSS = [
   `${O} .vf-list[data-more-above="true"]::before,${O} .vf-list[data-more-below="true"]::after{content:"";position:absolute;inset-inline:0;height:.75em;z-index:1;pointer-events:none;background:linear-gradient(var(--vf-panel),transparent)}`,
   `${O} .vf-list::before{top:0}`,
   `${O} .vf-list::after{bottom:0;transform:rotate(180deg)}`,
-  `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.125em;padding:0 1.125em}`,
+  `${O} .vf-track{position:relative;display:flex;flex-direction:column;gap:.125em;padding:.125em 1em}`,
+  `${O} .vf-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.375em}`,
+  `${O} .vf-cards>*{grid-column:1/-1}`,
+  `${O} .vf-cards>[data-side="start"]{grid-column:1}`,
+  `${O} .vf-cards>[data-side="end"]{grid-column:2}`,
   `${O} .vf-list[data-glide="true"] .vf-track,${O} .vf-list[data-glide="true"] .vf-scroll-thumb{transition:transform .15s var(--vf-ease)}`,
   `${O} .vf-scroll{position:absolute;inset-block:0;inset-inline-end:.4em;width:.2em;border-radius:.1em;background:var(--vf-row);pointer-events:none;opacity:0}`,
   `${O} .vf-scroll[data-visible="true"]{opacity:1}`,
   `${O} .vf-scroll-thumb{width:100%;border-radius:.1em;background:var(--vf-accent)}`,
-  `${O} .vf-section{flex-shrink:0;padding:.7em .5em .3em;font-size:.78125em;font-weight:500;line-height:1.3;color:var(--vf-accent)}`,
+  `${O} .vf-section{flex-shrink:0;padding:.5em .5em 0;font-size:.8125em;font-weight:600;line-height:1.3;color:var(--vf-accent)}`,
   `${O} .vf-section:first-child{padding-block-start:0}`,
-  // Rows: one line, in groups that share their outer corners. Focus inverts the row into a pill.
-  `${O} .vireoplay-setting-row{gap:.5em;min-height:2.5em;padding:.3125em .5em .3125em .75em;border-radius:.3125em;background:var(--vf-row);transition:background-color .1s var(--vf-ease)}`,
-  `${O} .vireoplay-setting-row[data-place="first"]{border-start-start-radius:.9375em;border-start-end-radius:.9375em}`,
-  `${O} .vireoplay-setting-row[data-place="last"]{border-end-start-radius:.9375em;border-end-end-radius:.9375em}`,
-  `${O} .vireoplay-setting-row[data-place="only"]{border-radius:.9375em}`,
-  `${O} .vireoplay-setting-row.vf-spaced{margin-block-start:.3em}`,
-  `${O} .vireoplay-setting-row:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);border-radius:1.25em}`,
+  // Cards. The options of an open list stay connected and share their outer corners. The scale of
+  // the focused card stays inside the space kept around it.
+  `${O} .vireoplay-setting-row{gap:.625em;min-height:3.125em;padding:.3125em .75em .3125em .5625em;border-radius:1.25em;background:var(--vf-row);transition:background-color .1s var(--vf-ease),transform ${FAST_SPRING}}`,
+  `${O} .vf-list[data-glide="false"] .vireoplay-setting-row{transition:none}`,
+  `${O} .vf-choice-row{min-height:2.5em;padding-inline-start:.875em;border-radius:.25em}`,
+  `${O} .vf-choice-row[data-place="first"]{border-start-start-radius:1.25em;border-start-end-radius:1.25em}`,
+  `${O} .vf-choice-row[data-place="last"]{border-end-start-radius:1.25em;border-end-end-radius:1.25em}`,
+  `${O} .vf-choice-row[data-place="only"]{border-radius:1.25em}`,
+  `${O} .vireoplay-setting-row.vf-spaced{margin-block-start:.25em}`,
+  // What opens or runs something, and what has options, keeps its icon in the category's color.
+  `${O} .vireoplay-setting-row:not([data-kind="switch"]) .vf-icon-chip{background:var(--vf-tone);color:var(--vf-on-tone)}`,
+  `${O} .vireoplay-setting-row[data-kind="switch"][data-state="on"]{background:var(--vf-tone);color:var(--vf-on-tone)}`,
+  `${O} .vireoplay-setting-row[data-kind="switch"][data-state="on"] .vf-icon-chip{background:var(--vf-accent);color:var(--vf-on-accent)}`,
+  `${O} .vireoplay-setting-row.vf-main{min-height:4.75em;padding-inline:.875em 1.125em;border-radius:1.75em}`,
+  `${O} .vf-main .vf-icon-chip{width:3.25em;height:3.25em}`,
+  `${O} .vf-main .vf-row-icon{font-size:1.75em}`,
+  `${O} .vf-main .vf-row-label{font-size:1.125em;font-weight:600}`,
+  `${O} .vireoplay-setting-row:focus,${O} .vireoplay-setting-row[data-kind="switch"][data-state="on"]:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.025)}`,
+  `${O} .vf-choice-row:focus{border-radius:1.25em}`,
+  `${O} .vireoplay-setting-row:focus .vf-icon-chip{background:var(--vf-focus-raised);color:var(--vf-focus-text)}`,
+  `${O} .vireoplay-setting-row:not([data-kind="switch"]):focus .vf-icon-chip,${O} .vireoplay-setting-row[data-kind="switch"][data-state="on"]:focus .vf-icon-chip{background:var(--vf-on-accent);color:#fff}`,
   `${O} .vf-row-text{display:flex;flex-direction:column;flex:1;min-width:0}`,
   `${O} .vf-row-label{font-size:.9375em;font-weight:500;line-height:1.2}`,
+  `${O} .vireoplay-setting-row:is([data-side="start"],[data-side="end"]) .vf-row-label{font-size:.875em;line-height:1.12}`,
   `${O} .vf-row-desc{padding-block:.2em;font-size:.78125em;line-height:1.35;color:var(--vf-muted)}`,
-  `${O} .vireoplay-setting-row:focus .vf-row-desc{color:var(--vf-focus-muted)}`,
+  `${O} .vf-row-state{font-size:.78125em;line-height:1.3;color:var(--vf-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
+  `${O} .vireoplay-setting-row[data-kind="switch"][data-state="on"] :is(.vf-row-desc,.vf-row-state){color:inherit}`,
+  `${O} .vireoplay-setting-row:focus :is(.vf-row-desc,.vf-row-state){color:var(--vf-focus-muted)}`,
   `${O} .vf-control{display:flex;align-items:center;gap:.25em;flex-shrink:0;color:var(--vf-muted)}`,
   `${O} .vireoplay-setting-row:focus .vf-control{color:var(--vf-focus-muted)}`,
   `${O} .vf-value{font-size:.8125em;line-height:1.3;font-variant-numeric:tabular-nums}`,
   // Disabled rows (their switch is off): content at the Material 3 disabled opacity, still focusable
   // so the reason can be read below.
   `${O} .vireoplay-setting-row[aria-disabled="true"] .vf-row-label,${O} .vireoplay-setting-row[aria-disabled="true"] .vf-control{opacity:.38}`,
+  `${O} .vireoplay-setting-row[aria-disabled="true"] :is(.vf-icon-chip,.vf-row-state){opacity:.38}`,
   // Selectors: connected options that Left and Right change in place.
   `${O} .vf-segments{gap:.125em}`,
   `${O} .vf-segment{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:2.8em;height:2.1875em;padding:0 .7em;border-radius:.4em;background:var(--vf-raised);color:var(--vf-text);font-size:.8em;font-weight:500;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}`,
@@ -2781,8 +3017,8 @@ export const FLUX_UI_CSS = [
   `${O} .vf-segment[data-on="true"]{border-radius:1.1em;background:var(--vf-accent);color:var(--vf-on-accent);font-weight:600}`,
   `${O} .vireoplay-setting-row:focus .vf-segment{background:var(--vf-focus-raised);color:var(--vf-focus-text)}`,
   `${O} .vireoplay-setting-row:focus .vf-segment[data-on="true"]{background:var(--vf-on-accent);color:#fff}`,
-  `${O} .vf-wide{flex-wrap:wrap;padding-block:.5em}`,
-  `${O} .vf-wide .vf-row-text,${O} .vf-wide .vf-segments{flex:1 0 100%}`,
+  `${O} .vf-wide{flex-wrap:wrap;row-gap:.3125em;padding-block:.4375em}`,
+  `${O} .vf-wide .vf-segments{flex:1 0 100%}`,
   `${O} .vf-wide .vf-segments{box-sizing:border-box;padding-inline-end:.25em}`,
   `${O} .vf-wide .vf-segment{flex:1 1 0;min-width:0;padding:0 .2em}`,
   // Lists: one-line rows led by a radio button (androidx tv-material RadioButtonTokens: 20dp icon,
@@ -2796,22 +3032,22 @@ export const FLUX_UI_CSS = [
   // TV Material 3 switch (androidx tv-material SwitchTokens): 40 x 24dp track with a 1.5dp outline,
   // 12dp handle off, 18dp handle with a 12dp check icon on.
   `${O} .vf-switch{position:relative;display:inline-block;box-sizing:border-box;width:2.5em;height:1.5em;border-radius:.75em;border:.094em solid var(--vf-outline);background:var(--vf-track);transition:background-color .15s var(--vf-ease),border-color .15s var(--vf-ease)}`,
-  `${O} .vf-knob{position:absolute;inset-block-start:50%;inset-inline-start:.281em;display:flex;align-items:center;justify-content:center;width:.75em;height:.75em;margin-block-start:-.375em;border-radius:50%;background:var(--vf-outline);color:var(--vf-accent);transition:transform .15s var(--vf-ease)}`,
-  `${O} .vf-knob-icon{width:.5em;height:.5em;visibility:hidden}`,
+  `${O} .vf-knob{position:absolute;inset-block-start:50%;inset-inline-start:.281em;display:flex;align-items:center;justify-content:center;width:.75em;height:.75em;margin-block-start:-.375em;border-radius:50%;background:var(--vf-outline);color:var(--vf-accent);transition:transform ${FAST_SPRING}}`,
+  `${O} .vf-knob .vf-knob-icon{display:none;font-size:.5em}`,
   `${O} .vireoplay-setting-row[data-state="on"] .vf-switch{background:var(--vf-accent);border-color:var(--vf-accent)}`,
   `${O} .vireoplay-setting-row[data-state="on"] .vf-knob{background:var(--vf-on-accent);transform:translateX(1em) scale(1.5)}`,
-  `${O} .vireoplay-setting-row[data-state="on"] .vf-knob-icon{visibility:visible}`,
+  `${O} .vireoplay-setting-row[data-state="on"] .vf-knob .vf-knob-icon{display:block}`,
   `${O} .vireoplay-setting-row:focus[data-state="on"] .vf-switch{background:var(--vf-on-accent);border-color:var(--vf-on-accent)}`,
   `${O} .vireoplay-setting-row:focus[data-state="on"] .vf-knob{background:#fff;color:var(--vf-on-accent)}`,
   `${O} .vireoplay-setting-row:focus[data-state="off"] .vf-switch{border-color:var(--vf-focus-muted);background:transparent}`,
   `${O} .vireoplay-setting-row:focus[data-state="off"] .vf-knob{background:var(--vf-focus-muted)}`,
   // Two lines are kept for the help text, so the list never moves when it changes.
-  `${O} .vf-help{display:flex;align-items:center;flex-shrink:0;box-sizing:border-box;height:3em;padding:.4em 1.85em 0;font-size:.8125em;line-height:1.3;color:var(--vf-muted)}`,
-  `${O} .vf-sample{position:absolute;inset-block-end:calc(var(--vf-safe-y) + 1.5em);inset-inline-start:var(--vf-safe-x);width:calc(100vw - 2 * var(--vf-safe-x) - 39.9em);font-size:1.125em;line-height:1.3;text-align:center}`,
+  `${O} .vf-help{display:flex;align-items:center;flex-shrink:0;box-sizing:border-box;height:3em;padding:.4em 1.7em 0;font-size:.8125em;line-height:1.3;color:var(--vf-muted)}`,
+  `${O} .vf-sample{position:absolute;inset-block-end:calc(var(--vf-safe-y) + 1.5em);inset-inline-start:var(--vf-safe-x);width:calc(100vw - 2 * var(--vf-safe-x) - 36.9em);font-size:1.125em;line-height:1.3;text-align:center}`,
   `${O} .vf-sample-text{padding:.1em .35em;box-decoration-break:clone}`,
   // A larger menu leaves no room beside the panel: the sample goes under the list, in space kept for it.
   `${LARGE} ${O} .vf-pane[data-view="Audio"] .vf-list,${LARGE} ${O} .vf-pane[data-view="CaptionStyle"] .vf-list{margin-block-end:3.25em}`,
-  `${LARGE} ${O} .vf-sample{display:flex;align-items:center;justify-content:center;inset-block-end:calc(var(--vf-safe-y) + 3.5em);inset-inline:auto calc(var(--vf-safe-x) + 1.25em);width:26.5em;height:3.4em;border-radius:1em;background:var(--vf-raised);font-size:.9em;white-space:nowrap}`,
+  `${LARGE} ${O} .vf-sample{display:flex;align-items:center;justify-content:center;inset-block-end:calc(var(--vf-safe-y) + 3.5em);inset-inline:auto calc(var(--vf-safe-x) + 1.11em);width:28.9em;height:3.4em;border-radius:1em;background:var(--vf-raised);font-size:.9em;white-space:nowrap}`,
   // Ambient surfaces
   `#${CLOCK_ID}{position:fixed;inset-block-start:var(--vf-safe-y);inset-inline-end:var(--vf-safe-x);z-index:2147483646;font:500 calc(var(--vf-base)*.95)/1 var(--vf-font);font-variant-numeric:tabular-nums;color:rgba(255,255,255,.85);letter-spacing:.02em;pointer-events:none}`,
   `#${HUD_ID},#${ACTION_TOAST_ID},#${SKIP_TOAST_ID}{position:fixed;z-index:2147483646;contain:layout paint style;font:500 calc(var(--vf-base)*.8)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);border-radius:2em;padding:.65em 1.3em}`,
@@ -2823,7 +3059,7 @@ export const FLUX_UI_CSS = [
   `${O} #${ACTION_TOAST_ID}{inset:auto calc(var(--vf-safe-x) + 1em) calc(var(--vf-safe-y) + .75em) auto;width:min(23.9em,85vw);max-width:none;transform:none;font-size:var(--vf-base);border-radius:1.3125em}`,
   // The skip prompt is a TV Material 3 button (androidx tv-material ButtonDefaults): surface variant
   // at 80% at rest, on surface with a 1.1 scale on focus.
-  `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;border:0;outline:none;background:rgba(44,59,62,.85);color:rgba(230,238,239,.9);transition:transform .15s var(--vf-ease)}`,
+  `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;border:0;outline:none;background:rgba(48,54,55,.88);color:${SURFACE.onSurface};transition:transform ${FAST_SPRING}}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.1)}`,
   // High contrast: white text and an outline on every surface and option. An outline takes no space.
   `${HIGH} ${O} .vf-panel,${HIGH} #${HUD_ID},${HIGH} #${ACTION_TOAST_ID},${HIGH} #${SKIP_TOAST_ID}{outline:.125em solid var(--vf-outline)}`,

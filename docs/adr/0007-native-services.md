@@ -56,10 +56,14 @@ Patch 0002 turns on two features through the existing `cobalt.ENABLE_FEATURES` e
 
 ### Startup, network and graphics memory (patches 0002 and 0017 to 0020)
 
-Patch 0017 raises one default, the GPU tile memory of 32-bit builds. Patches 0018 to 0020 take Cobalt [#14430](https://github.com/youtube/cobalt/pull/14430), [#14701](https://github.com/youtube/cobalt/pull/14701) and [#13797](https://github.com/youtube/cobalt/pull/13797). Patch 0002 also turns on `CobaltStartupPreconnect`, `CobaltFlushHttpServerPropertiesOnPause` and the cache feature of patch 0018. None touches the request filter, DRM, decoding or the bridge. Remove each when the pinned release includes it. The results are upstream's; see [VALIDATION](../VALIDATION.md#engine-startup-network-and-graphics-memory-2026-12-24).
+Patch 0017 raises one default, the GPU tile memory of 32-bit builds. Patches 0018 to 0020 take Cobalt [#14430](https://github.com/youtube/cobalt/pull/14430), [#14701](https://github.com/youtube/cobalt/pull/14701) and [#13797](https://github.com/youtube/cobalt/pull/13797). Patch 0002 also turns on `CobaltStartupPreconnect`, `CobaltFlushHttpServerPropertiesOnPause` and the cache feature of patch 0018. It keeps `CobaltSkipTrustedHeaderClient` on, the pinned default, because patch 0029 limits the client hints only on that path. None touches the request filter, DRM, decoding or the bridge. Remove each when the pinned release includes it. The results are upstream's; see [VALIDATION](../VALIDATION.md#engine-startup-network-and-graphics-memory-2026-12-24).
 
 ### Picture-in-picture and display mode (patches 0021 and 0022)
 
 Patch 0021 puts the main activity in Android's picture-in-picture mode. The engine's own window was rejected because it only shows video drawn as a texture; forcing that mode for every video would give up the hardware surface, and with it HDR, protected titles and refresh rate matching. The bridge gains one method, `enterPictureInPicture(width, height, token)`, behind the same origin check as the rest. No TV picture-in-picture category is declared.
 
 Patch 0022 sets `preferredDisplayModeId` when the viewer turned on refresh rate matching, allowed switches that blank the screen, and the TV setting is not Never or Always. The mode keeps the current resolution. It is cleared at the end of playback, on a page change, in picture-in-picture and when the app stops. Removal conditions are in `SERIES`.
+
+### Startup watchdog, memory and AAC after a seek (patches 0023 to 0025)
+
+These adapt open Cobalt proposals, not merged upstream on 2026-12-26: [#14891](https://github.com/youtube/cobalt/pull/14891), [#14847](https://github.com/youtube/cobalt/pull/14847) and [#14774](https://github.com/youtube/cobalt/pull/14774). They act only on a failure path: an app left before it loads, a memory segment that cannot be mapped, and a seek before the AAC decoder's first output. Patch 0024 omits the upstream test hooks. None touches the request filter, DRM, video decoding or the bridge. Replace each with the merged version when the pinned release has it.

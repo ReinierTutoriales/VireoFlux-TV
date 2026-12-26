@@ -2228,3 +2228,83 @@ Owner report: the redesign left updates, support and contributing to the creator
 - **QR.** Version 5-L (106 bytes) holds the report link. An independent decoder (jsQR) read the four codes from screenshots at 720p and 1080p in both languages, with the exact address.
 - **Checks.** `npm run check` and `tooling/test-native-java-logic.py`, which covers progress on a resumed download. The pages were rendered in Chromium at 720p and 1080p in Spanish and English; Support does not scroll. The 22 patches apply in order on `bfcce9d`.
 - **Not verified.** The `android-arm` build, the native progress dialog and a TV; no independent native review was available. The PayPal page could not be opened from the build environment, so only the address is checked.
+
+## FluxUI cards, icons, color and motion from Material 3 (2026-12-26)
+
+Owner report on 0.1.25: the release works, but the menu does not use Google's current cards, libraries and icons. Base `e2a5e1b`.
+
+- **What was true.** Font and icons already came from Google's current sources, but only nine icons were bundled: no setting had one. Rows were plain lines, the palette was written by hand and the motion used the older easing curve.
+- **What can be used.** The menu is drawn in the web page, over the TV client. [Compose for TV](https://developer.android.com/jetpack/androidx/releases/tv) (tv-material 1.1.0, stable since 2026-05-06) draws native Android views and cannot render there. [Material Web](https://github.com/material-components/material-web/discussions/5642) is in maintenance mode, and its documentation does not mention Material 3 Expressive. So the menu takes Google's sources, not a component library: Material Symbols, Google Sans Flex, `material-color-utilities` and the published tokens. No runtime dependency was added.
+- **Cards.** Each setting is a card with its icon. Switches, links and actions share a line in pairs; selectors and information take the line. A card that is on is filled with its category's container color, its icon turns from outlined to filled, and its state is written below. Block ads is the page's main card. The focused card is inverted and 1.025 times larger, the first step of the [TV focus guide](https://developer.android.com/design/ui/tv/guides/styles/focus-system).
+- **Icons.** 91 [Material Symbols Rounded](https://github.com/google/material-design-icons) in one variable font of 11,984 bytes, with the fill axis. They stay hidden until the font is ready; every label works without them.
+- **Color.** Material 3 roles from `SchemeTonalSpot`, dark, one scheme per category. The library's 2025 color specification was compared and not used: its accents are duller on this panel.
+- **Motion.** The fast and default spatial springs of `ExpressiveMotionTokens`, as `linear()` easings, only on transforms. A held key moves without them, and Reduce motion removes them.
+- **D-pad.** Left and Right cross between two cards on a line; Up and Down keep to their side. Left with nothing to its left still returns one level, and a held key still does not cross.
+- **Order.** To pair cards and keep every category on one screen, some rows moved within their page. Match the TV refresh rate is now under Quality, Accessibility is under App, and the caption background is with the color and edge in Letters. No stored setting changed.
+- **States that hide.** Under Hide, "Shorts: On" could be read either way. Those switches now say Hidden or Shown, also in speech.
+- **Cost, desktop Chromium, 1920 × 1080, mean main thread time per step, four alternating rounds.** Opening a page 4.3 ms before and 4.8 ms after; a held key 3.0 ms before and 2.7 ms after. The script bundle grew from 297,491 bytes by about 30 KB.
+- **Checks.** `npm run check` (430 tests, Node 22, not the pinned 26.15.1). All 17 pages rendered in Chromium in Spanish and at 720p and 1080p, in English at 1080p, and in Spanish at the largest size with high contrast, without clipped text; at Normal no category scrolls. New tests cover an icon for every row, reaching every card with the arrows, the icon font's readiness, the springs and the contrast of the container colors.
+- **Not verified.** The APK and a TV: loading of the icon font in the engine, reading distance, colors and smoothness on ARMv7.
+
+## Engine, tools and dependency review (2026-12-26)
+
+Owner request before merging the menu and building: review the engine, tools and dependencies, development branches included, without losing what 0.1.24 and 0.1.25 recovered. Base `787d4e8`.
+
+- **Cobalt.** `27.lts.30` is still the latest stable tag. Branch `27.lts` (`4829593f`) carries 27.lts.31 work, not released. `main` was read to `11e9ce6d` and open proposals to #14891. The changes since the 2026-12-24 review bring no V8 or Chromium security fix that the patches lack. On the `27.lts` head 24 of the 25 patches apply; 0019 will need an update for 27.lts.31.
+- **Patch 0023, crash after leaving early.** The pinned `StartupGuard` starts 120 s before a forced crash in `onCreate` and does not stop when the app is hidden. Opening the app and pressing Home before it loads ends in a crash. The author of [#14891](https://github.com/youtube/cobalt/pull/14891) reproduced it 6 of 6 times on two TVs, and 0 of 6 with the change. The timer now runs only on screen, so a real hang is still caught.
+- **Patch 0024, memory.** A discardable segment that could not be mapped stayed recorded as in use. On 32-bit Android each one holds 4 MiB until the process ends ([#14847](https://github.com/youtube/cobalt/pull/14847)). Both failure paths are present in the pin.
+- **Patch 0025, AAC.** From Android 14 a seek without DRM flushes the decoder instead of recreating it. A flush before the first output lost the AAC configuration ([#14774](https://github.com/youtube/cobalt/pull/14774)). It is sent again only in that case. Opus is unchanged.
+- **Waiting for a merge or a measurement.** [#14858](https://github.com/youtube/cobalt/pull/14858) (fewer commits when animations start), [#14860](https://github.com/youtube/cobalt/pull/14860) (returns idle video memory), [#14795](https://github.com/youtube/cobalt/pull/14795) (video surface not ready on return), [#14888](https://github.com/youtube/cobalt/pull/14888) (native interfaces only for first-party frames), [#14434](https://github.com/youtube/cobalt/pull/14434) with [#14886](https://github.com/youtube/cobalt/pull/14886) (frame pacing, experimental).
+- **FluxShield.** `fluxshield-upstream.mjs check` found no reviewable change. adblock-rust 0.14.0 is current; the vendored copy and rules are untouched. Proposals [#793](https://github.com/brave/adblock-rust/pull/793), [#794](https://github.com/brave/adblock-rust/pull/794) and [#795](https://github.com/brave/adblock-rust/pull/795) fix nested cosmetic selectors, pseudo-elements and `$redirect-rule`; our rules use none of them.
+- **Tools adopted.** Rust 1.101.0 (LLVM 23.1.8, was 23.1.5), `proc-macro2` 1.0.108, vite 8.4.6, rolldown 1.6.0 and `@oxc-project/types` 0.164.0. The last three only run the tests. No yanked crate and no npm advisory.
+- **Menu tools.** fonttools 4.60.1 → 4.69.1. The regenerated letter and icon files are byte for byte the same. Material Symbols, Google Sans Flex, material-color-utilities 0.4.0, brotli 1.2.1 and the Material 3 motion tokens (41.1.19) match their latest official source.
+- **Tools kept.** Node 26.15.1, TypeScript 7.1.2, vitest 5.1.2, oxlint 1.99.0, esbuild 0.28.2 and every workflow action are current. sccache 0.23.0 waits for the next Cobalt pin, because it starts a cold cache. Newer es-module-lexer, nanoid, undici-types, why-is-node-running, flatbuffers, itertools, smallvec, syn 2 and thiserror exceed parent ranges.
+- **Checks.** The 25 patches apply in order on `bfcce9d`. Typecheck, lint, 430 tests (Node 26.15.1) and the documentation check passed. With Rust 1.101.0: 86 tests in debug and release, `fmt` and `clippy`. `tooling/test-native-java-logic.py` compiles the watchdog methods of patch 0023 and checks pausing, resuming and disarming.
+- **Not verified.** The `android-arm` build, the upstream unit tests in patches 0023 and 0025, and a TV. No independent native review was available. depot_tools, Android SDK and `seahash` sources could not be reached from this environment.
+
+## Privacy: advertising ID, engine metrics and Google beacons (2026-12-26)
+
+Owner request: let nothing escape, improve privacy and cut Google telemetry as far as possible, without breaking what 0.1.24 and 0.1.25 recovered. Base `fb2ead7`.
+
+- **Advertising ID (patch 0026).** `AdvertisingId.java` asks Play services for the ID, or reads it from the system settings, and `h5vcc.system` hands it to the page. The manifest leaves out the `AD_ID` permission, which zeroes the ID only from Android 13. On earlier versions the page could read the real one, with tracking reported as not limited until the answer arrived. It now always gets the zeroed ID with tracking limited, without calling Play services. This corrects the scope of the 2026-12 manifest note, which covered Android 13 and later.
+- **Engine metrics (patch 0026).** The page could turn on Cobalt's metrics, listen to them and request the histograms. All leave through `H5vccMetricsImpl`, which now keeps consent off, drops the listener and answers an empty string, the upstream answer without a client ID. The page's calls still complete. Where the page sent them is no longer relevant.
+- **Crash and hang records (patch 0026).** Patch 0016 stopped the native upload, but `h5vcc` still listed the pending records to the page. It now lists none.
+- **Rules.** Generation 1798254701, grammar 3, 9,393 bytes. New: `client_204`, `csi_204`, `gen_204`, `youtube.com/error_204`, `play.google.com/log`, `google-analytics.com` and `googletagmanager.com`. They are preventive; none is recorded in the guest captures. The reference lists block the first three, analytics and the tag manager. The error report and the activity log are our own rules, from their known use and without a capture.
+- **Source watch.** It now also reads path-only beacon rules and the analytics hosts, which it missed. 14 more rules reviewed: 93 in total, 14 adopted, 40 covered, 39 rejected. No list changed otherwise.
+- **Before and after.** 13 of the 14 new samples passed before and are blocked now. Over 213,632 network decisions, none that was blocked is allowed; the 640 new blocks are on the two analytics domains. History, resume position, quality reports, the connection check and the store stay allowed, with a test for each. Pruning, the no-ads mark and the streaming wait are untouched.
+- **Ads that can still pass.** Unchanged: `initplayback` without `oad`, ads joined to the video by the server, compressed or oversized player requests, and streaming responses without a length. Each needs a TV capture before a rule, because the same traffic carries content.
+- **Checks.** 86 Rust tests, formatting and Clippy with Rust 1.101.0, `npm run check` (430 tests, Node 22), the upstream check on lists downloaded today and every `tooling/test-*` passed. The new `AdvertisingId.java` compiles. No other patch changes the three files of patch 0026.
+- **Not verified.** The Cobalt build and a TV. Upstream browser tests that expect metrics to be on, if run, will differ by design. On a TV check start, sign-in, phone pairing and playback.
+
+## Dependencies reviewed for blocking and privacy (2026-12-26)
+
+Owner request: check whether the dependencies improve blocking and privacy. The review earlier the same day looked for fixes and versions, not for what each library can send. Base `cd9ec40`.
+
+- **Google libraries in the APK.** `cobalt_main_java` links the Play services advertising identifier library and its base library. `AdvertisingId.java` was their only caller in Cobalt's own code, so patch 0026 now drops both dependencies. The section below covers the ones Chromium links.
+- **Browser reports (patch 0027).** Cobalt's development branch leaves out the Reporting API and Network Error Logging ([#14766](https://github.com/youtube/cobalt/pull/14766)) and measured about 80 KB less APK on `android-arm`. The pin denied the uploads but still kept the policies and the reports. The same `enable_reporting = false` is now set here. The pin already builds its tvOS version without it.
+- **Already absent.** The pin leaves out Chromium's advertising interfaces (Topics, Protected Audience, attribution reports, Shared Storage and private aggregation) with `enable_privacy_sandbox_apis = false`. The storage partition creates none of their managers.
+- **Already carried.** The eight compromised certificate authorities ([#13797](https://github.com/youtube/cobalt/pull/13797)) are patch 0020.
+- **Matcher.** adblock-rust 0.14.0 is the latest release and includes the hostname boundary fix ([#780](https://github.com/brave/adblock-rust/pull/780)). Open proposals [#781](https://github.com/brave/adblock-rust/pull/781), [#782](https://github.com/brave/adblock-rust/pull/782) and [#795](https://github.com/brave/adblock-rust/pull/795) cover hash collisions and `$redirect-rule`, which our list does not use. None blocks more YouTube ads.
+- **Versions.** 73 Rust crates checked, none withdrawn. `flatbuffers`, `itertools`, `smallvec`, `syn` and `thiserror` have a newer major version that their parent crates do not use. npm has nothing newer and no advisory. No npm package reaches the APK as a separate library.
+- **Waiting.** [#14709](https://github.com/youtube/cobalt/pull/14709) removes a trace converter and about 576 KB. It changes tracing sources for a newer Chromium and sends nothing, so it waits for the next pin.
+- **Checks.** The changed files take every patch that touches them, in order. Typecheck, lint, tests, tooling and documentation checks passed.
+- **Not verified.** The `android-arm` build with both changes, the resulting APK size and a TV.
+
+## Google Play services libraries and client hints (2026-12-26)
+
+Follow-up to the review above, one library at a time, read in the pinned source. Base `89e3372`.
+
+| Library | Used by | What it could send | Result |
+| --- | --- | --- | --- |
+| `auth-api-phone` | `SmsProviderGms`, for one-time codes in text messages (WebOTP) | Nothing until a page asks for a code; then it asks Play services to listen for a message | Removed |
+| `location` | `LocationProviderGmsCore` | Nothing: the embedder never selects it and the app has no location permission | Removed |
+| `base`, `basement`, `tasks` | Shared base of the two above | Nothing alone | Removed with them |
+| `ads-identifier` | `AdvertisingId.java` | The advertising ID | Removed by patch 0026 |
+
+- **Patch 0028.** The text message provider becomes absent, which its callers already accept on desktop. Location keeps the platform provider. Neither takes part in sign-in or playback in the source read: the client pairs with a code shown on screen and Widevine goes through Android's `MediaDrm`.
+- **Not libraries.** Chromium can ask the Google font provider on the TV for five Google fonts by name. The request goes to an Android service, not to a linked library, and removing it could change text, so it stays. Android's advertising measurement library is still linked, but the native code that calls it is left out of the build.
+- **Client hints.** The Play services version is one of four `Sec-CH-UA-Co-*` headers: build fingerprint, Play services version, Android TV type and YouTube certification scope. `NetworkServiceNetworkDelegate` added them to every secure request of the page, whoever received it. SponsorBlock and DeArrow never got them, because those requests go through Java.
+- **Patch 0029.** Only `youtube.com`, `googleapis.com`, `googlevideo.com`, `google.com` and their subdomains receive the headers now. A redirect to another host drops them. Patch 0002 pins `CobaltSkipTrustedHeaderClient` on, because the older path adds them without checking the host.
+- **Undetermined.** The source does not say what YouTube decides from these headers. They describe a certified device, so their values are unchanged for YouTube.
+- **Checks.** Both patches come from the pinned files, and no other patch changes those files. The new location factory compiles against stand-ins. No other reference to the removed classes remains in the Java sources of `content` outside tests.
+- **Not verified.** The `android-arm` build, the final list of libraries in the APK and a TV. Upstream tests for the removed providers would no longer build. On a TV check sign-in, phone pairing, voice search and playback.

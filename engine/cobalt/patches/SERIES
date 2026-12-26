@@ -151,3 +151,46 @@
 # ADR: docs/adr/0007-native-services.md
 # Removal condition: Android applies CHANGE_FRAME_RATE_ALWAYS on TV without a change of TV settings.
 0022-tv-display-mode-switch.patch
+
+# Purpose: Run the 120 s startup watchdog only while the app is on screen, so leaving the app before
+#          it loads no longer ends in a crash. A hang on screen is still caught.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Cobalt includes #14891 or equivalent.
+0023-startup-guard-pause.patch
+
+# Purpose: Release discardable memory segments when the client cannot map them or their descriptor
+#          cannot be duplicated, instead of keeping them until the process ends.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Cobalt includes #14847 or equivalent.
+0024-discardable-memory-leak.patch
+
+# Purpose: Send the AAC configuration again when a seek flushes the decoder before its first output.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Starboard includes Cobalt #14774 or equivalent.
+0025-audio-config-after-flush.patch
+
+# Purpose: Keep the advertising ID, the engine metrics and the crash and hang records from the page:
+#          a zeroed ID with tracking limited on every Android version, no metrics listener,
+#          histograms or metrics consent, and no pending stability reports. The Play services
+#          identifier library leaves the app with its only caller.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Upstream lets the embedder turn off each of them.
+0026-no-engine-telemetry.patch
+
+# Purpose: Leave the W3C Reporting API and Network Error Logging out of the build, as upstream does on
+#          its development branch (Cobalt #14766). Uploads were already denied without a permission delegate.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Pinned Cobalt includes #14766 or equivalent.
+0027-no-reporting-api.patch
+
+# Purpose: Link no Google Play services library through Chromium: no text message provider and only the
+#          platform location provider, which has no permission in this app.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Upstream makes both optional.
+0028-no-google-play-services.patch
+
+# Purpose: Send the Cobalt client hints (build fingerprint, Play services version, OS experience,
+#          certification scope) only to youtube.com, googleapis.com, googlevideo.com and google.com.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Upstream limits the hosts that receive them.
+0029-client-hints-scope.patch
