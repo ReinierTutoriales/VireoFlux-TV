@@ -190,3 +190,25 @@ index a92ed17..1cdd5da 100644
  }
  
  void H5vccNativeStabilityImpl::AcknowledgeReports(
+diff --git a/cobalt/browser/h5vcc_system/h5vcc_system_impl_android.cc b/cobalt/browser/h5vcc_system/h5vcc_system_impl_android.cc
+index 0e19d32..78b21e3 100644
+--- a/cobalt/browser/h5vcc_system/h5vcc_system_impl_android.cc
++++ b/cobalt/browser/h5vcc_system/h5vcc_system_impl_android.cc
+@@ -128,14 +128,9 @@ void H5vccSystemImpl::HideSplashScreen() {
+ void H5vccSystemImpl::GetWasLowMemoryKilled(
+     GetWasLowMemoryKilledCallback callback) {
+   CHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+-  if (base::android::BuildInfo::GetInstance()->sdk_int() <
+-      base::android::SDK_VERSION_R) {
+-    std::move(callback).Run(std::nullopt);
+-    return;
+-  }
+-  JNIEnv* env = base::android::AttachCurrentThread();
+-  std::move(callback).Run(
+-      StarboardBridge::GetInstance()->GetWasLowMemoryKilled(env));
++  // How the last session ended stays on the device: the page gets the answer of
++  // a session that Android did not stop.
++  std::move(callback).Run(false);
+ }
+ 
+ void H5vccSystemImpl::GetLowMemoryKillDetails(

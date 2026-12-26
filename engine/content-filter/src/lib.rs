@@ -1224,7 +1224,7 @@ mod tests {
                 c"https://www.youtube.com/api/stats/qoe?cpn=a",
                 c"xmlhttprequest",
                 c"GET",
-                false,
+                true,
             ),
         ] {
             let blocked = unsafe {
@@ -1600,6 +1600,14 @@ mod tests {
             "https://youtubei.googleapis.com/youtubei/v1/log_event",
             "https://youtubei.googleapis.com/youtubei/v1/log_event?alt=json",
             "https://youtubei.googleapis.com/youtubei/v1/player/ad_break?key=1",
+            "https://youtube.googleapis.com/youtubei/v1/log_event?alt=json",
+            "https://play.googleapis.com/log",
+            "https://play.googleapis.com/play/log?format=raw",
+            "https://www.youtube.com/player_204?event=x",
+            "https://www.youtube.com/api/stats/qoe",
+            "https://s.youtube.com/api/stats/qoe?event=streamingstats&fmt=337",
+            "https://csp.withgoogle.com/csp/youtube_tv",
+            "https://www.youtube.com/cspreport",
         ] {
             assert!(page_blocks(handle, url, ""), "{url}");
         }
@@ -1612,6 +1620,14 @@ mod tests {
             "https://youtubei.googleapis.com/youtubei/v1/player",
             "https://youtubei.googleapis.com/youtubei/v1/browse",
             "https://www.youtube.com/api/stats/watchtime?a=1",
+            "https://s.youtube.com/api/stats/playback?a=1",
+            "https://www.youtube.com/api/stats/delayplay?a=1",
+            "https://www.youtube.com/api/stats/atr?a=1",
+            "https://www.youtube.com/youtubei/v1/att/get",
+            "https://jnn-pa.googleapis.com/$rpc/google.internal.waa.v1.Waa/Create",
+            "https://oauth2.googleapis.com/token",
+            "https://www.youtube.com/o/oauth2/device/code",
+            "https://www.googleapis.com/certificateprovisioning/v1/devicecertificates/create",
         ] {
             assert!(!page_blocks(handle, url, ""), "{url}");
         }

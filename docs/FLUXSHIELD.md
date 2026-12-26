@@ -58,9 +58,34 @@ La prueba `packaged_rules_cover_every_reviewed_endpoint_and_key` cruza el invent
 | Librerías de Google Play (mensajes de texto, ubicación y su base común) | El [parche 0028](../engine/cobalt/patches/0028-no-google-play-services.patch) deja de enlazarlas. Requiere APK. |
 | Métricas internas de Cobalt, y registros de fallos y bloqueos que la página puede pedir | El parche 0026 no se los entrega a la página, así que no importa adónde los enviara. Requiere APK. |
 | Nombre del aparato y ámbito de certificación | Permitido: el primero identifica la TV al enlazar el móvil y el segundo forma parte del cliente certificado. |
-| `api/stats/playback`, `watchtime`, `delayplay` | Permitido: mantienen el historial y el punto donde se dejó el vídeo. |
-| `api/stats/qoe`, `api/stats/atr` | Permitido: calidad de la reproducción y comprobación del cliente. Ninguna lista de referencia los bloquea para todos los casos. |
+| `api/stats/qoe` | Bloqueado desde la generación 1798308291. Informa del códec, el ancho de banda, los cortes y los errores de cada vídeo. |
+| `play.googleapis.com/log`, `youtube.com/player_204`, `log_event` en `youtube.googleapis.com` | Bloqueado desde la misma generación. |
+| Avisos de la política de seguridad de la página (`csp.withgoogle.com`, `youtube.com/cspreport`) | Bloqueado desde la misma generación. Van aparte de los informes del navegador y pueden describir elementos añadidos por la app. |
+| Si Android cerró la app por falta de memoria en la sesión anterior | El parche 0026 responde siempre que no. Requiere APK. |
+| `api/stats/playback`, `watchtime` | Permitido: son el historial y el punto donde se dejó el vídeo. Cortarlos los quita. |
+| `api/stats/delayplay` | Permitido: repite el vídeo y la sesión que ya lleva `playback`, así que cortarlo no oculta nada. |
+| `api/stats/atr` | Permitido: es la comprobación del cliente. Dos listas lo bloquearon en 2025, se relacionó con una caída de las visitas contadas a los canales y la regla se retiró. |
+| `att/get`, `jnn-pa.googleapis.com`, `oauth2`, `accounts.google.com`, alta de Widevine en `www.googleapis.com` | Permitido: comprobación del cliente, inicio de sesión y licencias. |
 | Sonda `*-panelresearch.googlevideo.com` | Permitida: su fallo es lo que inicia el registro en el panel, y ese registro sí está bloqueado. |
+
+**Lo que envía VireoPlayTV por su cuenta.** Ninguna función envía estadísticas de uso.
+
+| Función | Destino | Qué viaja |
+|---|---|---|
+| FluxSkip y FluxClarity | `sponsor.ajay.app`, `dearrow-thumb.ajay.app` | Sin cookies. Para segmentos y títulos, solo el principio de un resumen del identificador. Para una miniatura, el identificador del vídeo. |
+| Reglas y actualizaciones | `raw.githubusercontent.com`, `api.github.com`, `github.com` | Descarga, sin identificador del aparato. |
+| Copia de ajustes | Copia de seguridad de Android | Los ajustes de la app, si la TV tiene activada la copia. |
+
+**De dónde sale cada decisión** (consultado el 2026-12-26).
+
+| Dato | Fuente |
+|---|---|
+| `qoe` se puede cortar | [AdGuard, specific.txt](https://github.com/AdguardTeam/AdguardFilters/blob/683cb94391c5458c8c581b9acb6051d621570048/SpywareFilter/sections/specific.txt), línea 6321, lo bloquea en `youtube.com`. EasyPrivacy bloquea una de sus formas. [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore/blob/4e0f0f40370836c3388721b7b781da6d5ece173b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/track/TrackingApi.java), usado en Android TV, solo envía `playback` y `watchtime` y mantiene el historial. |
+| `player_204` y `play.googleapis.com/log` | AdGuard, misma revisión: `specific.txt`, línea 6324, y `mobile.txt`, líneas 1276 y 1277. |
+| `playback` mantiene el historial | EasyPrivacy [retiró su regla](https://github.com/easylist/easylist/commit/b3e33b360dce8d4c79fd93879cce4f30cd285075) porque rompía el historial. |
+| `atr` y las visitas | [Análisis de Jeff Geerling](https://www.jeffgeerling.com/blog/2025/digging-deeper-youtubes-view-count-discrepancy). EasyPrivacy conserva la regla comentada. |
+| Avisos de la política de seguridad | Diseño propio. Ninguna lista revisada los nombra para YouTube y no se ha capturado su envío en una TV. |
+| TizenTube y youtube-webos | Su código no corta ningún envío de telemetría: solo quitan anuncios de las respuestas. |
 
 **Lo que no se hace y por qué.** No se bloquea `initplayback` sin `oad` de entrada: puede ser contenido. Solo se cierra si un anuncio llega a la pantalla. No se retienen todas las respuestas de vídeo sin longitud, solo las primeras de cada reproducción: hacerlo siempre obligaría a copiar todo el vídeo en la TV. No se recorta la espera en respuestas de más de 4096 bytes: ya traen vídeo, y ahí la espera es el ritmo normal de descarga, no la de un anuncio retirado. `adSlotRenderer` como miembro suelto se quita desde 0.1.27 con `!vf-prune-loose`: si define una tarjeta de una lista, se va la tarjeta entera. Los motores anteriores dejarían un objeto vacío, por eso leen esa línea como comentario. No se tocan `daiConfig` ni `adBreakHeartbeatParams`, que no programan por sí solos un anuncio que hayamos observado. Estos casos se reabren con una lectura de «Actividad» o una captura.
 

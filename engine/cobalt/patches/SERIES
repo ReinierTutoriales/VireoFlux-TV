@@ -171,7 +171,8 @@
 
 # Purpose: Keep the advertising ID, the engine metrics and the crash and hang records from the page:
 #          a zeroed ID with tracking limited on every Android version, no metrics listener,
-#          histograms or metrics consent, and no pending stability reports. The Play services
+#          histograms or metrics consent, no pending stability reports and no record of a low memory
+#          kill in the previous session. The Play services
 #          identifier library leaves the app with its only caller.
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
 # Removal condition: Upstream lets the embedder turn off each of them.

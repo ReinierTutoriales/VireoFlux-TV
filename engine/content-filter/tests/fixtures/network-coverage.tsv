@@ -53,3 +53,5 @@ script	https://www.googletagmanager.com/gtm.js
 image	https://www.gstatic.com/gen_204?a=1
 xmlhttprequest	https://play.google.com/log?format=json
 xmlhttprequest	https://www.youtube.com/error_204?t=jserror
+xmlhttprequest	https://www.youtube.com/api/stats/qoe?page&ns=yt&fexp=v1%2Ca&event=streamingstats&
+xmlhttprequest	https://youtube.googleapis.com/youtubei/v1/log_event?alt=json

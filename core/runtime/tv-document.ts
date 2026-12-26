@@ -738,9 +738,12 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       else video.currentTime = Number(video.currentTime);
     },
     reload: (video) => {
+      if (currentTitle === null) return false;
+      const position = Number.isFinite(video.duration) ? video.currentTime : 0;
       const player = findPlayer(video, 'loadVideoById');
-      if (!player?.loadVideoById || currentTitle === null) return false;
-      player.loadVideoById(currentTitle, Number.isFinite(video.duration) ? video.currentTime : 0);
+      // A player without the method leaves the client's own command, the one a chosen card sends.
+      if (!player?.loadVideoById) return tvAdapter?.dispatchWatchVideo(currentTitle, position) ?? false;
+      player.loadVideoById(currentTitle, position);
       return true;
     },
     onStep: (step) => log('playback.stallRecovery', { step }),

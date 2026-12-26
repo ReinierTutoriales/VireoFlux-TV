@@ -1767,3 +1767,42 @@ it('gets the title on screen out of a load that never ends, and leaves ads and p
     view.dispatchEvent(new Event('pagehide'));
   }
 });
+
+it('reloads a stuck title with the client command when the player has no load method', async () => {
+  const { activateTvDocument } = await import('../../core/runtime/tv-document.js');
+  const player = {
+    getPlayerResponse: () => ({ videoDetails: { videoId: 'abcDEF12345' } }),
+    classList: { contains: () => false },
+  };
+  const seeks: number[] = [];
+  const video = Object.assign(videoFixture(), {
+    closest: () => player, isConnected: true, parentElement: player,
+  });
+  Object.defineProperty(video, 'currentTime', { get: () => 42.7, set: (value: number) => { seeks.push(value); } });
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible', getElementById: () => player,
+    getElementsByTagName: () => ({ length: 1, item: () => video }), querySelector: () => player,
+  });
+  const resolveCommand = vi.fn(() => true);
+  const view = Object.assign(new EventTarget(), {
+    location: { href: 'https://www.youtube.com/tv#/watch?v=abcDEF12345' }, document: doc,
+    _yttv: { main: { instance: { resolveCommand } } },
+  });
+  Object.assign(doc, { defaultView: view });
+  Object.assign(view, { top: view });
+  vi.useFakeTimers();
+  try {
+    activateTvDocument(view as unknown as Window);
+    await vi.advanceTimersByTimeAsync(0);
+    (video as unknown as { readyState: number }).readyState = 2;
+    doc.dispatchEvent(Object.defineProperty(new Event('waiting'), 'target', { value: video }));
+    vi.advanceTimersByTime(12_000);
+    expect(seeks).toEqual([42.7]);
+    expect(resolveCommand).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(12_000);
+    expect(resolveCommand.mock.calls).toEqual([[{ watchEndpoint: { videoId: 'abcDEF12345', startTimeSeconds: 42 } }]]);
+  } finally {
+    vi.useRealTimers();
+    view.dispatchEvent(new Event('pagehide'));
+  }
+});

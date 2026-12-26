@@ -2407,3 +2407,23 @@ Owner request: solve the faults that kept being listed as pending, after reading
 - **Left out.** A video opened from Home or search does not continue with its channel: the owner asked for it on entering a channel.
 - **Tests.** 459 runtime tests, type check, lint and bundle on Node 22 (not the pinned 26.15.1), 99 Rust tests, Clippy with warnings denied, and the native Java, codec and content service tests. The 32 patches apply in order on `bfcce9d`.
 - **Not verified.** Nothing native was compiled: patches 0001 and 0030 to 0032 and their GTests need the Cobalt build. Nothing ran on a TV. That the TV player offers `seekTo` and `loadVideoById` is an assumption; without them the position is set on the video element and there is no reload.
+
+## Complete telemetry inventory (2026-12-26)
+
+Owner request: review all the unnecessary telemetry at once, without touching sign-in, and close the faults still listed. Base `4a8f6b2`. The full table, with sources, is in [FLUXSHIELD.md](FLUXSHIELD.md#método-de-la-fuente-a-la-tv).
+
+| Layer read | Found open at the base | Now | Delivery |
+|---|---|---|---|
+| Page requests | `api/stats/qoe`, `player_204`, `play.googleapis.com/log`, `log_event` on `youtube.googleapis.com` | Blocked | Rules `1798308291` |
+| Page security policy reports | `csp.withgoogle.com`, `youtube.com/cspreport` | Blocked. The request type reaches the filter as `ping` | Same rules |
+| Cobalt page interfaces (every `.mojom` under `cobalt/browser`) | Whether Android killed the app for memory in the previous session | Always answered as no (patch 0026) | APK |
+| Cobalt and Chromium uploads (every fixed address in the Cobalt, metrics, variations, crash and reliability sources) | None: the metrics address is never contacted, no variations service is created, certificate audits are off and crash uploads were cut by patch 0016 | Unchanged | None |
+| Android and VireoPlayTV's own requests | No usage statistics | Unchanged | None |
+
+- **Correction.** This record said that `qoe` was left alone because it affects streaming quality and that no list blocks it in general. No source read supports the first claim, and a reference list does block it.
+- **Left open on purpose.** `playback` and `watchtime` are the history. `atr` is the client check, and blocking it was linked to lower public view counts in 2025. Memory readings, screen size and device name stay available to the page: they configure the client or name the TV when pairing.
+- **Stuck load.** `seekTo` and `loadVideoById` do not appear in the two TV projects read, so the reload no longer depends on them: without `loadVideoById`, the client's own watch command opens the title at the same second. A new test covers a player with neither method.
+- **Not changed.** A media host that does not answer at the start still costs about 5 seconds, after which the client moves to another. Shortening it means changing the address of every video before it starts, with more to lose than those seconds.
+- **Checks.** 99 Rust tests in debug and release, `fmt`, `clippy`, `npm run check` on Node 22 (not the pinned 26.15.1), the upstream rule check and the native Java, codec and content service tests. Sign-in, device pairing code, client check and Widevine provisioning addresses are asserted as allowed. Patch 0026 applies on `bfcce9d`; no other patch touches the added file. The upstream browser tests that simulate a memory kill would no longer pass.
+- **Not verified.** The Cobalt build and a TV. YouTube is not reachable from this environment, so which of the new addresses the current TV client uses is unknown. On a TV check playback, quality, history, resume point and sign-in.
+
