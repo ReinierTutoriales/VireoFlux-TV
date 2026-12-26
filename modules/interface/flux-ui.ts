@@ -902,6 +902,9 @@ const OVERLAY_ID = 'vireoplay-tv-settings-overlay';
 const CLOCK_ID = 'vireoplay-tv-clock';
 const HUD_ID = 'vireoplay-player-hud';
 const ACTION_TOAST_ID = 'vireoplay-action-toast';
+const UP_NEXT_ID = 'vireoplay-up-next';
+/** The card outlives the change of video, but never a video that does not come. */
+const UP_NEXT_MAX_MS = 30_000;
 const SKIP_TOAST_ID = 'vireoplay-skip-toast';
 const STYLE_ID = 'vireoplay-tv-ui-styles';
 const FONT_FAMILY = 'VireoPlay Sans';
@@ -1273,6 +1276,8 @@ export class FluxUIModule implements FeatureModule {
   private pointer: readonly [number, number] | null = null;
   private clockEl: HTMLElement | null = null;
   private hudEl: HTMLElement | null = null;
+  private upNextEl: HTMLElement | null = null;
+  private upNextTimer: ReturnType<typeof setTimeout> | null = null;
   private actionToastEl: HTMLElement | null = null;
   private sheet: DocumentStylesheet | null = null;
   private fonts: readonly FontFace[] = [];
@@ -1923,6 +1928,42 @@ export class FluxUIModule implements FeatureModule {
     (this.overlayEl ?? this.doc.body).appendChild(toast);
     this.actionToastEl = toast;
     this.actionToastTimer = setTimeout(() => this.clearActionToast(), durationMs);
+  }
+
+  /** Names the video that follows, with its thumbnail. It takes no focus and no input. */
+  public showUpNext(video: { readonly videoId: string; readonly title?: string }): void {
+    if (!this.enabled || !this.doc?.body) return;
+    this.clearUpNext();
+    this.ensureStyles(this.doc);
+    this.ensureFont(this.doc);
+    const card = this.doc.createElement('div');
+    card.id = UP_NEXT_ID;
+    card.setAttribute('role', 'status');
+    const thumb = this.doc.createElement('img');
+    thumb.alt = '';
+    thumb.src = `https://i.ytimg.com/vi/${encodeURIComponent(video.videoId)}/mqdefault.jpg`;
+    // Without its picture the card is still text.
+    thumb.addEventListener('error', () => thumb.remove(), { once: true });
+    const copy = this.doc.createElement('div');
+    const heading = this.doc.createElement('small');
+    heading.textContent = this.text('queue.upNext');
+    copy.append(heading);
+    if (video.title) {
+      const title = this.doc.createElement('b');
+      title.textContent = video.title;
+      copy.append(title);
+    }
+    card.append(thumb, copy);
+    this.doc.body.appendChild(card);
+    this.upNextEl = card;
+    this.upNextTimer = setTimeout(() => this.clearUpNext(), UP_NEXT_MAX_MS);
+  }
+
+  public clearUpNext(): void {
+    if (this.upNextTimer !== null) clearTimeout(this.upNextTimer);
+    this.upNextTimer = null;
+    this.upNextEl?.remove();
+    this.upNextEl = null;
   }
 
   public clearActionToast(): void {
@@ -2811,6 +2852,7 @@ export class FluxUIModule implements FeatureModule {
     this.fonts = [];
     this.clearSkipPrompt();
     this.clearActionToast();
+    this.clearUpNext();
     this.clearClockTimer();
     this.clockEl?.remove();
     this.clockEl = null;
@@ -3061,8 +3103,13 @@ export const FLUX_UI_CSS = [
   // at 80% at rest, on surface with a 1.1 scale on focus.
   `#${SKIP_TOAST_ID}{inset-block-end:calc(var(--vf-safe-y)*2.2);inset-inline-end:var(--vf-safe-x);padding:.75em 1.5em;border:0;outline:none;background:rgba(48,54,55,.88);color:${SURFACE.onSurface};transition:transform ${FAST_SPRING}}`,
   `#${SKIP_TOAST_ID}:focus{background:var(--vf-focus-bg);color:var(--vf-focus-text);transform:scale(1.1)}`,
+  // Above the skip prompt, which can show at the same time over the end of a video.
+  `#${UP_NEXT_ID}{position:fixed;z-index:2147483646;contain:layout paint style;inset-block-end:calc(var(--vf-safe-y)*2.2 + 3.6em);inset-inline-end:var(--vf-safe-x);display:flex;align-items:center;gap:.8em;box-sizing:border-box;max-width:22em;padding:.6em;border-radius:1em;font:500 var(--vf-base)/1.3 var(--vf-font);color:var(--vf-text);background:var(--vf-panel);pointer-events:none}`,
+  `#${UP_NEXT_ID} img{flex:none;width:7.5em;aspect-ratio:16/9;object-fit:cover;border-radius:.6em}`,
+  `#${UP_NEXT_ID} small{display:block;font-size:.8em;color:var(--vf-muted)}`,
+  `#${UP_NEXT_ID} b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:500}`,
   // High contrast: white text and an outline on every surface and option. An outline takes no space.
-  `${HIGH} ${O} .vf-panel,${HIGH} #${HUD_ID},${HIGH} #${ACTION_TOAST_ID},${HIGH} #${SKIP_TOAST_ID}{outline:.125em solid var(--vf-outline)}`,
+  `${HIGH} ${O} .vf-panel,${HIGH} #${HUD_ID},${HIGH} #${ACTION_TOAST_ID},${HIGH} #${UP_NEXT_ID},${HIGH} #${SKIP_TOAST_ID}{outline:.125em solid var(--vf-outline)}`,
   `${HIGH} ${O} .vireoplay-setting-row,${HIGH} ${O} .vf-segment,${HIGH} ${O} .vf-nav-row[aria-selected="true"]{outline:.0625em solid var(--vf-outline);outline-offset:-.0625em}`,
   `${HIGH} ${O} .vireoplay-setting-row:focus,${HIGH} ${O} .vf-nav-row:focus{outline:.125em solid var(--vf-focus-text);outline-offset:-.25em}`,
   `${HIGH} ${O} .vireoplay-setting-row:focus .vf-segment{outline-color:var(--vf-focus-text)}`,

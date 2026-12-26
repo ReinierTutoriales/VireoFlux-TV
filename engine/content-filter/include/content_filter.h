@@ -126,7 +126,8 @@ bool vireoplay_content_filter_request_applies(const VireoplayContentFilter* filt
 
 // Marks a playback request body as playback without ads: inside
 // `playbackContext.contentPlaybackContext`, which a combined request can nest in `playerRequest`,
-// `isInlinePlaybackNoAd` is inserted as true or a false value is replaced. On
+// `isInlinePlaybackNoAd` is inserted as true or a false value is replaced. Once the server rejects
+// that form, the member of the active `!vf-request-fallback` line is set instead. On
 // VIREOPLAY_RESPONSE_PRUNED, `out_buf` holds the new body and `*out_len` its length, at most
 // `length + vireoplay_request_max_growth()`. Any other status
 // means the caller must send the original body unchanged. `out_buf` must not overlap `body`.
@@ -139,6 +140,16 @@ VireoplayResponseStatus vireoplay_content_filter_rewrite_request(
     uint8_t* out_buf,
     size_t out_cap,
     size_t* out_len);
+
+// Tells the active snapshot that the server answered the request to `url` with an error status.
+// Such a response never reaches vireoplay_content_filter_prune_response, which reads the others to
+// decide whether the request form still works. NULL arguments are ignored.
+void vireoplay_content_filter_request_failed(const VireoplayContentFilter* filter,
+                                             const char* url);
+
+// Returns how many forms of the no-ads request mark were rejected since the active snapshot
+// loaded: 0 while the first one is in use, or if `filter` is NULL.
+size_t vireoplay_content_filter_rejected_forms(const VireoplayContentFilter* filter);
 
 // Applies the active snapshot's prune rules for `url` and `options` to an authorized TV
 // response body (https://www.youtube.com/youtubei/v1/ endpoints named by the rules). Safe to

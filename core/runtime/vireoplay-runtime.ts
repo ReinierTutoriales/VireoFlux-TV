@@ -71,6 +71,7 @@ const SKIP_REASONS = [
   'unmarkedForm',
   'unmarkedContent',
   'streamsWithoutLength',
+  'requestFormsRejected',
 ] as const;
 
 /** Reads the native counters; null when this build has none or the text is not an object. */
@@ -124,6 +125,14 @@ export interface VireoPlayRuntimeOptions {
   readonly onOpenQueuedVideo?: (item: QueuedVideoItem) => boolean;
   readonly onManualSkipPrompt?: (prompt: ManualSkipPrompt) => void;
   readonly onDiagnosticError?: (message: string) => void;
+  /** What plays after FluxQueue: the rest of the channel the video was chosen from. */
+  readonly continuation?: {
+    readonly upcoming: (count: number) => readonly QueuedVideoItem[];
+    readonly next: () => boolean;
+    readonly clear: () => void;
+  };
+  /** An ad break reached the screen while FluxShield was on. */
+  readonly onAdBreak?: () => void;
 }
 
 /**
@@ -141,6 +150,10 @@ function androidName(api: number | undefined): string | undefined {
   if (api === undefined) return undefined;
   return `Android ${ANDROID_VERSIONS[api] ?? `API ${api}`}`;
 }
+
+/** The next video is named this long before the current one ends, in videos long enough for it. */
+const UP_NEXT_SEC = 12;
+const UP_NEXT_MIN_DURATION_SEC = 60;
 
 /** Queued videos named in the menu; the rest are counted. */
 const MAX_LISTED_QUEUE = 3;
@@ -174,6 +187,9 @@ export class VireoPlayRuntime {
   private readonly discovery: FluxDiscovery;
   private readonly discoveryDocument: Document | undefined;
   private readonly openVideo: (item: QueuedVideoItem) => boolean;
+  private readonly continuation: VireoPlayRuntimeOptions['continuation'];
+  /** The video the card names and the session it was shown in. */
+  private upNext: { readonly videoId: string; readonly sessionId: number } | null = null;
   // The last natural end that nothing else continued; the next session within the window is autoplay.
   private autoplayEnd: { readonly videoId: string; readonly at: number } | null = null;
   private readonly playingAudio: VireoPlayRuntimeOptions['getPlayingAudio'];
@@ -214,6 +230,7 @@ export class VireoPlayRuntime {
     this.config = new ConfigurationStore(storage);
     this.discovery = new FluxDiscovery(storage);
     this.openVideo = options?.onOpenQueuedVideo ?? (() => false);
+    this.continuation = options?.continuation;
     this.bridge = new FluxBridgeClient({
       ...(options?.allowedOrigins !== undefined ? { allowedOrigins: options.allowedOrigins } : {}),
       ...(options?.bridgeTransport !== undefined ? { transport: options.bridgeTransport } : {}),
@@ -240,6 +257,7 @@ export class VireoPlayRuntime {
         return filter.enabled && filter.fastForwardPlayerAds;
       },
       isCounting: () => this.config.get().contentFilter.enabled,
+      ...(options?.onAdBreak ? { onAdBreak: options.onAdBreak } : {}),
       playerManaged: () => this.smartSpeed.isPlayerManaged,
       holdSpeed: (held) => {
         this.smartSpeed.setHeld(held);
@@ -285,6 +303,7 @@ export class VireoPlayRuntime {
       playback: this.playback,
       bridge: this.bridge,
       getContext,
+      isWatching: () => this.hudOnWatch,
       onSwitchBlocked: (fps) => {
         this.ui.showActionToast(this.ui.text('toast.frameRateBlocked', { fps: Number(fps.toFixed(3)) }), 8000);
       },
@@ -357,7 +376,7 @@ export class VireoPlayRuntime {
             }
           }, { keepOpen: true, exclusive: true, confirm: true }),
         infoItem('playback.queue', 'PlaybackMore', 'Up next', 'Videos waiting to play', () => {
-          const pending = this.queue.getPending();
+          const pending = [...this.queue.getPending(), ...(this.continuation?.upcoming(100) ?? [])];
           if (pending.length === 0) return this.ui.text('queue.empty');
           const shown = pending.slice(0, MAX_LISTED_QUEUE).map((item, index) => `${index + 1}. ${item.title ?? item.videoId}`);
           const more = pending.length - shown.length;
@@ -365,19 +384,21 @@ export class VireoPlayRuntime {
         }),
         actionItem('playback.playQueue', 'PlaybackMore', 'Play queue',
           'Starts the next queued video, also when nothing is playing', () => {
-            const opened = this.queue.next();
+            const opened = this.playNext();
             this.syncPlayerHud();
             return Promise.resolve(opened ? null : this.ui.text('panel.actionFailed'));
-          }, { unavailable: () => (this.queue.getPending().length === 0 ? 'queue.empty' : null) }),
+          }, { unavailable: () => (this.hasNext() ? null : 'queue.empty') }),
         actionItem('playback.clearQueue', 'PlaybackMore', 'Clear queue',
           'Removes every queued video; the current one keeps playing', () => {
             this.queue.clear();
+            this.continuation?.clear();
+            this.clearUpNext();
             this.syncPlayerHud();
             return Promise.resolve(this.ui.text('queue.cleared'));
           }, {
             keepOpen: true,
             confirm: true,
-            unavailable: () => (this.queue.getPending().length === 0 ? 'queue.empty' : null),
+            unavailable: () => (this.hasNext() ? null : 'queue.empty'),
           }),
         ...codecItems(options?.hardwareVideoCodecs ?? []),
         infoItem(
@@ -863,7 +884,7 @@ export class VireoPlayRuntime {
       id: 'playback.next',
       description: 'Advance to next item in playback queue',
       execute: () => {
-        const advanced = this.queue.next();
+        const advanced = this.playNext();
         this.syncPlayerHud();
         return advanced;
       },
@@ -965,7 +986,49 @@ export class VireoPlayRuntime {
   public setPlayerHudRoute(onWatch: boolean): void {
     if (this.hudOnWatch === onWatch) return;
     this.hudOnWatch = onWatch;
+    if (!onWatch) {
+      this.display.leavePlayback();
+      this.clearUpNext();
+    }
     this.syncPlayerHud();
+  }
+
+  /** Whether FluxQueue or the channel has a video to play after this one. */
+  public hasNext(): boolean {
+    return this.queue.getPending().length > 0 || (this.continuation?.upcoming(1).length ?? 0) > 0;
+  }
+
+  /** Opens the next queued video, or the next one of the channel. */
+  public playNext(): boolean {
+    return this.queue.getPending().length > 0 ? this.queue.next() : this.continuation?.next() ?? false;
+  }
+
+  private clearUpNext(): void {
+    if (!this.upNext) return;
+    this.upNext = null;
+    this.ui.clearUpNext();
+  }
+
+  /** Names the next video over the end of this one, and until that one plays. */
+  private syncUpNext({ sessionId, phase, currentTimeSec, durationSec, playbackRate }: PlaybackSessionSnapshot): void {
+    const shown = this.upNext;
+    if (shown && shown.sessionId !== sessionId) {
+      if (phase === 'playing' || phase === 'error') this.clearUpNext();
+      return;
+    }
+    if (phase === 'idle' || phase === 'ended') return;
+    const near = durationSec !== null && durationSec >= UP_NEXT_MIN_DURATION_SEC && currentTimeSec > 0 &&
+      durationSec - currentTimeSec <= UP_NEXT_SEC * Math.max(1, playbackRate) && !this.stitchedAds.isActive();
+    if (!near) {
+      this.clearUpNext();
+      return;
+    }
+    const next = this.queue.getPending()[0] ?? this.continuation?.upcoming(1)[0];
+    if (next?.videoId === shown?.videoId) return;
+    this.clearUpNext();
+    if (!next) return;
+    this.upNext = { videoId: next.videoId, sessionId };
+    this.ui.showUpNext(next);
   }
 
   /** The client's menu names only the video; its title comes from the card the menu was opened on. */
@@ -1072,6 +1135,7 @@ export class VireoPlayRuntime {
     this.hudSub = this.playback.on('stateChanged', ({ previous, current }) => {
       this.discovery.observe(previous, current);
       this.skipBar.onPlayback(current);
+      this.syncUpNext(current);
       if (previous.sessionId !== current.sessionId && current.videoId) this.freshenAutoplay(current.videoId);
       if (previous.sessionId !== current.sessionId || previous.phase !== current.phase ||
           previous.playbackRate !== current.playbackRate) {

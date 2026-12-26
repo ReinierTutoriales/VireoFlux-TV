@@ -9,12 +9,17 @@
 //! Any uncertainty (malformed JSON, excessive depth or size, unexpected URL) leaves the
 //! response unchanged: pruning fails open and never blocks playback.
 
+use crate::rotation::PlayerResponse;
+
 /// Largest response body that is inspected. Larger bodies pass through unchanged.
 pub(crate) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 /// Deepest nesting that is inspected. Deeper documents pass through unchanged.
 const MAX_DEPTH: usize = 256;
-/// Only responses from this origin and API prefix are ever pruned.
-const API_PREFIX: &str = "https://www.youtube.com/youtubei/v1/";
+/// Only responses under these API prefixes are ever pruned: the site and its own API host.
+const API_PREFIXES: [&str; 2] = [
+    "https://www.youtube.com/youtubei/v1/",
+    "https://youtubei.googleapis.com/youtubei/v1/",
+];
 /// Keeps player ads so the bundle can speed them up, the only option that does.
 pub(crate) const FAST_FORWARD: &str = "ads.fast-forward";
 /// Line prefix of a prune rule inside the rule list.
@@ -171,7 +176,7 @@ fn is_option_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
 }
 
-fn is_token(bytes: &[u8]) -> bool {
+pub(crate) fn is_token(bytes: &[u8]) -> bool {
     !bytes.is_empty()
         && bytes.len() <= MAX_TOKEN_BYTES
         && bytes
@@ -407,8 +412,10 @@ impl Endpoint {
 }
 
 /// Returns the endpoint path after the API prefix, without query or fragment.
-fn endpoint_path(url: &str) -> Option<&str> {
-    let rest = url.strip_prefix(API_PREFIX)?;
+pub(crate) fn endpoint_path(url: &str) -> Option<&str> {
+    let rest = API_PREFIXES
+        .iter()
+        .find_map(|prefix| url.strip_prefix(prefix))?;
     let path = rest.split(['?', '#']).next().unwrap_or(rest);
     (!path.is_empty()).then_some(path)
 }
@@ -510,7 +517,7 @@ fn parse_path(text: &str) -> Option<Vec<Step>> {
 
 /// Accepts `true`, `false`, `null`, a plain decimal number or a quoted string without
 /// escapes, kept as the exact raw token to compare.
-fn parse_literal(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn parse_literal(text: &str) -> Option<Vec<u8>> {
     let bytes = text.as_bytes();
     let ok = match bytes {
         b"true" | b"false" | b"null" => true,
@@ -529,6 +536,80 @@ fn parse_literal(text: &str) -> Option<Vec<u8>> {
         }
     };
     ok.then(|| bytes.to_vec())
+}
+
+/// What a player response says: refused, or playable with or without an ad schedule. Looks at the
+/// top level, in `playerResponse` and in the elements of a combined response. `None` when the body
+/// holds no player response or cannot be read.
+pub(crate) fn player_response(body: &[u8]) -> Option<PlayerResponse> {
+    let mut status = None;
+    let mut ads = false;
+    let mut inner = None;
+    items(body.trim_ascii(), |key, value| match key {
+        b"adPlacements" | b"adSlots" | b"playerAds" => ads |= !is_empty_array(value),
+        b"playabilityStatus" => status = Some(value),
+        // An array element has no key.
+        b"" | b"playerResponse" if inner.is_none() => inner = player_response(value),
+        _ => {}
+    })?;
+    let Some(status) = status else {
+        return inner;
+    };
+    let mut refused = false;
+    items(status, |key, value| {
+        refused |= key == b"status" && matches!(value, br#""UNPLAYABLE""# | br#""ERROR""#);
+    })?;
+    Some(if refused {
+        PlayerResponse::Refused
+    } else if ads {
+        PlayerResponse::WithAds
+    } else {
+        PlayerResponse::WithoutAds
+    })
+}
+
+fn is_empty_array(value: &[u8]) -> bool {
+    value
+        .strip_prefix(b"[")
+        .is_some_and(|rest| rest.trim_ascii_start() == b"]")
+}
+
+/// Calls `visit` with the key and raw value of each member of an object, or with an empty key and
+/// the value of each element of an array.
+fn items<'a>(container: &'a [u8], mut visit: impl FnMut(&'a [u8], &'a [u8])) -> Option<()> {
+    let mut scanner = Scanner::new(container, Vec::new(), Vec::new());
+    let close = match scanner.peek()? {
+        b'{' => b'}',
+        b'[' => b']',
+        _ => return None,
+    };
+    scanner.pos += 1;
+    scanner.skip_ws();
+    if scanner.peek()? == close {
+        scanner.pos += 1;
+    } else {
+        loop {
+            let mut key: &[u8] = b"";
+            if close == b'}' {
+                key = scanner.string()?;
+                scanner.skip_ws();
+                scanner.expect(b':')?;
+                scanner.skip_ws();
+            }
+            let start = scanner.pos;
+            scanner.value(1, false)?;
+            visit(key, &container[start..scanner.pos]);
+            scanner.skip_ws();
+            let next = scanner.peek()?;
+            scanner.pos += 1;
+            match next {
+                b',' => scanner.skip_ws(),
+                _ if next == close => break,
+                _ => return None,
+            }
+        }
+    }
+    (scanner.pos == container.len()).then_some(())
 }
 
 struct ElementTest<'r> {
@@ -559,15 +640,18 @@ struct Scanner<'a, 'r> {
     elements: Vec<ElementTest<'r>>,
     path: Vec<Seg<'a>>,
     open: Vec<Open>,
-    /// Key lengths of `members` and of the last path key of `elements`, one bit each. Most keys
-    /// of a response have another length, so they need no comparison.
-    member_lengths: u64,
-    leaf_lengths: u64,
+    /// [`key_bit`] of `members` and of the last path key of `elements`. Most keys of a response
+    /// have another bit, so they need no comparison.
+    member_bits: u64,
+    leaf_bits: u64,
 }
 
-/// Bit of a key length. Lengths 64 apart share one, so a set bit still needs the comparison.
-fn length_bit(key: &[u8]) -> u64 {
-    1 << (key.len() % 64)
+/// Bit of a key's length and first byte. Other keys can share it, so a set bit still needs the
+/// comparison. The length alone let through `trackingParams`, on every tile, for `adSlotRenderer`.
+#[inline(always)]
+fn key_bit(key: &[u8]) -> u64 {
+    let first = key.first().map_or(0, |byte| usize::from(*byte));
+    1 << ((key.len() + first * 17) % 64)
 }
 
 /// Only a run at the end needs the preceding comma. Keep its bounds until
@@ -611,11 +695,11 @@ fn path_matches(rule: &[Step], actual: &[Seg]) -> bool {
 
 impl<'a, 'r> Scanner<'a, 'r> {
     fn new(input: &'a [u8], members: Vec<&'r [u8]>, elements: Vec<ElementTest<'r>>) -> Self {
-        let member_lengths = members.iter().fold(0, |bits, key| bits | length_bit(key));
-        let leaf_lengths = elements
+        let member_bits = members.iter().fold(0, |bits, key| bits | key_bit(key));
+        let leaf_bits = elements
             .iter()
             .fold(0, |bits, element| match element.path.last() {
-                Some(Step::Key(key)) => bits | length_bit(key),
+                Some(Step::Key(key)) => bits | key_bit(key),
                 _ => bits,
             });
         Self {
@@ -626,8 +710,8 @@ impl<'a, 'r> Scanner<'a, 'r> {
             elements,
             path: Vec::new(),
             open: Vec::new(),
-            member_lengths,
-            leaf_lengths,
+            member_bits,
+            leaf_bits,
         }
     }
 
@@ -656,7 +740,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
     /// `value` is the raw token of a scalar, or `None` before scanning any value.
     fn check_elements(&mut self, value: Option<&[u8]>) {
         let leaf = match self.path.last() {
-            Some(Seg::Key(key)) if self.leaf_lengths & length_bit(key) != 0 => *key,
+            Some(Seg::Key(key)) if self.leaf_bits & key_bit(key) != 0 => *key,
             _ => return,
         };
         for test in &self.elements {
@@ -723,7 +807,7 @@ impl<'a, 'r> Scanner<'a, 'r> {
             let key_start = self.pos;
             let key = self.string()?;
             let pruned =
-                record && self.member_lengths & length_bit(key) != 0 && self.members.contains(&key);
+                record && self.member_bits & key_bit(key) != 0 && self.members.contains(&key);
             self.skip_ws();
             self.expect(b':')?;
             self.skip_ws();
@@ -909,6 +993,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_what_a_player_response_says() {
+        use PlayerResponse::{Refused, WithAds, WithoutAds};
+        let ok = r#""playabilityStatus":{"status":"OK","playableInEmbed":true}"#;
+        for (body, expected) in [
+            (format!("{{{ok}}}"), Some(WithoutAds)),
+            (
+                format!(r#" {{ {ok} , "adSlots" : [ ] , "adPlacements":[]}} "#),
+                Some(WithoutAds),
+            ),
+            (format!(r#"{{"adPlacements":[{{}}],{ok}}}"#), Some(WithAds)),
+            (format!(r#"{{{ok},"playerAds":[1]}}"#), Some(WithAds)),
+            (
+                format!(r#"{{"playerResponse":{{{ok},"adSlots":[1]}},"adSlots":[]}}"#),
+                Some(WithAds),
+            ),
+            (
+                format!(r#"[{{"watchNextResponse":{{}}}},{{"playerResponse":{{{ok}}}}}]"#),
+                Some(WithoutAds),
+            ),
+            (
+                r#"{"playabilityStatus":{"reason":"x","status":"UNPLAYABLE"},"adSlots":[1]}"#
+                    .into(),
+                Some(Refused),
+            ),
+            (
+                r#"{"playabilityStatus":{"status":"ERROR"}}"#.into(),
+                Some(Refused),
+            ),
+            // Signing in or a check solves these; the request form has no part in them.
+            (
+                r#"{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}"#.into(),
+                Some(WithoutAds),
+            ),
+            (r#"{"adPlacements":[1]}"#.into(), None),
+            (
+                r#"{"a":{"playabilityStatus":{"status":"ERROR"}}}"#.into(),
+                None,
+            ),
+            (format!("{{{ok}"), None),
+            (format!("{{{ok}}} x"), None),
+            ("[]".into(), None),
+            (String::new(), None),
+            ("1".into(), None),
+        ] {
+            assert_eq!(player_response(body.as_bytes()), expected, "{body}");
+        }
+    }
+
+    #[test]
     fn compacts_in_place_and_refuses_ranges_that_do_not_fit_before_writing() {
         let mut buf = *b"a[1]b[22]c";
         let removals = Removals {
@@ -958,7 +1091,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_whose_length_shares_a_bit_are_still_compared() {
+    fn keys_that_share_a_bit_are_still_compared() {
         let alias = "x".repeat("adPlacements".len() + 64);
         let body = format!(r#"{{"{alias}":1,"adPlacementz":2,"adPlacements":3}}"#);
         let PruneOutcome::Pruned(out) = run(PLAYER, body.as_bytes()) else {

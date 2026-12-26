@@ -91,6 +91,19 @@ inline std::optional<std::string> WriteJson(const Value::Dict& d) {
 enum { TRIM_WHITESPACE, SPLIT_WANT_NONEMPTY };
 inline std::vector<std::string_view> SplitStringPiece(std::string_view, const char*, int, int) { return {}; }
 }  // namespace base
+namespace base {
+inline span<const uint8_t> as_byte_span(const std::string& s) {
+  return {reinterpret_cast<const uint8_t*>(s.data()), s.size()};
+}
+}
+// The trailer holds the size, as in gzip; the first byte says whether the data is valid.
+namespace compression {
+inline uint32_t GetUncompressedSize(base::span<const uint8_t> in) { return in.back(); }
+inline bool GzipUncompress(base::span<const uint8_t> in, std::string* out) {
+  out->assign(in.back(), '\0');
+  return in.front() == 0x1f;
+}
+}
 struct GURL {
   std::string value;
   explicit GURL(std::string v) : value(std::move(v)) {}
@@ -114,6 +127,7 @@ using enum ContentEngineCounter;
 std::mutex mutex;
 std::condition_variable changed;
 bool hold = false, reading = false, released = false, marks = true;
+size_t rejected = 0;
 VireoplayResponseStatus next_status = VIREOPLAY_RESPONSE_UNCHANGED;
 
 namespace base {
@@ -160,6 +174,8 @@ VireoplayResponseStatus vireoplay_content_filter_rewrite_request(const Vireoplay
 VireoplayResponseStatus vireoplay_content_filter_prune_response(const VireoplayContentFilter*, const char*, const char*, const uint8_t*, size_t, uint8_t*, size_t, size_t* n) {
   *n = 1; return next_status;
 }
+void vireoplay_content_filter_request_failed(const VireoplayContentFilter*, const char* url) { rejected += !!std::strstr(url, "/player"); }
+size_t vireoplay_content_filter_rejected_forms(const VireoplayContentFilter* filter) { return filter ? rejected : 0; }
 VireoplayResponseStatus vireoplay_settings_entry_insert(const char*, const char*, const uint8_t*, size_t, uint8_t*, size_t, size_t*) {
   return VIREOPLAY_RESPONSE_UNCHANGED;
 }
@@ -219,7 +235,7 @@ int main() {
   service->RecordSkippedResponse(GURL(api + "browse"), kSkippedType);
   service->RecordSkippedResponse(GURL("https://a.googlevideo.com/videoplayback?u=/player"), kSkippedType);
   const std::string expected =
-      "keptByOption=1 playerResponsesCleaned=1 requestsBeforeRules=1 requestsBlocked=1 "
+      "keptByOption=1 playerResponsesCleaned=1 requestFormsRejected=1 requestsBeforeRules=1 requestsBlocked=1 "
       "requestsExamined=2 requestsMarked=1 responsesCleaned=2 responsesUnmatched=1 "
       "skippedSize=1 skippedStatus=1 skippedType=1 skippedUnreadable=1 ";
   assert(service->GetCountersJson() == expected);
@@ -241,6 +257,21 @@ int main() {
     assert(!service->MarkPlayerRequest(GURL(api + "next"), one));
     service->RecordUnmarkedRequest(GURL(api + "next"), kUnmarkedForm);
   };
+  // A compressed body is marked and comes back uncompressed; a broken or oversized one is left.
+  std::vector<uint8_t> gzip(18, 0x1f);
+  gzip.back() = 60;
+  const auto marked = service->MarkPlayerRequest(player, gzip, true);
+  assert(marked && marked->size() == 1);
+  assert(!service->MarkPlayerRequest(player, gzip));
+  gzip.back() = 65;
+  assert(!service->MarkPlayerRequest(player, gzip, true));
+  gzip.back() = 60;
+  gzip.front() = 0;
+  assert(!service->MarkPlayerRequest(player, gzip, true));
+  assert(!service->MarkPlayerRequest(player, one, true));
+  service->ResetForTesting();
+  assert(service->EnsureBundledRulesLoaded());
+
   const std::string before = service->GetCountersJson();
   send();
   service->PruneResponse("https://a.googlevideo.com/videoplayback?sabr=1", "ab");
@@ -280,7 +311,7 @@ with tempfile.TemporaryDirectory() as directory:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
         for line in text.splitlines():
-            if line.startswith(('#include "base/', '#include "build/', '#include "url/')):
+            if line.startswith(('#include "base/', '#include "build/', '#include "third_party/', '#include "url/')):
                 header = root / line.split('"')[1]
                 header.parent.mkdir(parents=True, exist_ok=True)
                 header.write_text('#include "base_stub.h"\n')

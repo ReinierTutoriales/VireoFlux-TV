@@ -894,10 +894,10 @@ index 7326022..0c1cb4c 100644
      // hint headers itself (see ConfigureNetworkContextParams()).
 diff --git a/cobalt/browser/vireoplay_content_engine/BUILD.gn b/cobalt/browser/vireoplay_content_engine/BUILD.gn
 new file mode 100644
-index 0000000..4174966
+index 0000000..ea3c778
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/BUILD.gn
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,209 @@
 +import("//testing/test.gni")
 +
 +declare_args() {
@@ -932,7 +932,9 @@ index 0000000..4174966
 +  "vireoplay_content_filter_generation",
 +  "vireoplay_content_filter_replace",
 +  "vireoplay_content_filter_prune_response",
++  "vireoplay_content_filter_rejected_forms",
 +  "vireoplay_content_filter_request_applies",
++  "vireoplay_content_filter_request_failed",
 +  "vireoplay_content_filter_response_applies",
 +  "vireoplay_content_filter_rewrite_request",
 +  "vireoplay_content_filter_stream_applies",
@@ -1070,6 +1072,7 @@ index 0000000..4174966
 +  deps = [
 +    ":content_filter_ffi",
 +    ":stage_default_rules",
++    "//third_party/zlib/google:compression_utils",
 +  ]
 +  if (is_android) {
 +    sources += [ "content_engine_service_android.cc" ]
@@ -1100,15 +1103,16 @@ index 0000000..4174966
 +      "//mojo/core/test:run_all_unittests",
 +      "//net/traffic_annotation:test_support",
 +      "//testing/gtest",
++      "//third_party/zlib/google:compression_utils",
 +    ]
 +  }
 +}
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.cc b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
 new file mode 100644
-index 0000000..f5e4838
+index 0000000..dc54911
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.cc
-@@ -0,0 +1,672 @@
+@@ -0,0 +1,715 @@
 +#include "cobalt/browser/vireoplay_content_engine/content_engine_service.h"
 +
 +#include <array>
@@ -1132,6 +1136,7 @@ index 0000000..f5e4838
 +#include "build/build_config.h"
 +#include "cobalt/browser/vireoplay_content_engine/default_rules_digest.h"
 +#include "content_filter.h"
++#include "third_party/zlib/google/compression_utils.h"
 +
 +#if BUILDFLAG(IS_ANDROID)
 +#include "base/android/apk_assets.h"
@@ -1148,9 +1153,15 @@ index 0000000..f5e4838
 +#endif
 +
 +bool IsPlayerResponse(std::string_view url) {
-+  constexpr std::string_view endpoint = "https://www.youtube.com/youtubei/v1/player";
-+  return url == endpoint ||
-+         (url.starts_with(endpoint) && url[endpoint.size()] == '?');
++  for (std::string_view endpoint :
++       {"https://www.youtube.com/youtubei/v1/player",
++        "https://youtubei.googleapis.com/youtubei/v1/player"}) {
++    if (url == endpoint ||
++        (url.starts_with(endpoint) && url[endpoint.size()] == '?')) {
++      return true;
++    }
++  }
++  return false;
 +}
 +
 +// https://<host>.googlevideo.com/initplayback, with a query or path parameters.
@@ -1172,10 +1183,11 @@ index 0000000..f5e4838
 +          url[path.size()] == '/');
 +}
 +
-+// Prune rules name endpoints under this prefix only. Checked before the filter,
-+// so media segments cost one comparison.
++// Prune rules name endpoints under these prefixes only. Checked before the
++// filter, so media segments cost two comparisons.
 +bool IsTvApiUrl(std::string_view url) {
-+  return url.starts_with("https://www.youtube.com/youtubei/v1/");
++  return url.starts_with("https://www.youtube.com/youtubei/v1/") ||
++         url.starts_with("https://youtubei.googleapis.com/youtubei/v1/");
 +}
 +
 +// The system locale. The VireoPlayTV panel follows the same system language,
@@ -1535,7 +1547,8 @@ index 0000000..f5e4838
 +
 +std::optional<std::vector<uint8_t>> ContentEngineService::MarkPlayerRequest(
 +    const GURL& url,
-+    base::span<const uint8_t> body) const {
++    base::span<const uint8_t> body,
++    bool gzip) const {
 +  if (!enabled_.load(std::memory_order_acquire) || !url.is_valid() ||
 +      body.empty()) {
 +    return std::nullopt;
@@ -1556,6 +1569,20 @@ index 0000000..f5e4838
 +  if (!handle || !vireoplay_content_filter_request_applies(
 +                     handle->get(), spec.c_str(), response_options)) {
 +    return std::nullopt;
++  }
++  // A compressed body is read in full or not at all. Its declared size bounds
++  // the memory; the caller then sends the marked body uncompressed.
++  std::string inflated;
++  if (gzip) {
++    constexpr size_t kSmallestGzip = 18;  // Header and trailer.
++    if (body.size() < kSmallestGzip ||
++        compression::GetUncompressedSize(body) >
++            vireoplay_request_max_bytes() ||
++        !compression::GzipUncompress(body, &inflated) || inflated.empty()) {
++      RecordUnmarkedRequest(url, ContentEngineCounter::kUnmarkedForm);
++      return std::nullopt;
++    }
++    body = base::as_byte_span(inflated);
 +  }
 +  std::vector<uint8_t> marked(body.size() + vireoplay_request_max_growth());
 +  size_t marked_length = 0;
@@ -1642,8 +1669,20 @@ index 0000000..f5e4838
 +void ContentEngineService::RecordSkippedResponse(
 +    const GURL& url,
 +    ContentEngineCounter reason) const {
-+  if (PruneRulesApply(url)) {
-+    Count(reason);
++  if (!PruneRulesApply(url)) {
++    return;
++  }
++  Count(reason);
++  if (reason != ContentEngineCounter::kSkippedStatus) {
++    return;
++  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++  }
++  if (handle) {
++    vireoplay_content_filter_request_failed(handle->get(), url.spec().c_str());
 +  }
 +}
 +
@@ -1689,6 +1728,14 @@ index 0000000..f5e4838
 +    dict.Set(kNames[i], static_cast<double>(
 +                            counters_[i].load(std::memory_order_relaxed)));
 +  }
++  scoped_refptr<RefCountedFilterHandle> handle;
++  {
++    base::AutoLock auto_lock(lock_);
++    handle = active_handle_;
++  }
++  dict.Set("requestFormsRejected",
++           static_cast<double>(vireoplay_content_filter_rejected_forms(
++               handle ? handle->get() : nullptr)));
 +  return base::WriteJson(dict).value_or("{}");
 +}
 +
@@ -1783,10 +1830,10 @@ index 0000000..f5e4838
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_service.h b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
 new file mode 100644
-index 0000000..dfd414c
+index 0000000..2984285
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_service.h
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,215 @@
 +#ifndef COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +#define COBALT_BROWSER_VIREOPLAY_CONTENT_ENGINE_CONTENT_ENGINE_SERVICE_H_
 +
@@ -1927,9 +1974,11 @@ index 0000000..dfd414c
 +  // enabled and the active snapshot marks player requests (`!vf-request`) under
 +  // the current options; std::nullopt leaves the request unchanged. Reads at
 +  // most vireoplay_request_max_bytes(), so it may run on the request sequence.
++  // With |gzip| the body is compressed and the result is not.
 +  std::optional<std::vector<uint8_t>> MarkPlayerRequest(
 +      const GURL& url,
-+      base::span<const uint8_t> body) const;
++      base::span<const uint8_t> body,
++      bool gzip = false) const;
 +
 +  // Applies the active snapshot's prune rules to `body` while enabled, or caps
 +  // the waits of a streaming response, then adds the VireoPlayTV category to
@@ -1939,7 +1988,8 @@ index 0000000..dfd414c
 +  std::string PruneResponse(const std::string& url, std::string body) const;
 +
 +  // Counts a response that passes through without being read, when a prune rule
-+  // names its endpoint. Other responses, media included, are not counted.
++  // names its endpoint. Other responses, media included, are not counted. An
++  // error status also tells the filter that its request form may be at fault.
 +  void RecordSkippedResponse(const GURL& url, ContentEngineCounter reason) const;
 +
 +  // Counts a request sent without the no-ads mark, when the active rules mark
@@ -1950,7 +2000,8 @@ index 0000000..dfd414c
 +  // Counts a streaming response whose wait was not checked for lack of a length.
 +  void RecordStreamWithoutLength() const;
 +
-+  // Returns the totals as a JSON object of numbers.
++  // Returns the totals as a JSON object of numbers, with the no-ads request
++  // forms the server rejected under the active rules.
 +  std::string GetCountersJson() const;
 +
 +  // Adds the VireoPlayTV category, in the language of `locale` (a system
@@ -2017,10 +2068,10 @@ index 0000000..641def6
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
 new file mode 100644
-index 0000000..e0f01e4
+index 0000000..bb2deb4
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/content_engine_unittest.cc
-@@ -0,0 +1,1003 @@
+@@ -0,0 +1,1084 @@
 +#include <algorithm>
 +#include <array>
 +#include <cstdint>
@@ -2069,6 +2120,7 @@ index 0000000..e0f01e4
 +#include "services/network/public/mojom/url_loader_factory.mojom.h"
 +#include "services/network/public/mojom/url_response_head.mojom.h"
 +#include "testing/gtest/include/gtest/gtest.h"
++#include "third_party/zlib/google/compression_utils.h"
 +#include "url/gurl.h"
 +#include "url/origin.h"
 +
@@ -2188,6 +2240,9 @@ index 0000000..e0f01e4
 +  int follow_redirect_count() const { return follow_redirect_count_; }
 +  // The in-memory body of the last request that reached the network.
 +  const std::string& last_request_body() const { return last_request_body_; }
++  const std::string& last_content_encoding() const {
++    return last_content_encoding_;
++  }
 +
 +  void CreateLoaderAndStart(
 +      mojo::PendingReceiver<network::mojom::URLLoader> loader,
@@ -2198,6 +2253,8 @@ index 0000000..e0f01e4
 +      const net::MutableNetworkTrafficAnnotationTag&) override {
 +    ++terminal_requests_;
 +    last_request_body_.clear();
++    last_content_encoding_ =
++        request.headers.GetHeader("Content-Encoding").value_or("");
 +    if (request.request_body) {
 +      for (const network::DataElement& element :
 +           *request.request_body->elements()) {
@@ -2225,6 +2282,7 @@ index 0000000..e0f01e4
 +  int terminal_requests_ = 0;
 +  int follow_redirect_count_ = 0;
 +  std::string last_request_body_;
++  std::string last_content_encoding_;
 +};
 +
 +class TestURLLoaderClient final : public network::mojom::URLLoaderClient,
@@ -2367,7 +2425,8 @@ index 0000000..e0f01e4
 +                     const char* initiator = kTvOrigin,
 +                     const char* method = "GET",
 +                     bool wait_for_completion = true,
-+                     const std::string* request_body = nullptr) {
++                     const std::string* request_body = nullptr,
++                     bool gzip = false) {
 +    TestURLLoaderClient local_client;
 +    TestURLLoaderClient* client = out_client ? out_client : &local_client;
 +
@@ -2379,6 +2438,9 @@ index 0000000..e0f01e4
 +      request.request_body =
 +          network::ResourceRequestBody::CreateFromCopyOfBytes(
 +              base::as_byte_span(*request_body));
++    }
++    if (gzip) {
++      request.headers.SetHeader("Content-Encoding", "gzip");
 +    }
 +    if (initiator) {
 +      request.request_initiator = url::Origin::Create(GURL(initiator));
@@ -2498,6 +2560,76 @@ index 0000000..e0f01e4
 +  service->SetEnabled(true);
 +}
 +
++TEST_F(ContentEngineEndToEndTest, MarksACompressedPlayerRequest) {
++  FakeTerminalURLLoaderFactory terminal;
++  terminal.SetResponse("application/json", "{}");
++  auto factory = BuildInterceptedFactory(&terminal);
++  auto send = [&](const std::string& body) {
++    TestURLLoaderClient client;
++    EXPECT_EQ(ExecuteRequest(factory.get(), GURL(kPlayerUrl),
++                             network::mojom::RequestDestination::kEmpty,
++                             &client, kTvOrigin, "POST",
++                             /*wait_for_completion=*/true, &body,
++                             /*gzip=*/true),
++              net::OK);
++    return terminal.last_request_body();
++  };
++  std::string compressed;
++  ASSERT_TRUE(compression::GzipCompress(
++      base::as_byte_span(std::string(
++          R"({"playbackContext":{"contentPlaybackContext":{"vis":0}}})")),
++      &compressed));
++  EXPECT_EQ(send(compressed),
++            R"({"playbackContext":{"contentPlaybackContext":)"
++            R"({"isInlinePlaybackNoAd":true,"vis":0}}})");
++  EXPECT_EQ(terminal.last_content_encoding(), "");
++  // Truncated, not gzip, or with nothing to mark: sent as it came.
++  std::string other;
++  ASSERT_TRUE(compression::GzipCompress(
++      base::as_byte_span(std::string("{}")), &other));
++  for (const std::string& body :
++       {compressed.substr(0, compressed.size() / 2), std::string(40, 'x'),
++        other}) {
++    EXPECT_EQ(send(body), body);
++    EXPECT_EQ(terminal.last_content_encoding(), "gzip");
++  }
++}
++
++TEST_F(ContentEngineEndToEndTest, ChangesTheRequestFormTheServerRejects) {
++  const std::string request =
++      R"({"playbackContext":{"contentPlaybackContext":{"vis":0}}})";
++  auto* service = ContentEngineService::GetInstance();
++  service->ResetForTesting();
++  ASSERT_TRUE(service->EnsureBundledRulesLoaded());
++  const GURL player(kPlayerUrl);
++  auto marked = [&](const std::string& member) {
++    const std::optional<std::vector<uint8_t>> body =
++        service->MarkPlayerRequest(player, base::as_byte_span(request));
++    return body && std::string(body->begin(), body->end()).find(member) !=
++                       std::string::npos;
++  };
++  auto rejected = [service] {
++    const auto json = base::JSONReader::ReadDict(service->GetCountersJson());
++    return json ? json->FindDouble("requestFormsRejected").value_or(-1) : -1;
++  };
++  for (int i = 0; i < 2; ++i) {
++    EXPECT_EQ(rejected(), 0);
++    EXPECT_TRUE(marked("isInlinePlaybackNoAd"));
++    service->PruneResponse(
++        kPlayerUrl,
++        R"({"playabilityStatus":{"status":"OK"},"adSlots":[1]})");
++    service->PruneResponse(
++        "https://rr1---sn-x.googlevideo.com/videoplayback?sabr=1",
++        std::string("\x23\x03\x20\xe0\x5d", 5));
++  }
++  EXPECT_EQ(rejected(), 1);
++  EXPECT_TRUE(marked("vireoplayFallback"));
++  // An error answer drops the fallback; the first form returns.
++  service->RecordSkippedResponse(player, ContentEngineCounter::kSkippedStatus);
++  EXPECT_EQ(rejected(), 2);
++  EXPECT_TRUE(marked("isInlinePlaybackNoAd"));
++}
++
 +TEST_F(ContentEngineEndToEndTest, CountsPlaybackThatTheRulesDoNotReach) {
 +  auto* service = ContentEngineService::GetInstance();
 +  service->ResetForTesting();
@@ -2525,7 +2657,7 @@ index 0000000..e0f01e4
 +  const std::vector<uint8_t> unreadable = {0x1f, 0x8b};
 +  EXPECT_FALSE(service->MarkPlayerRequest(GURL(kPlayerUrl), unreadable));
 +  EXPECT_EQ(count("unmarkedContent"), 1);
-+  const std::vector<uint8_t> large(65 * 1024, ' ');
++  const std::vector<uint8_t> large(vireoplay_request_max_bytes() + 1, ' ');
 +  EXPECT_FALSE(service->MarkPlayerRequest(GURL(kPlayerUrl), large));
 +  EXPECT_EQ(count("unmarkedForm"), 1);
 +  EXPECT_FALSE(service->MarkPlayerRequest(
@@ -3026,10 +3158,10 @@ index 0000000..e0f01e4
 +}  // namespace cobalt::vireoplay
 diff --git a/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
 new file mode 100644
-index 0000000..63aa1bd
+index 0000000..0348ca8
 --- /dev/null
 +++ b/cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.cc
-@@ -0,0 +1,756 @@
+@@ -0,0 +1,762 @@
 +#include "cobalt/browser/vireoplay_content_engine/filtering_url_loader_factory.h"
 +
 +#include <algorithm>
@@ -3094,6 +3226,8 @@ index 0000000..63aa1bd
 +  // an explicit initiator. Cookie and referrer context do not identify it.
 +  return factory_initiator_url;
 +}
++
++constexpr char kContentEncoding[] = "Content-Encoding";
 +
 +// Downstream pipe for rewritten or re-streamed player responses.
 +constexpr uint32_t kDownstreamPipeCapacityBytes = 256 * 1024;
@@ -3668,8 +3802,9 @@ index 0000000..63aa1bd
 +                                    ContentEngineCounter::kUnmarkedForm);
 +      return std::nullopt;
 +    }
++    const bool gzip = request.headers.GetHeader(kContentEncoding) == "gzip";
 +    std::optional<std::vector<uint8_t>> body = service.MarkPlayerRequest(
-+        request.url, elements[0].As<network::DataElementBytes>().bytes());
++        request.url, elements[0].As<network::DataElementBytes>().bytes(), gzip);
 +    if (!body) {
 +      return std::nullopt;
 +    }
@@ -3681,6 +3816,9 @@ index 0000000..63aa1bd
 +        request.request_body->contains_sensitive_info());
 +    // The network stack derives the length from the new body.
 +    marked.headers.RemoveHeader(net::HttpRequestHeaders::kContentLength);
++    if (gzip) {
++      marked.headers.RemoveHeader(kContentEncoding);
++    }
 +    return marked;
 +  }
 +

@@ -51,7 +51,7 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     doc: Document,
     private readonly dispatcher: FluxCommandDispatcher,
     private readonly label: FluxMenuLabel = ENGLISH_LABEL,
-    private readonly onPlaylist?: () => void,
+    private readonly onPlaylist?: (playlistId: string) => void,
     private readonly menu?: FluxMenuState,
   ) {
     const view = doc.defaultView as TvWindowShape | null;
@@ -186,7 +186,8 @@ export class TvCommandAdapter implements CompatibilityAdapter {
 
     const handleSingleCommand = (candidate: Record<string, unknown>): Record<string, unknown> | null => {
       const watch = candidate['watchEndpoint'];
-      if (isRecord(watch) && watch['playlistId']) this.onPlaylist?.();
+      const playlistId = isRecord(watch) ? watch['playlistId'] : undefined;
+      if (typeof playlistId === 'string' && playlistId) this.onPlaylist?.(playlistId);
       const action = extractMenuCommand(candidate);
       if (action && dispatcher.hasCommand(action.id)) {
         // A menu opened before encryption was detected may still dispatch a stale choice.

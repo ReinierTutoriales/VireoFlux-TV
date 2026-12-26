@@ -7,6 +7,8 @@ import type { FluxBridgeClient, NativeCapabilities } from '../../core/security/f
 
 const MIN_VALID_FPS = 23.9;
 const MAX_VALID_FPS = 120;
+/** How long a rate waits for the next video of the watch page before it is restored. */
+const RATE_CARRY_MS = 5000;
 
 /** The part of a media element the switch hold needs. */
 export interface SwitchHoldMedia {
@@ -42,6 +44,12 @@ export class FluxDisplayModule implements FeatureModule {
   private lastAttempt: { readonly sessionId: number; readonly fps: number } | null = null;
   private lastSeamlessOnly = true;
   private needsRestore = false;
+  /**
+   * Pending restore while the next video of the same watch page loads. The rate of the previous
+   * video is kept meanwhile, so consecutive videos do not switch the TV mode twice each.
+   */
+  private carry: ReturnType<typeof setTimeout> | undefined;
+  private readonly isWatching: (() => boolean) | undefined;
   /** Whether the viewer was told that the TV settings block a switch, once while enabled. */
   private toldBlocked = false;
   private readonly onSwitchBlocked: ((fps: number) => void) | undefined;
@@ -58,6 +66,8 @@ export class FluxDisplayModule implements FeatureModule {
     readonly playback: PlaybackStateMachine;
     readonly bridge: FluxBridgeClient;
     readonly getContext: () => BridgeCallContext;
+    /** True while the page is a watch page, where another video can follow. Without it, none follows. */
+    readonly isWatching?: () => boolean;
     /** Called once when the TV's frame rate setting keeps a requested switch from happening. */
     readonly onSwitchBlocked?: (fps: number) => void;
     /** Called once when the display has no seamless mode for the rate and the viewer allows only seamless switches. */
@@ -67,6 +77,7 @@ export class FluxDisplayModule implements FeatureModule {
     this.onSwitchBlocked = deps.onSwitchBlocked;
     this.onSeamlessUnavailable = deps.onSeamlessUnavailable;
     this.onRateUnavailable = deps.onRateUnavailable;
+    this.isWatching = deps.isWatching;
     this.config = deps.config;
     this.playback = deps.playback;
     this.bridge = deps.bridge;
@@ -85,7 +96,8 @@ export class FluxDisplayModule implements FeatureModule {
     this.cleanups.push(
       this.playback.on('sessionEnded', () => {
         this.endHold(false);
-        void this.restoreIfNeeded();
+        if (this.needsRestore && this.isWatching?.()) this.carryRate();
+        else void this.restoreIfNeeded();
       }),
     );
     this.cleanups.push(
@@ -126,6 +138,11 @@ export class FluxDisplayModule implements FeatureModule {
     this.disable();
   }
 
+  /** The page left playback: a rate kept for a next video goes back now. */
+  public leavePlayback(): void {
+    if (this.carry !== undefined) void this.restoreIfNeeded();
+  }
+
   public getRequestedFps(): number | null {
     return this.lastRequestedFps;
   }
@@ -159,7 +176,7 @@ export class FluxDisplayModule implements FeatureModule {
     // than judder for the whole video when the TV has no seamless mode for this rate.
     let seamlessOnly = this.config.get().display.seamlessOnly;
     if (
-      !force && this.lastRequestedFps !== null &&
+      !force && this.carry === undefined && this.lastRequestedFps !== null &&
       Math.abs(this.lastRequestedFps - normalizedFps) < 0.001 &&
       this.lastSeamlessOnly === seamlessOnly
     ) {
@@ -185,6 +202,10 @@ export class FluxDisplayModule implements FeatureModule {
 
     const attempt = { sessionId, fps: normalizedFps };
     this.lastAttempt = attempt;
+    // Sent even at the carried rate: the new video can have a new surface. Same rate, so no hold.
+    const carried = this.carry !== undefined;
+    this.cancelCarry();
+    const sameRate = carried && this.lastRequestedFps === normalizedFps && this.lastSeamlessOnly === seamlessOnly;
     const result = await this.bridge.setFrameRateHint(
       this.getContext(),
       normalizedFps,
@@ -192,6 +213,8 @@ export class FluxDisplayModule implements FeatureModule {
       sessionId > 0 ? sessionId : undefined,
     );
     if (!result.ok || !result.data) {
+      // The previous video's rate must not stay on this one.
+      if (carried && this.lastAttempt === attempt) await this.restoreIfNeeded();
       return false;
     }
     // A newer hint owns the surface even before its reply. Keep the exit restore
@@ -233,7 +256,7 @@ export class FluxDisplayModule implements FeatureModule {
           this.toldBlocked = true;
           this.onSwitchBlocked?.(normalizedFps);
         }
-      } else if (media) {
+      } else if (media && !sameRate) {
         this.holdForSwitch(media, caps, sessionId);
       }
     }
@@ -347,8 +370,20 @@ export class FluxDisplayModule implements FeatureModule {
     };
   }
 
+  private carryRate(): void {
+    this.lastAttempt = null;
+    this.cancelCarry();
+    this.carry = setTimeout(() => void this.restoreIfNeeded(), RATE_CARRY_MS);
+  }
+
+  private cancelCarry(): void {
+    clearTimeout(this.carry);
+    this.carry = undefined;
+  }
+
   private async restoreIfNeeded(): Promise<void> {
     this.lastAttempt = null;
+    this.cancelCarry();
     if (!this.needsRestore) return;
     this.needsRestore = false;
     this.lastRequestedFps = null;

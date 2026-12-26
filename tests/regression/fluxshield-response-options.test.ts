@@ -100,12 +100,20 @@ describe('FluxShield response options', () => {
 
     const ruleOptions = new Set<string>();
     for (const line of read('../../engine/content-filter/lists/default-rules.txt').split('\n')) {
-      const gate = /^!vf-prune .* (?:if|unless) (\S+)$/.exec(line)?.[1];
+      const gate = /^!vf-(?:prune|stream-start) .* (?:if|unless) (\S+)$/.exec(line)?.[1];
       for (const entry of gate?.split(',') ?? []) ruleOptions.add(entry.split('=')[0] ?? '');
     }
     // Existing signed lists must still support older clients with the alternative mode.
     expect(ruleOptions.delete('ads.fast-forward')).toBe(true);
     expect([...ruleOptions].sort()).toEqual([...RESPONSE_OPTION_NAMES].sort());
+  });
+
+  it('refuses the combined video start only when the session asks for it', async () => {
+    const filter = (await new ConfigurationStore().load()).contentFilter;
+    expect(encodeResponseOptions(filter)).toBe('');
+    const options = encodeResponseOptions({ ...filter, hideShorts: true }, true);
+    expect(options).toBe('ads.block-stream-start,feed.shorts');
+    expect(isValidResponseOptions(options)).toBe(true);
   });
 
   it('accepts only known names with optional values from 0 to 100', () => {

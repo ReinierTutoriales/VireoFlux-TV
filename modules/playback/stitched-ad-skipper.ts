@@ -31,6 +31,8 @@ export interface StitchedAdSkipperDeps {
   readonly isEnabled: () => boolean;
   /** FluxShield on: ad breaks that reach the screen are counted. */
   readonly isCounting?: () => boolean;
+  /** Runs once per counted break, when it reaches the screen. */
+  readonly onAdBreak?: () => void;
   /** Protected titles keep the player rate even during an ad. */
   readonly playerManaged?: () => boolean;
   /** Asks FluxSpeed to stop managing the rate (true) or to reapply it (false). */
@@ -111,8 +113,12 @@ export class StitchedAdSkipper {
     if (!this.isActive()) this.awaitingContentTime = false;
     // One read per time update; a break of several ads keeps the class and counts once.
     const showing = this.countedRoot?.classList?.contains('ad-showing') ?? false;
-    if (showing && !this.adOnScreen && (this.deps.isCounting?.() ?? false)) this.breaks += 1;
+    const began = showing && !this.adOnScreen;
     this.adOnScreen = showing;
+    if (began && (this.deps.isCounting?.() ?? false)) {
+      this.breaks += 1;
+      this.deps.onAdBreak?.();
+    }
   }
 
   /** Ad breaks the player showed since the app started while FluxShield was on. */

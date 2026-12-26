@@ -2317,3 +2317,67 @@ Follow-up to the review above, one library at a time, read in the pinned source.
 - **Undetermined.** The source does not say what YouTube decides from these headers. They describe a certified device, so their values are unchanged for YouTube.
 - **Checks.** Both patches come from the pinned files, and no other patch changes those files. The new location factory compiles against stand-ins. No other reference to the removed classes remains in the Java sources of `content` outside tests.
 - **Not verified.** The `android-arm` build, the final list of libraries in the APK and a TV. Upstream tests for the removed providers would no longer build. On a TV check sign-in, phone pairing, voice search and playback.
+
+## Fallback forms of the no-ads request (2026-12-26)
+
+Owner request: stop depending on one way of asking for playback without ads, integrated in FluxShield, documented and without breaking what works. Base `daf43f8`.
+
+- **Sources read.** Listed with revision and line in [FLUXSHIELD.md](FLUXSHIELD.md#origen-de-cada-técnica-y-cómo-repetir-la-revisión). They rotate request forms on desktop and exclude the TV client. No source was found that rotates forms on TV, so the fallback is not proven there.
+- **Only what the TV client uses.** Published requests of the TV app from 2021 and 2023, one of them from an ARM Android device, carry `lactMilliseconds` and never `params`. The `params` form and its `?=` operator were removed. The engine changed form with the four captured bodies and only touched the expected member. Newer TV requests could not be captured here.
+- **Change.** `request_policy.rs` edits one member named by a rule instead of one fixed member. `rotation.rs` decides when to move on. The contract is in [FLUXSHIELD.md](FLUXSHIELD.md#cambio-de-forma-al-pedir-el-vídeo) and [ADR 0005](adr/0005-fluxshield-document-start-injection-and-prune-rules.md). Rules generation 1798294868, grammar 3, 9,802 bytes. It needs an APK; 0.1.26 and earlier ignore the new lines.
+- **Before and after.** 300,000 generated requests to six endpoints, valid and damaged, went through the 0.1.26 engine and the new one: same status and same bytes in all, 52,935 of them marked. The 0.1.26 engine loads the new list and gives the same result.
+- **Cost on ARMv7** (release engine under `qemu-arm`, instructions executed, a captured TV request and a 198 KB synthetic response). A marked request goes from 37,800 to 38,300. A whole start without ads goes from 1.4489 to 1.4495 million. A start whose response schedules ads goes from 1.50 to 2.78 million, because it is read a second time, once per playback. The x86-64 module grows 16,680 bytes (0.4 %). Instruction counts are not times on a TV.
+- **Tests.** 93 Rust tests in debug and release on x86-64 and in release on emulated ARMv7, `fmt` and `clippy` with Rust 1.101.0. They cover each form, a request nested in a combined one, a single sign, late waits, a refused video, exhausted forms and the whole path through the C ABI. `npm run check` (430 tests, Node 22), the module ABI check on x86-64, the upstream rule check and every `tooling/test-*.py` passed.
+- **Not verified.** The Cobalt build, the new GTest `ChangesTheRequestFormTheServerRejects`, ARMv7 hardware and a TV. YouTube is not reachable from this environment. No independent native review was available.
+- **Known limits.** The first video after a fallback fails shows its error; the next start uses another form. A streaming response without a declared length gives no signal. Ads joined to the video by the server are out of reach of this layer.
+
+## Ad paths left open, telemetry and playback audit (2026-12-26)
+
+Owner request: audit the app while it works, close what escapes and improve it without depending on the TV. Base `70b1b47`. The real Rust engine with the packaged rules answered hand-built requests and responses, and the real bundle ran in Chromium against a synthetic TV page, player and native bridge. No YouTube traffic was involved.
+
+| Found at the base | Now |
+|---|---|
+| `client_204`, `csi_204`, `gen_204`, `error_204` and `google.com/log` passed when the address had no query | Blocked |
+| `log_event` and `player/ad_break` passed on `youtubei.googleapis.com` | Blocked |
+| `player` responses and requests on `youtubei.googleapis.com` kept their ads and got no mark | Pruned and marked |
+| An ad tile alone inside `richItemRenderer`, `richSectionRenderer` or `shelfRenderer` stayed | Removed with its wrapper; a section with other content keeps it |
+| A gzip or 64 to 256 KiB player request got no mark | Marked (C++, checked with host stand-ins only) |
+| `initplayback` without `oad` passed | Refused only after an ad reached the screen: [contract](FLUXSHIELD.md#cierre-del-inicio-combinado) |
+| Match frame rate restored the display between every two videos of a watch page, two mode changes per video | The rate is kept up to 5 seconds for the next video and sent again without a restore or a second pause |
+
+- **Decisions.** 1,419 address and type pairs through both engines: 112 changed, all from allowed to blocked, on the 28 addresses intended. `generate_204`, sign-in, video, images, `watchtime` and `qoe` stay allowed.
+- **Cost** (x86-64 release, instructions under callgrind). One address decision goes from 19,130 to 19,010. Pruning a synthetic 173 KB home response goes from 3.92 to 3.90 million with three more rules, because keys are now preselected by length and first byte. Stripped size unchanged. Instruction counts are not times on a TV.
+- **Bundle in Chromium.** 90 consecutive videos, 12 new cards each, every module on. Event listeners stay at 40 and retained nodes at 194. The heap goes from 2,207 KB after 30 videos to 2,385 KB after 90, the same curve as the base. Six idle seconds schedule no timer, frame or native call, and no page error appeared. Frame rate restores: 90 in 90 videos at the base, 10 in 60 now, one per exit from the watch page.
+- **Guard in Chromium.** An ad closes the start; two normal videos keep it closed; a broken video, a video without metadata for 15 seconds, and three more ad breaks each withdraw it.
+- **Tests.** 98 Rust tests in debug and release, `fmt`, `clippy`, `npm run check` on Node 22, and the four `tooling/test-*.py` for the content service, codec preference, Java logic and APK verifier.
+- **Not verified.** The Cobalt build: patch 0001 uses Chromium's `compression::GzipUncompress`, whose pinned source could not be read here, and its new GTest has not run. That the current TV client falls back from a refused `initplayback` to `player` was seen on a TV only for requests with `oad` (0.1.24). How often each path is used by real TV traffic is unknown. Whether a TV keeps its mode between videos needs a TV with frame rate matching on.
+- **Known limits.** Ads joined to the media by the server, streaming responses without a declared length or above 4,096 bytes, and a loose `adSlotRenderer` member stay as they were.
+
+## Playback that stays in the channel (2026-12-26)
+
+Owner report: after entering a channel, music or creator, to listen to or watch it, playback jumps to an unrelated video. Queues should make sense, show what comes and change video smoothly. Base `45d8a37`.
+
+| Cause at the base | Now |
+|---|---|
+| The sequence stopped at the first Short, collection or repeated card of the row | Passed over |
+| At the end of the row nothing of the channel followed | The rest of the channel page follows, each video once |
+| A row with its own playlist, common in music channels, ended in a recommendation | The channel goes on after the playlist |
+| One queued video dropped the channel for good, and the last queued video ended in a recommendation | The channel resumes after the queue |
+| The client's ended listener could start a recommendation over the queue's next video | The event stops at VireoPlayTV when the queue opened its next video |
+| Going back, or the player's next button, dropped the channel | Going back keeps it; after a video from the next button the channel resumes |
+| An unavailable video left the queue stopped on an error page | Passed over after 20 seconds |
+
+- **Method.** The old and the new bundle ran in Chromium on the same synthetic TV page, with a client that starts a random video at each end, as autoplay does. Videos opened, in order, with A, B and C as rows of one channel:
+
+| Case | Base | New |
+|---|---|---|
+| Row with a Short after the first video, 5 ends | A1, then stops | A1 A2 A3 B1 B2 C1 |
+| Row with its own playlist, 4 ends | B1 B2, then three random | B1 B2, then A1 A2 A3 |
+| A queued video in the middle, 3 ends | A1, queued, then random | A1, queued, A2 A3 |
+| Next-track key | Nothing | A2 |
+| A2 unavailable | A1, then stops | A1 A2 (no media) A3 |
+
+- **Playlist case.** The client's own choice after its list appears in the address for an instant and is replaced before its media loads.
+- **Cost.** The page's data is read once, when the row runs out, up to 60,000 values and 500 videos. The 60-video run keeps 42 listeners and the same heap curve, with nothing scheduled at rest.
+- **Tests.** `tests/unit/channel-sequence.test.ts`, the channel cases of `tests/regression/clear-view-tv-dom.test.ts` and `npm run check` on Node 22.
+- **Not verified.** A TV and the live client. That the client keeps the whole page's data on an element above the rows is an assumption; without it, the rows it has rendered are used. The player's next button is told from a chosen card by where OK was pressed. Videos the client has not loaded for the page are not reached. A video opened from Home or search does not start a channel sequence.

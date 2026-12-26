@@ -3,6 +3,7 @@ mod codec;
 mod domains;
 mod request_policy;
 mod response;
+mod rotation;
 mod settings_entry;
 mod stream_policy;
 
@@ -25,8 +26,9 @@ struct Snapshot {
     prune: PruneRules,
     /// Wait cap for streaming responses, from the `!vf-sabr` rule, if the snapshot has one.
     stream_backoff_cap: Option<u32>,
-    /// Player request mark, from the `!vf-request` rule, if the snapshot has one.
+    /// Player request mark, from the `!vf-request` rules, if the snapshot has one.
     no_ad_playback: Option<request_policy::NoAdPlayback>,
+    stream_start: Option<request_policy::StreamStart>,
 }
 
 impl Snapshot {
@@ -36,6 +38,7 @@ impl Snapshot {
             prune,
             stream_backoff_cap,
             no_ad_playback,
+            stream_start,
         } = compiled;
         Self {
             generation,
@@ -43,6 +46,7 @@ impl Snapshot {
             prune,
             stream_backoff_cap,
             no_ad_playback,
+            stream_start,
         }
     }
 }
@@ -174,6 +178,7 @@ unsafe fn compile_snapshot(
         let prune = PruneRules::parse(text)?;
         let stream_backoff_cap = stream_policy::parse_cap(text)?;
         let no_ad_playback = request_policy::parse_rule(text)?;
+        let stream_start = request_policy::parse_stream_start(text)?;
         domains::install();
         let mut filters = FilterSet::new(false);
         filters.add_filter_list(
@@ -188,6 +193,7 @@ unsafe fn compile_snapshot(
             prune,
             stream_backoff_cap,
             no_ad_playback,
+            stream_start,
         })
     })
     .ok()
@@ -199,6 +205,7 @@ struct Compiled {
     prune: PruneRules,
     stream_backoff_cap: Option<u32>,
     no_ad_playback: Option<request_policy::NoAdPlayback>,
+    stream_start: Option<request_policy::StreamStart>,
 }
 
 /// Returns whether the rule snapshot blocks the specified network request.
@@ -244,19 +251,19 @@ pub unsafe extern "C" fn vireoplay_content_filter_blocks(
         let Ok(request) = Request::new(url, source_url, resource_type, method) else {
             return false;
         };
-        // Only the two ad endpoints need to read the full options (up to 8 KiB).
+        // Only the ad endpoints and the stream start need to read the full options (up to 8 KiB).
         // SAFETY: The caller keeps the optional NUL-terminated string readable for the call.
-        if !response_options.is_null()
-            && request_policy::allows_ad_request(&request, source_url, || unsafe {
-                optional_str(response_options).unwrap_or_default()
-            })
-        {
+        let options = || unsafe { optional_str(response_options).unwrap_or_default() };
+        if request_policy::allows_ad_request(&request, source_url, options) {
             return false;
         }
-        filter
-            .active
-            .read()
-            .is_ok_and(|active| active.engine.check_network_request(&request).should_block())
+        filter.active.read().is_ok_and(|active| {
+            active.engine.check_network_request(&request).should_block()
+                || active
+                    .stream_start
+                    .as_ref()
+                    .is_some_and(|rule| rule.blocks(&request, source_url, options))
+        })
     }))
     .unwrap_or(false)
 }
@@ -533,7 +540,11 @@ pub unsafe extern "C" fn vireoplay_content_filter_prune_response(
         let Ok(active) = filter.active.read() else {
             return VireoplayResponseStatus::InternalError;
         };
-        let removals = match active.prune.plan(url_str, &Options::parse(options), input) {
+        let plan = active.prune.plan(url_str, &Options::parse(options), input);
+        if let Some(rule) = &active.no_ad_playback {
+            rule.observe_response(url_str, input, matches!(plan, Plan::Remove(_)));
+        }
+        let removals = match plan {
             Plan::Remove(removals) => removals,
             Plan::Nothing => return VireoplayResponseStatus::Unchanged,
             Plan::KeptByOption => return VireoplayResponseStatus::KeptByOption,
@@ -638,10 +649,14 @@ pub unsafe extern "C" fn vireoplay_content_filter_stream_rewrite(
         let Ok(active) = filter.active.read() else {
             return false;
         };
-        match active.stream_backoff_cap {
+        let capped = match active.stream_backoff_cap {
             Some(cap) if stream_policy::is_stream_url(url) => stream_policy::cap_backoff(body, cap),
             _ => false,
+        };
+        if capped && let Some(rule) = &active.no_ad_playback {
+            rule.observe_wait();
         }
+        capped
     }))
     .unwrap_or(false)
 }
@@ -695,8 +710,8 @@ pub unsafe extern "C" fn vireoplay_content_filter_request_applies(
     .unwrap_or(false)
 }
 
-/// Marks a player request body as playback without ads (`isInlinePlaybackNoAd`), when the
-/// active snapshot enables it for these `options`.
+/// Marks a player request body as playback without ads, when the active snapshot enables it for
+/// these `options`: with `isInlinePlaybackNoAd`, or with the fallback form in use.
 ///
 /// On `Pruned` (rewritten), `out_buf` holds the new body and `*out_len` its length, at most
 /// `length + vireoplay_request_max_growth()`. Every other status means the caller must send the
@@ -750,11 +765,12 @@ pub unsafe extern "C" fn vireoplay_content_filter_rewrite_request(
         let Ok(active) = filter.active.read() else {
             return VireoplayResponseStatus::InternalError;
         };
-        let enabled = active
+        let Some(edit) = active
             .no_ad_playback
             .as_ref()
-            .is_some_and(|rule| rule.active(&Options::parse(options)));
-        let Some(edit) = enabled.then(|| request_policy::plan(url, input)).flatten() else {
+            .filter(|rule| rule.active(&Options::parse(options)))
+            .and_then(|rule| rule.mark(url, input))
+        else {
             return VireoplayResponseStatus::Unchanged;
         };
         let rewritten_len = edit.output_len(length);
@@ -769,6 +785,51 @@ pub unsafe extern "C" fn vireoplay_content_filter_rewrite_request(
         VireoplayResponseStatus::Pruned
     }))
     .unwrap_or(VireoplayResponseStatus::InternalError)
+}
+
+/// Tells the active snapshot that the server answered the request to `url` with an error, which
+/// the engine never passes to [`vireoplay_content_filter_prune_response`].
+///
+/// # Safety
+/// A non-null `filter` must be a live handle and `url` NULL or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoplay_content_filter_request_failed(
+    filter: *const VireoplayContentFilter,
+    url: *const c_char,
+) {
+    // SAFETY: The caller keeps the handle live and the string readable for this call.
+    let (Some(filter), Some(url)) = (unsafe { (filter.as_ref(), optional_str(url)) }) else {
+        return;
+    };
+    // A failed update of the rotation leaves the request form as it was.
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Ok(active) = filter.active.read()
+            && let Some(rule) = &active.no_ad_playback
+        {
+            rule.observe_error(url);
+        }
+    }));
+}
+
+/// Forms of the no-ads request mark rejected since the active snapshot loaded; 0 while the first
+/// one is in use or if `filter` is null.
+///
+/// # Safety
+/// A non-null `filter` must be a live handle from the matching constructor.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vireoplay_content_filter_rejected_forms(
+    filter: *const VireoplayContentFilter,
+) -> usize {
+    // SAFETY: The caller keeps the handle live for this call.
+    let Some(filter) = (unsafe { filter.as_ref() }) else {
+        return 0;
+    };
+    filter.active.read().map_or(0, |active| {
+        active
+            .no_ad_playback
+            .as_ref()
+            .map_or(0, request_policy::NoAdPlayback::rejected_forms)
+    })
 }
 
 /// Reports whether `url` is the TV settings endpoint that receives the VireoPlayTV category.
@@ -927,8 +988,9 @@ mod tests {
         VireoplayContentFilter, VireoplayResponseStatus, vireoplay_content_filter_blocks,
         vireoplay_content_filter_cosmetic_selectors, vireoplay_content_filter_create,
         vireoplay_content_filter_destroy, vireoplay_content_filter_generation,
-        vireoplay_content_filter_prune_response, vireoplay_content_filter_replace,
-        vireoplay_content_filter_request_applies, vireoplay_content_filter_response_applies,
+        vireoplay_content_filter_prune_response, vireoplay_content_filter_rejected_forms,
+        vireoplay_content_filter_replace, vireoplay_content_filter_request_applies,
+        vireoplay_content_filter_request_failed, vireoplay_content_filter_response_applies,
         vireoplay_content_filter_rewrite_request, vireoplay_content_filter_stream_applies,
         vireoplay_content_filter_stream_rewrite, vireoplay_request_max_bytes,
         vireoplay_request_max_growth, vireoplay_response_max_bytes,
@@ -1507,6 +1569,141 @@ mod tests {
         (status, out)
     }
 
+    /// Whether the packaged rules block `url`, asked for by the TV page with these `options`.
+    fn page_blocks(handle: *const VireoplayContentFilter, url: &str, options: &str) -> bool {
+        let (url, options) = (CString::new(url).unwrap(), CString::new(options).unwrap());
+        // SAFETY: All inputs live through this synchronous call.
+        unsafe {
+            vireoplay_content_filter_blocks(
+                handle,
+                url.as_ptr(),
+                c"https://www.youtube.com".as_ptr(),
+                c"xmlhttprequest".as_ptr(),
+                c"POST".as_ptr(),
+                options.as_ptr(),
+            )
+        }
+    }
+
+    #[test]
+    fn telemetry_is_blocked_with_and_without_a_query() {
+        let handle = default_handle();
+        for url in [
+            "https://www.youtube.com/client_204",
+            "https://www.google.com/client_204?a=1",
+            "https://www.youtube.com/csi_204",
+            "https://www.google.com/gen_204",
+            "https://www.youtube.com/gen_204?a=1",
+            "https://www.youtube.com/error_204",
+            "https://play.google.com/log",
+            "https://play.google.com/log?format=json",
+            "https://youtubei.googleapis.com/youtubei/v1/log_event",
+            "https://youtubei.googleapis.com/youtubei/v1/log_event?alt=json",
+            "https://youtubei.googleapis.com/youtubei/v1/player/ad_break?key=1",
+        ] {
+            assert!(page_blocks(handle, url, ""), "{url}");
+        }
+        for url in [
+            "https://www.youtube.com/generate_204",
+            "https://i.ytimg.com/generate_204?a=1",
+            "https://www.google.com/login",
+            "https://accounts.google.com/log",
+            "https://rr1.googlevideo.com/videoplayback?x=/gen_204",
+            "https://youtubei.googleapis.com/youtubei/v1/player",
+            "https://youtubei.googleapis.com/youtubei/v1/browse",
+            "https://www.youtube.com/api/stats/watchtime?a=1",
+        ] {
+            assert!(!page_blocks(handle, url, ""), "{url}");
+        }
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn stream_start_closes_only_with_its_option_and_only_for_the_tv_client() {
+        const SEEN: &str = "feed.shorts,ads.block-stream-start";
+        let handle = default_handle();
+        let start = "https://rr1.googlevideo.com/initplayback?oeis=1&c=TVHTML5&source=youtube";
+        assert!(!page_blocks(handle, start, ""));
+        assert!(!page_blocks(handle, start, "feed.shorts"));
+        assert!(page_blocks(handle, start, SEEN));
+        // Malformed options enable nothing.
+        assert!(!page_blocks(handle, start, "ads.block-stream-start,=="));
+        for url in [
+            "https://rr1.googlevideo.com/videoplayback?c=TVHTML5&source=youtube&sabr=1",
+            "https://rr1.googlevideo.com/initplayback?c=WEB&source=youtube",
+            "https://rr1.googlevideo.com/initplayback?c=TVHTML5#source=youtube",
+            "https://example.com/initplayback?c=TVHTML5&source=youtube",
+            "https://www.youtube.com/youtubei/v1/player",
+        ] {
+            assert!(!page_blocks(handle, url, SEEN), "{url}");
+        }
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn wrapped_ad_tiles_go_and_mixed_sections_stay() {
+        const AD: &str = r#"{"adSlotRenderer":{"slotId":1}}"#;
+        let handle = default_handle();
+        for wrapper in ["richItemRenderer", "richSectionRenderer", "shelfRenderer"] {
+            for endpoint in ["browse", "search", "next"] {
+                let url = format!("https://www.youtube.com/youtubei/v1/{endpoint}");
+                let body = format!(
+                    r#"{{"contents":[{{"{wrapper}":{{"content":{AD},"trackingParams":"a"}}}},{{"{wrapper}":{{"content":{{"tileRenderer":{{}}}}}}}}]}}"#
+                );
+                let kept = format!(
+                    r#"{{"contents":[{{"{wrapper}":{{"content":{{"tileRenderer":{{}}}}}}}}]}}"#
+                );
+                let (status, out) = prune(handle, &url, "", body.as_bytes());
+                assert_eq!(
+                    status,
+                    VireoplayResponseStatus::Pruned,
+                    "{wrapper} {endpoint}"
+                );
+                assert_eq!(String::from_utf8(out).unwrap(), kept);
+            }
+        }
+        // A shelf that mixes an ad with videos loses only the ad.
+        let mixed = format!(
+            r#"{{"contents":[{{"shelfRenderer":{{"content":{{"horizontalListRenderer":{{"items":[{AD},{{"tileRenderer":{{}}}}]}}}}}}}}]}}"#
+        );
+        let (_, out) = prune(
+            handle,
+            "https://www.youtube.com/youtubei/v1/browse",
+            "",
+            mixed.as_bytes(),
+        );
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            mixed.replace(&format!("{AD},"), "")
+        );
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
+    #[test]
+    fn the_api_host_is_filtered_like_the_site() {
+        let handle = default_handle();
+        for host in ["www.youtube.com", "youtubei.googleapis.com"] {
+            let url = format!("https://{host}/youtubei/v1/player?key=1");
+            let (_, out) = prune(handle, &url, "", br#"{"adPlacements":[{}],"v":1}"#);
+            assert_eq!(out, br#"{"v":1}"#, "{host}");
+            let c_url = CString::new(url).unwrap();
+            // SAFETY: The handle and the string are live.
+            assert!(unsafe {
+                vireoplay_content_filter_request_applies(handle, c_url.as_ptr(), ptr::null())
+            });
+        }
+        for host in ["youtubei.googleapis.com.evil.com", "other.googleapis.com"] {
+            let url = format!("https://{host}/youtubei/v1/player");
+            let (status, _) = prune(handle, &url, "", br#"{"adPlacements":[{}],"v":1}"#);
+            assert_eq!(status, VireoplayResponseStatus::Unchanged, "{host}");
+        }
+        // SAFETY: This is the only owner.
+        unsafe { vireoplay_content_filter_destroy(handle) };
+    }
+
     #[test]
     fn response_applies_ffi_follows_the_packaged_rules_and_options() {
         let handle = default_handle();
@@ -1536,7 +1733,7 @@ mod tests {
             "https://www.youtube.com/youtubei/v1/player/heartbeat",
             "https://www.youtube.com/youtubei/v1/log_event",
             "https://www.youtube.com/youtubei/v1/reel",
-            "https://youtubei.googleapis.com/youtubei/v1/player",
+            "https://other.googleapis.com/youtubei/v1/player",
             "http://www.youtube.com/youtubei/v1/player",
             "https://www.youtube.com.evil.example/youtubei/v1/player",
         ] {
@@ -1691,8 +1888,110 @@ mod tests {
         );
         let (status, needed, _) = rewrite(&player, &none, body.len());
         assert_eq!(status, VireoplayResponseStatus::BufferTooSmall);
-        assert_eq!(needed, cap);
+        assert_eq!(needed, out.len());
         assert!(vireoplay_request_max_bytes() >= 64 * 1024);
+    }
+
+    #[test]
+    fn packaged_rules_change_the_request_form_through_the_c_abi() {
+        reject_the_mark_and_its_fallback(false);
+        reject_the_mark_and_its_fallback(true);
+    }
+
+    /// Rejects the first form, and then the fallback with a refused video or an HTTP error.
+    fn reject_the_mark_and_its_fallback(http_error: bool) {
+        const AD_RESPONSE: &str =
+            r#"{"playabilityStatus":{"status":"OK"},"adPlacements":[{"a":1}],"v":1}"#;
+        let handle = default_handle();
+        let player = CString::new("https://www.youtube.com/youtubei/v1/player").unwrap();
+        let stream =
+            CString::new("https://rr1---sn-x.googlevideo.com/videoplayback?sabr=1").unwrap();
+        let request = |form: &str| {
+            let body = br#"{"videoId":"a","playbackContext":{"contentPlaybackContext":{"lactMilliseconds":"-1"}}}"#;
+            let mut out = vec![0u8; body.len() + vireoplay_request_max_growth()];
+            let mut out_len = 0;
+            // SAFETY: Live handle, NUL-terminated url, readable body, writable and
+            // non-overlapping output.
+            let status = unsafe {
+                vireoplay_content_filter_rewrite_request(
+                    handle,
+                    player.as_ptr(),
+                    ptr::null(),
+                    body.as_ptr(),
+                    body.len(),
+                    out.as_mut_ptr(),
+                    out.len(),
+                    &raw mut out_len,
+                )
+            };
+            assert_eq!(status, VireoplayResponseStatus::Pruned);
+            let sent = std::str::from_utf8(&out[..out_len]).unwrap();
+            assert!(sent.contains(form), "{form}: {sent}");
+        };
+        let respond = |response: &str| {
+            let mut body = response.as_bytes().to_vec();
+            let mut out_len = 0;
+            // SAFETY: Live handle, NUL-terminated url and one buffer rewritten in place.
+            unsafe {
+                vireoplay_content_filter_prune_response(
+                    handle,
+                    player.as_ptr(),
+                    ptr::null(),
+                    body.as_ptr(),
+                    body.len(),
+                    body.as_mut_ptr(),
+                    body.len(),
+                    &raw mut out_len,
+                )
+            }
+        };
+        let hold = || {
+            let mut body = vec![35, 3, 0x20, 0xe0, 0x5d];
+            // SAFETY: Live handle, NUL-terminated url and a writable body.
+            assert!(unsafe {
+                vireoplay_content_filter_stream_rewrite(
+                    handle,
+                    stream.as_ptr(),
+                    body.as_mut_ptr(),
+                    body.len(),
+                )
+            });
+        };
+        // SAFETY: Live handle.
+        let rejected = || unsafe { vireoplay_content_filter_rejected_forms(handle) };
+        let mark = r#""isInlinePlaybackNoAd":true"#;
+        for _ in 0..2 {
+            assert_eq!(rejected(), 0);
+            request(mark);
+            assert_eq!(respond(AD_RESPONSE), VireoplayResponseStatus::Pruned);
+            hold();
+            hold();
+        }
+        assert_eq!(rejected(), 1);
+        request(r#""lactMilliseconds":"1798"#);
+        // SAFETY: Live handle and NUL-terminated or null strings.
+        unsafe {
+            vireoplay_content_filter_request_failed(handle, ptr::null());
+            vireoplay_content_filter_request_failed(handle, stream.as_ptr());
+            vireoplay_content_filter_request_failed(ptr::null(), player.as_ptr());
+            assert_eq!(vireoplay_content_filter_rejected_forms(ptr::null()), 0);
+        }
+        assert_eq!(rejected(), 1);
+        if http_error {
+            // SAFETY: Live handle and NUL-terminated url.
+            unsafe { vireoplay_content_filter_request_failed(handle, player.as_ptr()) };
+        } else {
+            respond(r#"{"playabilityStatus":{"status":"UNPLAYABLE"}}"#);
+        }
+        // The only fallback failed: the first form stays.
+        for _ in 0..4 {
+            assert_eq!(rejected(), 2);
+            request(mark);
+            respond(AD_RESPONSE);
+            hold();
+        }
+        // SAFETY: handle came from the constructor and is no longer used.
+        unsafe { vireoplay_content_filter_destroy(handle) };
     }
 
     #[test]
