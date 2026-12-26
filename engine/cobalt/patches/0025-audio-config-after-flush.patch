@@ -1,0 +1,420 @@
+diff --git a/starboard/android/shared/fake_media_codec.cc b/starboard/android/shared/fake_media_codec.cc
+index 5cadc63176a312cd14adbcd2c4c6e7023bf9eb51..b32820a06a2a7760a552bc5be04370b6d6276a09 100644
+--- a/starboard/android/shared/fake_media_codec.cc
++++ b/starboard/android/shared/fake_media_codec.cc
+@@ -152,6 +152,10 @@ void FakeMediaCodec::SimulateOutputAvailable(int index,
+   handler_->OnMediaCodecOutputBufferAvailable(index, flags, offset, pts, size);
+ }
+ 
++void FakeMediaCodec::SimulateOutputFormatChanged() {
++  handler_->OnMediaCodecOutputFormatChanged();
++}
++
+ bool FakeMediaCodec::WaitForInputQueue(size_t num_packets, int timeout_ms) {
+   std::unique_lock<std::mutex> lock(mutex_);
+   return cv_.wait_for(
+diff --git a/starboard/android/shared/fake_media_codec.h b/starboard/android/shared/fake_media_codec.h
+index 41544b9306c63b8758c18ebe88d9c83a0f149e83..0084aaa2e50b0c05745c61b63c3ee084f8e1c79b 100644
+--- a/starboard/android/shared/fake_media_codec.h
++++ b/starboard/android/shared/fake_media_codec.h
+@@ -92,6 +92,7 @@ class FakeMediaCodec : public MediaCodec {
+                                int offset,
+                                int64_t pts,
+                                int size);
++  void SimulateOutputFormatChanged();
+   bool WaitForInputQueue(size_t num_packets, int timeout_ms);
+   bool WaitForOutputReleased(size_t num_packets, int timeout_ms);
+ 
+diff --git a/starboard/android/shared/media_codec_decoder.cc b/starboard/android/shared/media_codec_decoder.cc
+index 0c62647e7276434cef1f61ccba08f22f32b6c4b6..39fe22590ad3c7dfc6fbf077dd0c9a51fed81d5c 100644
+--- a/starboard/android/shared/media_codec_decoder.cc
++++ b/starboard/android/shared/media_codec_decoder.cc
+@@ -22,6 +22,8 @@
+ #include <chrono>
+ #include <cstring>
+ #include <iterator>
++#include <mutex>
++#include <utility>
+ 
+ #include "starboard/android/shared/media_common.h"
+ #include "starboard/audio_sink.h"
+@@ -203,7 +205,8 @@ MediaCodecDecoder::MediaCodecDecoder(PassKey<MediaCodecDecoder>,
+   // only when |audio_codec| == kSbMediaAudioCodecAac.
+   if (audio_stream_info.codec != kSbMediaAudioCodecOpus &&
+       !audio_stream_info.audio_specific_config.empty()) {
+-    pending_inputs_.emplace_back(audio_stream_info.audio_specific_config);
++    audio_specific_config_ = audio_stream_info.audio_specific_config;
++    pending_inputs_.emplace_back(audio_specific_config_);
+     ++number_of_pending_inputs_;
+   }
+ }
+@@ -466,14 +469,21 @@ bool MediaCodecDecoder::Flush() {
+ 
+   // 2.2. Clean up pending_inputs and input_buffer/output_buffer indices.
+   {
+-    std::unique_lock lock(mutex_, std::defer_lock);
+-    if (enable_codec_thread_improvements_) {
+-      // The MediaCodec callback thread may still touch the shared state, so
+-      // hold |mutex_| while resetting it.
+-      lock.lock();
+-    }
+-    number_of_pending_inputs_.store(0);
++    // The MediaCodec callback thread may still touch the shared state, so hold
++    // |mutex_| while resetting it.
++    std::scoped_lock lock(mutex_);
++    // MediaCodec may drop a codec config that was queued as an input buffer
++    // when it is flushed before it has returned an output buffer or an output
++    // format change. Queue the config again unless that has happened; this
++    // also covers a config that was still waiting in |pending_inputs_|.
++    const bool requeue_codec_config =
++        !audio_specific_config_.empty() && !codec_config_retained_.load();
++    number_of_pending_inputs_.store(requeue_codec_config ? 1 : 0);
+     pending_inputs_.clear();
++    if (requeue_codec_config) {
++      codec_config_queued_.store(false);
++      pending_inputs_.emplace_back(audio_specific_config_);
++    }
+     input_buffer_indices_.clear();
+     dequeue_output_results_.clear();
+     pending_input_to_retry_ = std::nullopt;
+@@ -1101,6 +1111,10 @@ bool MediaCodecDecoder::ProcessOneInputBuffer(
+     return false;
+   }
+ 
++  if (pending_input.type == PendingInput::kWriteCodecConfig) {
++    codec_config_queued_.store(true);
++  }
++
+   is_output_restricted_ = false;
+   return true;
+ }
+@@ -1237,6 +1251,12 @@ void MediaCodecDecoder::OnMediaCodecOutputBufferAvailable(
+     int32_t size) {
+   SB_CHECK_GE(buffer_index, 0);
+ 
++  // Checked before the output can be discarded below: the codec has produced
++  // it either way.
++  if (codec_config_queued_.load()) {
++    codec_config_retained_.store(true);
++  }
++
+   // TODO(b/291959069): After the output thread is destroyed, it may still
+   // receive output buffer, discard this invalid output buffer.
+   if (destroying_.load() || (!decoder_thread_ && !video_output_thread_)) {
+@@ -1261,6 +1281,10 @@ void MediaCodecDecoder::OnMediaCodecOutputBufferAvailable(
+ }
+ 
+ void MediaCodecDecoder::OnMediaCodecOutputFormatChanged() {
++  if (codec_config_queued_.load()) {
++    codec_config_retained_.store(true);
++  }
++
+   DequeueOutputResult dequeue_output_result = {};
+   dequeue_output_result.index = -1;
+ 
+diff --git a/starboard/android/shared/media_codec_decoder.h b/starboard/android/shared/media_codec_decoder.h
+index 7515f5bbb3fa53dff82565b2395bf0bcd0c83a7e..b040d4f2d4058c77ad3092b8d0f1c9be2d6f7b08 100644
+--- a/starboard/android/shared/media_codec_decoder.h
++++ b/starboard/android/shared/media_codec_decoder.h
+@@ -270,6 +270,19 @@ class MediaCodecDecoder final : private MediaCodec::Handler,
+ 
+   std::atomic_bool destroying_{false};
+ 
++  // Non-empty for audio streams whose codec-specific config (e.g. AAC) is
++  // queued via an input buffer rather than MediaFormat. Kept so Flush() can
++  // queue it again: MediaCodec only keeps such a config across flush() once
++  // it has returned an output buffer or an output format change.
++  std::vector<uint8_t> audio_specific_config_;
++  // Set when the codec config has been queued to the codec, and cleared when
++  // Flush() puts it back into |pending_inputs_|.
++  std::atomic_bool codec_config_queued_{false};
++  // Set once the codec has returned an output buffer or an output format
++  // change after the codec config was queued. From then on the codec keeps the
++  // config across flush(), and Flush() no longer queues it again.
++  std::atomic_bool codec_config_retained_{false};
++
+   std::optional<PendingInputToRetry> pending_input_to_retry_;
+ 
+   std::atomic<int32_t> number_of_pending_inputs_{0};
+diff --git a/starboard/android/shared/media_codec_decoder_test.cc b/starboard/android/shared/media_codec_decoder_test.cc
+index 630ab1ebf9c15e8b0fb2626977f4d140bd65b685..cf04cabff4ef5592a469a83edadb78628846b20e 100644
+--- a/starboard/android/shared/media_codec_decoder_test.cc
++++ b/starboard/android/shared/media_codec_decoder_test.cc
+@@ -194,6 +194,277 @@ TEST_F(MediaCodecDecoderTest, BasicDecodingFlow) {
+   EXPECT_FALSE(error_called);
+ }
+ 
++TEST_F(MediaCodecDecoderTest, PreservesAudioCodecConfigOnEarlyFlush) {
++  AudioStreamInfo stream_info = kDefaultAudioStreamInfo;
++  stream_info.audio_specific_config = {0x12, 0x10};
++  auto result = MediaCodecDecoder::CreateForAudio(
++      factory_, &job_queue_, &host_, stream_info, kSbDrmSystemInvalid);
++  ASSERT_TRUE(result);
++  decoder_ = std::move(result.value());
++
++  FakeMediaCodec* fake_codec = GetFakeAudioCodec();
++  ASSERT_NE(fake_codec, nullptr);
++
++  bool error_called = false;
++  decoder_->Initialize([&error_called](SbPlayerError, const std::string&) {
++    error_called = true;
++  });
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 1U);
++
++  // Start the decoder thread without providing an input buffer index so the
++  // codec config cannot be queued yet (even if moved to the thread-local
++  // queue).
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(10000, 512)});
++  std::this_thread::sleep_for(std::chrono::milliseconds(20));
++  ASSERT_FALSE(fake_codec->WaitForInputQueue(1, 0));
++
++  ASSERT_TRUE(decoder_->Flush());
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 1U);
++
++  fake_codec->SimulateInputBufferAvailable(0);
++  fake_codec->SimulateInputBufferAvailable(1);
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(20000, 512)});
++  ASSERT_TRUE(fake_codec->WaitForInputQueue(2, 1000));
++
++  auto queued = fake_codec->ConsumeQueuedInputs();
++  ASSERT_EQ(queued.size(), 2U);
++  EXPECT_EQ(queued[0].flags, MediaCodec::kBufferFlagCodecConfig);
++  EXPECT_EQ(queued[0].size, 2);
++  auto config_buf = fake_codec->GetInputBufferAddress(queued[0].index);
++  ASSERT_GE(config_buf.size(), 2U);
++  EXPECT_EQ(config_buf[0], 0x12);
++  EXPECT_EQ(config_buf[1], 0x10);
++  EXPECT_EQ(queued[1].flags, 0);
++  EXPECT_EQ(queued[1].pts, 20000);
++  EXPECT_EQ(queued[1].size, 512);
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 0U);
++
++  job_queue_.RunUntilIdle();
++  decoder_.reset();
++  EXPECT_FALSE(error_called);
++}
++
++TEST_F(MediaCodecDecoderTest, RequeuesAudioCodecConfigWhenFlushedBeforeOutput) {
++  AudioStreamInfo stream_info = kDefaultAudioStreamInfo;
++  stream_info.audio_specific_config = {0x12, 0x10};
++  auto result = MediaCodecDecoder::CreateForAudio(
++      factory_, &job_queue_, &host_, stream_info, kSbDrmSystemInvalid);
++  ASSERT_TRUE(result);
++  decoder_ = std::move(result.value());
++
++  FakeMediaCodec* fake_codec = GetFakeAudioCodec();
++  ASSERT_NE(fake_codec, nullptr);
++
++  bool error_called = false;
++  decoder_->Initialize([&error_called](SbPlayerError, const std::string&) {
++    error_called = true;
++  });
++
++  fake_codec->SimulateInputBufferAvailable(0);
++  fake_codec->SimulateInputBufferAvailable(1);
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(10000, 512)});
++  ASSERT_TRUE(fake_codec->WaitForInputQueue(2, 1000));
++
++  auto queued_before = fake_codec->ConsumeQueuedInputs();
++  ASSERT_EQ(queued_before.size(), 2U);
++  EXPECT_EQ(queued_before[0].flags, MediaCodec::kBufferFlagCodecConfig);
++  EXPECT_EQ(queued_before[1].pts, 10000);
++
++  // Flush before the codec has reported any output buffer or output format
++  // change. The codec config must be queued again after the flush.
++  ASSERT_TRUE(decoder_->Flush());
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 1U);
++
++  fake_codec->SimulateInputBufferAvailable(0);
++  fake_codec->SimulateInputBufferAvailable(1);
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(20000, 512)});
++  ASSERT_TRUE(fake_codec->WaitForInputQueue(2, 1000));
++
++  auto queued_after = fake_codec->ConsumeQueuedInputs();
++  ASSERT_EQ(queued_after.size(), 2U);
++  EXPECT_EQ(queued_after[0].flags, MediaCodec::kBufferFlagCodecConfig);
++  EXPECT_EQ(queued_after[0].size, 2);
++  auto config_buf = fake_codec->GetInputBufferAddress(queued_after[0].index);
++  ASSERT_GE(config_buf.size(), 2U);
++  EXPECT_EQ(config_buf[0], 0x12);
++  EXPECT_EQ(config_buf[1], 0x10);
++  EXPECT_EQ(queued_after[1].flags, 0);
++  EXPECT_EQ(queued_after[1].pts, 20000);
++  EXPECT_EQ(queued_after[1].size, 512);
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 0U);
++
++  job_queue_.RunUntilIdle();
++  decoder_.reset();
++  EXPECT_FALSE(error_called);
++}
++
++TEST_F(MediaCodecDecoderTest, DoesNotRequeueAudioCodecConfigAfterOutputBuffer) {
++  AudioStreamInfo stream_info = kDefaultAudioStreamInfo;
++  stream_info.audio_specific_config = {0x12, 0x10};
++  auto result = MediaCodecDecoder::CreateForAudio(
++      factory_, &job_queue_, &host_, stream_info, kSbDrmSystemInvalid);
++  ASSERT_TRUE(result);
++  decoder_ = std::move(result.value());
++
++  FakeMediaCodec* fake_codec = GetFakeAudioCodec();
++  ASSERT_NE(fake_codec, nullptr);
++
++  bool error_called = false;
++  decoder_->Initialize([&error_called](SbPlayerError, const std::string&) {
++    error_called = true;
++  });
++
++  fake_codec->SimulateInputBufferAvailable(0);
++  fake_codec->SimulateInputBufferAvailable(1);
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(10000, 512)});
++  ASSERT_TRUE(fake_codec->WaitForInputQueue(2, 1000));
++
++  auto queued_before = fake_codec->ConsumeQueuedInputs();
++  ASSERT_EQ(queued_before.size(), 2U);
++  EXPECT_EQ(queued_before[0].flags, MediaCodec::kBufferFlagCodecConfig);
++  EXPECT_EQ(queued_before[1].pts, 10000);
++
++  fake_codec->SimulateOutputAvailable(0, 0, 0, 10000, 512);
++
++  ASSERT_TRUE(decoder_->Flush());
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 0U);
++
++  fake_codec->SimulateInputBufferAvailable(0);
++  fake_codec->SimulateInputBufferAvailable(1);
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(20000, 512)});
++  ASSERT_TRUE(fake_codec->WaitForInputQueue(1, 1000));
++
++  auto queued_after = fake_codec->ConsumeQueuedInputs();
++  ASSERT_EQ(queued_after.size(), 1U);
++  EXPECT_EQ(queued_after[0].flags, 0);
++  EXPECT_EQ(queued_after[0].pts, 20000);
++  EXPECT_EQ(queued_after[0].size, 512);
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 0U);
++
++  job_queue_.RunUntilIdle();
++  decoder_.reset();
++  EXPECT_FALSE(error_called);
++}
++
++TEST_F(MediaCodecDecoderTest,
++       DoesNotRequeueAudioCodecConfigAfterOutputFormatChanged) {
++  AudioStreamInfo stream_info = kDefaultAudioStreamInfo;
++  stream_info.audio_specific_config = {0x12, 0x10};
++  auto result = MediaCodecDecoder::CreateForAudio(
++      factory_, &job_queue_, &host_, stream_info, kSbDrmSystemInvalid);
++  ASSERT_TRUE(result);
++  decoder_ = std::move(result.value());
++
++  FakeMediaCodec* fake_codec = GetFakeAudioCodec();
++  ASSERT_NE(fake_codec, nullptr);
++
++  bool error_called = false;
++  decoder_->Initialize([&error_called](SbPlayerError, const std::string&) {
++    error_called = true;
++  });
++
++  fake_codec->SimulateInputBufferAvailable(0);
++  fake_codec->SimulateInputBufferAvailable(1);
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(10000, 512)});
++  ASSERT_TRUE(fake_codec->WaitForInputQueue(2, 1000));
++
++  auto queued_before = fake_codec->ConsumeQueuedInputs();
++  ASSERT_EQ(queued_before.size(), 2U);
++  EXPECT_EQ(queued_before[0].flags, MediaCodec::kBufferFlagCodecConfig);
++  EXPECT_EQ(queued_before[1].pts, 10000);
++
++  fake_codec->SimulateOutputFormatChanged();
++
++  ASSERT_TRUE(decoder_->Flush());
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 0U);
++
++  fake_codec->SimulateInputBufferAvailable(0);
++  fake_codec->SimulateInputBufferAvailable(1);
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(20000, 512)});
++  ASSERT_TRUE(fake_codec->WaitForInputQueue(1, 1000));
++
++  auto queued_after = fake_codec->ConsumeQueuedInputs();
++  ASSERT_EQ(queued_after.size(), 1U);
++  EXPECT_EQ(queued_after[0].flags, 0);
++  EXPECT_EQ(queued_after[0].pts, 20000);
++  EXPECT_EQ(queued_after[0].size, 512);
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 0U);
++
++  job_queue_.RunUntilIdle();
++  decoder_.reset();
++  EXPECT_FALSE(error_called);
++}
++
++TEST_F(MediaCodecDecoderTest, RequeuesAudioCodecConfigAgainOnSecondEarlyFlush) {
++  AudioStreamInfo stream_info = kDefaultAudioStreamInfo;
++  stream_info.audio_specific_config = {0x12, 0x10};
++  auto result = MediaCodecDecoder::CreateForAudio(
++      factory_, &job_queue_, &host_, stream_info, kSbDrmSystemInvalid);
++  ASSERT_TRUE(result);
++  decoder_ = std::move(result.value());
++
++  FakeMediaCodec* fake_codec = GetFakeAudioCodec();
++  ASSERT_NE(fake_codec, nullptr);
++
++  bool error_called = false;
++  decoder_->Initialize([&error_called](SbPlayerError, const std::string&) {
++    error_called = true;
++  });
++
++  // First attempt: queue config and one input, then flush with no output.
++  fake_codec->SimulateInputBufferAvailable(0);
++  fake_codec->SimulateInputBufferAvailable(1);
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(10000, 512)});
++  ASSERT_TRUE(fake_codec->WaitForInputQueue(2, 1000));
++
++  auto queued_first = fake_codec->ConsumeQueuedInputs();
++  ASSERT_EQ(queued_first.size(), 2U);
++  EXPECT_EQ(queued_first[0].flags, MediaCodec::kBufferFlagCodecConfig);
++  EXPECT_EQ(queued_first[1].pts, 10000);
++
++  ASSERT_TRUE(decoder_->Flush());
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 1U);
++
++  // Second attempt: config is queued again, then flush again with no output.
++  fake_codec->SimulateInputBufferAvailable(0);
++  fake_codec->SimulateInputBufferAvailable(1);
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(20000, 512)});
++  ASSERT_TRUE(fake_codec->WaitForInputQueue(2, 1000));
++
++  auto queued_second = fake_codec->ConsumeQueuedInputs();
++  ASSERT_EQ(queued_second.size(), 2U);
++  EXPECT_EQ(queued_second[0].flags, MediaCodec::kBufferFlagCodecConfig);
++  EXPECT_EQ(queued_second[0].size, 2);
++  EXPECT_EQ(queued_second[1].flags, 0);
++  EXPECT_EQ(queued_second[1].pts, 20000);
++
++  ASSERT_TRUE(decoder_->Flush());
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 1U);
++
++  // Third attempt: config is queued a third time followed by the new input.
++  fake_codec->SimulateInputBufferAvailable(0);
++  fake_codec->SimulateInputBufferAvailable(1);
++  decoder_->WriteInputBuffers({CreateDummyAudioInputBuffer(30000, 512)});
++  ASSERT_TRUE(fake_codec->WaitForInputQueue(2, 1000));
++
++  auto queued_third = fake_codec->ConsumeQueuedInputs();
++  ASSERT_EQ(queued_third.size(), 2U);
++  EXPECT_EQ(queued_third[0].flags, MediaCodec::kBufferFlagCodecConfig);
++  EXPECT_EQ(queued_third[0].size, 2);
++  auto config_buf = fake_codec->GetInputBufferAddress(queued_third[0].index);
++  ASSERT_GE(config_buf.size(), 2U);
++  EXPECT_EQ(config_buf[0], 0x12);
++  EXPECT_EQ(config_buf[1], 0x10);
++  EXPECT_EQ(queued_third[1].flags, 0);
++  EXPECT_EQ(queued_third[1].pts, 30000);
++  EXPECT_EQ(queued_third[1].size, 512);
++  EXPECT_EQ(decoder_->GetNumberOfPendingInputs(), 0U);
++
++  job_queue_.RunUntilIdle();
++  decoder_.reset();
++  EXPECT_FALSE(error_called);
++}
++
+ class MediaCodecDecoderVideoDualThreadsTest
+     : public ::testing::TestWithParam<bool> {
+  protected:

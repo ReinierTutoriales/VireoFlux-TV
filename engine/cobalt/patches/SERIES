@@ -151,3 +151,20 @@
 # ADR: docs/adr/0007-native-services.md
 # Removal condition: Android applies CHANGE_FRAME_RATE_ALWAYS on TV without a change of TV settings.
 0022-tv-display-mode-switch.patch
+
+# Purpose: Run the 120 s startup watchdog only while the app is on screen, so leaving the app before
+#          it loads no longer ends in a crash. A hang on screen is still caught.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Cobalt includes #14891 or equivalent.
+0023-startup-guard-pause.patch
+
+# Purpose: Release discardable memory segments when the client cannot map them or their descriptor
+#          cannot be duplicated, instead of keeping them until the process ends.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Cobalt includes #14847 or equivalent.
+0024-discardable-memory-leak.patch
+
+# Purpose: Send the AAC configuration again when a seek flushes the decoder before its first output.
+# ADR: docs/adr/0007-native-services.md
+# Removal condition: Pinned Starboard includes Cobalt #14774 or equivalent.
+0025-audio-config-after-flush.patch

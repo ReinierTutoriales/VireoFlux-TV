@@ -25,6 +25,8 @@ RULES_PATCH = ROOT / "engine/cobalt/patches/0001-vireoplay-content-engine.patch"
 APK_PATCH = ROOT / "engine/cobalt/patches/0008-native-apk-updater.patch"
 PIP_PATCH = ROOT / "engine/cobalt/patches/0021-tv-picture-in-picture.patch"
 MODE_PATCH = ROOT / "engine/cobalt/patches/0022-tv-display-mode-switch.patch"
+GUARD_PATCH = ROOT / "engine/cobalt/patches/0023-startup-guard-pause.patch"
+GUARD_TARGET = "cobalt/shell/android/java/src/dev/cobalt/shell/StartupGuard.java"
 APK_TARGET = "cobalt/android/apk/app/src/main/java/dev/cobalt/coat/VireoPlayUpdater.java"
 METHODS = ("sanitizeResponseOptions", "classifyCommunityUrl", "isValidCommunityToken", "isValidEtag", "acceptedImageMime")
 CONSTANTS = (
@@ -240,7 +242,7 @@ HARNESS_MAIN = r"""
 """
 
 
-def added_source(patches: tuple[pathlib.Path, ...], target: str) -> str:
+def added_source(patches: tuple[pathlib.Path, ...], target: str, marks: tuple[str, ...] = ("+",)) -> str:
     parts = []
     for patch in patches:
         section = re.search(
@@ -249,7 +251,7 @@ def added_source(patches: tuple[pathlib.Path, ...], target: str) -> str:
         if not section:
             sys.exit(f"{target} not found in {patch.name}")
         parts.extend(
-            line[1:] for line in section.group(0).splitlines() if line.startswith("+") and not line.startswith("+++")
+            line[1:] for line in section.group(0).splitlines() if line.startswith(marks) and not line.startswith("+++")
         )
     return "\n".join(parts)
 
@@ -614,6 +616,58 @@ def run_session_test() -> None:
 """)
 
 
+def run_startup_guard_test() -> None:
+    # The diff keeps some unchanged braces inside the new methods.
+    source = added_source((GUARD_PATCH,), GUARD_TARGET, ("+", " "))
+    methods = "\n".join(extract_method(source, m) for m in ("scheduleCrashPaused", "pause", "resume"))
+    run_java_class("GuardTest", "public class GuardTest {\n" + methods + r"""
+  final Object mTimerLock = new Object();
+  final java.util.concurrent.atomic.AtomicBoolean mIsArmed = new java.util.concurrent.atomic.AtomicBoolean();
+  final Runnable mCrashRunnable = () -> {};
+  boolean mIsPaused;
+  long mDelaySeconds;
+  final Timer mHandler = new Timer();
+  static class Timer {
+    long pending;
+    void postDelayed(Runnable task, long delay) {
+      if (pending != 0) throw new AssertionError("two timers");
+      pending = delay;
+    }
+    void removeCallbacks(Runnable task) { pending = 0; }
+  }
+  void expect(boolean armed, long pending) {
+    if (mIsArmed.get() != armed || mHandler.pending != pending) {
+      throw new AssertionError(mIsArmed.get() + " " + mHandler.pending);
+    }
+  }
+  public static void main(String[] args) {
+    var guard = new GuardTest();
+    guard.pause();
+    guard.resume();
+    guard.expect(false, 0);
+    guard.scheduleCrashPaused(120);
+    guard.expect(true, 0);
+    guard.resume();
+    guard.resume();
+    guard.expect(true, 120000);
+    guard.pause();
+    guard.pause();
+    guard.expect(true, 0);
+    guard.resume();
+    guard.expect(true, 120000);
+    guard.scheduleCrashPaused(10);
+    guard.expect(true, 0);
+    guard.resume();
+    guard.expect(true, 10000);
+    guard.pause();
+    guard.mIsArmed.set(false);
+    guard.resume();
+    guard.expect(false, 0);
+  }
+}
+""")
+
+
 def main() -> None:
     run_session_test()
     run_output_test()
@@ -821,6 +875,7 @@ def main() -> None:
     run_seamless_fit_test()
     run_display_mode_test()
     run_picture_in_picture_test()
+    run_startup_guard_test()
 
 
 def extract_block(source: str, header: str) -> str:
