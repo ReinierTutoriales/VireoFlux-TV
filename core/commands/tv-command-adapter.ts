@@ -92,10 +92,12 @@ export class TvCommandAdapter implements CompatibilityAdapter {
     return this.target !== null && this.originalResolve !== null;
   }
 
-  public dispatchWatchVideo(videoId: string, startSeconds = 0): boolean {
+  public dispatchWatchVideo(videoId: string, startSeconds = 0, playlistId?: string): boolean {
     if (!VIDEO_ID.test(videoId)) return false;
     const start = Number.isFinite(startSeconds) ? Math.floor(startSeconds) : 0;
-    return this.navigate({ watchEndpoint: start > 0 ? { videoId, startTimeSeconds: start } : { videoId } });
+    return this.navigate({ watchEndpoint: {
+      videoId, ...(start > 0 ? { startTimeSeconds: start } : {}), ...(playlistId ? { playlistId } : {}),
+    } });
   }
 
   /** Opens a page of the client by its browse id, as its side menu does. */

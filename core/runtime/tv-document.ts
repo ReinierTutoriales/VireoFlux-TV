@@ -1,6 +1,5 @@
 import { VIDEO_LEVELS, outputLevel } from '../configuration/video-quality.js';
 import { ChannelSequence, type SequenceVideo } from './channel-sequence.js';
-import { isDiscoveryCard } from '../../modules/interface/flux-discovery.js';
 import { findAdStateElement, readStitchedAd, TV_PLAYER_ELEMENT_ID } from '../../modules/playback/stitched-ad-skipper.js';
 import { CHANNEL_ID, isRecord, VIDEO_ID } from '../validation/media-input.js';
 import { CosmeticShield } from '../../modules/content/cosmetic-shield.js';
@@ -1176,7 +1175,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
   let skippedVideos = 0;
   const openVideo = (video: SequenceVideo): boolean => {
     clearTimeout(advanceTimer);
-    if (!(tvAdapter?.dispatchWatchVideo(video.videoId) ?? false)) return false;
+    if (!(tvAdapter?.dispatchWatchVideo(video.videoId, 0, video.playlistId) ?? false)) return false;
     advanceTimer = setTimeout(() => {
       if (signal.aborted || doc.visibilityState === 'hidden' || watchId(new URL(view.location.href)) !== video.videoId) return;
       if ((runtime.player.getBoundVideo(video.videoId)?.readyState ?? 0) > 0) {
@@ -1186,6 +1185,7 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       if (skippedVideos >= MAX_SKIPPED_VIDEOS) return;
       skippedVideos += 1;
       log('playback.skipUnavailable', { count: skippedVideos });
+      channel.leaveList();
       runtime.playNext();
     }, ADVANCE_TIMEOUT_MS);
     return true;
@@ -1643,7 +1643,6 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
       if (route.origin !== url.origin) return;
       const focused = target?.closest && target !== doc.body ? target : doc.activeElement;
       channel.capture(route, focused);
-      if (isDiscoveryCard(focused)) runtime.captureDiscoveryPool();
     };
     doc.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.repeat) selectCard(event);
@@ -1687,11 +1686,10 @@ function startTvRuntime(view: Window, doc: Document, arrival: DocumentArrival): 
         return;
       }
       if (!channel.finish(videoId, openVideo)) {
-        // The host continues on its own. An explicit playlist is the user's order; a generated mix
-        // (list IDs starting with RD) is autoplay like any other recommendation.
+        // The host continues on its own. A list, a generated mix included, already has its order.
         const route = tvRoute(url);
         const list = route.searchParams.get('list') ?? route.searchParams.get('playlistId');
-        if (list === null || list.startsWith('RD')) runtime.noteAutoplayEnd(videoId);
+        if (list === null) runtime.noteAutoplayEnd(videoId);
         return;
       }
       // The host's ended listener would start an unrelated recommendation. Deliver the

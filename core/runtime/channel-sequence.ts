@@ -6,14 +6,38 @@ const TILE = 'ytlr-tile-renderer, yt-lockup-view-model';
 const PAGE = 'ytlr-browse-renderer, #browse-page';
 const SECTION = 'ytlr-shelf-renderer, ytlr-horizontal-list-renderer, ytlr-grid-renderer, section, [role="list"], [role="grid"]';
 
-function isChannel(route: URL): boolean {
-  const path = route.pathname.replace(/^\/tv\//, '/');
-  if (/^\/@[^/]+(?:\/|$)/.test(path)) return true;
-  const channel = /^\/(?:channel|browse)\/([^/]+)/.exec(path)?.[1];
-  if (channel) return CHANNEL_ID.test(channel);
-  if (path === '/channel') return CHANNEL_ID.test(route.searchParams.get('id') ?? '');
-  return path === '/browse' && CHANNEL_ID.test(route.searchParams.get('c') ?? route.searchParams.get('browseId') ?? '');
+/** The watch page of the TV client; the browse page it was opened from can stay in the document. */
+const WATCH_PAGE = 'ytlr-watch-default, ytlr-watch-page';
+
+/**
+ * How far playback goes on from a page: `channel` through the whole page, `list` and `row` along
+ * the selected row. Home and search mix subjects in one row, so the client's related video follows.
+ */
+interface PageOrder {
+  readonly kind: 'channel' | 'list' | 'row';
+  readonly id: string;
 }
+
+function pageOrder(route: URL): PageOrder | null {
+  const path = route.pathname.replace(/^\/tv\//, '/');
+  const params = route.searchParams;
+  const handle = /^\/@[^/]+(?=\/|$)/.exec(path)?.[0];
+  if (handle) return { kind: 'channel', id: handle };
+  if (path === '/playlist') return { kind: 'list', id: `VL${params.get('list') ?? ''}` };
+  const id = /^\/(?:channel|browse)\/([^/]+)/.exec(path)?.[1] ??
+    (path === '/channel' ? params.get('id') : path === '/browse' ? params.get('c') ?? params.get('browseId') : null);
+  if (!id || HOME.has(id)) return null;
+  if (CHANNEL_ID.test(id)) return { kind: 'channel', id };
+  return path.startsWith('/browse') ? { kind: id.startsWith('VL') ? 'list' : 'row', id } : null;
+}
+
+const HOME: ReadonlySet<string> = new Set(['FEtopics', 'FEwhat_to_watch', 'default']);
+
+/** A card with a duration is one video; a collection or a mix has none. */
+const DURATION = /\d:\d\d/;
+
+/** List IDs of generated mixes start with this; they go on without end, through any channel. */
+const isMix = (list: string): boolean => list.startsWith('RD');
 
 /** Videos kept of one channel page. */
 const LIMIT = 500;
@@ -29,6 +53,8 @@ const CONTROL_MS = 5_000;
 export interface SequenceVideo {
   readonly videoId: string;
   readonly title?: string;
+  /** The list a collection card opens, an album for example. */
+  readonly playlistId?: string;
 }
 
 /** Renderer data the TV client keeps on its own list and tile elements (`__instance.props.data`). */
@@ -63,11 +89,16 @@ function cardVideo(renderer: unknown): SequenceVideo | null {
   const videoId = watch?.['videoId'];
   if (typeof videoId !== 'string' || !VIDEO_ID.test(videoId)) return null;
   const overlays = record(renderer, 'header', 'tileHeaderRenderer')?.['thumbnailOverlays'];
-  if (Array.isArray(overlays) && overlays.some((overlay) =>
-    record(overlay, 'thumbnailOverlayTimeStatusRenderer')?.['style'] === 'UPCOMING')) return null;
+  const status = (Array.isArray(overlays) ? overlays : [])
+    .map((overlay) => record(overlay, 'thumbnailOverlayTimeStatusRenderer'));
+  if (status.some((overlay) => overlay?.['style'] === 'UPCOMING')) return null;
   const title = plainText(record(renderer, 'metadata', 'tileMetadataRenderer', 'title')) ??
     plainText(record(renderer, 'metadata', 'lockupMetadataViewModel', 'title'));
-  return { videoId, ...(title ? { title } : {}) };
+  const playlistId = watch?.['playlistId'];
+  // A song's card can name the list around it too, but it offers that song.
+  const song = status.some((overlay) => DURATION.test(plainText(overlay?.['text']) ?? ''));
+  const list = typeof playlistId === 'string' && playlistId && !song && !isMix(playlistId) ? playlistId : null;
+  return { videoId, ...(title ? { title } : {}), ...(list ? { playlistId: list } : {}) };
 }
 
 /** Every video card inside `data`, in the page's order. */
@@ -93,20 +124,24 @@ function pageVideos(data: unknown): SequenceVideo[] {
  * renders only the cards near the focus, so its data covers the whole row while the DOM does not.
  */
 function loadedRow(section: Element, tile: Element, selected: string | null): RowOfVideos | null {
-  const items = record(clientData(section))?.['items'];
+  const data = record(clientData(section));
+  const items = data?.['items'] ?? data?.['contents'];
   if (!Array.isArray(items)) return null;
   const renderer = (item: unknown): unknown => (isRecord(item) ? Object.values(item)[0] : undefined);
   const own = clientData(tile);
   let start = own === undefined ? -1 : items.findIndex((item) => renderer(item) === own);
   if (start < 0 && selected) start = items.findIndex((item) => cardVideo(renderer(item))?.videoId === selected);
+  if (start < 0) return null;
   const first = cardVideo(renderer(items[start]));
-  if (!first || (selected && first.videoId !== selected)) return null;
+  if (first && selected && first.videoId !== selected) return null;
   const videos = (part: unknown[]): SequenceVideo[] =>
     part.map((item) => cardVideo(renderer(item))).filter((video) => video !== null);
-  return { onward: videos(items.slice(start)), before: videos(items.slice(0, start)) };
+  return { chosen: first !== null, onward: videos(items.slice(start)), before: videos(items.slice(0, start)) };
 }
 
 interface RowOfVideos {
+  /** False when the selected card is a collection: `onward` then starts after it. */
+  readonly chosen: boolean;
   readonly onward: readonly SequenceVideo[];
   readonly before: readonly SequenceVideo[];
 }
@@ -125,12 +160,12 @@ function renderedRow(section: Element, tile: Element): RowOfVideos {
   const indexed = cards.every((card) => Number.isInteger(index(card)));
   if (indexed) cards.sort((a, b) => index(a) - index(b));
   const start = cards.indexOf(tile);
-  if (start < 0) return { onward: [], before: [] };
+  if (start < 0) return { chosen: false, onward: [], before: [] };
   cards = cards.slice(start);
   // A gap in the client's indexes is a card that is not rendered; the row stops before it.
   const gap = indexed ? cards.findIndex((card, i) => index(card) !== index(tile) + i) : -1;
   const videos = (gap < 0 ? cards : cards.slice(0, gap)).map(renderedVideo);
-  return { onward: videos.filter((video) => video !== null), before: [] };
+  return { chosen: videos[0] !== null, onward: videos.filter((video) => video !== null), before: [] };
 }
 
 /** The nearest ancestor that also holds another section, when the page element is not recognized. */
@@ -157,11 +192,34 @@ function pageSources(section: Element): unknown[] {
 }
 
 /**
- * Keeps playback inside the channel a video was chosen from: the selected row from that card on,
- * then the rest of the channel page. It holds only what the client had already loaded, asks the
- * network for nothing, and ends when the viewer picks something else or everything has played.
+ * The videos the client suggests under the one on screen: the first row of its watch page. Empty
+ * when the client has not built that row.
+ */
+export function suggestedVideos(doc: Document): SequenceVideo[] {
+  for (const page of doc.querySelectorAll(WATCH_PAGE)) {
+    for (const section of page.querySelectorAll(SECTION)) {
+      const loaded = pageVideos(clientData(section));
+      if (loaded.length) return loaded;
+      const rendered = [...section.querySelectorAll(TILE)].map(renderedVideo).filter((video) => video !== null);
+      if (rendered.length) return unique(rendered);
+    }
+  }
+  return [];
+}
+
+/**
+ * Keeps playback where a video was chosen: the selected row from that card on and, in a channel,
+ * the rest of its page. It holds only what the client had already loaded, asks the network for
+ * nothing, and ends when the viewer picks something else or everything has played.
  */
 export class ChannelSequence {
+  private active = false;
+  /** The whole page follows the row, and playback stops after it. */
+  private whole = false;
+  /** The selected card is a video of the row, not a collection. */
+  private chosen = false;
+  /** The selected card is a generated mix, which the client then drives. */
+  private mix = false;
   private videos: SequenceVideo[] = [];
   private position = 0;
   private readonly played = new Set<string>();
@@ -175,9 +233,17 @@ export class ChannelSequence {
   /** The client's own playlist the selected card opened; the client drives it. */
   private list: string | null = null;
   private listEndedAt = 0;
+  private readonly finishedLists = new Set<string>();
   private controlAt = 0;
+  /** The channel a list page was opened from, to go on with once the list ends. */
+  private origin: { readonly id: string; readonly videos: readonly SequenceVideo[]; readonly sources: readonly unknown[] } | null = null;
 
   public clear(): void {
+    this.active = false;
+    this.whole = false;
+    this.chosen = false;
+    this.mix = false;
+    this.finishedLists.clear();
     this.videos = [];
     this.sources = [];
     this.played.clear();
@@ -192,29 +258,45 @@ export class ChannelSequence {
   /** The viewer pressed OK or clicked on `target`. */
   public capture(route: URL, target: Element | null): void {
     const tile = target?.closest?.(TILE);
-    if (!isChannel(route)) {
+    const page = pageOrder(route);
+    if (!page) {
       this.controlAt = tile ? 0 : Date.now();
       return;
     }
     this.clear();
     if (!tile || tile.closest('ytlr-overlay-panel-renderer')) return;
+    const origin = page.kind === 'list' && this.origin?.id === page.id ? this.origin : null;
+    this.origin = origin;
     const section = tile.closest(SECTION) ?? tile.parentElement;
     if (!section) return;
     const row = loadedRow(section, tile, extractVideoIdFromElement(tile)) ?? renderedRow(section, tile);
-    if (!row.onward.length) return;
     this.videos = unique([...row.onward]);
-    this.sources = [...pageSources(section), row.before.map(asCard)];
+    if (page.kind === 'channel') this.sources = [...pageSources(section), row.before.map(asCard)];
+    else if (origin) this.sources = [row.before.map(asCard), origin.videos.map(asCard), ...origin.sources];
+    if (!this.videos.length && !this.sources.length) return;
+    this.active = true;
+    this.whole = page.kind === 'channel' || origin !== null;
+    this.chosen = row.chosen;
+    // A song's card can carry a hidden mix; only a card without a duration is the mix itself.
+    this.mix = !DURATION.test(tile.textContent ?? '');
     this.pendingUntil = Date.now() + PENDING_MS;
   }
 
   /** A playlist opened: only the one the selected card belongs to keeps the channel. */
   public notePlaylist(playlistId: string): void {
-    if (!this.pendingUntil && playlistId !== this.list) this.clear();
+    if (!this.pendingUntil && playlistId !== this.list && (this.mix || !isMix(playlistId))) this.clear();
+  }
+
+  /** The list this sequence opened does not play: what follows it is next. */
+  public leaveList(): void {
+    if (this.list === null) return;
+    this.finishedLists.add(this.list);
+    this.list = null;
   }
 
   /** FluxQueue plays this video first; the channel goes on after it. */
   public noteQueued(videoId: string): void {
-    if (this.videos.length) this.aside = videoId;
+    if (this.active) this.aside = videoId;
   }
 
   /**
@@ -222,12 +304,15 @@ export class ChannelSequence {
    * the channel's playlist ran out: the caller then opens {@link next}.
    */
   public follow(route: URL, videoId: string | null): boolean {
-    if (!this.videos.length) return false;
+    if (!this.active) return false;
     const now = Date.now();
     const pending = this.pendingUntil;
     this.pendingUntil = 0;
     if (!videoId || (pending && now > pending)) {
+      const page = pending && now <= pending ? pageOrder(route) : null;
+      const origin = page?.kind === 'list' && this.whole ? { id: page.id, videos: this.videos, sources: this.sources } : null;
       this.clear();
+      if (origin) this.origin = origin;
       return false;
     }
     const awaited = this.awaited;
@@ -237,12 +322,18 @@ export class ChannelSequence {
       this.awaited = null;
     }
     if (videoId === this.aside) return false;
-    const list = route.searchParams.get('list') ?? route.searchParams.get('playlistId');
+    const named = route.searchParams.get('list') ?? route.searchParams.get('playlistId');
+    const list = named !== null && isMix(named) && !this.mix ? null : named;
     const at = this.videos.findIndex((video) => video.videoId === videoId);
     if (pending) {
-      if (at !== 0) {
-        this.clear();
-        return false;
+      this.position = 0;
+      if (!this.chosen || at !== 0) {
+        // A collection plays as its own list; anything else is not what the card offered.
+        if (list === null) {
+          this.clear();
+          return false;
+        }
+        this.position = -1;
       }
       this.list = list;
     }
@@ -251,7 +342,6 @@ export class ChannelSequence {
     if (list !== null && list === this.list) {
       if (this.listEndedAt && !this.played.has(videoId)) this.listEndedAt = 0;
       this.played.add(videoId);
-      if (at >= 0) this.position = at;
       return false;
     }
     const listEnded = this.listEndedAt > 0 && now - this.listEndedAt <= LIST_END_MS;
@@ -259,12 +349,12 @@ export class ChannelSequence {
     this.listEndedAt = 0;
     this.controlAt = 0;
     if (listEnded && !control) {
-      this.list = null;
+      this.leaveList();
       this.aside = videoId;
       return true;
     }
     if (at >= 0 && list === null) {
-      this.list = null;
+      this.leaveList();
       this.aside = null;
       this.position = at;
       this.played.add(videoId);
@@ -284,7 +374,7 @@ export class ChannelSequence {
 
   /** The next videos of the channel, without the ones already played in this sequence. */
   public upcoming(count: number): SequenceVideo[] {
-    if (!this.videos.length || this.pendingUntil || (this.list !== null && this.aside === null)) return [];
+    if (!this.active || this.pendingUntil || (this.list !== null && this.aside === null)) return [];
     const found: SequenceVideo[] = [];
     for (let index = this.position + 1; found.length < count; index += 1) {
       if (index >= this.videos.length && !this.readPage()) break;
@@ -297,7 +387,7 @@ export class ChannelSequence {
   /** Opens the next video of the channel. A refused or missing one ends the sequence. */
   public next(from: string, open: (video: SequenceVideo) => boolean): boolean {
     if (this.aside !== null) {
-      this.list = null;
+      this.leaveList();
       this.played.add(this.aside);
     }
     const [video] = this.upcoming(1);
@@ -309,14 +399,17 @@ export class ChannelSequence {
     this.position = this.videos.indexOf(video);
     this.played.add(video.videoId);
     this.awaited = { videoId: video.videoId, from, until: Date.now() + PENDING_MS };
-    if (open(video)) return true;
+    // An album plays whole, as the client opens it; one that already ended is not opened again.
+    const list = video.playlistId !== undefined && !this.finishedLists.has(video.playlistId) ? video.playlistId : null;
+    this.list = list;
+    if (open({ videoId: video.videoId, ...(video.title ? { title: video.title } : {}), ...(list ? { playlistId: list } : {}) })) return true;
     this.clear();
     return false;
   }
 
-  /** `videoId` ended. False leaves what follows to the client; true means the channel decided. */
+  /** `videoId` ended. False leaves what follows to the client; true means this order decided. */
   public finish(videoId: string, open: (video: SequenceVideo) => boolean): boolean {
-    if (!this.videos.length || this.pendingUntil) return false;
+    if (!this.active || this.pendingUntil) return false;
     if (videoId !== this.aside) {
       if (this.list !== null) {
         this.listEndedAt = Date.now();
@@ -324,8 +417,9 @@ export class ChannelSequence {
       }
       if (this.videos[this.position]?.videoId !== videoId) return false;
     }
-    this.next(videoId, open);
-    return true;
+    // After a channel playback stops; after a row the client goes on with a related video.
+    const whole = this.whole;
+    return this.next(videoId, open) || whole;
   }
 
   /** Adds the rest of the page once; false when nothing new was there. */
@@ -349,9 +443,9 @@ function unique(videos: readonly SequenceVideo[]): SequenceVideo[] {
 }
 
 /** A video in the shape {@link pageVideos} reads. */
-function asCard({ videoId, title }: SequenceVideo): unknown {
+function asCard({ videoId, title, playlistId }: SequenceVideo): unknown {
   return {
-    onSelectCommand: { watchEndpoint: { videoId } },
+    onSelectCommand: { watchEndpoint: { videoId, ...(playlistId ? { playlistId } : {}) } },
     ...(title ? { metadata: { tileMetadataRenderer: { title: { simpleText: title } } } } : {}),
   };
 }

@@ -1418,6 +1418,8 @@ Repeated recommendations prompted an opt-in local selection from the current scr
 
 ### Fresh autoplay (2026-12-22)
 
+> Superseded on 2026-12-26: the replacement no longer reads the cards of the screen ([reason](#what-plays-next-in-music-and-channels-2026-12-26)).
+
 The owner reported that random viewing outside channels repeats too often. The owner also asked for discovery inside the client, not in a menu. Fresh autoplay therefore replaces the four manual actions: Play a discovery, Add discoveries, Start a mix and Find new music. Their code is removed, including `FluxPlaybackQueue.startMix`, the mix bookkeeping, `onSearchMusic` and `TvCommandAdapter.dispatchSearch`. Commit `399345f` and earlier hold the removed code if it is needed again.
 
 The repetition comes from the host's autoplay, which VireoPlayTV left unchanged. The old selection worked only on request, needed local history (off by default) and returned the same first card for the same screen. A skipped video was never recorded because only 30 seconds of progress counted.
@@ -2482,3 +2484,35 @@ Owner request: take what already exists elsewhere and is missing here. Read: the
 - **Rejected.** Preloading the focused card (more data, unknown effect on ads); live catch-up speed (conflicts with the chosen speed); removing the client's low-memory look; trimming the media buffer and restarting a frozen decoder (webOS faults); crop zoom (the picture is a separate surface); chapters (the source disabled them); casting, downloads and dislike counts.
 - **On hold.** 16-bit audio for crackling over eARC: [one report](https://github.com/reisxd/TizenTubeCobalt/issues/427) on one TV, and it changes the audio output of the engine without a build to check it.
 - **Possible gap.** Another client opens a panel (`showEngagementPanelEndpoint`) on a long press for some accounts. There, "Play next", "Add to queue" and hidden channels, which rely on the menu, may not act. It needs a check with a signed-in account.
+
+## What plays next in Music and channels (2026-12-26)
+
+Owner report on 0.1.26: in Music, videos of subscriptions that have nothing to do with music play next; in the sections of a music channel playback leaves the channel instead of following the order. Base `123c3cd`.
+
+| Cause | Since | Now |
+|---|---|---|
+| Our own fresh autoplay replaced a repeated song with a card of whatever page was behind the player, and preferred another channel | `4935be3`, 2026-12-22 | Only a video the client itself suggests under the one that ended |
+| A video chosen in Music had no order of its own | Always | The row goes on |
+| A song's card in a channel can carry a hidden mix (`RD…`), which plays other artists | Always | The channel's order wins; a chosen mix still plays as a mix |
+| A repeated song inside a mix was replaced, which ended the mix | `4935be3` | Mixes are left alone |
+| After an album, from its card or its own page, a recommendation followed | Always; rows with their own list were solved in `45ab527` | The channel goes on |
+| The next album of a row played only its first song | `45ab527` | Opened with its list |
+
+- **Why it kept coming back.** The replacement was written for repeats on Home and never asked what page the cards came from. Its tests used invented cards and checked that the pick was from *another channel*, which is the fault reported here. Channels were then fixed one route at a time.
+- **How others choose.** The sources are in [FLUXSHIELD.md](FLUXSHIELD.md#funciones-fuera-del-bloqueo). The clients that run YouTube's own TV page do not replace its choice at all. A native client uses one fixed order: own queue, mix, selected row, related video.
+- **Difference on purpose.** That client also follows the row on Home and in search. Here those pages stay with the related video, because their rows mix subjects.
+- **Method.** The bundles of 0.1.26, of the base and of this change ran in Chromium with the same synthetic page and an imitation of the client that opens its own choice at every end. Videos opened, in order (`m` music row, `sub` another row of the page, `rel` suggested, `a` `b` rows of the channel, `t` album, `other` hidden mix, `random` unrelated):
+
+| Case | 0.1.26 | Now |
+|---|---|---|
+| Music, the client returns to a song already played | m1 rel1 m1 **sub1** rel1 **sub2** | m1 rel1 m1 rel2 |
+| Channel song with a hidden mix | a1 other1 other2 other3 random | a1 a2 a3 b1, stops |
+| Channel row with its own list | z1 z2 random random random | z1 z2 b1 b2, stops |
+| Album from its card | t1 t2 random random random | t1 t2 b1 b2, stops |
+| Album from its own page | t1 t2 random random random | t1 t2 b1 b2, stops |
+
+- **Brief start of the other video.** After a list ends, and on a replaced repeat, the client's choice is in the address for an instant before ours replaces it.
+- **Cost.** The suggestions are read once per automatic end. The scan of the page at every selection is gone.
+- **Checks.** Full unit and regression suite (488 tests), types, lint and bundle on Node 22.
+- **Not verified.** Nothing ran on a TV or against YouTube. The addresses of channel, Music and playlist pages (`browse?c=…`) agree with what another client reads on real TVs; no capture of a music channel is in this repository. If the client keeps the suggestions outside its watch element, a repeat simply stays.
+- **Limit.** A collection card that names no video cannot be opened next, so the order passes to the next videos of the page. Only what the client has loaded is followed.

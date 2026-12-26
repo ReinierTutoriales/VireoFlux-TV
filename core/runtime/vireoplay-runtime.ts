@@ -1,5 +1,6 @@
-import { discoveryCards, FluxDiscovery } from '../../modules/interface/flux-discovery.js';
+import { FluxDiscovery } from '../../modules/interface/flux-discovery.js';
 import { VIDEO_ID, isRecord } from '../validation/media-input.js';
+import { suggestedVideos } from './channel-sequence.js';
 import { PLAYER_MENU_ACTIONS, PLAYER_MENU_CHOICES, PLAYER_SETTING_CHOICES, type PlayerMenuAction } from '../commands/tv-command-adapter.js';
 import { FluxCommandDispatcher } from '../commands/flux-command.js';
 import {
@@ -200,7 +201,7 @@ export class VireoPlayRuntime {
   /** The video the card names and the session it was shown in. */
   private upNext: { readonly videoId: string; readonly sessionId: number } | null = null;
   // The last natural end that nothing else continued; the next session within the window is autoplay.
-  private autoplayEnd: { readonly videoId: string; readonly at: number } | null = null;
+  private autoplayEnd: { readonly videoId: string; readonly at: number; readonly suggested: readonly string[] } | null = null;
   private readonly playingAudio: VireoPlayRuntimeOptions['getPlayingAudio'];
   public readonly queue: FluxPlaybackQueue;
   public readonly player: MediaSessionBinding;
@@ -1089,7 +1090,8 @@ export class VireoPlayRuntime {
    * The next session within AUTOPLAY_WINDOW_MS without remote input is then the host's autoplay.
    */
   public noteAutoplayEnd(videoId: string): void {
-    this.autoplayEnd = { videoId, at: Date.now() };
+    const suggested = this.discoveryDocument ? suggestedVideos(this.discoveryDocument) : [];
+    this.autoplayEnd = { videoId, at: Date.now(), suggested: suggested.map((video) => video.videoId) };
   }
 
   /** Remote input: a session that follows is the user's choice, never replaced. */
@@ -1097,15 +1099,9 @@ export class VireoPlayRuntime {
     this.autoplayEnd = null;
   }
 
-  /** A card was selected: keep that screen's cards as the source of fresh replacements. */
-  public captureDiscoveryPool(): void {
-    if (this.discoveryDocument) {
-      this.discovery.capturePool(discoveryCards(this.discoveryDocument));
-    }
-  }
-
-  // Host autoplay that lands on a video already played is replaced by a fresh card from the
-  // current screen or the screen the user chose from. Otherwise the host's choice stands.
+  // Host autoplay that lands on a video already played gives way to another video the client itself
+  // suggested under the one that ended. Without one the host's choice stands: a repeat is on
+  // subject, a card of whatever page lies behind is not.
   private freshenAutoplay(videoId: string): void {
     const end = this.autoplayEnd;
     this.autoplayEnd = null;
@@ -1115,9 +1111,7 @@ export class VireoPlayRuntime {
     const repeat = automatic && this.discovery.isRepeat(videoId);
     this.discovery.notePlay(videoId);
     if (!repeat || this.queue.getCurrentIndex() + 1 < this.queue.getItems().length) return;
-    const excluded = [videoId, end.videoId, ...this.queue.getItems().map((item) => item.videoId)];
-    const cards = this.discoveryDocument ? discoveryCards(this.discoveryDocument) : [];
-    const pick = this.discovery.pick(cards, excluded);
+    const pick = this.discovery.pick(end.suggested, [videoId, end.videoId]);
     if (pick) this.openVideo({ videoId: pick });
   }
 
