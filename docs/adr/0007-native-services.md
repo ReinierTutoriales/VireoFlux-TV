@@ -56,7 +56,7 @@ Patch 0002 turns on two features through the existing `cobalt.ENABLE_FEATURES` e
 
 ### Startup, network and graphics memory (patches 0002 and 0017 to 0020)
 
-Patch 0017 raises one default, the GPU tile memory of 32-bit builds. Patches 0018 to 0020 take Cobalt [#14430](https://github.com/youtube/cobalt/pull/14430), [#14701](https://github.com/youtube/cobalt/pull/14701) and [#13797](https://github.com/youtube/cobalt/pull/13797). Patch 0002 also turns on `CobaltStartupPreconnect`, `CobaltFlushHttpServerPropertiesOnPause` and the cache feature of patch 0018. None touches the request filter, DRM, decoding or the bridge. Remove each when the pinned release includes it. The results are upstream's; see [VALIDATION](../VALIDATION.md#engine-startup-network-and-graphics-memory-2026-12-24).
+Patch 0017 raises one default, the GPU tile memory of 32-bit builds. Patches 0018 to 0020 take Cobalt [#14430](https://github.com/youtube/cobalt/pull/14430), [#14701](https://github.com/youtube/cobalt/pull/14701) and [#13797](https://github.com/youtube/cobalt/pull/13797). Patch 0002 also turns on `CobaltStartupPreconnect`, `CobaltFlushHttpServerPropertiesOnPause` and the cache feature of patch 0018. It keeps `CobaltSkipTrustedHeaderClient` on, the pinned default, because patch 0029 limits the client hints only on that path. None touches the request filter, DRM, decoding or the bridge. Remove each when the pinned release includes it. The results are upstream's; see [VALIDATION](../VALIDATION.md#engine-startup-network-and-graphics-memory-2026-12-24).
 
 ### Picture-in-picture and display mode (patches 0021 and 0022)
 

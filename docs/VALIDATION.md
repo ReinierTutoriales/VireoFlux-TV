@@ -2280,7 +2280,7 @@ Owner request: let nothing escape, improve privacy and cut Google telemetry as f
 
 Owner request: check whether the dependencies improve blocking and privacy. The review earlier the same day looked for fixes and versions, not for what each library can send. Base `cd9ec40`.
 
-- **Google libraries in the APK.** `cobalt_main_java` links the Play services advertising identifier library and its base library. `AdvertisingId.java` was their only caller in Cobalt's own code, so patch 0026 now drops both dependencies. Chromium still links other Play services libraries through its own targets; those were not changed.
+- **Google libraries in the APK.** `cobalt_main_java` links the Play services advertising identifier library and its base library. `AdvertisingId.java` was their only caller in Cobalt's own code, so patch 0026 now drops both dependencies. The section below covers the ones Chromium links.
 - **Browser reports (patch 0027).** Cobalt's development branch leaves out the Reporting API and Network Error Logging ([#14766](https://github.com/youtube/cobalt/pull/14766)) and measured about 80 KB less APK on `android-arm`. The pin denied the uploads but still kept the policies and the reports. The same `enable_reporting = false` is now set here. The pin already builds its tvOS version without it.
 - **Already absent.** The pin leaves out Chromium's advertising interfaces (Topics, Protected Audience, attribution reports, Shared Storage and private aggregation) with `enable_privacy_sandbox_apis = false`. The storage partition creates none of their managers.
 - **Already carried.** The eight compromised certificate authorities ([#13797](https://github.com/youtube/cobalt/pull/13797)) are patch 0020.
@@ -2289,3 +2289,22 @@ Owner request: check whether the dependencies improve blocking and privacy. The 
 - **Waiting.** [#14709](https://github.com/youtube/cobalt/pull/14709) removes a trace converter and about 576 KB. It changes tracing sources for a newer Chromium and sends nothing, so it waits for the next pin.
 - **Checks.** The changed files take every patch that touches them, in order. Typecheck, lint, tests, tooling and documentation checks passed.
 - **Not verified.** The `android-arm` build with both changes, the resulting APK size and a TV.
+
+## Google Play services libraries and client hints (2026-12-26)
+
+Follow-up to the review above, one library at a time, read in the pinned source. Base `89e3372`.
+
+| Library | Used by | What it could send | Result |
+| --- | --- | --- | --- |
+| `auth-api-phone` | `SmsProviderGms`, for one-time codes in text messages (WebOTP) | Nothing until a page asks for a code; then it asks Play services to listen for a message | Removed |
+| `location` | `LocationProviderGmsCore` | Nothing: the embedder never selects it and the app has no location permission | Removed |
+| `base`, `basement`, `tasks` | Shared base of the two above | Nothing alone | Removed with them |
+| `ads-identifier` | `AdvertisingId.java` | The advertising ID | Removed by patch 0026 |
+
+- **Patch 0028.** The text message provider becomes absent, which its callers already accept on desktop. Location keeps the platform provider. Neither takes part in sign-in or playback in the source read: the client pairs with a code shown on screen and Widevine goes through Android's `MediaDrm`.
+- **Not libraries.** Chromium can ask the Google font provider on the TV for five Google fonts by name. The request goes to an Android service, not to a linked library, and removing it could change text, so it stays. Android's advertising measurement library is still linked, but the native code that calls it is left out of the build.
+- **Client hints.** The Play services version is one of four `Sec-CH-UA-Co-*` headers: build fingerprint, Play services version, Android TV type and YouTube certification scope. `NetworkServiceNetworkDelegate` added them to every secure request of the page, whoever received it. SponsorBlock and DeArrow never got them, because those requests go through Java.
+- **Patch 0029.** Only `youtube.com`, `googleapis.com`, `googlevideo.com`, `google.com` and their subdomains receive the headers now. A redirect to another host drops them. Patch 0002 pins `CobaltSkipTrustedHeaderClient` on, because the older path adds them without checking the host.
+- **Undetermined.** The source does not say what YouTube decides from these headers. They describe a certified device, so their values are unchanged for YouTube.
+- **Checks.** Both patches come from the pinned files, and no other patch changes those files. The new location factory compiles against stand-ins. No other reference to the removed classes remains in the Java sources of `content` outside tests.
+- **Not verified.** The `android-arm` build, the final list of libraries in the APK and a TV. Upstream tests for the removed providers would no longer build. On a TV check sign-in, phone pairing, voice search and playback.

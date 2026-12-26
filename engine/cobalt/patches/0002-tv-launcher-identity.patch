@@ -364,7 +364,7 @@ index 3ecd390ab55e6803a91d42e2d656b373f5dcadaa..c1c2ab21bfc80d72f8d040e6dc30b656
 +            {# Cobalt features the pinned release leaves off (ADR 0007). Perfetto system tracing only in debuggable
 +               builds: Chromium disables it by default on Android. #}
 +            <meta-data android:name="cobalt.ENABLE_FEATURES"
-+                       android:value="CobaltAnimationTileLookahead;CobaltSkipSyncGpuChannelWhenHidden;CobaltStartupPreconnect;CobaltFlushHttpServerPropertiesOnPause;CobaltGaneshResourceCacheLimit{% if debuggable == 'true' %};EnablePerfettoSystemTracing{% endif %}"/>
++                       android:value="CobaltAnimationTileLookahead;CobaltSkipSyncGpuChannelWhenHidden;CobaltStartupPreconnect;CobaltFlushHttpServerPropertiesOnPause;CobaltGaneshResourceCacheLimit;CobaltSkipTrustedHeaderClient{% if debuggable == 'true' %};EnablePerfettoSystemTracing{% endif %}"/>
              <meta-data android:name="android.app.lib_name" android:value="cobalt"/>
              <intent-filter>
                <action android:name="android.intent.action.MAIN"/>

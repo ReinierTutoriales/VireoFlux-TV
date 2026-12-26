@@ -182,3 +182,15 @@
 # ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
 # Removal condition: Pinned Cobalt includes #14766 or equivalent.
 0027-no-reporting-api.patch
+
+# Purpose: Link no Google Play services library through Chromium: no text message provider and only the
+#          platform location provider, which has no permission in this app.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Upstream makes both optional.
+0028-no-google-play-services.patch
+
+# Purpose: Send the Cobalt client hints (build fingerprint, Play services version, OS experience,
+#          certification scope) only to youtube.com, googleapis.com, googlevideo.com and google.com.
+# ADR: docs/adr/0002-cobalt-androidtv-integration-and-security.md
+# Removal condition: Upstream limits the hosts that receive them.
+0029-client-hints-scope.patch
